@@ -9,7 +9,7 @@ const keep = require('../keep.js');
 const STANDIN = path.join(__dirname, 'standin', 'security.js');
 const TOKEN = 'gho_testTOKEN1234567890';
 const REFRESH = 'ghr_testREFRESH1234567890';
-const rec = (over = {}) => ({ v: 1, login: 'emma-gh', id: '4242', scope: 'repo write:ssh_signing_key', access_token: TOKEN, made_at: '2026-12-09T10:00:00.000Z', ...over });
+const rec = (over = {}) => ({ v: 1, login: 'emma-gh', id: '4242', scope: 'write:ssh_signing_key', access_token: TOKEN, made_at: '2026-12-09T10:00:00.000Z', ...over });
 
 // A test-wide guard: the real Keychain program is never run by any test in this file.
 const guardedRun = (program, args, stdin, env) => {
@@ -69,7 +69,7 @@ test('a locked Keychain: save throws KeepError, nothing is left, the message hol
   assert.equal(await kept.has(), false);
 });
 
-test('a broken item reads as null, and has() never asks for the secret', async () => {
+test('a broken item reads as null, and has() asks whether the item exists, then reads it only to check its scope', async () => {
   const { kept, items, log } = setup();
   const svc = 'relate-hackathon-github';
   for (const bad of ['not base64url!!', Buffer.from('{"v":1}').toString('base64url'), Buffer.from('nope').toString('base64url')]) {
@@ -160,4 +160,22 @@ test('securityProgram: every branch, packaged and unpackaged', () => {
   assert.equal(keep.securityProgram({}, false, false), keep.REAL_SECURITY);
   assert.equal(keep.securityProgram({}, false, true), null);
   assert.equal(keep.securityProgram({ RELATE_DESKTOP_TEST_SECURITY: '/nope/missing.js' }, false, true), null);
+});
+
+test('has() removes an item made under the wider permission (scope includes repo), says so once, and keeps a narrow one', async () => {
+  const { kept, stored, log } = setup();
+  await kept.save(rec({ scope: 'repo,write:ssh_signing_key' }));
+  assert.equal(kept.wideDropped(), false);
+  assert.equal(await kept.has(), false);
+  assert.deepEqual(stored(), {});
+  assert.equal(kept.wideDropped(), true);
+  assert.equal(kept.wideDropped(), false);
+  assert.ok(log().some((l) => JSON.parse(l)[0] === 'delete-generic-password'));
+  await kept.save(rec({ scope: 'write:ssh_signing_key' }));
+  assert.equal(await kept.has(), true);
+  assert.equal(kept.wideDropped(), false);
+  await kept.save(rec({ scope: 'repo' }));
+  assert.equal(await kept.has(), false);
+  assert.equal(await kept.has(), false);
+  assert.equal(kept.wideDropped(), true);
 });
