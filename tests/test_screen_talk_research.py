@@ -113,3 +113,59 @@ def test_another_persons_name_over_their_bubble_is_in_their_own_colour():
     out = run_app({"defaults": False, "hash": "", "answers": {"/api/switches": {}}, "steps": [{"eval": first}]}, "people.js", "talk-chat.js")
     colour = re.search(r'<span class="tc-by" style="color:var\(--person-([0-7])\)">Emma</span>', out["steps"][0]["els"]["scr"])
     assert colour and int(colour.group(1)) == out_colour(out)
+
+
+# ---- the review fixes: Stop (R5), the shelf's mirror of the chips (R9) ----
+DISPATCH = ("window.CustomEvent = function (t, i) { this.type = t; this.detail = i && i.detail; };"
+            " window.__sent = []; window.dispatchEvent = function (e) { window.__sent.push({ type: e.type, reports: e.detail && e.detail.reports }); return true; };")
+
+
+def sent_events(out):
+    return out["steps"][-1]["value"]
+
+
+def test_every_change_of_the_chips_is_sent_to_the_shelf_and_an_unchanged_list_is_not(tmp_path):
+    steps = [send("relate:talk-pick", {"reports": ["report-1", "report-2"]}), send("relate:talk-pick", {"reports": ["report-1", "report-2"]}),
+             click("unpick", id="report-2"), send("relate:talk-pick", {"reports": []}), {"eval": "window.__sent"}]
+    out = go(tmp_path, feed(), held=CATCH + DISPATCH, extra={"/api/research": SHELF}, steps=steps)
+    assert sent_events(out) == [{"type": "relate:shelf-pick", "reports": ["report-1", "report-2"]},
+                                {"type": "relate:shelf-pick", "reports": ["report-1"]},
+                                {"type": "relate:shelf-pick", "reports": []}]
+    assert "td-chip" not in foot(out)
+
+
+def test_an_empty_pick_clears_the_chips_and_does_not_open_the_dock(tmp_path):
+    steps = [send("relate:talk-pick", {"reports": ["report-1"]}), send("relate:talk-pick", {"reports": []})]
+    out = go(tmp_path, feed(), held=CATCH + DISPATCH, extra={"/api/research": SHELF}, stored=True, steps=steps)
+    assert "td-chip" not in foot(out) and 'placeholder="Ask the team, or ask for research…"' in foot(out)
+    only_empty = go(tmp_path, feed(), held=CATCH + DISPATCH, stored=True, steps=[send("relate:talk-pick", {"reports": []}), {"eval": "[window.__store['td-open'], window.__sent]"}])
+    assert only_empty["steps"][-1]["value"] == ["0", []]   # nothing was picked, so nothing opens and nothing is sent
+
+
+def test_sending_the_message_clears_the_chips_and_tells_the_shelf(tmp_path):
+    steps = [send("relate:talk-pick", {"reports": ["report-1", "report-2"]}), type_("compare these"), click("ask"), {"eval": "window.__sent"}]
+    out = go(tmp_path, feed(), held=CATCH + DISPATCH, extra={"/api/research": SHELF}, steps=steps)
+    assert sent_events(out)[-1] == {"type": "relate:shelf-pick", "reports": []}
+
+
+def running_group():
+    stop = {"kind": "researched", "line": "the event's rules and judges: 2 of 4 checked", "names": [], "detail": "Stops by itself at 20 min or $5.",
+            "brief": "", "reassign": "", "stop": True}
+    a = chat_msg("research:run-1:row0", "", act=stop)
+    return chat_msg("acts:research:run-1:row0", "", kind="acts", summary="Sent 1 researcher on images", acts=[a])
+
+
+def test_a_running_researcher_row_says_when_it_stops_and_has_a_stop_link_that_asks_the_crew_to_stop():
+    g = running_group()
+    steps = [{"click": {"attrs": {"data-tc-line": g["id"]}, "tag": "BUTTON"}}, {"click": {"attrs": {"data-tc-row": "research:run-1:row0"}, "tag": "BUTTON"}},
+             {"click": {"attrs": {"data-tc-stop": "research:run-1:row0"}, "tag": "BUTTON"}}]
+    first = ("App.talkChat(document.getElementById('scr'), 'team', %s, function () {}); 1" % json.dumps(chat_feed(g)))
+    out = run_app({"defaults": False, "hash": "", "answers": {"/api/switches": {}, "/api/research/crew/stop": {"stopped": True}, "/api/talk/chat": chat_feed(g)},
+                   "steps": [{"eval": first}] + steps}, "talk-chat.js")
+    opened = out["steps"][2]["els"]["scr"]
+    assert "Stops by itself at 20 min or $5." in opened and 'data-tc-stop="research:run-1:row0">Stop</button>' in opened
+    assert [(p["path"], json.loads(p["body"])) for p in out["posted"]] == [("/api/research/crew/stop", {})]
+    done = chat_msg("research:run-1:row0", "", act={"kind": "researched", "line": "x: finished", "names": [], "detail": "", "brief": "", "reassign": ""})
+    _, later, _ = draw(chat_feed(chat_msg("acts:r", "", kind="acts", summary="Sent 1 researcher", acts=[done])),
+                       steps=[{"click": {"attrs": {"data-tc-line": "acts:r"}, "tag": "BUTTON"}}, {"click": {"attrs": {"data-tc-row": "research:run-1:row0"}, "tag": "BUTTON"}}])
+    assert "x: finished" in scr(later[1]) and "data-tc-stop" not in scr(later[1])
