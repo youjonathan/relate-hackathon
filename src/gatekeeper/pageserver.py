@@ -29,6 +29,7 @@ from .crewwrites import CrewWrites
 from .eventstate import EventStateError
 from .schema import ITEM_ID
 from .pagedata import NotFound, PageData, PageDataError
+from .talkanswers import Background as TalkAnswers
 from .talkheadsup import Background as TalkHeadsUp
 from .invitewrites import InviteWrites
 from .talkchatwrites import TalkChatWrites
@@ -83,6 +84,13 @@ def talk_on(copy_dir=None) -> bool:
     this page server's copy folder: while it is off every `/api/talk` address answers exactly as an address
     the server does not know."""
     return switches(copy_dir).get("talk") is True
+
+
+def answers_on(copy_dir=None) -> bool:
+    """Whether the talk box answers a helper's question from the plan: `talk` and `talk_answers` both on, read as
+    `talk_on` reads its switch."""
+    on = switches(copy_dir)
+    return on.get("talk") is True and on.get("talk_answers") is True
 
 
 def agents_on(copy_dir=None) -> bool:
@@ -457,6 +465,9 @@ class PageServer(HTTPServer):
         headsup = getattr(self, "headsup", None)
         if headsup is not None:
             headsup.stop()
+        answers = getattr(self, "answers", None)
+        if answers is not None:
+            answers.stop()
         super().server_close()
 
 
@@ -484,6 +495,8 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
     server.person = person
     server.headsup = TalkHeadsUp(copy_dir, person, lambda: talk_on(copy_dir), log)   # checks every 30 seconds while the talk switch is on
     server.headsup.start()
+    server.answers = TalkAnswers(copy_dir, person, lambda: answers_on(copy_dir), log)   # answers a helper's question from the plan, in a thread of its own
+    server.answers.start()
     return server
 
 
