@@ -303,7 +303,7 @@
   function strip() {
     var pics = list(S.ans.pictures).slice().sort(function (a, b) { return String(b.at || '').localeCompare(String(a.at || '')); });
     if (!pics.length) return '';
-    var h = '<h2 class="pn-h2">' + esc(W.pictures) + '</h2><ul class="pn-strip">';
+    var h = '<h2 class="pn-h2" style="font-family:var(--font-heading);font-weight:var(--weight-heading)">' + esc(W.pictures) + '</h2><ul class="pn-strip">';
     pics.forEach(function (pic) {
       var n = pinsOn(pic.id).length;
       h += '<li class="pn-pic' + (pic.id === S.bigId ? ' on' : '') + '" data-go="#/pins/' + encodeURIComponent(pic.id) + '">' +
@@ -350,8 +350,8 @@
     var rows = shown();
     var open = rows.filter(isOpen), fin = rows.filter(function (p) { return !isOpen(p); });
     if (!rows.length) h += '<div class="note pn-none">' + esc(W.nothingMatches) + '</div>';
-    if (open.length) h += '<h2 class="pn-h2">' + esc(W.groupOpen) + ' <span class="t3">' + open.length + '</span></h2><ul class="pn-list">' + open.map(row).join('') + '</ul>';
-    if (fin.length) h += '<h2 class="pn-h2">' + esc(W.groupDone) + ' <span class="t3">' + fin.length + '</span></h2><ul class="pn-list">' + fin.map(row).join('') + '</ul>';
+    if (open.length) h += '<h2 class="pn-h2" style="font-family:var(--font-heading);font-weight:var(--weight-heading)">' + esc(W.groupOpen) + ' <span class="t3">' + open.length + '</span></h2><ul class="pn-list">' + open.map(row).join('') + '</ul>';
+    if (fin.length) h += '<h2 class="pn-h2" style="font-family:var(--font-heading);font-weight:var(--weight-heading)">' + esc(W.groupDone) + ' <span class="t3">' + fin.length + '</span></h2><ul class="pn-list">' + fin.map(row).join('') + '</ul>';
     if (!S.bigId) h += strip();
     return h + '</div></div>';
   }
