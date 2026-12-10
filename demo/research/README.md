@@ -1,20 +1,23 @@
-# The saved example's made-up research pages
+# The saved example's research pages
 
-Thirteen short pages written for the saved example (`demo/sessions/make_example.py`). They are made up, like the rest of the example's team, parts and helpers: no real thread, post, entry or reviewer wrote them, and the addresses on `https://example.org/` lead nowhere. Each starts with the line "Made up for the saved example; not a real page." and is the text a helper "read" for one of the example's made-up research notes (`docs/example.md`, "The research notes in the example").
+Twelve short pages written for the saved example (`demo/sessions/make_example.py`). The team (Jonathan, Matthew and Emma), its helpers and its product, Clipboard, are made up. Two kinds of page sit here.
 
-| File | Address | What the made-up note says |
+- **Real sources, summarised.** Seven pages hold the example team's own short summary of a real page, checked against it on 9 Dec 2026: never a copy of the page. Each starts with the line "The example team's own short summary of a real page, written for the saved example; not a copy of the page.", then "Checked against the page on 9 Dec 2026.", then a title, the source's address with its own date, and the summary. Their addresses are the real ones.
+- **Made up.** Five pages (the two reviewers' arguments, the team's notes on how Clipboard uses Relate, the keyboard test output and the README) are made up: no real reviewer or project wrote them, and each starts with the line "Made up for the saved example; not a real page." Each is the text a helper "read" for one of the example's research notes (`docs/example.md`, "The research notes in the example").
+
+| File | Address | What the note says |
 |---|---|---|
-| `thread-one-thing-working.txt` | https://example.org/threads/one-thing-working-end-to-end | one thing working end to end beats many half-done parts (supports Shift tables; version 2 cites it) |
-| `post-google-sign-in.txt` | https://example.org/posts/google-sign-in-for-volunteers | Google sign-in suits volunteers (supports Google sign-in, which version 2 drops) |
-| `rival-swapshift-first-read.txt` | https://example.org/entries/swapshift | a rival entry as first read |
-| `rival-swapshift-second-read.txt` | https://example.org/entries/swapshift | the same entry read again with different text; the newer note replaces the older |
-| `reviewer-dashboard-argument.txt` | none (the text is the source) | a reviewer's argument against the Dashboard |
-| `problem-volunteers-text.txt` | https://example.org/posts/volunteers-answer-texts | a coordinator's post: older volunteers answer texts and ignore app updates |
-| `rival-textrota.txt` | https://example.org/entries/textrota | a rival entry that texts a weekly rota, with no swaps and no organizer screen |
-| `reviewer-text-cancel.txt` | none (the text is the source) | a reviewer's argument that a text path needs a way to hand a shift back |
-| `reviewer-phone-numbers.txt` | none (the text is the source) | a reviewer's argument that a reminder to a passed-on phone number reaches a stranger |
-| `shiftmatch-relate-use.txt` | none (the text is the source) | the example team's notes on how Shift Match uses Relate |
-| `shiftmatch-reply-test.txt` | none (the text is the source) | made-up output of a test run of Shift Match's reply handler |
-| `shiftmatch-readme.txt` | none (the text is the source) | a made-up README of the example team's project |
+| `paste-iphone-clipboard-guide.txt` | https://pasteapp.io/blog/iphone-clipboard-history | real source: iPhone apps can't read the clipboard in the background (contradicts Background saver; version 2 cites it) |
+| `macrumors-clipboard-history.txt` | https://www.macrumors.com/2025/11/04/more-spotlight-clipboard-settings-macos-26-1/ | real source: the Mac already keeps a clipboard history, up to eight hours (supports History) |
+| `ios27-beta-paste-button.txt` | https://www.iphoneincanada.ca/2026/06/09/this-ios-27-keyboard-feature-is-a-game-changer/ | real source: the iOS 27 beta's paste button above the keyboard, as first read (concerns the Creativity line) |
+| `apple-keyboard-full-access.txt` | https://developer.apple.com/documentation/uikit/configuring-open-access-for-a-custom-keyboard | real source: Full Access means keystrokes reach the keyboard's developer (contradicts Keyboard row) |
+| `ios27-paste-shortcut.txt` | https://9to5mac.com/2026/09/22/ios-27-adds-convenient-new-iphone-feature-youll-use-all-the-time/ and https://pasteapp.io/blog/ios-27-keyboard-paste-button | real sources: the released iOS 27 paste shortcut holds one copy, no history; the newer note replaces the older (concerns Keyboard row) |
+| `problem-switchers-miss-history.txt` | https://news.ycombinator.com/item?id=47004860 | real source: people who switch to iPhone miss clipboard history (supports Usefulness and Keyboard row) |
+| `rival-pastepal.txt` | https://apps.apple.com/app/id1503446680 | real source: PastePal, a clipboard app for Mac, iPhone and iPad with a keyboard (concerns Usefulness and Creativity) |
+| `reviewer-copied-passwords.txt` | none (the text is the source) | made up: a reviewer's argument that a copied password stays in the history |
+| `reviewer-switching-keyboards.txt` | none (the text is the source) | made up: a reviewer's argument that pasting means switching keyboards |
+| `clipboard-relate-use.txt` | none (the text is the source) | made up: the example team's notes on how Clipboard uses Relate |
+| `clipboard-keyboard-test.txt` | none (the text is the source) | made up: output of a test run of Clipboard's keyboard row |
+| `clipboard-readme.txt` | none (the text is the source) | made up: a README of the example team's project |
 
 The script takes each page's fingerprint with `eventtext.sha256_text`, so the notes in the saved example name the exact text. The real notes in the example (about the contest itself) have no page here: their sources are the contest's own pages, said in `docs/example.md`.

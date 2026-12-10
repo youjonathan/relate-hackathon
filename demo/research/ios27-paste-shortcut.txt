@@ -1,0 +1,8 @@
+The example team's own short summary of a real page, written for the saved example; not a copy of the page.
+Checked against the page on 9 Dec 2026.
+
+Title: iOS 27 shipped the paste shortcut: still one copy, no history
+Source: https://9to5mac.com/2026/09/22/ios-27-adds-convenient-new-iphone-feature-youll-use-all-the-time/ (22 Sep 2026)
+Source: https://pasteapp.io/blog/ios-27-keyboard-paste-button (Paste's note that the button holds a single item)
+
+In the released iOS 27, after you copy text, a link or a photo, a paste shortcut with a preview of what's on the clipboard appears above the keyboard; there is no list of earlier copies.

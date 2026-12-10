@@ -1,0 +1,7 @@
+The example team's own short summary of a real page, written for the saved example; not a copy of the page.
+Checked against the page on 9 Dec 2026.
+
+Title: PastePal: a clipboard app for Mac, iPhone and iPad, with a keyboard
+Source: https://apps.apple.com/app/id1503446680 (from search results of its listing, not a full read)
+
+A clipboard manager on the App Store for Mac, iPhone and iPad: free to download with an in-app purchase that covers every device, iCloud sync you turn on yourself, and a keyboard to reach saved copies inside other apps. Paste (note 1) is the other big paid one.
