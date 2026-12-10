@@ -1,4 +1,4 @@
-"""`start --share git` (docs/start.md, docs/sync.md "Git mode"): the team's plan travels on `relate/<copy>`
+"""`start --share git` (docs/start.md, docs/sync.md "Git mode"): the team's plan travels on `all-nighter/records/<copy>`
 branches of the project's own repository.
 
 Every run here is the real `start` script under a pseudo-terminal, in temporary folders: a project that is a
@@ -37,6 +37,7 @@ OWNER_COPY = "maya-laptop"
 ENV = {**os.environ, "DO_NOT_TRACK": "1"}
 SAY_BACK = ("When the hooks tell you about a signed change, record in one line, with the say-back command "
             "they name, what the change means for your task.")
+PREFIX = "all-nighter/records/"   # the branches of a new team
 TEST_FOLDERS = []   # every World's folder of this run, for the check at the end of the module
 
 
@@ -264,19 +265,19 @@ class World:
         return out
 
     def branches(self):
-        """`relate/<copy>` -> commit id on the remote."""
-        out = git("for-each-ref", "--format=%(refname:strip=3) %(objectname)", "refs/heads/relate/", git_dir=self.remote).stdout
+        """`<copy>` -> commit id of each records branch on the remote."""
+        out = git("for-each-ref", "--format=%(refname:lstrip=4) %(objectname)", f"refs/heads/{PREFIX}", git_dir=self.remote).stdout
         return dict(line.split() for line in out.splitlines())
 
     def branch_files(self, copy):
-        out = git("ls-tree", "-r", "--name-only", f"refs/heads/relate/{copy}", git_dir=self.remote).stdout
+        out = git("ls-tree", "-r", "--name-only", f"refs/heads/{PREFIX}{copy}", git_dir=self.remote).stdout
         return out.split()
 
     def plant_branch(self, copy, subject):
-        """A `relate/<copy>` branch on the remote whose only commit says `subject`."""
+        """A records branch for `copy` on the remote whose only commit says `subject`."""
         tree = git("mktree", git_dir=self.remote, input="").stdout.strip()
         commit = git("commit-tree", tree, "-m", subject, git_dir=self.remote).stdout.strip()
-        git("update-ref", f"refs/heads/relate/{copy}", commit, git_dir=self.remote)
+        git("update-ref", f"refs/heads/{PREFIX}{copy}", commit, git_dir=self.remote)
 
     def cleanup(self):
         for r in self.runs:
@@ -327,7 +328,7 @@ def test_start_share_git_makes_the_kit_and_the_bridge_a_second_run_changes_nothi
     flat = " ".join(out.split())
     assert "ssh command: ssh -o StrictHostKeyChecking=yes" in out and "http.extraheader: set" in out
     assert "s3cr3t-value" not in out   # a credential or http value is never printed
-    assert f"Git mode: the team's plan will travel on branches named relate/<copy> of the project's own repository, {world.url}" in flat
+    assert f"Git mode: the team's plan will travel on branches named all-nighter/records/<copy> of the project's own repository, {world.url}" in flat
     assert "Started the bridge" in out and "Bridge (git):" in out
 
     # what is kept: the origin, once; a random home id; the way of sharing
