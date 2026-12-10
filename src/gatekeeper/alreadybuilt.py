@@ -619,7 +619,7 @@ def _patch_added(run) -> list[str]:
     if not (run.codex or run.opencode) or not isinstance(tin, dict) or run.data.get("tool_name") not in hooks.PATCH_TOOLS:
         return []
     found = []
-    for key in ("command", "input", "patch"):
+    for key in ("command", "input", "patch", "patchText"):  # (`patchText`: OpenCode's apply_patch)
         if isinstance(tin.get(key), str):
             found += [m.strip() for m in ADD_FILE.findall(tin[key])]
     return [r for r in (_relative(run, p) for p in found if p) if r]
