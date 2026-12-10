@@ -655,7 +655,7 @@ def test_record_refuses_empty_and_too_long_texts(world, ups, kw, reason):
 def test_record_refuses_when_up_is_down(world, ups):
     up = started(world, ups)[0]
     assert up.stop() == 0
-    with pytest.raises(decided.DecidedError, match="The gatekeeper is not running"):
+    with pytest.raises(decided.DecidedError, match="All-Nighter is not running"):
         rec(world, agent_id(world), "A", "B")
 
 
@@ -773,7 +773,7 @@ def test_two_talkbox_agent_calls_at_once_both_succeed_with_one_agent(world, ups)
 
 
 def test_talkbox_agent_says_so_when_up_is_not_running_or_the_folder_is_no_copy(world, tmp_path):
-    with pytest.raises(decided.DecidedError, match="The gatekeeper is not running, so the talk box's Agent was not added"):
+    with pytest.raises(decided.DecidedError, match="All-Nighter is not running, so the talk box's Agent was not added"):
         decided.talkbox_agent(world.laptop)
     with pytest.raises(decided.DecidedError, match="is not a copy folder"):
         decided.talkbox_agent(tmp_path / "nowhere")
@@ -782,7 +782,7 @@ def test_talkbox_agent_says_so_when_up_is_not_running_or_the_folder_is_no_copy(w
 def test_talkbox_agent_gives_the_gatekeepers_reason_when_the_slip_lacks_add_agent(world, ups):
     install_slip_without(world, ["add Agent (name, tool)"])
     start(world, ups)
-    with pytest.raises(decided.DecidedError, match="the gatekeeper did not take the talk box's Agent"):
+    with pytest.raises(decided.DecidedError, match="All-Nighter did not take the talk box's Agent"):
         decided.talkbox_agent(world.laptop)
     assert talkbox_rows(world) == []
 

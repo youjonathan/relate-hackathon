@@ -142,7 +142,7 @@ def test_with_up_stopped_it_refuses_before_running_anything(world, project, caps
     (project / "demo-tests" / "tests.toml").write_text(f'[steps."{S1}"]\nrun = "touch {marker}"\n', encoding="utf-8")
     code, out, err = cmd(capsys, world.laptop, "--project", project)
     assert (code, out) == (1, "")
-    assert err == "error: the gatekeeper is not running, so no test was run (start it with ./start)\n"
+    assert err == "error: All-Nighter is not running, so no test was run (start it with ./start)\n"
     assert not marker.exists()
 
 

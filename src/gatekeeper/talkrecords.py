@@ -366,7 +366,7 @@ def record_turn(copy_dir, turn_id: str, turn: dict, person: str, kind: str = "as
     name = client.copy_name(copy)
     if name is None:
         raise TalkRecordError(f"{copy} is not a copy folder")
-    if not turn_id.startswith(actions.id_prefix(KIND, name)):
+    if not actions.is_own_id(KIND, name, turn_id):
         raise TalkRecordError(f"the turn's id does not start with {actions.id_prefix(KIND, name)}, so the turn "
                               "was not recorded")
     if not _kinds_allow(research._kinds_in_force(copy)):
@@ -574,7 +574,7 @@ def record_heads_up(copy_dir, agent_id: str, words: str, message_id_: str, turn_
     name = client.copy_name(copy)
     if name is None:
         raise TalkRecordError(f"{copy} is not a copy folder")
-    if not message_id_.startswith(actions.id_prefix(MESSAGE, name)):
+    if not actions.is_own_id(MESSAGE, name, message_id_):
         raise TalkRecordError(f"the message's id does not start with {actions.id_prefix(MESSAGE, name)}, so the "
                               "message was not recorded")
     if not _message_kinds_allow(research._kinds_in_force(copy)):

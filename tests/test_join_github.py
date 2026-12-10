@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import client, copy as copy_mod, githubkeys, hooks, join, keys, launcher, passkeys, start
+from gatekeeper import client, invitecodes, copy as copy_mod, githubkeys, hooks, join, keys, launcher, passkeys, start
 from gatekeeper.changes import build_statement
 from gatekeeper.copy import Copy
 from test_githubkeys import StandIn, fake_gh, new_ssh_key
@@ -505,6 +505,21 @@ def test_the_invite_line_is_spelled_from_the_owners_home_and_help_says_person_is
         assert join.script_line(home.parent) == "~/" + home.name + "/join"
     assert join.script_line(Path("/nonexistent-home")) == join.shlex.quote(str(join.JOIN_SCRIPT))
     assert "required with --github" in " ".join(join.join_parser().format_help().split())
+
+
+def test_an_owner_on_a_linked_old_install_gets_the_all_nighter_path_in_the_invite_line(tmp_path, monkeypatch):
+    home = tmp_path.resolve() / "home"
+    (home / "Relate").mkdir(parents=True)
+    (home / "All-Nighter").symlink_to(home / "Relate")
+    repo = (home / "Relate").resolve()
+    monkeypatch.setattr(invitecodes, "REPO", repo)
+    monkeypatch.setattr(invitecodes, "JOIN_SCRIPT", repo / "join")
+    assert invitecodes.script_line(home) == "~/All-Nighter/join"
+    plain = tmp_path.resolve() / "plain"          # no link: the repo's own place under the home, as before
+    (plain / "Relate").mkdir(parents=True)
+    monkeypatch.setattr(invitecodes, "REPO", (plain / "Relate").resolve())
+    monkeypatch.setattr(invitecodes, "JOIN_SCRIPT", (plain / "Relate").resolve() / "join")
+    assert invitecodes.script_line(plain) == "~/Relate/join"
 
 
 # ---- an invite made in the app (docs/join.md, "Made in the app") -------------------------------------------

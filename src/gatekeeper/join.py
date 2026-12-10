@@ -1100,7 +1100,7 @@ def cmd_join(args) -> int:
         say(f"Ready. The machine {name} has joined the team's record for {person}.")
         say(WORDS["no_project_ready"])
         say(f"  The copy folder: {home.copy}")
-        say(f"  up (gatekeeper): running, process id {up}")
+        say(f"  up (All-Nighter): running, process id {up}")
         say(f"  Logs:            {home.logs}")
         say(f"To stop it (from any folder): {stop}")
         event("ready", copy_dir=str(home.copy), up_pid=up, project=None)
@@ -1117,7 +1117,7 @@ def cmd_join(args) -> int:
     say("")
     say(f"Ready. The machine {name} has joined the team's record for {person}.")
     say(f"  The copy folder: {home.copy}")
-    say(f"  up (gatekeeper): running, process id {up}")
+    say(f"  up (All-Nighter): running, process id {up}")
     if bridge is not None:
         say(f"  Bridge (git):    running, process id {bridge}; the team's plan travels on relate/* branches of {git_url}")
     say(f"  Hooks:           {have} of {len(rows)} working folders of {project} covered now, in {mode} mode")

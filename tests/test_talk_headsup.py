@@ -5,6 +5,7 @@ page server's background check in this process on a port the system gives (never
 
 Passkeys are software passkeys, so these tests show the checks work, not that a real passkey protects anyone."""
 
+import json
 import time
 
 import pytest
@@ -292,3 +293,26 @@ def test_nothing_runs_without_a_person_or_a_switch_or_an_up(world, ups, monkeypa
     assert talkheadsup.Background(world.laptop, None, lambda: True, logged.append).check() == []
     assert talkheadsup.Background(world.laptop, JONATHAN, lambda: True, logged.append).check() == []   # no `up` yet
     assert called == [] and logged == []
+
+
+def test_a_copy_does_not_take_another_copys_agent_or_work_whose_name_starts_with_its_own():
+    """`matthew-codex` and `matthew-codex-2`: the first's prefix `agent-matthew-codex-` also starts the second's ids."""
+    ours = talkheadsup._is_ours
+    assert ours("matthew-codex", "agent-matthew-codex-1", "work-emma-claude-x", {}, set())
+    assert ours("matthew-codex-2", "agent-matthew-codex-2-1", "work-emma-claude-x", {}, set())
+    assert not ours("matthew-codex", "agent-matthew-codex-2-1", "work-emma-claude-x", {}, set())
+    assert not ours("matthew-codex", "agent-emma-claude-1", "work-matthew-codex-2-x", {}, set())
+    assert ours("matthew-codex", "agent-emma-claude-1", "work-matthew-codex-x", {}, set())
+
+
+def test_a_waiting_turn_of_another_copy_whose_name_starts_with_this_copys_is_not_linked_by_it(tmp_path, monkeypatch):
+    """The turn files in `talk/` are matched by the copy's prefix: `talkturn-matthew-codex-*` must not take a file of
+    `talkturn-matthew-codex-2-…`. Only that other copy's file is there, so nothing waits and no link is looked into."""
+    folder = tmp_path / "talk"
+    folder.mkdir()
+    other = "talkturn-matthew-codex-2-0123"
+    (folder / f"{other}.json").write_text(json.dumps({"id": other, "became": ["version-x"]}), encoding="utf-8")
+    monkeypatch.setattr(talkheadsup.client, "copy_name", lambda copy: "matthew-codex")
+    looked = []
+    monkeypatch.setattr(talkheadsup.talkrecords, "may_link", lambda copy: looked.append(copy) or (False, ""))
+    assert talkheadsup.link_became(tmp_path, object()) == [] and looked == []

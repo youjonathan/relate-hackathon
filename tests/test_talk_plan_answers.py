@@ -365,3 +365,19 @@ def test_a_question_older_than_the_recent_window_is_left_to_a_person_and_no_mode
     assert talkanswers.result(world.laptop, turn["id"]) is None   # not looked at, so a person answers as always
     monkeypatch.setattr(talkanswers, "_utc", lambda: datetime.now(timezone.utc))
     assert look(world)[0] == [f"Looked at {turn['id']}: plan"] and standin.calls == 1
+
+
+def test_a_rights_line_set_to_draft_is_the_teams_call_so_its_question_goes_to_the_team_and_is_not_answered(monkeypatch, tmp_path):
+    """The same rule as Talk's list of the team's calls (`talk.calls_from`): a line set to draft is the team's, since a
+    person still approves the draft; only a line set to ai is left to the talk box."""
+    starter = talkanswers.hooks.starter_rights()
+    lines = {k: {**v, "who": "ai"} for k, v in starter["lines"].items()}
+    lines["money"] = {**lines["money"], "who": "draft"}
+    monkeypatch.setattr(talkanswers.client, "call", lambda copy, request: {"ok": True, "rights": {"lines": lines}})
+    team = talkanswers.team_lines(tmp_path, "agent-laptop-x")
+    assert [t["key"] for t in team] == ["money"] and team[0]["words"] == lines["money"]["words"]
+    plan_lines = [{"id": "p1", "text": "Passkeys first", "where": "the plan"}]
+    checked = talkanswers.validate({"plan_lines": ["p1"], "team_line": "money"}, plan_lines, team)
+    assert talkanswers.decide(checked) == ("team", "money")   # not answered from the plan
+    with pytest.raises(talkanswers.Refused):
+        talkanswers.validate({"plan_lines": [], "team_line": "voice"}, plan_lines, team)   # an ai line is not the team's
