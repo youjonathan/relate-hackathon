@@ -196,8 +196,8 @@ class ResumeNight:
 
 def a_resumable(tmp, program="claude"):
     (tmp / "wt").mkdir(exist_ok=True)
-    return {"n": 1, "part": {"id": "p", "title": "t"}, "program": program, "session": "s", "argv": ["x", "-p", "m"],
-            "worktree": str(tmp / "wt"), "branch": "b", "checks": []}
+    return {"n": 1, "part": {"id": "p", "title": "t"}, "program": program, "session": "s",
+            "argv": ["claude", "--session-id", "s", "-p", "m"], "worktree": str(tmp / "wt"), "branch": "b", "checks": []}
 
 
 def test_a_helper_whose_program_hit_its_usage_limit_is_not_sent_back(tmp_path, monkeypatch):
@@ -226,6 +226,7 @@ def test_a_branch_merged_on_disk_meanwhile_is_not_resumed_and_not_given_back(tmp
     started, gave = [], []
     monkeypatch.setattr(checks.procs, "spawn_stamped", lambda *a, **k: started.append(a) or 1)
     monkeypatch.setattr(checks, "give_back", lambda *a: gave.append(a))
+    monkeypatch.setattr(checks.claude, "helper_env", lambda environ, cmd: {})  # no Keychain read here
     night = ResumeNight(tmp_path)
     record = a_resumable(tmp_path)
     layout.write_json(night.run.helper(1).record, {**record, "checks": [], "merge": {"commit": "abc", "at": "t"}})
