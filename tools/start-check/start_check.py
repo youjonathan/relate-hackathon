@@ -326,10 +326,10 @@ def main():
             check("admitted" in page.inner_text(".nw-adm"), "the page turned to the admitted line by itself, with no reload")
             check(page.locator(".nw-pk1").count() == 0, "the passkey panel is gone")
             page.screenshot(path=str(out / "start-ready.png"))
-            page.fill('[data-f="name"]', "Shift Match")
-            page.fill('[data-f="sentence"]', "Volunteers sign up for shifts in an app")
-            page.fill('[data-f="product"]', "A food bank fills its volunteer shifts in an app.")
-            for i, (n, d) in enumerate([("Calendar view", "Pick a day on a calendar"), ("Google sign-in", ""), ("Shift tables", "Who works when")], 1):
+            page.fill('[data-f="name"]', "Clipboard")
+            page.fill('[data-f="sentence"]', "An app saves everything you copy, so you can paste it again later")
+            page.fill('[data-f="product"]', "Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; you sign in so your copies follow you to your laptop.")
+            for i, (n, d) in enumerate([("Background saver", "The app watches the clipboard and saves each copy."), ("Account sign-in", ""), ("History", "Where copies are kept, with when and where each was copied.")], 1):
                 page.click('[data-nw="add"]')
                 page.fill('[data-f="at:%d"]' % i, n)
                 if d:
@@ -339,7 +339,7 @@ def main():
             page.click('[data-nw="sign"]')
             until(lambda: page.evaluate("location.hash") == "#/graph", "the Graph after signing; the foot says: " + page.inner_text(".np-f"))
             changes = until(lambda: call(port, "GET", "/api/changes")[1]["changes"], "the first change on /api/changes")
-            check(len(changes) == 1 and changes[0]["signer"] == PERSON and changes[0]["sentence"] == "Volunteers sign up for shifts in an app",
+            check(len(changes) == 1 and changes[0]["signer"] == PERSON and changes[0]["sentence"] == "An app saves everything you copy, so you can paste it again later",
                   "/api/changes shows the first version signed by %s" % changes[0]["signer"])
             time.sleep(2)
             page.screenshot(path=str(out / "start-signed.png"))

@@ -233,7 +233,7 @@ TRY_TAGS = """() => {
 }"""
 SIGNATURE = re.compile(r"[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}")
 # typed sentences that are not the decision (the opposite, or only a mention of it): each writes nothing
-OPPOSITES = ["Keep the app; no texts.", "No texts.", "Who takes Texts?", "Volunteers sign up in an app, not by text message.", "What is the weather in Paris?"]
+OPPOSITES = ["Keep the app; no keyboard.", "No keyboard row.", "Who takes Keyboard row?", "You paste earlier copies from an app, not from the keyboard.", "What is the weather in Paris?"]
 
 
 def try_checks(browser, base, out):
@@ -308,7 +308,7 @@ def try_checks(browser, base, out):
             assert pick not in bubbles and sentence not in bubbles, "a bubble shows words he did not type for %r" % sentence
             assert versions() == n0 and not page.query_selector('a.tc-open[href*="#/new/"]') and page.inner_text("#tr-panel") == panel0, "%r wrote something" % sentence
         scan("after the off-story lines")
-    check("Try ask: %d sentences that are not the decision (the opposite, a mention of texts) get one plain line and write nothing" % len(OPPOSITES), off_story)
+    check("Try ask: %d sentences that are not the decision (the opposite, a mention of the keyboard row) get one plain line and write nothing" % len(OPPOSITES), off_story)
 
     def the_start():
         page.click('[data-td="tab"][data-tab="team"]')

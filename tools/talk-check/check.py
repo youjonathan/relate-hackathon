@@ -175,7 +175,7 @@ def run(args):
             check(p["who"].startswith("Jonathan") and p["who"].endswith(("see this", "sees this")),
                   "waits: the line names the admitted people (%r; the saved example admits only Jonathan)" % p["who"])
             asked = [b for b in p["bubbles"] if b.startswith("Who takes") or "Who takes" in b]
-            check(len(asked) == 1 and "Texts" in asked[0], "waits: the opening item asks 'Who takes Texts?' (%r)" % (asked[:1],))
+            check(len(asked) == 1 and "Keyboard row" in asked[0], "waits: the opening item asks 'Who takes Keyboard row?' (%r)" % (asked[:1],))
             check(len(p["buttons"]) >= 3 and "Not yet" in p["buttons"] and any(b.startswith(("emma-claude", "matthew-codex")) for b in p["buttons"]),
                   "waits: reply buttons for the free helpers and Not yet (%s)" % ", ".join(p["buttons"]))
             check(p["edits"] == 0 and p["briefAny"] == 0 and p["editBtn"] == [], "waits: no brief box before the tap (%d boxes, %d mentions of a brief)" % (p["edits"], p["briefAny"]))
@@ -194,10 +194,10 @@ def run(args):
             q = js(page, PROBE)
             check(tap in q["mine"], "after: his tap shows as her own message (%s)" % q["mine"])
             handed = [b for b in q["bubbles"] if b.startswith("Handed")]
-            check(len(handed) == 1 and "Texts" in handed[0], "after: the agent says 'Handed Texts ...' (%r)" % (handed[:1],))
-            gone = js(page, "() => { const b = [...document.querySelectorAll('.td .tc-b')].find(x => /Who takes Texts/.test(x.textContent));"
+            check(len(handed) == 1 and "Keyboard row" in handed[0], "after: the agent says 'Handed Keyboard row ...' (%r)" % (handed[:1],))
+            gone = js(page, "() => { const b = [...document.querySelectorAll('.td .tc-b')].find(x => /Who takes Keyboard row/.test(x.textContent));"
                             " return !b || !b.closest('.tc-col').querySelector('.tc-pills'); }")
-            check(gone, "after: the Texts question's reply buttons are gone (the next item's, for Groundwork, may follow: %s)" % q["buttons"])
+            check(gone, "after: the Keyboard row question's reply buttons are gone (the next item's, for Groundwork, may follow: %s)" % q["buttons"])
             order = js(page, "() => [...document.querySelectorAll('.td .tc-b')].map(b => b.classList.contains('tc-me') || !!b.closest('.tc-me'))")
             first_me = order.index(True) if True in order else -1
             check(first_me >= 0 and any(b.startswith("Handed") for b in q["bubbles"][first_me:]), "after: the agent's line comes after her tap")
@@ -224,7 +224,7 @@ def run(args):
 
             def at(prefix, start=0):
                 return next((i for i in range(start, len(seq)) if seq[i].startswith(prefix) or seq[i].endswith(prefix)), -1)
-            i_q = at("Who takes Texts?")
+            i_q = at("Who takes Keyboard row?")
             i_tap = at(tap, i_q + 1)
             i_handed = at("Handed", i_tap + 1)
             i_next = at("Next:", i_handed + 1)
@@ -234,8 +234,8 @@ def run(args):
                   "order: the Keyboard row question, his tap, 'Handed', 'Next', 'Go on', the Groundwork question (at %s)" % [i_q, i_tap, i_handed, i_next, i_go, i_gq])
             check(js(page, "() => { const rows = [...document.querySelectorAll('.td .tc-col')];"
                            " const has = (re) => { const r = rows.find(x => re.test(x.textContent)); return r ? r.querySelectorAll('.tc-pill').length : -1; };"
-                           " return [has(/Who takes Texts/), has(/Next: Groundwork/)]; }") == [0, 0],
-                  "order: the answered Texts question and the 'Next' turn have no live buttons")
+                           " return [has(/Who takes Keyboard row/), has(/Next: Groundwork/)]; }") == [0, 0],
+                  "order: the answered Keyboard row question and the 'Next' turn have no live buttons")
             shoot(page, out, "talk-next", "Product, after Go on")
 
             # 3. Jonathan's own chat
@@ -295,7 +295,7 @@ def run(args):
             page.click('.td-tab[data-tab="team"]')   # a question asked in Team is shared, and its drafted change is shown there
             S.wait_until(lambda: js(page, PROBE)["conv"] == "team", "the Team conversation", 20, 0.2)
             links = js(page, "() => document.querySelectorAll('.td a.tc-open').length")   # an earlier turn may hold one already: the new one is the last
-            page.fill("#td-in", "Drop Dashboard")
+            page.fill("#td-in", "Drop Pins")
             page.click('[data-td="ask"]')
             S.wait_until(lambda: js(page, "() => document.querySelectorAll('.td a.tc-open').length") > links, "the drafted change's 'Open in New change' link", 60, 0.2)
             href = js(page, "() => { var a = document.querySelectorAll('.td a.tc-open'); return a[a.length - 1].getAttribute('href'); }")
@@ -306,8 +306,8 @@ def run(args):
             dr = js(page, "() => ({hash: location.hash, accept: !!document.querySelector('[data-nw=sg-all]'), review: !!document.querySelector('[data-nw=review]'),"
                           " text: (document.querySelector('.main') || {innerText: ''}).innerText})")
             after = len(S.get_json(port, "/api/changes")["changes"])
-            check(dr["hash"].startswith("#/new/suggested/") and dr["accept"] and dr["review"] and "Dashboard" in dr["text"] and after == before,
-                  "draft: the drafted cut of Dashboard waits in New change, Accept all and Review there, nothing confirmed (%s; versions %d, then %d)" % (dr["hash"], before, after))
+            check(dr["hash"].startswith("#/new/suggested/") and dr["accept"] and dr["review"] and "Pins" in dr["text"] and after == before,
+                  "draft: the drafted cut of Pins waits in New change, Accept all and Review there, nothing confirmed (%s; versions %d, then %d)" % (dr["hash"], before, after))
             shoot(page, out, "talk-draft", "New change holding the change Talk drafted, not confirmed")
             context.close()
 
