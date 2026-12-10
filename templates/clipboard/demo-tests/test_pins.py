@@ -1,0 +1,81 @@
+"""Demo step 2: someone pins an address and finds it at the top of the list the next morning."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(__file__))
+
+import pins
+from helpers import Clock
+from search import search_pins
+from store import History
+
+
+def test_pinned_on_top(tmp_path):
+    clock = Clock()
+    with History(tmp_path / "store", now=clock) as history:
+        address = history.add("42 Elm Street, Apt 3", "phone")["copy"]
+        clock.advance(minutes=5)
+        history.add("some text", "laptop")
+        clock.advance(minutes=5)
+        history.add("https://example.com", "phone")
+        pins.pin(history, address["id"])
+        clock.advance(hours=14)  # the next morning
+        history.add("a fresh copy", "phone")
+        texts = [c["text"] for c in history.copies()]
+        assert texts == ["42 Elm Street, Apt 3", "a fresh copy"]
+        assert history.copies()[0]["pinned"] is True
+
+
+def test_pin_order_and_unpin(tmp_path):
+    clock = Clock()
+    with History(tmp_path / "store", now=clock) as history:
+        a = history.add("alpha", "phone")["copy"]["id"]
+        b = history.add("beta", "phone")["copy"]["id"]
+        history.add("gamma", "phone")
+        pins.pin(history, a)
+        clock.advance(minutes=1)
+        pins.pin(history, b)
+        assert [c["text"] for c in history.copies()] == ["beta", "alpha", "gamma"]
+        pins.unpin(history, a)
+        clock.advance(hours=9)
+        assert [c["text"] for c in history.copies()] == ["beta"]
+
+
+def test_old_copies_clear_after_eight_hours_and_codes_are_skipped(tmp_path):
+    clock = Clock()
+    with History(tmp_path / "store", now=clock) as history:
+        history.add("keep me a while", "phone")
+        assert history.add("Your code is 482913", "phone") == {"skipped": "one-time code"}
+        assert history.add("   ", "phone") == {"skipped": "empty"}
+        assert history.add(None, "phone") == {"skipped": "not text"}
+        clock.advance(hours=7, minutes=59)
+        assert len(history.copies()) == 1
+        clock.advance(minutes=2)
+        assert history.copies() == []
+
+
+def test_saved_queries(tmp_path):
+    clock = Clock()
+    with History(tmp_path / "store", now=clock) as history:
+        history.add("from phone", "phone")
+        clock.advance(minutes=1)
+        history.add("from laptop", "laptop")
+        assert [c["text"] for c in history.from_laptop()] == ["from laptop"]
+        assert [c["text"] for c in history.today()] == ["from laptop", "from phone"]
+
+
+def test_pin_search(tmp_path):
+    clock = Clock()
+    with History(tmp_path / "store", now=clock) as history:
+        a = history.add("42 Elm Street, Apt 3", "phone")["copy"]["id"]
+        history.add("Elm tree notes", "phone")
+        pins.pin(history, a)
+        found = search_pins(history.full_copies(), "elm STREET")
+        assert [c["text"] for c in found] == ["42 Elm Street, Apt 3"]  # only pinned copies, any case
+        assert search_pins(history.full_copies(), "notes") == []
+
+
+def test_search_handles_a_record_with_no_copied_at():
+    records = [{"id": "x", "text": "Water bill", "pinned": True},
+               {"id": "y", "text": "Water filter", "copied_at": "2026-11-28T09:00:00.000Z", "pinned": True}]
+    assert {r["id"] for r in search_pins(records, "water")} == {"x", "y"}
