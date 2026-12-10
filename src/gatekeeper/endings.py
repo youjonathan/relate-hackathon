@@ -23,7 +23,7 @@ FINISHED = (
     "RETURN a.id AS agent, max(e.at) AS at ORDER BY agent")
 
 
-ACTIVE = (   # the times an Agent was active: the work it took and the changes it heard (what `last_seen` is built from)
+ACTIVE = (   # the times an Agent was active: the work it took and the changes it heard (what `last_seen` is built from); a sub-helper's resume mark (a Heard with no OF) counts too
     "MATCH (a:Agent)-[:TOOK]->(w:Work) RETURN a.id AS agent, w.at AS at",
     "MATCH (a:Agent)-[:HEARD]->(h:Heard) RETURN a.id AS agent, h.at AS at")
 

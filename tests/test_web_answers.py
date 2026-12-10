@@ -346,6 +346,7 @@ def test_a_finished_subhelper_that_has_not_heard_the_change_gives_the_same_answe
         by = {h["id"]: h for h in answers["helpers"]["helpers"]}
         assert by["agent-emma-subfin"]["finished"] == {"at": "2026-11-28T11:15:00Z", "out_of": [newest]}
         assert by["agent-emma-subrun"]["finished"] is None      # resumed: its latest activity is after its end
+        assert [x["heard"] for x in by["agent-emma-subrun"]["heard"] if x["version"] == newest] == [False]   # the mark is no hearing
         who = [h["id"] for h in answers["change"][newest]["helpers"]]
         assert "agent-emma-subfin" not in who and "agent-emma-subrun" in who
         graph = answers["graph"][newest]

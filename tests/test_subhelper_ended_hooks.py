@@ -5,6 +5,7 @@ and print nothing. Hook JSON fed to `run` against a real running `up`; no real C
 import time
 
 from gatekeeper import endings, hooks
+from gatekeeper.pagedata import PageData
 from test_changes import second
 from test_hooks import CHOICE_DRAG, claim, context, folder_of, hook, rows, sign, write_tool
 from test_hooks import world  # noqa: F401
@@ -127,6 +128,14 @@ def test_a_resumed_subagent_on_the_same_work_is_not_finished_while_a_new_version
     assert [r["id"] for r in rows(world, MARKS, a=sub)] == [hooks.resume_item_id("laptop", sub, 1)]
     sign(world, up, second())                           # a new version it has not heard yet
     assert finished_now(world) == {}                    # running again, so counted as not heard, not finished
+    with PageData(world.laptop) as data:                # the page data says the same: listed, and not heard for the new version
+        change, helpers = data.change("version-laptop-v2"), data.helpers()
+    assert [h["id"] for h in change["helpers"]] == [sub] and change["counts"]["heard"] == 0
+    row = next(h for h in helpers["helpers"] if h["id"] == sub)
+    assert row["finished"] is None
+    assert [h for h in row["heard"] if h["version"] == "version-laptop-v2"] == [
+        {"version": "version-laptop-v2", "heard": False, "at": None}]
+    assert "0 of 1 have heard version-laptop-v2" in helpers["coverage"]
     assert hook(world, "SubagentStop", extra=INNER)[0] is None   # nothing printed on the second end
     assert sorted(e["item"] for e in ended_of(world)) == sorted(
         [hooks.ended_item_id("laptop", sub), hooks.ended_item_id("laptop", sub, 1)])

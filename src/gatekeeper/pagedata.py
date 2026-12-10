@@ -982,6 +982,7 @@ class PageData:
                      and not (h["finished"] and current and all(v in h["finished"]["out_of"] for v in current)))
         if cannot:
             counts += f"; {cannot_hear_words(cannot)}"
+        # last seen counts the work taken and the changes heard; a sub-helper's resume mark (a Heard with no OF) counts too
         return {"helpers": out,
                 "last_seen_note": "Last seen covers only work taken and changes heard; the files a hook "
                                   "records as changed and other steps are not counted, so a helper may be working without showing it here.",

@@ -10,7 +10,7 @@ import relate
 from gatekeeper import endings, sorting, trycmd
 from gatekeeper.pagedata import PageData
 from test_listed_helpers import MATCHING, with_idea, world  # noqa: F401  (world is a fixture)
-from test_changes import L
+from test_changes import L, second
 
 V1 = "version-laptop-v1"
 SUB, MAIN = "agent-laptop-sub00000000001", "agent-laptop-main0000000001"
@@ -233,3 +233,19 @@ def test_the_screen_shows_finished_for_a_helper_out_of_the_version_and_does_not_
     assert "Finished, before it heard this change." in hp.text(hp.go(spec)["screen"])
     h["finished"] = {"at": ENDED_AT, "out_of": []}        # it heard an earlier change only: this one still counts it
     assert "Finished at" not in hp.text(hp.go(spec)["screen"])
+
+
+def test_a_resumed_subhelper_is_counted_as_not_heard_for_a_new_version_it_has_not_heard(world):
+    V2 = "version-laptop-v2"
+    laptop = with_idea(world)
+    make_agent(laptop, SUB, "sub", heard=True, ended=True)   # heard v1, then ended
+    resume(laptop, SUB, "sub")                                # resumed: the mark has no OF link
+    assert world.submit(laptop, second()).outcome == "accepted"   # a new version, signed after the resume
+    laptop.close()
+    with PageData(world.laptop) as data:
+        change, helpers = data.change(V2), data.helpers()
+    assert [h["id"] for h in change["helpers"]] == [SUB] and change["counts"]["heard"] == 0   # listed, not heard
+    row = row_of(helpers, SUB)
+    assert row["finished"] is None                            # running again, not finished
+    assert [h for h in row["heard"] if h["version"] == V2] == [{"version": V2, "heard": False, "at": None}]
+    assert "0 of 1 have heard " + V2 in helpers["coverage"]    # counted among those that have not heard
