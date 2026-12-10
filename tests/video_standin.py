@@ -109,8 +109,8 @@ def script_reply(entry: dict) -> str:
     elif bad == "no_moment":
         del lines[1]["moment"]
     elif bad == "over_limit":
-        lines[1]["words"] = " ".join(["word"] * 280)
-        lines[2]["words"] = " ".join(["word"] * 280)
+        for x in lines[:3]:
+            x["words"] = " ".join(["a"] * 149)      # 297 characters, 149 words: about 60 seconds each
     return "Drafted.\n" + json.dumps({"lines": lines})
 
 

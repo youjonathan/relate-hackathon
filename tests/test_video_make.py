@@ -366,7 +366,7 @@ def test_a_whole_render_with_a_voice_and_the_check_with_helpers(team, standin, t
     report = check.report_of(copy, make.load_state(mk)["check"])
     assert report["helpers"]["state"] == "done" and report["helpers"]["calls"] >= 1
     assert not any(n["rule"] == "R8" for n in report["notes"])
-    assert {c["job"] for c in read_log()} == {"judge"}
+    assert {c["job"] for c in read_log()} == {"script", "judge"}
 
 
 def test_the_script_changing_after_the_voice_needs_the_voice_again(team, standin, tmp_path, capsys):

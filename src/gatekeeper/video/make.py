@@ -568,6 +568,9 @@ def render(copy, project, mk: Path, *, claude: str, first_options: bool = False,
         if voice and voice.get("script_sha256") != script["sha256"]:
             # stand-in words (picks page)
             raise MakeError("the script changed after the voice was recorded: record the voice again (video voice DIR)")
+        if voice:    # the moments are timed to the clips, whatever `video moments` wrote since
+            for m, _ in wanted:
+                m["seconds"] = templates.whole_frames(voice["seconds"][m["line"]] + LEAD + TAIL)
         if helpers_on:
             helpers.preflight(claude)
         n = len(list(mk.glob("cut-*.mp4"))) + 1
