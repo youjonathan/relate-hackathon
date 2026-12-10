@@ -90,7 +90,7 @@ def stand_ins(monkeypatch):
     monkeypatch.setattr(merge, "unsafe_reason", lambda *a, **k: None)  # most runs here are made up: no repository to read
     monkeypatch.setattr(merge, "undo_line", lambda branch, commit: f"git revert -m 1 {commit}  (on {branch})")
     monkeypatch.setattr(cards, "load", lambda run: list(state["cards"]))
-    monkeypatch.setattr(cards, "from_left_out", lambda lines, by_work: [dict(c) for c in state["left_cards"]])
+    monkeypatch.setattr(cards, "from_left_out", lambda lines, by_work, rights=None: [dict(c) for c in state["left_cards"]])
     monkeypatch.setattr(decided, "show", lambda copy, since=None: state["decided"])
     monkeypatch.setattr(summary, "demo_snapshot", lambda kit, idea: {"steps": [], "note": "no demo here"})
     return state

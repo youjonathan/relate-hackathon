@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from gatekeeper import decided
-from . import cards, donewhen, layout, merge, power, procs, safety, usage
+from . import cards, donewhen, layout, merge, plan, power, procs, safety, usage
 from .layout import Kit, RunPaths
 
 OVERTURN_NOTE = "Overturning one line is not built yet; undo the part instead."
@@ -612,11 +612,12 @@ def _decided_part(kit_copy: Path, started_at, helpers: list[dict]) -> dict:
             "parts_by_work": parts_by_work, "overturn_note": OVERTURN_NOTE if read.get("decided") else None}
 
 
-def _cards_part(run: RunPaths, dec: dict) -> list[dict]:
+def _cards_part(run: RunPaths, dec: dict, rights: dict | None = None) -> list[dict]:
+    """The cards for a person; a left-out card shows the words of `rights` (the record the run read; the starter's when None)."""
     left = []
     if dec["left_out"]:
         try:
-            left = cards.from_left_out(dec["left_out"], dec["parts_by_work"])
+            left = cards.from_left_out(dec["left_out"], dec["parts_by_work"], rights)
         except Exception:
             left = []
     saved = cards.load(run)
@@ -871,7 +872,7 @@ def _build(run: RunPaths) -> dict:
                   for h in helpers if h["branch"] and not h["merged"] and not h["did_not_start"]]
     dec = _decided_part(Path(run_json.get("copy") or "."), run_json.get("started_at"), helpers)
     usage_part = _usage_part(run, run_json, records)
-    waiting = _cards_part(run, dec) + _draft_cards(run_json, helpers, records)
+    waiting = _cards_part(run, dec, plan.read_rights(Path(run_json.get("copy") or "."))) + _draft_cards(run_json, helpers, records)
     demo = _demo_part(run, run_json)
     merged_any = any(h["merged"] for h in helpers)
     bring_in = None
