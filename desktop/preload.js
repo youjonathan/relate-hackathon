@@ -45,5 +45,18 @@ if (location.protocol === 'file:') {
     recheck: () => ipcRenderer.invoke('relate:setup-recheck'),
     commands: () => ipcRenderer.invoke('relate:setup-commands'),
     hasCopy: () => ipcRenderer.invoke('relate:setup-has-copy'),
+    // joining in the app: main checks the sender and every argument again
+    joinSwitches: () => ipcRenderer.invoke('relate:join-switches'),
+    joinChooseFolder: () => ipcRenderer.invoke('relate:join-choose-folder'),
+    joinLine: (line, project) => ipcRenderer.invoke('relate:join-line', String(line), project === null || project === undefined ? null : String(project)),
+    joinSignIn: () => ipcRenderer.invoke('relate:join-signin'),
+    joinInvites: () => ipcRenderer.invoke('relate:join-invites'),
+    joinFound: (file) => ipcRenderer.invoke('relate:join-found', String(file)),
+    joinState: () => ipcRenderer.invoke('relate:join-state'),
+    joinMatch: () => ipcRenderer.invoke('relate:join-match'),
+    joinNoMatch: () => ipcRenderer.invoke('relate:join-nomatch'),
+    joinWaitAgain: () => ipcRenderer.invoke('relate:join-wait-again'),
+    joinBack: () => ipcRenderer.invoke('relate:join-back'),
+    joinTestLine: () => ipcRenderer.invoke('relate:join-test-line'),
   });
 }

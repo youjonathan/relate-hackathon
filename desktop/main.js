@@ -12,7 +12,7 @@ if (process.env.RELATE_DESKTOP_SELFTEST || process.defaultApp) {
   process.on('uncaughtException', crash);
   process.on('unhandledRejection', crash);
 }
-const { app, BrowserWindow, Menu, shell, session, screen, ipcMain, safeStorage } = require('electron');
+const { app, BrowserWindow, Menu, shell, session, screen, ipcMain, safeStorage, dialog } = require('electron');
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -25,6 +25,7 @@ const github = require('./github.js');
 const { createKeyStore } = require('./keystore.js');
 const confirm = require('./confirm.js');
 const { createSignIn } = require('./signin.js');
+const { createJoinRunner } = require('./joinrun.js');
 
 // ---- the command line: refused before anything else -------------------------------------
 const refused = lib.refusedArgument(process.argv, process.defaultApp);
@@ -65,6 +66,7 @@ const oauth = (() => {
 const SERVER_FILE = path.join(DATA, 'server.json');
 const CHOICE_FILE = path.join(DATA, 'choice.json');
 const LOG_FILE = path.join(DATA, 'pageserver.log');
+const JOIN_FILE = path.join(DATA, 'join-state.json');   // a join in progress (no secret in it): desktop/README.md, "Joining in the app"
 
 let win = null;
 let server = null;        // {child, pid, port, copy}
@@ -102,11 +104,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 const writeJson = (file, data) => { fs.writeFileSync(file + '.tmp', JSON.stringify(data) + '\n'); fs.renameSync(file + '.tmp', file); };
 
-function python(args) {
+function python(args, input) {
   return new Promise((resolve, reject) => {
-    execFile(path.join(REPO, '.venv', 'bin', 'python'), args, { cwd: REPO, timeout: 60000,
+    const child = execFile(path.join(REPO, '.venv', 'bin', 'python'), args, { cwd: REPO, timeout: 60000,
       env: { ...process.env, PYTHONPATH: path.join(REPO, 'src'), DO_NOT_TRACK: '1' } },
     (err, stdout, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve(stdout)));
+    if (input !== undefined) child.stdin.end(input);   // only `parse-line` reads its text from stdin
   });
 }
 
@@ -242,6 +245,7 @@ function show() { showChain = showChain.then(doShow, doShow); return showChain; 
 
 async function doShow() {
   if (!win) return;
+  if (lib.resumeDecision(joinState) !== 'none') return showJoin();   // an unfinished join keeps the screen: only its own buttons move on
   if (!skipped) {
     identity = store.identity();
     if (!identity) return showSignIn();
@@ -330,6 +334,133 @@ ipcMain.handle('relate:setup-commands', (e) => (fromBundledPage(e) ? lib.noCopyC
 ipcMain.handle('relate:setup-has-copy', async (e) => {
   if (!fromBundledPage(e)) return false;
   try { return lib.copyAppeared(JSON.parse(await python(['-m', 'gatekeeper.desktop', 'homes']))); } catch { return false; }
+});
+
+// ---- joining in the app (Way 1: a pasted line; Way 2: an invite found in the shared folder) --------------------------------
+// The runner runs `python -m gatekeeper.join` and nothing else; the four other calls below are `gatekeeper.desktop` subcommands
+// (switches, parse-line, invites, set-aside). Every relate:join-* handler answers bundled pages only and checks its arguments.
+const joinProgram = (() => {
+  const python3 = path.join(REPO, '.venv', 'bin', 'python');
+  const script = lib.testJoinScript(process.env, app.isPackaged);
+  if (!process.env.RELATE_DESKTOP_TEST_JOIN) return { program: python3, spawn };
+  if (!script) { process.stderr.write('selftest: RELATE_DESKTOP_TEST_JOIN is ignored: it needs an unpackaged run and an absolute path to a .js file\n'); return { program: python3, spawn }; }
+  const node = lib.findOnPath('node', process.env.PATH, (f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });
+  if (!node) { process.stderr.write('selftest: RELATE_DESKTOP_TEST_JOIN is refused: no node on the PATH\n'); return { program: null, spawn }; }
+  return { program: node, spawn: (prog, args, o) => spawn(prog, [script, ...args], o) };
+})();
+let joinState = lib.normalizeJoinState(readJson(JOIN_FILE));
+let joinNotice = null;       // one line shown on the join page after "It does not match"
+let lastInvite = null;       // the invite the no-copy page last showed (main's own copy: the page only names its file)
+const saveJoin = () => writeJson(JOIN_FILE, joinState);
+const runner = createJoinRunner({ spawn: joinProgram.spawn, python: joinProgram.program, repo: REPO, env: process.env, onChange: (s) => {
+  if (joinState.way && !joinState.finished && s.home && s.home !== joinState.home) { joinState = { ...joinState, home: s.home }; saveJoin(); }
+  if (s.phase === 'ready' && joinState.way && !joinState.finished) { joinState = lib.endedJoinState(joinState, true); saveJoin(); show(); }
+} });
+const joinIdle = () => lib.resumeDecision(joinState) === 'none';
+const signedInIdentity = () => (identity && !skipped ? identity : null);
+const refuseJoin = (reason) => ({ ok: false, reason: reason || lib.JOIN_WORDS.cannotRun });
+async function joinPathsOn() {
+  try { return JSON.parse(await python(['-m', 'gatekeeper.desktop', 'switches'])).join_paths === true; } catch { return false; }
+}
+function isFolder(p) { try { return fs.statSync(p).isDirectory(); } catch { return false; } }
+// Starts the runner for the kept join; a start that cannot happen ends the join.
+async function runJoin() {
+  if (!joinProgram.program) throw new Error('no program');
+  try { await runner.stop(); await runner.start(lib.joinRunOptions(joinState)); } catch (e) { joinState = lib.endedJoinState(joinState, false); saveJoin(); throw e; }
+}
+async function showJoin() {
+  if (!win) return;
+  if (win.webContents.getURL().endsWith('/pages/join.html')) return;
+  await stopServer();
+  win.setTitle(PRODUCT);
+  if (runner.state().phase === 'idle') {                // a launch with a join left unfinished: it carries on
+    try { await runJoin(); } catch { return doShow(); }
+  }
+  return win.loadFile(path.join(__dirname, 'pages', 'join.html'));
+}
+function joinView() {
+  const s = runner.state();
+  return { way: joinState.way, confirmed: joinState.confirmed, github: joinState.github, person: joinState.person, project: joinState.project,
+    phase: s.phase, keyId: s.keyId, grouped: s.grouped, shared: s.shared, admitted: s.admitted, lines: s.lines.slice(-5), error: s.error,
+    stoppedWaiting: s.stoppedWaiting, ownFingerprint: identity ? identity.fingerprint : null, notice: joinNotice };
+}
+
+ipcMain.handle('relate:join-switches', async (e) => (fromBundledPage(e) ? { join_paths: await joinPathsOn() } : null));
+ipcMain.handle('relate:join-choose-folder', async (e) => {
+  if (!fromBundledPage(e) || selfTestPath) return null;      // a self-test never opens the picker
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+});
+ipcMain.handle('relate:join-test-line', (e) => (fromBundledPage(e) && selfTestPath ? lib.selfTestJoinLine(process.env, app.isPackaged) : null));
+ipcMain.handle('relate:join-signin', (e) => { if (fromBundledPage(e)) { skipped = false; show(); } });
+ipcMain.handle('relate:join-line', async (e, line, project) => {
+  if (!fromBundledPage(e) || !lib.joinCheck.line(line) || !lib.joinCheck.folder(project === undefined ? null : project)) return refuseJoin();
+  if (!joinIdle() || !(await joinPathsOn())) return refuseJoin();
+  let parsed = null;
+  try { parsed = JSON.parse(await python(['-m', 'gatekeeper.desktop', 'parse-line'], line)); } catch { parsed = null; }
+  const verdict = lib.joinLineVerdict(parsed, signedInIdentity());
+  if (!verdict.ok) return verdict;
+  if (project && !isFolder(project)) return refuseJoin(lib.JOIN_WORDS.badFolder);
+  joinNotice = null;
+  joinState = lib.newJoinState(1, { code: verdict.code, github: verdict.github, person: verdict.person, project: project || null, copy: verdict.copy }, joinState.refused);
+  saveJoin();
+  try { await runJoin(); } catch { return refuseJoin(); }
+  show();
+  return { ok: true };
+});
+ipcMain.handle('relate:join-invites', async (e) => {
+  const none = { invite: null, shared: null, reason: null };
+  const who = signedInIdentity();
+  if (!fromBundledPage(e) || !who || !(await joinPathsOn())) return none;
+  let found = null;
+  try { found = JSON.parse(await python(['-m', 'gatekeeper.desktop', 'invites', who.login])); } catch { return none; }
+  lastInvite = lib.pickInvite(found, joinState.refused);
+  return { invite: lastInvite ? { person: lastInvite.person, owner: typeof lastInvite.owner === 'string' ? lastInvite.owner.slice(0, 200) : null, file: lastInvite.name } : null,
+    shared: typeof found.shared === 'string' ? found.shared : null, reason: typeof found.reason === 'string' ? found.reason.slice(0, 400) : null };
+});
+ipcMain.handle('relate:join-found', async (e, file) => {
+  const who = signedInIdentity();
+  if (!fromBundledPage(e) || !lib.joinCheck.fileName(file) || !joinIdle()) return refuseJoin();
+  if (!who) return refuseJoin(lib.JOIN_WORDS.noSignIn);
+  if (!lastInvite || lastInvite.name !== file || !(await joinPathsOn())) return refuseJoin(lib.JOIN_WORDS.noInvite);
+  joinNotice = null;
+  // an invite found in the shared folder always joins with no project: only the no-project home's shared/ is where it arrived
+  joinState = lib.newJoinState(2, { code: lastInvite.code, github: who.login, person: lastInvite.person, project: null, copy: lastInvite.copy, file: lastInvite.name }, joinState.refused);
+  saveJoin();
+  try { await runJoin(); } catch { return refuseJoin(); }
+  show();
+  return { ok: true };
+});
+ipcMain.handle('relate:join-state', (e) => (fromBundledPage(e) ? joinView() : null));
+// "It matches": only after the owner said so. From here the join waits for the owner and installs the owner's slips.
+ipcMain.handle('relate:join-match', async (e) => {
+  if (!fromBundledPage(e) || joinState.way !== 2 || joinState.confirmed || joinState.finished || runner.state().phase !== 'requested') return refuseJoin();
+  joinState = { ...joinState, confirmed: true }; saveJoin();
+  try { await runJoin(); } catch { return refuseJoin(); }
+  return { ok: true };
+});
+ipcMain.handle('relate:join-nomatch', async (e) => {
+  const home = joinState.home || runner.state().home;
+  if (!fromBundledPage(e) || joinState.way !== 2 || joinState.confirmed || joinState.finished || runner.state().phase !== 'requested' || !lib.joinCheck.folder(home) || !home) return refuseJoin();
+  let answer = null;
+  try { answer = JSON.parse(await python(['-m', 'gatekeeper.desktop', 'set-aside', home])); } catch { answer = null; }
+  if (!answer || answer.ok !== true) return refuseJoin(answer && typeof answer.reason === 'string' ? answer.reason.slice(0, 400) : null);
+  joinState = lib.setAsideJoinState(joinState); saveJoin();
+  joinNotice = lib.JOIN_WORDS.askForLine;
+  return { ok: true };
+});
+ipcMain.handle('relate:join-wait-again', async (e) => {
+  const s = runner.state();
+  if (!fromBundledPage(e) || joinIdle() || s.phase !== 'failed' || s.stoppedWaiting !== true) return refuseJoin();
+  try { await runJoin(); } catch { return refuseJoin(); }
+  return { ok: true };
+});
+ipcMain.handle('relate:join-back', async (e) => {
+  if (!fromBundledPage(e)) return;
+  await runner.stop();
+  if (!joinIdle()) { joinState = lib.endedJoinState(joinState, false); saveJoin(); }
+  joinNotice = null;
+  show();
 });
 
 // ---- the Confirm window: app-owned, a modal child of the main window, a bundled page (never the page server) -----------
@@ -435,7 +566,7 @@ if (!app.requestSingleInstanceLock()) {
     quitting = true;
     if (win && !win.isDestroyed()) win.hide();
     e.preventDefault();
-    stopServer().finally(() => app.quit());
+    runner.stop().catch(() => {}).then(stopServer).finally(() => app.quit());   // the join first, then the page server
   });
   app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));

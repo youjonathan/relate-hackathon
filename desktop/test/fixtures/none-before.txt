@@ -1,0 +1,26 @@
+== signed out
+title: No team copy yet
+No team copy yet
+No team copy on this Mac yet
+This app shows your team’s page, but it finds no team copy on this Mac. In Terminal, stand in your team’s project folder (the folder your AI helpers work in; type cd and drag the folder onto the window) and paste one of these:
+if you are the one who started the project:
+~/Relate/start
+if you use your own Mac:
+~/Relate/join CODE. Take CODE from the join line the owner sends you (the line the owner’s join invite prints; the path in front of it is the owner’s own and does not exist on your Mac).
+This page looks again every few seconds and moves on by itself once the copy is there.
+Check again
+The steps for both are in docs/desktop.md in the Relate folder.
+== signed in
+title: No team copy yet
+No team copy yet
+No team copy on this Mac yet
+Signed in as @jonathan-gh · your key aaaa bbbb cccc dddd
+This app shows your team’s page, but it finds no team copy on this Mac. In Terminal, stand in your team’s project folder (the folder your AI helpers work in; type cd and drag the folder onto the window) and paste one of these:
+if you are the one who started the project:
+~/Relate/start --github jonathan-gh
+if you use your own Mac:
+~/Relate/join CODE --github jonathan-gh --person NAME. Take CODE from the join line the owner sends you (the line the owner’s join invite prints; the path in front of it is the owner’s own and does not exist on your Mac), and for NAME use a short name for yourself (letters and digits, the one your team knows you by).
+The owner’s Terminal then shows a key fingerprint. It is read to you, or you read the one above to the owner, by voice, video or in person, never in a chat or email message: someone else’s helper could send its own.
+This page looks again every few seconds and moves on by itself once the copy is there.
+Check again
+The steps for both are in docs/desktop.md in the Relate folder.
