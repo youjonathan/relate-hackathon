@@ -9,7 +9,7 @@
 @font-face{font-family:"Doto";font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/doto/Doto-var.woff2") format("woff2")}
 /* where the heading face is set (every rule that reads --font-heading, and the Graph's inline heads): one weight, held at Atkinson's x-height so lines keep their length, with no browser-made bold.
    !important because every heading rule sets its face with the font shorthand (some inline), which resets these properties */
-.ov-name,.d-title,.field,.np-q,.nt-t,.crumb,.hpanel .ph,.gcard .s,.dm-name,.dm-answer,.dm-sh,.hp-q,.nw-side .nw-sh,.nw-title .nw-in,.ev-name,.ev-sec,.ev-big,.ev-score .ev-text,.rs-h1,.rs-h2,.rs-ct,.pr-evt,.pl-sh,.pl-pts,.dm-grid .dm-name,.qu-h1,.qu-h2,.qu-st,.tk-name,.tk-sh,.tn-call,#tr-card h2,.ag-ph,.ag-rt,[style*="var(--font-heading)"]{font-variation-settings:normal !important;font-size-adjust:.496 !important;font-synthesis-weight:none !important}
+.ov-name,.d-title,.field,.np-q,.nt-t,.crumb,.hpanel .ph,.gcard .s,.dm-name,.dm-answer,.dm-sh,.hp-q,.nw-side .nw-sh,.nw-title .nw-in,.ev-name,.ev-sec,.ev-big,.ev-score .ev-text,.rs-h1,.rs-h2,.rs-ct,.pr-evt,.pl-sh,.pl-pts,.dm-grid .dm-name,.qu-h1,.qu-h2,.qu-st,.tk-name,.tk-sh,.tn-call,#tr-card h2,.ag-ph,.ag-rt,.rt-h1,[style*="var(--font-heading)"]{font-variation-settings:normal !important;font-size-adjust:.496 !important;font-synthesis-weight:none !important}
 :root{
   /* surfaces */ --bg:#08090A; --panel:#0F1012; --raised:#16171B; --overlay:#1D1F25;
   /* lines */    --line:#23252a; --line2:#34343a;

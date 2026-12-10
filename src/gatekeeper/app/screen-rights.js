@@ -16,9 +16,9 @@
   var W = {
     heading: 'Rights',
     lead: 'What only a person decides, and what a helper may decide on its own.',
-    starter: 'These are the starter rights. Nobody has signed a record yet.',
-    signed: 'A signed record is in force.',
-    signedBy: 'A signed record is in force, signed by ',
+    starter: 'These are the starter rights. Nobody has confirmed a record yet.',
+    signed: 'A confirmed record is in force.',
+    signedBy: 'A confirmed record is in force, confirmed by ',
     classes: 'Actions',
     person: 'Person',
     draft: 'Draft',
