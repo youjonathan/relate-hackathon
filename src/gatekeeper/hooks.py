@@ -33,6 +33,7 @@ from pathlib import Path
 
 from . import actions, client, saidback, switches
 from .launcher import KIT_NAME, LAUNCHER, LAUNCHER_PATH
+from .name import DISPLAY_NAME
 from .client import GatekeeperDown, NoAnswer
 
 MODES = ("record", "tell", "stop")
@@ -328,14 +329,14 @@ UNKNOWN_OP = "unknown op"  # what a running `up` that predates the read operatio
 
 def restart_note(plain_opening: bool = False, overturns: bool = False) -> None:
     if overturns:
-        print("hooks: the running gatekeeper is older than this code; restart `up` so helpers hear when a person "
+        print(f"hooks: the running {DISPLAY_NAME} is older than this code; restart `up` so helpers hear when a person "  # stand-in words (picks page)
               "overturns one of their lines", file=sys.stderr)
         return
     if plain_opening:
-        print("hooks: the running gatekeeper is older than this code; restart `up` so helpers hear which task "
+        print(f"hooks: the running {DISPLAY_NAME} is older than this code; restart `up` so helpers hear which task "  # stand-in words (picks page)
               "a change touches", file=sys.stderr)
         return
-    print("hooks: the running gatekeeper is older than this code; restart `up` to make hooks fast",
+    print(f"hooks: the running {DISPLAY_NAME} is older than this code; restart `up` to make hooks fast",  # stand-in words (picks page)
           file=sys.stderr)
 
 
@@ -1145,7 +1146,7 @@ def deny_reason(entry: dict, shared_shown: int | None = None, switch_copy=None) 
     signer = person_name(entry["signer"])
     lead, extra = _question_lines(entry, None, "SESSION_ID", switch_copy)
     opening = " ".join([*lead, *([] if lead and entry["answer"] is None else [opening_text(entry)])])
-    return (f"{opening} The gatekeeper's sorting stops this helper. This change was made by {signer} "
+    return (f"{opening} {DISPLAY_NAME}'s sorting stops this helper. This change was made by {signer} "  # stand-in words (picks page)
             f"at {entry['at'] or 'an unknown time'}. Sentence from {signer}, word for word: "
             f"\"{sentence_text(entry['sentence'])}\" {dropped_text(entry)} {''.join(x + ' ' for x in extra)}"
             f"For this helper: {meaning(entry, shared_shown)}")
@@ -1153,7 +1154,7 @@ def deny_reason(entry: dict, shared_shown: int | None = None, switch_copy=None) 
 
 def intro_text(copy_dir, live: list, work: dict | None, session: str | None = None, options=None,
                decides: bool = False, session_id: str = "SESSION_ID") -> str:
-    lines = ["Work in this folder is recorded with a gatekeeper that keeps a shared record for the team. "
+    lines = [f"Work in this folder is recorded with {DISPLAY_NAME}, which keeps a shared record for the team. "  # stand-in words (picks page)
              f"A task is recorded by running: {claim_command(copy_dir, session)}"]
     if decides:  # a fact about the command that records the helper's own choices
         lines.append("This helper's own choices, one line each (what it chose, why, what over; and anything it "
@@ -1952,7 +1953,7 @@ def patch_paths(tool, tin) -> list[str]:
     return list(dict.fromkeys(p for p in out if p))
 
 
-GUARD_WHY = ("this call would change the gatekeeper's hook settings or the copy folder, "
+GUARD_WHY = (f"this call would change {DISPLAY_NAME}'s hook settings or the copy folder, "  # stand-in words (picks page)
              "which the hooks refuse while the switch is on stop")
 
 
@@ -3029,11 +3030,11 @@ def write_ask(run: Run, ask_id: str, action: str, name: str, what: str) -> tuple
                     run.gate.noted += 1
                 return True, ""
             if n == 0 and not (settled(outcome) or "taken" in str(outcome.get("reason"))):
-                return False, plain(outcome.get("reason") or outcome.get("headline") or "the gatekeeper did not take it", 120)
+                return False, plain(outcome.get("reason") or outcome.get("headline") or f"{DISPLAY_NAME} did not take it", 120)  # stand-in words (picks page)
             if n and not settled(outcome):
-                return False, plain(outcome.get("reason") or outcome.get("headline") or "the gatekeeper did not take it", 120)
+                return False, plain(outcome.get("reason") or outcome.get("headline") or f"{DISPLAY_NAME} did not take it", 120)  # stand-in words (picks page)
     except Abandon:
-        return False, "the gatekeeper did not answer in time"
+        return False, f"{DISPLAY_NAME} did not answer in time"  # stand-in words (picks page)
     return True, ""
 
 
@@ -3670,7 +3671,7 @@ def claim_in(st, copy: Path, name: str, choice: str, title: str, base: Path, ses
                 restart_note()
                 found = read_choice(copy, choice)
             elif answer is not None and not answer.get("ok"):
-                raise HooksError(f"the gatekeeper could not look for the part: {answer.get('error')}")
+                raise HooksError(f"{DISPLAY_NAME} could not look for the part: {answer.get('error')}")  # stand-in words (picks page)
             else:
                 found = answer is None or bool(answer.get("found"))
             if not found:
@@ -3681,15 +3682,15 @@ def claim_in(st, copy: Path, name: str, choice: str, title: str, base: Path, ses
                     add_link(gate, "SERVES", work_id, choice),
                     add_link(gate, "TOOK", run.agent_id, work_id)]
     except Abandon:
-        raise HooksError("the gatekeeper was asked but did not answer in time; the task may or may not be "
+        raise HooksError(f"{DISPLAY_NAME} was asked but did not answer in time; the task may or may not be "  # stand-in words (picks page)
                          "recorded, and nothing was noted. Check again before asking twice") from None
     if gate.down:
-        lines = [f"The gatekeeper is not running. The task {quoted(title)} was written down "
-                 f"({gate.noted} notes) and the gatekeeper takes it in the next time it starts."]
+        lines = [f"{DISPLAY_NAME} is not running. The task {quoted(title)} was written down "  # stand-in words (picks page)
+                 f"({gate.noted} notes) and {DISPLAY_NAME} takes it in the next time it starts."]  # stand-in words (picks page)
     else:
         bad = [o for o in outcomes if not settled(o)]
         if bad:
-            raise HooksError(f"the gatekeeper did not take the task: {bad[0].get('headline')}: {bad[0].get('reason')}")
+            raise HooksError(f"{DISPLAY_NAME} did not take the task: {bad[0].get('headline')}: {bad[0].get('reason')}")  # stand-in words (picks page)
         lines = [f"Recorded the task {quoted(title)} under {choice} (3 of 3 steps accepted)."]
     st.data["work"] = {"id": work_id, "title": plain(title, 200), "choice": choice, **({"option": option} if option else {})}
     st.agent("main").pop("view", None)
@@ -3748,7 +3749,7 @@ def submit_say_back(gate, agent: str, sid: str, target: str, text: str, down: st
         outcome = step()
         if outcome is None:
             raise HooksError(down if n == 0 else
-                             "the gatekeeper stopped answering part way, so the line may be only partly recorded; nothing was noted. "
+                             f"{DISPLAY_NAME} stopped answering part way, so the line may be only partly recorded; nothing was noted. "  # stand-in words (picks page)
                              "Run the command again to finish it")
         if outcome.get("outcome") == "accepted":
             if n:
@@ -3758,7 +3759,7 @@ def submit_say_back(gate, agent: str, sid: str, target: str, text: str, down: st
             if on_taken is not None:
                 on_taken()
         elif not (n and settled(outcome)):  # a link that is already there counts as done
-            raise HooksError(f"the gatekeeper did not take the line: {outcome.get('headline')}: {outcome.get('reason')}")
+            raise HooksError(f"{DISPLAY_NAME} did not take the line: {outcome.get('headline')}: {outcome.get('reason')}")  # stand-in words (picks page)
     return item_there, made
 
 
@@ -3788,7 +3789,7 @@ def say_back(copy_dir, version: str | None, line: str, folder=None, session: str
     agent = agent_item_id(name, session)
     hid, sid = heard_item_id(name, agent, version), said_item_id(name, agent, version)
     gate = Gate(copy)
-    down = "The gatekeeper is not running, so the line was not recorded."
+    down = f"{DISPLAY_NAME} is not running, so the line was not recorded."  # stand-in words (picks page)
     try:
         answer = gate.call({"op": "heard", "agent": agent, "version": version})
         if gate.down:
@@ -3797,7 +3798,7 @@ def say_back(copy_dir, version: str | None, line: str, folder=None, session: str
             restart_note()
             heard = read_heard(copy, agent, version, hid)
         elif answer is None or not answer.get("ok"):
-            raise HooksError(f"the gatekeeper could not look for what this helper heard: {(answer or {}).get('error')}")
+            raise HooksError(f"{DISPLAY_NAME} could not look for what this helper heard: {(answer or {}).get('error')}")  # stand-in words (picks page)
         else:
             heard = bool(answer.get("heard"))
         if not heard:
@@ -3817,7 +3818,7 @@ def say_back(copy_dir, version: str | None, line: str, folder=None, session: str
             return [f"Finished the line for {version} that was only partly recorded: the {' and '.join(made)} link "
                     "was missing and is made now; the line already there stays as it was"]
     except Abandon:
-        raise HooksError("the gatekeeper was asked but did not answer in time; the line may or may not be "
+        raise HooksError(f"{DISPLAY_NAME} was asked but did not answer in time; the line may or may not be "  # stand-in words (picks page)
                          "recorded, and nothing was noted. Check again before asking twice") from None
     return [f'Recorded for {version}: "{text}" (3 of 3 steps accepted)']
 
@@ -3837,13 +3838,13 @@ def say_back_overturn(copy_dir, overturn: str, line: str, folder=None, session: 
     agent = agent_item_id(name, session)
     sid = said_item_id(name, agent, overturn)
     gate = Gate(copy)
-    down = "The gatekeeper is not running, so the line was not recorded."
+    down = f"{DISPLAY_NAME} is not running, so the line was not recorded."  # stand-in words (picks page)
     try:
         answer = gate.call({"op": "unheard", "agent": agent})
         if gate.down:
             raise HooksError(down)
         if answer is None or not answer.get("ok"):
-            raise HooksError(f"the gatekeeper could not look for the overturns of this helper's lines: "
+            raise HooksError(f"{DISPLAY_NAME} could not look for the overturns of this helper's lines: "  # stand-in words (picks page)
                              f"{(answer or {}).get('error')}")
         if not answer.get("say_back_overturn"):
             raise HooksError("This copy cannot record a line about an overturn yet (its kinds or this laptop's helper slip "
@@ -3857,7 +3858,7 @@ def say_back_overturn(copy_dir, overturn: str, line: str, folder=None, session: 
             return [f"Finished the line for {overturn} that was only partly recorded: the {' and '.join(made)} link "
                     "was missing and is made now; the line already there stays as it was"]
     except Abandon:
-        raise HooksError("the gatekeeper was asked but did not answer in time; the line may or may not be "
+        raise HooksError(f"{DISPLAY_NAME} was asked but did not answer in time; the line may or may not be "  # stand-in words (picks page)
                          "recorded, and nothing was noted. Check again before asking twice") from None
     return [f'Recorded for {overturn}: "{text}" (3 of 3 steps accepted)']
 
@@ -3896,7 +3897,7 @@ def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = Fals
     did = decided_item_id(name, agent, kind, chose, why if key is None else key, over)  # `key` stands for the why in the id
     work = session_work(base, session)
     gate = Gate(copy)
-    down = "The gatekeeper is not running, so the choice was not recorded."
+    down = f"{DISPLAY_NAME} is not running, so the choice was not recorded."  # stand-in words (picks page)
     try:
         answer = gate.call({"op": "may_decide", "agent": agent})
         if gate.down:
@@ -3905,7 +3906,7 @@ def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = Fals
             restart_note()
             allowed = decide_allowed(copy)
         elif answer is None or not answer.get("ok"):
-            raise HooksError(f"the gatekeeper could not say whether a choice may be recorded: {(answer or {}).get('error')}")
+            raise HooksError(f"{DISPLAY_NAME} could not say whether a choice may be recorded: {(answer or {}).get('error')}")  # stand-in words (picks page)
         else:
             allowed = bool(answer.get("decided"))
             if allowed and answer.get("agent_exists") is False:
@@ -3926,7 +3927,7 @@ def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = Fals
             outcome = step()
             if outcome is None:
                 raise HooksError(down if n == 0 else
-                                 "the gatekeeper stopped answering part way, so the choice may be only partly recorded; nothing was noted. "
+                                 f"{DISPLAY_NAME} stopped answering part way, so the choice may be only partly recorded; nothing was noted. "  # stand-in words (picks page)
                                  "Run the command again to finish it")
             if outcome.get("outcome") == "accepted":
                 if n:
@@ -3934,7 +3935,7 @@ def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = Fals
             elif n == 0 and "taken" in str(outcome.get("reason")):
                 item_there = True  # an earlier run made the item; the links are made below if missing
             elif not (n and settled(outcome)):  # a link that is already there counts as done
-                raise HooksError(f"the gatekeeper did not take the choice: {outcome.get('headline')}: {outcome.get('reason')}")
+                raise HooksError(f"{DISPLAY_NAME} did not take the choice: {outcome.get('headline')}: {outcome.get('reason')}")  # stand-in words (picks page)
         if item_there and not made:
             return ["This choice is already recorded for this helper; it stays as it was (nothing new was recorded)."]
         if item_there and made == ["ABOUT"]:  # the same line again under a later task: the normal case
@@ -3943,7 +3944,7 @@ def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = Fals
             return [f"Finished the choice that was only partly recorded: the {' and '.join(made)} link was missing "
                     "and is made now; the choice already there stays as it was"]
     except Abandon:
-        raise HooksError("the gatekeeper was asked but did not answer in time; the choice may or may not be "
+        raise HooksError(f"{DISPLAY_NAME} was asked but did not answer in time; the choice may or may not be "  # stand-in words (picks page)
                          "recorded, and nothing was noted. Check again before asking twice") from None
     said = f'"{chose}" because "{why}"' + (f', over "{over}"' if over else "")
     return [f"Recorded {'what was left out' if left_out else 'the choice'}: {said} ({len(steps)} of {len(steps)} steps accepted)"]
@@ -3988,7 +3989,7 @@ def ask_team(copy_dir, words: str, folder=None, session: str | None = None, mode
     except talkrecords.TalkRecordError as e:
         raise HooksError(str(e)) from None
     except Abandon:
-        raise HooksError("the gatekeeper was asked but did not answer in time; nothing was recorded") from None
+        raise HooksError(f"{DISPLAY_NAME} was asked but did not answer in time; nothing was recorded") from None  # stand-in words (picks page)
     except Exception as e:  # an older copy or gatekeeper never crashes the helper's command
         raise HooksError(f"the question could not be recorded here ({type(e).__name__}); nothing was recorded") from None
     mode = mode or installed_mode(base, program_of(base, session))

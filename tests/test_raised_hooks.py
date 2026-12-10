@@ -224,7 +224,7 @@ def test_with_the_gatekeeper_down_a_raise_records_nothing_and_says_so(world, ups
     up = heard_v2(world, ups)
     up.stop()
     done = raise_in(world, *TWO)
-    assert done.returncode == 1 and "The gatekeeper is not running" in done.stderr
+    assert done.returncode == 1 and "All-Nighter is not running" in done.stderr
 
 
 # ---- Codex ---------------------------------------------------------------------------------------

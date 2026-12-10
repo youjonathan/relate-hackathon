@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 from . import hooks, saidback, switches
+from .name import DISPLAY_NAME
 
 SWITCH = "questions"
 OPTIONS_SHOWN = 6  # the most options named for one question
@@ -439,7 +440,7 @@ def check_option(gate, copy_dir, option_id: str, session: str) -> None:
         hooks.restart_note()
         info = read_option(copy_dir, option_id)
     elif answer is not None and not answer.get("ok"):
-        raise hooks.HooksError(f"the gatekeeper could not look for the option: {answer.get('error')}")
+        raise hooks.HooksError(f"{DISPLAY_NAME} could not look for the option: {answer.get('error')}")  # stand-in words (picks page)
     elif answer is None:
         return  # the gatekeeper went down: the task is noted, as a task on a part is
     else:
@@ -521,7 +522,7 @@ def missing_for_raise(copy_dir, work: bool = True) -> list[str]:
     from its current slip there. Raises `RaiseError` when the graph cannot be read."""
     helper = _helper_name(copy_dir)
     if helper is None:
-        raise RaiseError("the gatekeeper's state file does not name this laptop's helper, so no line was recorded")
+        raise RaiseError(f"{DISPLAY_NAME}'s state file does not name this laptop's helper, so no line was recorded")  # stand-in words (picks page)
     from .pagedata import ReadOnlyConnection
     try:
         conn = ReadOnlyConnection(Path(copy_dir) / "graph")
@@ -625,7 +626,7 @@ def record_raise(gate, copy_dir, copy_name: str, agent_id: str, said_id: str, ve
     rid = raised_item_id(copy_name, agent_id, version)
     ways = json.dumps(options, ensure_ascii=False)
     links = [("RAISES", said_id)] + ([("RAISED_ON", work_id)] if work_id else [])
-    part = "the gatekeeper stopped answering part way, so the clash may be only partly recorded; nothing was noted. Run the command again to finish it"
+    part = f"{DISPLAY_NAME} stopped answering part way, so the clash may be only partly recorded; nothing was noted. Run the command again to finish it"  # stand-in words (picks page)
     item_there, made = False, []
     # note=False, as the say-back's own steps: a stopped `up` leaves nothing queued in pending.jsonl
     outcome = gate.submit({"action": "add_item", "kind": "Raised", "item_id": rid, "fields": {"options": ways}}, note=False)
@@ -639,7 +640,7 @@ def record_raise(gate, copy_dir, copy_name: str, agent_id: str, said_id: str, ve
             raise RaiseError(f"a different clash is already recorded for this helper about {version}; one clash for a "
                              "change, and it stays as it was")
     else:
-        raise RaiseError(f"the gatekeeper did not take the clash: {outcome.get('headline')}: {outcome.get('reason')}")
+        raise RaiseError(f"{DISPLAY_NAME} did not take the clash: {outcome.get('headline')}: {outcome.get('reason')}")  # stand-in words (picks page)
     for link, target in links:
         outcome = gate.submit({"action": "add_link", "link": link, "from_id": rid, "to_id": target}, note=False)
         if outcome is None:
@@ -647,7 +648,7 @@ def record_raise(gate, copy_dir, copy_name: str, agent_id: str, said_id: str, ve
         if outcome.get("outcome") == "accepted":
             made.append(link)
         elif not hooks.settled(outcome):
-            raise RaiseError(f"the gatekeeper did not take the clash: {outcome.get('headline')}: {outcome.get('reason')}")
+            raise RaiseError(f"{DISPLAY_NAME} did not take the clash: {outcome.get('headline')}: {outcome.get('reason')}")  # stand-in words (picks page)
     if item_there and not made:
         raise RaiseError(f"A clash for {version} is already recorded for this helper; it stays as it was.")
     if item_there:
