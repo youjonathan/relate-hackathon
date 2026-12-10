@@ -1045,7 +1045,7 @@ def join_parser() -> argparse.ArgumentParser:
     p.add_argument("--request-only", action="store_true", help="make the request and show the key id, then stop; run "
                    "again without this to wait for the owner's slips and finish")
     p.add_argument("--answer", action="append", metavar="KEY=yes|no", help="answer a question join would ask, in advance "
-                   "(opencode=yes|no for the OpenCode plugin, sentences=yes|no for the standing sentences; repeatable)")
+                   "(opencode=yes|no for the OpenCode plugin, sentences=yes|no for the standing sentences in CLAUDE.md, sentences_agents=yes|no for those in AGENTS.md; repeatable)")
     p.add_argument("--events", action="store_true", help="for the desktop app: one JSON object per line on stdout, "
                    "nothing else, and never a question")
     return p

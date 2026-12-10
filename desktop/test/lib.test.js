@@ -109,7 +109,7 @@ test('join-state.json: the shape, and a missing or damaged file is the empty, fi
   const kept = lib.normalizeJoinState({ way: 2, code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', project: null, home: '/h/no-project', copy: 'clipboard',
     file: 'jonathan-gh.x.json', confirmed: true, finished: false, refused: ['a.json', 7, 'a.json', '', 'b.json'], extra: 'dropped', token: 'dropped' });
   assert.deepEqual(kept, { way: 2, code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', project: null, home: '/h/no-project', copy: 'clipboard',
-    file: 'jonathan-gh.x.json', confirmed: true, finished: false, answers: null, refused: ['a.json', 'b.json'] });
+    file: 'jonathan-gh.x.json', confirmed: true, finished: false, answers: null, wrote: [], refused: ['a.json', 'b.json'] });
   assert.equal(lib.normalizeJoinState({ way: 1, code: 'c', confirmed: 'yes', finished: 1 }).confirmed, false);   // only a real true counts
   assert.equal(lib.normalizeJoinState({ refused: ['k.json'] }).refused[0], 'k.json');                           // refused survives a cleared join
   assert.equal(lib.normalizeJoinState({ refused: Array.from({ length: 500 }, (_, i) => `f${i}.json`) }).refused.length, 200);
@@ -247,4 +247,35 @@ test('joinReadyStep: none unless the join is unfinished and at Ready; then offer
   assert.equal(lib.joinReadyStep({ ...ready, offers: [offer] }, { ...live, answers: { opencode: 'yes' } }), 'offers');   // a new offer on a rerun is asked, not dropped
   assert.equal(lib.joinReadyStep({ ...ready, wrote: ['Added the sentences to /p/clipboard/CLAUDE.md. Commit that file.'] }, { ...live, answers: { sentences: 'yes' } }), 'wrote');
   assert.equal(lib.joinReadyStep({ ...ready, offers: [offer], wrote: ['x'] }, live), 'offers');   // asking comes first
+});
+
+test('joinReadyStep and keptWrote: lines kept from earlier reruns win over "finish", also after a relaunch, and offers still come first', () => {
+  const live = lib.newJoinState(1, { code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', project: '/p/clipboard' }, []);
+  const offer = { key: 'sentences', kind: 'sentences', text: 't' };
+  const plugin = 'Wrote the OpenCode plugin to /p/clipboard/.opencode/plugins/relate.ts. Commit that file.';
+  const kept = { ...live, wrote: [plugin], answers: { opencode: 'yes' } };
+  // a rerun writes only the newly answered file and a new offer is pending: the offer is asked, the kept line stays
+  assert.equal(lib.joinReadyStep({ phase: 'ready', offers: [offer], wrote: [] }, kept), 'offers');
+  assert.deepEqual(lib.keptWrote(kept, ['Added the sentences to /p/clipboard/CLAUDE.md. Commit that file.']), [plugin, 'Added the sentences to /p/clipboard/CLAUDE.md. Commit that file.']);
+  // the next rerun writes nothing and a relaunch resumes it: the kept line still shows at 'wrote'
+  assert.equal(lib.joinReadyStep({ phase: 'ready', offers: [], wrote: [] }, kept), 'wrote');
+  assert.deepEqual(lib.keptWrote(kept, []), [plugin]);
+  assert.deepEqual(lib.keptWrote(kept, [plugin]), [plugin]);                 // a line already kept is not kept twice
+  // opening the team page, or a new join, clears them
+  assert.deepEqual(lib.endedJoinState(kept, true).wrote, []);
+  assert.deepEqual(lib.newJoinState(1, { code: 'rj1.y' }, []).wrote, []);
+  assert.equal(lib.joinReadyStep({ phase: 'ready', offers: [], wrote: [] }, lib.endedJoinState(kept, true)), 'none');
+});
+
+test('join-state.json: `wrote` is kept as text only, at most 10 lines, each cut to 500 characters', () => {
+  const lines = ['ok line', '', 7, null, { text: 'x' }, 'y'.repeat(900), ...Array.from({ length: 12 }, (_, i) => `line ${i}`)];
+  const n = lib.normalizeJoinState({ way: 1, code: 'rj1.x', finished: false, wrote: lines });
+  assert.equal(n.wrote.length, 10);
+  assert.equal(n.wrote[0], 'ok line');
+  assert.equal(n.wrote[1].length, 500);
+  assert.deepEqual(lib.normalizeJoinState({ way: 1, code: 'rj1.x', wrote: 'nope' }).wrote, []);
+  assert.deepEqual(lib.normalizeJoinState({ way: 1, code: 'rj1.x' }).wrote, []);        // an older file has none
+  const many = lib.keptWrote({ wrote: lines.filter((l) => typeof l === 'string' && l) }, Array.from({ length: 12 }, (_, i) => `more ${i}`));
+  assert.equal(many.length, 10);
+  assert.ok(many.every((l) => l.length <= 500));
 });

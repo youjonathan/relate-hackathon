@@ -146,8 +146,10 @@ const JOIN_WORDS = {
 
 const JOIN_LINE_MAX = 4096;
 const JOIN_WAIT_SECONDS = 1200;
-const JOIN_STATE_KEYS = ['way', 'code', 'github', 'person', 'project', 'home', 'copy', 'file', 'confirmed', 'finished', 'answers', 'refused'];
+const JOIN_STATE_KEYS = ['way', 'code', 'github', 'person', 'project', 'home', 'copy', 'file', 'confirmed', 'finished', 'answers', 'wrote', 'refused'];
 const REFUSED_MAX = 200;
+const WROTE_MAX = 10;        // the `wrote` lines kept for one join, each at most WROTE_CHARS characters (as joinrun.js keeps them)
+const WROTE_CHARS = 500;
 
 // The yes/no answers to what `join` offered in a project (`join --answer`): only these three keys, only "yes" or "no", at least one; else null.
 // `sentences` is the standing sentences in CLAUDE.md, `sentences_agents` the ones in AGENTS.md.
@@ -163,13 +165,14 @@ const str = (v, max) => (typeof v === 'string' && v.length > 0 && v.length <= ma
 
 // The shape of join-state.json (no secret is ever in it): a missing or damaged file is the empty state.
 function emptyJoinState(refused = []) {
-  return { way: null, code: null, github: null, person: null, project: null, home: null, copy: null, file: null, confirmed: false, finished: true, answers: null, refused };
+  return { way: null, code: null, github: null, person: null, project: null, home: null, copy: null, file: null, confirmed: false, finished: true, answers: null, wrote: [], refused };
 }
 function normalizeJoinState(raw) {
   const out = emptyJoinState();
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   if (Array.isArray(raw.refused)) out.refused = [...new Set(raw.refused.filter((f) => str(f, 300) !== null))].slice(-REFUSED_MAX);
   if (raw.way !== 1 && raw.way !== 2) return out;
+  if (Array.isArray(raw.wrote)) out.wrote = raw.wrote.filter((l) => typeof l === 'string' && l.length > 0).map((l) => l.slice(0, WROTE_CHARS)).slice(0, WROTE_MAX);
   const code = str(raw.code, JOIN_LINE_MAX);
   if (!code) return out;
   out.way = raw.way; out.code = code;
@@ -205,8 +208,18 @@ function offersPending(offers, js) {
 function joinReadyStep(s, js) {
   if (!s || s.phase !== 'ready' || !js || !js.way || js.finished) return 'none';
   if (offersPending(s.offers, js)) return 'offers';
-  if (Array.isArray(s.wrote) && s.wrote.length > 0) return 'wrote';
+  if (keptWrote(js, s.wrote).length > 0) return 'wrote';
   return 'finish';
+}
+// The lines of what the join wrote, over every rerun of it: the ones kept in join-state.json, then the ones in the runner's latest `wrote`
+// not kept yet (at most 10, each cut to 500 characters). A rerun that writes nothing (or a relaunch) still tells what an earlier one wrote.
+function keptWrote(js, latest) {
+  const out = Array.isArray(js && js.wrote) ? js.wrote.filter((l) => typeof l === 'string' && l.length > 0).map((l) => l.slice(0, WROTE_CHARS)).slice(0, WROTE_MAX) : [];
+  for (const l of Array.isArray(latest) ? latest : []) {
+    const line = typeof l === 'string' ? l.slice(0, WROTE_CHARS) : '';
+    if (line && !out.includes(line) && out.length < WROTE_MAX) out.push(line);
+  }
+  return out;
 }
 // A new join's state (a Way 1 line, or a Way 2 invite file's basename in `file`).
 function newJoinState(way, fields, refused) {
@@ -218,7 +231,7 @@ function setAsideJoinState(js) {
   return emptyJoinState(refused);
 }
 // A finished or left join keeps only `refused`.
-function endedJoinState(js, ready) { return ready ? { ...js, finished: true } : emptyJoinState(js.refused); }
+function endedJoinState(js, ready) { return ready ? { ...js, finished: true, wrote: [] } : emptyJoinState(js.refused); }
 
 // What a pasted line may do in the app. `parsed` is `gatekeeper.desktop parse-line`'s answer, `identity` {login} or null.
 // A line must carry --github and --person, and the app must be signed in as that login (case does not matter).
@@ -269,5 +282,5 @@ function selfTestJoinLine(env, isPackaged) {
   return env.RELATE_DESKTOP_SELFTEST && !isPackaged && joinCheck.line(env.RELATE_DESKTOP_SELFTEST_JOIN_LINE || '') ? env.RELATE_DESKTOP_SELFTEST_JOIN_LINE : null;
 }
 
-module.exports = { JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
+module.exports = { JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, productNameFrom };

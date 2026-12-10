@@ -354,6 +354,10 @@ let lastInvite = null;       // the invite the no-copy page last showed (main's 
 const saveJoin = () => writeJson(JOIN_FILE, joinState);
 const runner = createJoinRunner({ spawn: joinProgram.spawn, python: joinProgram.program, repo: REPO, env: process.env, onChange: (s) => {
   if (joinState.way && !joinState.finished && s.home && s.home !== joinState.home) { joinState = { ...joinState, home: s.home }; saveJoin(); }
+  if (joinState.way && !joinState.finished) {          // what a rerun wrote stays in join-state.json until the person opens the team page
+    const kept = lib.keptWrote(joinState, s.wrote);
+    if (kept.length !== joinState.wrote.length) { joinState = { ...joinState, wrote: kept }; saveJoin(); }
+  }
   // 'offers': the join page asks them first ("Done" runs the join again with the answers); 'wrote': it tells what the rerun wrote, its button opens the team page
   if (lib.joinReadyStep(s, joinState) === 'finish') { joinState = lib.endedJoinState(joinState, true); saveJoin(); show(); }
 } });
@@ -384,7 +388,7 @@ function joinView() {
   const step = lib.joinReadyStep(s, joinState);
   return { way: joinState.way, confirmed: joinState.confirmed, github: joinState.github, person: joinState.person, project: joinState.project,
     phase: s.phase, keyId: s.keyId, grouped: s.grouped, shared: s.shared, admitted: s.admitted, lines: s.lines.slice(-5), error: s.error,
-    stoppedWaiting: s.stoppedWaiting, offers: step === 'offers' ? s.offers : [], wrote: step === 'wrote' ? s.wrote : [], ownFingerprint: identity ? identity.fingerprint : null, notice: joinNotice };
+    stoppedWaiting: s.stoppedWaiting, offers: step === 'offers' ? s.offers : [], wrote: step === 'wrote' ? lib.keptWrote(joinState, s.wrote) : [], ownFingerprint: identity ? identity.fingerprint : null, notice: joinNotice };
 }
 
 ipcMain.handle('relate:join-switches', async (e) => (fromBundledPage(e) ? { join_paths: await joinPathsOn() } : null));

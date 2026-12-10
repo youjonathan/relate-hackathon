@@ -171,7 +171,9 @@ test('main: the end of a join is decided by lib.joinReadyStep (tested in lib.tes
   const onChange = JOIN_BLOCK.slice(JOIN_BLOCK.indexOf('onChange: (s) =>'), JOIN_BLOCK.indexOf('const joinIdle'));
   assert.match(onChange, /lib\.joinReadyStep\(s, joinState\) === 'finish'\) \{ joinState = lib\.endedJoinState\(joinState, true\)/);
   assert.ok(!/offersPending/.test(onChange));
-  assert.match(JOIN_BLOCK, /offers: step === 'offers' \? s\.offers : \[\], wrote: step === 'wrote' \? s\.wrote : \[\]/);
+  assert.match(JOIN_BLOCK, /offers: step === 'offers' \? s\.offers : \[\], wrote: step === 'wrote' \? lib\.keptWrote\(joinState, s\.wrote\) : \[\]/);
+  assert.match(onChange, /const kept = lib\.keptWrote\(joinState, s\.wrote\);[^]*joinState = \{ \.\.\.joinState, wrote: kept \}; saveJoin\(\)/);   // kept before the step is read
+  assert.ok(onChange.indexOf('keptWrote') < onChange.indexOf('joinReadyStep'));
 });
 
 test('main: relate:join-open ends the join only while a rerun’s written lines wait, and relate:join-answers adds to the kept answers', () => {
