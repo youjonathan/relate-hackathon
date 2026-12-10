@@ -41,6 +41,7 @@ INTERVAL = talkheadsup.INTERVAL
 FILE = "answers-looked.json"   # in the copy's `talk` folder, this laptop only
 TRIES = 3                      # a call or a write that fails is tried this many times in all, then the question waits
 QUESTION_MAX = 2000
+RECENT = 3600                  # only a question asked within this many seconds is looked at: old open ones are left to a person
 CHOSE_MAX, WHY_MAX = decided.DECIDED_MAX, decided.DECIDED_MAX
 
 # stand-in words (picks page): the words the helper hears, with the exact plan lines it quotes
@@ -49,7 +50,7 @@ LINE_WORDS = "“{quote}” ({where})"
 # stand-in words (picks page): the choice line the talk box writes in the choice log, with the quote as its reason
 CHOSE_WORDS = "Answered {name}'s question from the plan"
 # stand-in words (picks page): what the choice line says it chose over: the question's own turn, so each question has its own line
-OVER_WORDS = "leaving the question {turn} to a person"
+OVER_WORDS = "leaving the question “{question}” ({turn}) to a person"
 # stand-in words (picks page): where a plan line is, as the helper and the team read it
 WHERE_VERSION = "the plan now, version {n}"
 WHERE_IDEA = "the idea of version {n}"
@@ -71,8 +72,21 @@ def _tagless(text: str) -> str:
     return text.replace("</helper_question>", "</ helper_question>").replace("<helper_question>", "< helper_question>")
 
 
+def _utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return _utc().strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _recent(at) -> bool:
+    """Whether a question asked at `at` (`YYYY-MM-DDTHH:MM:SSZ`) was asked within `RECENT` seconds."""
+    try:
+        then = datetime.strptime(str(at), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return False
+    return (_utc() - then).total_seconds() <= RECENT
 
 
 # ---- the lines the model may point at ---------------------------------------------------------
@@ -343,7 +357,8 @@ def _record_plan(copy, name: str, ask: dict, text: str, used: list[dict], log) -
     try:
         chose = _cut(CHOSE_WORDS.format(name=_cut(ask["agent_name"], 40)), CHOSE_MAX)
         why = _cut(LINE_WORDS.format(quote=used[0]["text"], where=used[0]["where"]), WHY_MAX)
-        over = OVER_WORDS.format(turn=ask["id"])   # the id of the line is worked out from its words: this makes it this question's
+        room = CHOSE_MAX - len(OVER_WORDS.format(question="", turn=ask["id"]))
+        over = OVER_WORDS.format(question=_cut(_one_line(ask["asked"]), max(room, 1)), turn=ask["id"])   # the id of the line is worked out from its words: this makes it this question's
         decided.record(copy, decided.talkbox_agent(copy), chose, why, over)
         chose, why, over = decided.clean_texts(chose, why, over)
         did = hooks.decided_item_id(name, f"agent-{name}-talkbox", decided.CHOICE, chose, why, over)
@@ -367,7 +382,7 @@ def run_once(copy_dir, data, ask=None, tries: dict | None = None, log=print, per
         return []
     done = looked(copy)
     waiting = [a for a in talkrecords.helper_questions(data) if a["answer"] is None and _is_ours(a["id"], name)
-               and a["id"] not in done]
+               and a["id"] not in done and _recent(a["at"])]
     if not waiting:
         return []
     if ask is None:

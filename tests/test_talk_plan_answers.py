@@ -353,3 +353,15 @@ def test_a_write_that_fails_after_the_model_answered_is_tried_again_without_aski
     assert done == [] and len(asks) == 1 and messages(world) == []
     done, logged = look(world, ask=model, raws=raws, tries=tries)
     assert done == [f"Looked at {turn['id']}: plan"] and len(asks) == 1 and len(messages(world)) == 1 and raws == {}
+
+
+def test_a_question_older_than_the_recent_window_is_left_to_a_person_and_no_model_call_is_made(world, ups, standin, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    turn = asked(world, ups)
+    standin.reply = pointing(plan(world)[0]["id"])
+    later = datetime.now(timezone.utc) + timedelta(seconds=talkanswers.RECENT + 120)
+    monkeypatch.setattr(talkanswers, "_utc", lambda: later)
+    assert look(world) == ([], []) and standin.calls == 0 and messages(world) == []
+    assert talkanswers.result(world.laptop, turn["id"]) is None   # not looked at, so a person answers as always
+    monkeypatch.setattr(talkanswers, "_utc", lambda: datetime.now(timezone.utc))
+    assert look(world)[0] == [f"Looked at {turn['id']}: plan"] and standin.calls == 1
