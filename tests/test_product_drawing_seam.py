@@ -193,7 +193,7 @@ def test_a_failing_start_never_stops_the_read(on, monkeypatch, capsys):
     def boom(*args):
         raise RuntimeError("secret detail")
     monkeypatch.setattr(productsketch, "maybe_start", boom)
-    status, _, body = on.request("GET", "/api/product/drawing?version=version-laptop-v1")
+    status, _, body = on.request("GET", "/api/product/drawing?version=version-2")
     assert status == 200 and isinstance(body, dict)
     out = capsys.readouterr().out
     assert "RuntimeError" in out and "secret detail" not in out

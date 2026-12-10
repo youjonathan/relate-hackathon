@@ -272,7 +272,8 @@ LAYER = "pin-layer.js"
 
 
 def test_the_side_bar_row_follows_demo_and_the_address_opens_only_with_the_switch_on():
-    on = run_app({"hash": "#/pins", "answers": {"/api/switches": {"pins": True}}}, LAYER, SCREEN)
+    from test_screen_pins import answer   # the pins read is stubbed: an unanswered address is a 404 and the screen says it could not read
+    on = run_app({"hash": "#/pins", "answers": {"/api/switches": {"pins": True}, "/api/pins": answer()}}, LAYER, SCREEN)
     assert on["hash"] == "#/pins" and 'class="ni act" data-go="#/pins"' in on["sb"]
     assert on["sb"].index('data-go="#/demo"') < on["sb"].index('data-go="#/pins"') < on["sb"].index('data-go="#/notes"')
     assert "Pins" in on["screen"] and "pn-h1" in on["screen"]
