@@ -28,8 +28,26 @@ def _files(n):
     return [f"tests/test_{i:03d}.py" for i in range(n)]
 
 
-def test_the_budget_stays_60():
-    assert mt.BUDGET_CPU_MINUTES == 60
+def test_the_parts_are_sized_at_60_and_the_run_cap_is_100():
+    assert mt.PART_SPLIT_CPU_MINUTES == 60
+    assert mt.BUDGET_CPU_MINUTES == 100
+    assert mt.CONTAINERS == 4
+
+
+def test_check_split_proves_every_file_runs_exactly_once():
+    files = _files(9)
+    plan = mt.split(files, {f: 5.0 for f in files}, 4)
+    assert "union equals the part's 9 files, no duplicates" in mt.check_split(files, plan)
+    with pytest.raises(ValueError):
+        mt.check_split(files, [(0, files[:5]), (0, files[4:])])   # a duplicate
+    with pytest.raises(ValueError):
+        mt.check_split(files, [(0, files[:8])])   # a missing file
+
+
+def test_the_same_files_and_timings_always_give_the_same_container_split():
+    files = _files(20)
+    timings = {f: float(i % 7 + 1) for i, f in enumerate(files)}
+    assert mt.split(files, timings, 4) == mt.split(list(reversed(sorted(files))), timings, 4)
 
 
 def test_estimate_is_containers_times_cpus_times_slowest_plus_setup():
