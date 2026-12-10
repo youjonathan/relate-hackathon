@@ -3,7 +3,7 @@
     /opt/miniconda3/bin/modal run tools/opencode-check/modal_real.py --case tell --out EVIDENCE_DIR
     /opt/miniconda3/bin/modal run tools/opencode-check/modal_real.py --cmd 'opencode --version'
 
-`--case` is tell, stop, wake, sayback, files or record (`real_kit.py`; one case per run, so runs go side by side).
+`--case` is tell, stop, wake, sayback, files, record, child or oldkit (`real_kit.py`; one case per run, so runs go side by side).
 The container (Debian, Python 3.12, Node 22, git, OpenCode `@opencode/cli` at OC_VERSION (2.5.0 by default), the repo's
 tracked files with `./setup` run: the pinned packages in `.venv` and the Linux `relate` program checked against its
 SHA256SUMS) ends by itself when the case ends (a Modal function: no sandbox is left running). Everything under /out comes
