@@ -139,7 +139,7 @@ test('main.js: relate:setup-state adds only keep; the sign-out handler answers o
 
 test('main.js: the Sign out menu entry exists only when the permission is kept, and the token goes nowhere', () => {
   assert.match(MAIN, /\.\.\.\(kept \? \[\{ label: 'Sign out of GitHub…', click: \(\) => showSignOut\(\) \}\] : \[\]\)/);
-  assert.equal(MAIN.match(/Sign out of GitHub/g).length, 1);
+  assert.equal(MAIN.match(/label: 'Sign out of GitHub/g).length, 1);
   assert.match(MAIN, /win\.loadFile\(path\.join\(__dirname, 'pages', 'signout\.html'\)\)/);
   // no log line, stderr line, title or answer names the record or the program's output
   for (const m of MAIN.matchAll(/process\.(stderr|stdout)\.write\(([^\n]*)\)/g)) assert.ok(!/kept|keep\.|token/i.test(m[2]), m[0]);
@@ -212,5 +212,5 @@ test('the app is called by its display name in every new line, never Relate', ()
     assert.ok(text.includes(DISPLAY_NAME), `${where} names the app`);
     assert.ok(!/\bRelate\b/.test(text), `${where} must not say Relate`);
   }
-  assert.ok(!/\bRelate\b/.test(MAIN.split('\n').filter((l) => l.includes('Sign out of GitHub')).join('\n')));
+  assert.ok(!/\bRelate\b/.test(MAIN.split('\n').filter((l) => l.includes("label: 'Sign out of GitHub")).join('\n')));
 });
