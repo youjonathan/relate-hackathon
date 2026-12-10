@@ -115,7 +115,7 @@ def say_back(up, copy_name, agent, message, line):
 def test_the_message_kind_and_links_are_in_the_team_file_and_signed_by_no_person():
     kinds = kinds_mod.load(TEAM_FILE)
     assert kinds.fields["Message"] == {"at", "by", "words"} and "kind" in kinds.fields["TalkTurn"]
-    assert kinds.links["SENT_TO"] == {("Message", "Agent")} and kinds.links["ASKED_IN"] == {("Message", "TalkTurn")}
+    assert kinds.links["SENT_TO"] == {("Message", "Agent"), ("Pin", "Agent")} and kinds.links["ASKED_IN"] == {("Message", "TalkTurn")}
     assert kinds.links["FOR"] == {("TalkTurn", "Person")} and kinds.links["MENTIONS"] == {("TalkTurn", "Choice")}
     assert {("Heard", "Message"), ("SaidBack", "Message")} <= kinds.links["OF"]
     assert "Message" not in kinds.signed_kinds
@@ -335,7 +335,7 @@ def test_the_slip_check_refuses_instead_of_raising_when_the_kinds_lack_a_kind_or
     cut = {"Handout": ('HANDS         = [["Handout", "Choice"]]\n', ""),
            "FOR": ('FOR           = [["TalkTurn", "Person"]]\n', ""),
            "MENTIONS": ('MENTIONS      = [["TalkTurn", "Choice"]]\n', ""),
-           "Message": ('SENT_TO       = [["Message", "Agent"]]\n', "")}
+           "Message": ('SENT_TO       = [["Message", "Agent"], ["Pin", "Agent"]]\n', "")}
     for name, (line, to) in cut.items():
         assert line in text, name
         less = kinds_mod.loads(text.replace(line, to).encode())
