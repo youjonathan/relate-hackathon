@@ -123,7 +123,7 @@ def test_only_a_signed_change_writes_based_on_and_every_slip_line_for_notes_is_g
     for line in research.SLIP_LINES:
         slips.parse_grant(line, kinds)  # each is a line a slip may hold
     assert not any("BASED_ON" in line for line in research.SLIP_LINES)
-    assert len(research.SLIP_LINES) == 1 + 2 + 15 + 1 + len(research.CREW_SLIP_LINES)
+    assert len(research.SLIP_LINES) == 1 + 2 + 15 + 1 + len(research.CREW_SLIP_LINES) + len(research.SHELF_SLIP_LINES)
     assert research.SLIP_LINES[:3] == ("add ResearchNote (title, summary, address, sha256, read, at)",
                                        "link Agent NOTED ResearchNote", "link Person NOTED ResearchNote")
     assert research.SLIP_LINES[3:7] == tuple(f"link ResearchNote SUPPORTS {t}" for t in
