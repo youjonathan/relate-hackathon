@@ -180,13 +180,15 @@ def watch(copy_dir, count, timeout):
     return 0 if len(seen) >= count + 1 else 1
 
 
-def python_of(checkout):
-    return str(checkout / ".venv" / "bin" / "python")
+def python_of(checkout, local=False):
+    """The kit's Python in a checkout (`.venv`); on this machine, this Python when the checkout has no `.venv`."""
+    venv = checkout / ".venv" / "bin" / "python"
+    return str(venv) if venv.exists() or not local else sys.executable
 
 
 def start_laptop(side, copy_dir, copy, helper, remote, owner_pub):
     """`up` and the bridge for one laptop, started by process id in its home."""
-    py = python_of(side.checkout)
+    py = python_of(side.checkout, local=side.ssh is None)
     home = side.home
     side.start("up", ["env", f"PYTHONPATH={side.checkout / 'src'}", py, "-m", "gatekeeper", "up", str(copy_dir), "--shared", str(home / "shared"), "--helper", helper,
                       "--push-marker", str(home / "push-now")])
@@ -253,7 +255,7 @@ def main(argv=None):
             if time.time() > end:
                 raise RuntimeError("this laptop's `up` did not start (see " + str(mine.home / "up.log") + ")")
             time.sleep(0.5)
-        watcher = other.popen(f"cd {shlex.quote(str(other.checkout))} && exec {shlex.quote(python_of(other.checkout))} "
+        watcher = other.popen(f"cd {shlex.quote(str(other.checkout))} && exec {shlex.quote(python_of(other.checkout, local=other.ssh is None))} "
                               f"{shlex.quote(str(other.checkout / 'tools/records-speed/measure.py'))} --watch "
                               f"{shlex.quote(str(other.home / 'copy'))} --count {a.changes} --timeout {int(a.timeout)}",
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
