@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from gatekeeper import pins
+from gatekeeper import hooks, pins
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 from test_changes import JONATHAN
 from test_hooks import CHOICE_DRAG, CHOICE_MATCH
@@ -106,6 +106,27 @@ def test_offer_done_needs_a_hearing_and_later_work_that_changed_files_for_the_pa
     # one tap confirms it: done and wont offer nothing more
     pins.record_state(world.laptop, pin=pin, state="done", by=PERSON)
     assert only(world, pin)["offer_done"] is False and only(world, pin)["state"] == "done"
+
+
+def changed(up, work, path):
+    """A file changed under a Work already taken, as the hooks write it: the file, then the Work's CHANGED link to it."""
+    fid = hooks.named_id(up.root, "File", path)
+    for step in ({"action": "add_if_absent", "kind": "File", "fields": {"path": path}},
+                 {"action": "add_link", "link": "CHANGED", "from_id": work, "to_id": fid}):
+        assert up.submit(step)["outcome"]["outcome"] == "accepted", step
+
+
+def test_offer_done_counts_a_file_changed_after_the_hearing_in_work_taken_before_the_pin(world, running):
+    take(running, LAPTOP_AGENT, "work-laptop-early", CHOICE_MATCH)   # taken at the start, before the pin
+    time.sleep(1.1)
+    pin = make(world, pin_body(a_picture(world)))["pin"]
+    changed(running, "work-laptop-early", "src/before.py")   # changed before the hearing
+    time.sleep(1.1)
+    pins.record_heard(world.laptop, agent=LAPTOP_AGENT, pin=pin)
+    assert only(world, pin)["offer_done"] is False
+    time.sleep(1.1)
+    changed(running, "work-laptop-early", "src/keyboard.py")   # changed after the hearing, the same Work
+    assert only(world, pin)["offer_done"] is True
 
 
 def test_offer_done_is_false_for_a_pin_that_was_never_heard(world, running):

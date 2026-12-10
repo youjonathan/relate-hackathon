@@ -924,27 +924,27 @@ _PINS_HEARD = "MATCH (a:Agent {id: $a})-[:HEARD]->(:Heard)-[:OF]->(p:Pin) RETURN
 _PINS_AGENT = "MATCH (a:Agent {id: $a}) RETURN a.tool AS tool"
 
 
-def pins_to(conn, agent_id: str) -> list[dict]:
+def pins_to(conn, agent_id: str, copy_dir=None) -> list[dict]:
     """The open pins this Agent has not heard that are its to hear, oldest first and at most `PINS_VIEW`, each
     `{"id", "at", "by", "n", "x", "y", "w", "h", "words", "drawn", "picture", "hash", "ext", "step", "parts":
     [{"id", "title"}]}`. A pin is its to hear when it is sent to this Agent, or when it is sent to no one and one of
     its parts is served by this Agent's current task (`pins.owners_of`, the reading the talk box uses). A pin whose
-    newest state is `done` or `wont` is left out. A copy whose kinds lack Pin gives []."""
+    newest state (`pins.newest`: the newest `at`, then the change-log order of `copy_dir` when two share a second, then the id) is
+    `done` or `wont` is left out. A copy whose kinds lack Pin gives []."""
     from . import pagedata, pins as pinsmod, sorting
     try:
         rows = sorting.run(conn, _PINS_ALL)
         if not rows:
             return []
         heard = {r["id"] for r in sorting.run(conn, _PINS_HEARD, {"a": agent_id})}
-        sent, parts, latest = {}, {}, {}
+        sent, parts = {}, {}
         for r in sorting.run(conn, _PINS_SENT):
             sent.setdefault(r["pin"], set()).add(r["agent"])
         for r in sorting.run(conn, _PINS_PARTS):
             parts.setdefault(r["pin"], {})[r["part"]] = str(r.get("title") or r["part"])
-        for r in sorting.run(conn, _PINS_STATES):
-            key = (str(r.get("at") or ""), str(r["id"]))
-            if r["pin"] not in latest or key > latest[r["pin"]][0]:
-                latest[r["pin"]] = (key, str(r.get("state") or ""))
+        states = sorting.run(conn, _PINS_STATES)
+        entries = pagedata.log_entries_of(Path(copy_dir))[0] if copy_dir is not None and states else []
+        latest = pinsmod.newest(states, pinsmod.tied_seqs(entries, states))
         works: dict = {}
         for r in sorting.run(conn, sorting.WORKS):
             if r["agent"] == agent_id and r["work"] is not None:
@@ -961,7 +961,7 @@ def pins_to(conn, agent_id: str) -> list[dict]:
     out, seen = [], set()
     for r in rows:
         pid = r["id"]
-        if pid in seen or pid in heard or latest.get(pid, (None, "open"))[1] in ("done", "wont"):
+        if pid in seen or pid in heard or str((latest.get(pid) or {}).get("state") or "") in ("done", "wont"):
             continue
         seen.add(pid)
         mine = sent.get(pid)
@@ -1029,7 +1029,7 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
         if handed:
             view["handouts"] = handed
     if pins and switches.is_on(PINS_SWITCH, copy_dir):  # the pins this helper is to hear (docs/pins.md, "The hook note"); nothing is read with the switch off
-        pinned = pins_to(conn, agent_id)
+        pinned = pins_to(conn, agent_id, copy_dir)
         if pinned:
             view["pins"] = pinned
     return view
@@ -2450,15 +2450,19 @@ NEAR_MISS_WHY = ("this looks like a claim, say-back, decide, note or note-link c
                  "one double-quoted string with no \" $ ` or backslash inside, or one single-quoted "
                  "string with no ' inside, and nothing after it; say the line again in such a string "
                  "(leave out quotes, $ and backslashes)")
-NEAR_MISS_ASK_WHY = "this looks like a claim, say-back, decide, note, note-link or ask-team " + NEAR_MISS_WHY.split("this looks like a claim, say-back, decide, note or note-link ")[1]
+NEAR_MISS_REST = NEAR_MISS_WHY.split("this looks like a claim, say-back, decide, note or note-link ")[1]
+NEAR_MISS_ASK_WHY = "this looks like a claim, say-back, decide, note, note-link or ask-team " + NEAR_MISS_REST   # the talk switch on
+NEAR_MISS_PIN_WHY = "this looks like a claim, say-back, decide, note, note-link or pin-reply " + NEAR_MISS_REST   # the pins switch on, talk off
+NEAR_MISS_BOTH_WHY = "this looks like a claim, say-back, decide, note, note-link, ask-team or pin-reply " + NEAR_MISS_REST
 
 
 def near_miss_why(cmd: str, copy_dir=None) -> str | None:
     """The refusal reason for a command that starts like one of the helper's commands but is not the strict form,
     or None. `ask-team` is named only with the `talk` switch on, and `pin-reply` only with the `pins` switch on; with
     them off the words are what they were."""
-    if talk_on(copy_dir) or switches.is_on(PINS_SWITCH, copy_dir):
-        return NEAR_MISS_ASK_WHY if NEAR_MISS.match(cmd) or NEAR_MISS_ASK.match(cmd) else None
+    talk, pinned = talk_on(copy_dir), switches.is_on(PINS_SWITCH, copy_dir)
+    if (talk or pinned) and (NEAR_MISS.match(cmd) or NEAR_MISS_ASK.match(cmd)):
+        return NEAR_MISS_BOTH_WHY if talk and pinned else NEAR_MISS_ASK_WHY if talk else NEAR_MISS_PIN_WHY
     return NEAR_MISS_WHY if NEAR_MISS.match(cmd) else None
 
 

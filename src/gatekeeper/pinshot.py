@@ -25,9 +25,20 @@ class ShotError(Exception):
     """One plain line."""
 
 
+NOT_HERE = "the page left this laptop, so no picture was taken"   # stand-in words (picks page)
+
+
+def is_loopback(address: str) -> bool:
+    """Whether the address's host is on this laptop: `localhost`, `*.localhost`, `127.0.0.1` or `[::1]`."""
+    host = (urllib.parse.urlsplit(address).hostname or "").lower()
+    return host in ("localhost", "127.0.0.1", "::1") or host.endswith(".localhost")
+
+
 def shoot(address: str, out: Path) -> None:
     if urllib.parse.urlsplit(address).scheme not in ("http", "https"):
         raise ShotError("only http and https addresses are pictured")
+    if not is_loopback(address):
+        raise ShotError(NOT_HERE)
     from playwright.sync_api import sync_playwright   # only here: the package never imports this file
 
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -35,7 +46,11 @@ def shoot(address: str, out: Path) -> None:
         browser = p.chromium.launch(headless=True)
         try:
             page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
+            # a redirect or a resource off the laptop is blocked, so nothing here is loaded from elsewhere
+            page.route("**/*", lambda route: route.continue_() if is_loopback(route.request.url) else route.abort())
             page.goto(address, timeout=LOAD_MS, wait_until="load")
+            if not is_loopback(page.url):
+                raise ShotError(NOT_HERE)
             page.wait_for_timeout(SETTLE_MS)
             page.screenshot(path=str(out), type="png")
         finally:

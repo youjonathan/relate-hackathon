@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from gatekeeper import alreadybuilt as ab
-from gatekeeper import hooks, room, switches, taking
+from gatekeeper import hooks, pins, room, switches, taking
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def test_the_slip_lines_are_the_three_and_hooks_carries_them():
     assert ab.SLIP_LINES == ("add Dependency (name)", "link Work ADDED Dependency", "link Work CREATED File")
-    assert hooks.SLIP_LINES[-3 - len(room.SLIP_LINES) - len(taking.SLIP_LINES):-len(room.SLIP_LINES) - len(taking.SLIP_LINES)] == ab.SLIP_LINES   # room's lines, then taking's, come last
+    assert hooks.SLIP_LINES[-3 - len(room.SLIP_LINES) - len(taking.SLIP_LINES) - len(pins.SLIP_LINES):-len(room.SLIP_LINES) - len(taking.SLIP_LINES) - len(pins.SLIP_LINES)] == ab.SLIP_LINES   # room's lines, then taking's, then pins', come last
     assert set(hooks._HOOK_SLIP_LINES) <= set(hooks.SLIP_LINES)
 
 
