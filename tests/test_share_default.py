@@ -45,15 +45,23 @@ def test_default_share_is_git_with_an_origin_and_folder_without(tmp_path, bare):
     assert share.default_share(tmp_path / "not-a-folder") == "folder"
 
 
-def start_run(tmp_path, project, *extra, home_name="kit"):
-    """A `start` that stops early on a taken port, after it has chosen how the team shares: what was printed."""
+def start_run(tmp_path, project, *extra, home_name="kit", saved=None):
+    """A `start` that stops early on a taken port, after it has chosen how the team shares: what was printed. `saved`: a
+    `start.json` (without its port) written first, as an earlier run would have left it."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         s.listen()
         port = s.getsockname()[1]
+        home = tmp_path / home_name
+        if saved is not None:
+            home.mkdir(exist_ok=True)
+            (home / "start.json").write_text(json.dumps({
+                "version": 1, "project": str(project.resolve()), "person": "jonathan", "copy": "jonathan-laptop",
+                "helper": "jonathan-laptop-helper", "port": port, "key": str(tmp_path / "owner" / "owner.key"), "mode": "tell",
+                "home": str(home), "copy_dir": str(home / "copy"), "shared": str(home / "shared"), **saved}))
         fake = tmp_path / "fakehome"
         fake.mkdir(exist_ok=True)
-        r = Run(START, ["--person", "jonathan", "--key", str(tmp_path / "owner" / "owner.key"), "--home", str(tmp_path / home_name),
+        r = Run(START, ["--person", "jonathan", "--key", str(tmp_path / "owner" / "owner.key"), "--home", str(home),
                         "--port", str(port), "--no-open", *extra], project, fake)
         try:
             code, out = r.finish(timeout=120)
@@ -82,18 +90,10 @@ def test_share_folder_and_share_git_still_choose(tmp_path, bare):
 
 def test_a_kept_share_wins_over_the_default(tmp_path, bare):
     project = repo(tmp_path, "p", f"file://{bare}")
-    home = tmp_path / "kit"
-    home.mkdir()
-    key = tmp_path / "owner" / "owner.key"
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    (home / "start.json").write_text(json.dumps({
-        "version": 1, "project": str(project.resolve()), "person": "jonathan", "copy": "jonathan-laptop",
-        "helper": "jonathan-laptop-helper", "port": port, "key": str(key), "mode": "tell", "home": str(home),
-        "copy_dir": str(home / "copy"), "shared": str(home / "shared")}))
-    code, out = start_run(tmp_path, project)   # a different, taken port is in the file's place: only the share choice is looked at
-    assert "Git mode" not in out and "a folder on this laptop" not in out, out
+    code, out = start_run(tmp_path, project, saved={})   # no kept share: the folder it has always been
+    assert code == 1 and "Port" in out and "Git mode" not in out and "a folder on this laptop" not in out, out
+    code, out = start_run(tmp_path, project, "--share", "git", saved={}, home_name="kit")
+    assert code == 1 and "shares through a folder, so --share git cannot be used" in out, out
 
 
 # ---- the prefix in codes ------------------------------------------------------------------------------------
@@ -108,7 +108,6 @@ def test_a_new_rj2_code_carries_the_prefix_and_an_old_one_means_relate():
     assert new["transport"] == "git" and new["prefix"] == PREFIX and new["repo"] == "https://github.com/acme/proj.git"
     old = invitecodes.parse_code(code_for(None))
     assert old["prefix"] == LEGACY and old["repo"] == new["repo"]
-    assert code_for(LEGACY) == code_for(None).replace(code_for(None).split(".")[1], code_for(LEGACY).split(".")[1]) or True
     assert invitecodes.parse_code(code_for(LEGACY))["prefix"] == LEGACY
     folder = invitecodes.make_code(keys.generate_keypair()[1], KINDS, "emma-laptop", "cd" * 8, None, PREFIX)
     assert folder.startswith("rj1.") and invitecodes.parse_code(folder)["prefix"] is None
