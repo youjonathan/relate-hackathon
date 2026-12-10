@@ -55,7 +55,7 @@ def waiting_message(l):   # the chat's own message for a scoring line (talkchat.
 def go(a, steps=(), on=True, extra=None, files=(), feed_after=None):
     """Draw Talk's chat with one waiting item for each judgment or mixed line of the research answer `a` that waits, run the steps.
     The returned answer's `screen` is the chat after the first draw and each step's own `screen` is the chat after it."""
-    lines = [l for l in a["scorecard"]["lines"] if l["kind"] != "checkable" and (l["waiting"] or l["judgment"])]
+    lines = [l for l in a["scorecard"]["lines"] if l["kind"] != "checkable" and l["waiting"]]
     f = {"person": "jonathan", "can_ask": True, "cannot_ask": "", "team": {"who": "x", "unread": 0, "messages": [waiting_message(l) for l in lines]},
          "you": {"who": "x", "unread": 0, "messages": []}, "decided": {"count": 0, "line": "", "link": ""}}
     first = ("window.__feed = %s; App.talkChat(document.getElementById('scr'), 'team', window.__feed, function () { return new Promise(function () {}); }); 1" % json.dumps(f))
