@@ -59,7 +59,11 @@ def newest(copy) -> Path | None:
 
 
 def new_make(copy) -> Path:
-    mk = makes_dir(copy) / check_mod.new_id()
+    before = newest(copy)
+    new_id = check_mod.new_id()
+    while before and new_id <= before.name:      # two makes in one second still sort in the order they were made
+        new_id = check_mod.new_id()
+    mk = makes_dir(copy) / new_id
     mk.mkdir(parents=True)
     save_state(mk, {"id": mk.name, "at": _now(), "steps": {s: {"state": "not started", "reason": ""} for s in STEPS},
                     "limit_override": None, "voice": None, "cuts": [], "check": None})
