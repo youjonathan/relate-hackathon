@@ -309,7 +309,7 @@ def test_step_one_is_drawn_from_the_data(tmp_path):
     s = out["steps"][-1]["screen"]
     assert "What Clipboard becomes" in s and 'placeholder="Say why"' in s and '<span class="tag">Draft</span>' in s
     assert "Background saver" in s and "dropped with Background saver" in s and "Why it goes" in s
-    assert "Kept: Pins, Account sign-in, Laptop link" in s
+    assert "Kept: Account sign-in, Laptop link, Pins" in s
     assert "2 dropped, 1 new, 3 kept" in s and "Confirming as" in s and "Jonathan" in s and "Review and confirm" in s
     assert "What you gave it" not in s and "Accept all" not in s
     assert out["tb"].count("Discard") == 1 and 'data-go="#/notes"' in out["tb"]
@@ -863,7 +863,7 @@ def test_the_picker_never_offers_a_dropped_part_a_part_nested_under_one_or_the_p
     s = out["steps"][-1]["screen"]
     picker = s.split('data-nw="need" data-id="p:choice-link"')
     offered = [c.split('data-to="')[1].split('"')[0] for c in picker[1:]]
-    assert offered == ["p:choice-pins", "p:choice-acct"]   # the parts list's order
+    assert offered == ["p:choice-acct", "p:choice-pins"]   # the parts list's order
     assert "p:choice-bgs" not in s.split("nw-need")[1] and "p:choice-alert" not in s.split("nw-need")[1]
     # a dropped part and what is nested under it carry no control of their own
     assert 'data-nw="need-open" data-id="p:choice-bgs"' not in s and 'data-nw="need-open" data-id="p:choice-alert"' not in s

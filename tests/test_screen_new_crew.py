@@ -61,7 +61,7 @@ def test_the_draft_request_carries_exactly_what_is_shown_after_an_edit(tmp_path)
              click("based", id="note-a"), click("based", id="note-c"), click("review")]
     body = drafts_posts(run(crew(0, steps), tmp_path))[0]["body"]
     assert body["sentence"] == "Cut Account sign-in and alerts" and body["reason"] == "Nobody wants them"
-    assert sorted(body["goes"]) == ["choice-pins", "choice-acct"]
+    assert sorted(body["goes"]) == ["choice-acct", "choice-pins"]
     assert body["based_on"] == ["note-b", "note-c"]
 
 
