@@ -124,7 +124,8 @@ class AlwaysOn:
                      "sync": self._op_sync, "ping": self._op_ping, "unheard": self._op_unheard,
                      "start": self._op_start, "choice": self._op_choice,
                      "heard": self._op_heard, "may_decide": self._op_may_decide,
-                     "rights": self._op_rights, "built": self._op_built, "option": self._op_option}
+                     "rights": self._op_rights, "built": self._op_built, "option": self._op_option,
+                     "holders": self._op_holders}
 
     # -- state file --
 
@@ -750,6 +751,15 @@ class AlwaysOn:
             return _error('this needs an "id" (text)')
         from . import questionhooks
         return self._read(lambda conn, last: {"ok": True, **questionhooks.option_info(conn, option)})
+
+    def _op_holders(self, request) -> dict:
+        """Who holds one part now, the Handout in force for it and its title (`claimcheck.facts`): the claim check asks
+        here, so a claim starts no Relate read-only server of its own (docs/holders.md). Never writes."""
+        part = request.get("part")
+        if not isinstance(part, str) or not part:
+            return _error('this needs a "part" (text)')
+        from . import claimcheck
+        return self._read(lambda conn, last: {"ok": True, **claimcheck.facts(conn, part)})
 
     def _op_sync(self, request) -> dict:
         return {"ok": True, "sync": self.sync_round()}

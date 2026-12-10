@@ -235,6 +235,27 @@ def test_a_second_claim_from_another_helper_is_turned_away_and_offered_the_next_
     assert claim(world, CHOICE_MATCH, "history, more", session=SESSION).returncode == 0  # the holder itself goes on
 
 
+def test_the_claim_check_asks_up_and_reads_the_same_without_it(world, ups, on):
+    # A claim asks the running `up` (no read-only server of its own to start: a run's claims come one after another);
+    # with `up` down it reads the graph itself, and both answers are the same.
+    ready(world, ups)
+    began(world, ups, SESSION)
+    assert claim(world, CHOICE_MATCH, "history list").returncode == 0
+    from gatekeeper import claimcheck
+    from gatekeeper.pagedata import ReadOnlyConnection
+    answer = hooks.Gate(world.laptop).call({"op": "holders", "part": CHOICE_MATCH})
+    assert answer["ok"] and [h["agent"] for h in answer["held"]] == [agent(SESSION)] and answer["title"] == "History"
+    conn = ReadOnlyConnection(world.laptop / "graph")
+    try:
+        direct = claimcheck.facts(conn, CHOICE_MATCH)
+    finally:
+        conn.close()
+    assert {k: answer[k] for k in ("held", "handout", "title")} == direct
+    down = hooks.Gate(world.laptop)
+    down.down = True
+    assert claimcheck._read(world.laptop, CHOICE_MATCH, down) == direct
+
+
 def test_with_the_switch_off_the_second_take_happens_as_before(world, ups, no_double_take_off):
     ready(world, ups)
     began(world, ups, SESSION)

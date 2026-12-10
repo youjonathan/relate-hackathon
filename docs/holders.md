@@ -19,7 +19,7 @@ Only an Agent with a session record (the hooks registered it) or a person's list
 
 ## A claim turned away
 
-Before `claim` records a task on a part, `claimcheck.check` reads the part's holders. When another live helper holds it, the claim is turned away: nothing is recorded as work, the command exits 1, and the helper reads one statement:
+Before `claim` records a task on a part, `claimcheck.check` reads the part's holders. It asks the running `up` (the socket op `holders`, on `up`'s own connection), so a claim starts no Relate read-only server of its own: an All-Nighter run claims its parts one after another, and that start would delay every helper after the first. With `up` down (or too old to know the op) it reads through the read-only server instead. When another live helper holds it, the claim is turned away: nothing is recorded as work, the command exits 1, and the helper reads one statement:
 
 ```
 error: "History" is already taken: emma-claude 1a2b3c4d on laptop laptop has held it since 10:02, so your task was not recorded. The next part ready is "Account sign-in" (choice-laptop-accountsignin). To take it, run: ... claim --copy ... --choice choice-laptop-accountsignin "task title"

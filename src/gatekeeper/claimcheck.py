@@ -55,30 +55,55 @@ def next_part(copy: Path, me: str, refused: str) -> dict | None:
     return None
 
 
+def facts(conn, part: str) -> dict:
+    """What the claim check reads about one part: its holders (`holders.holders`), the person's or program's Handout in
+    force for it and its title. `up` answers the same through its `holders` op, on its own connection."""
+    from . import holders
+    return {"held": holders.holders(holders.read_rows(conn)).get(part, []), "handout": _handout_for(conn, part),
+            "title": _title(conn, part)}
+
+
+def _read(copy: Path, part: str, gate) -> dict:
+    """`facts` from the running `up` (no second Relate server to start, which costs most of a claim's time); from
+    Relate's read-only server only when `up` is down or too old to know the op."""
+    if not gate.down:
+        answer = gate.call({"op": "holders", "part": part})
+        if answer and answer.get("ok") and isinstance(answer.get("held"), list):
+            return {"held": answer["held"], "handout": answer.get("handout"), "title": answer.get("title") or ""}
+    from .pagedata import ReadOnlyConnection
+    conn = ReadOnlyConnection(copy / "graph")
+    try:
+        return facts(conn, part)
+    finally:
+        conn.close()
+
+
 def check(copy: Path, me: str, agent_id: str, part: str, gate, own_works=()) -> dict | None:
     """None when the claim may go on; else {"holder": the holder dict or None, "handout": the person's Handout or None,
     "next": the next part or None}. Gives back the gone holders of this laptop on the way (best effort)."""
     from . import holdernote, holders
-    from .pagedata import ReadOnlyConnection
-    conn = ReadOnlyConnection(copy / "graph")
-    try:
-        held = holders.holders(holders.read_rows(conn)).get(part, [])
-        handed = _handout_for(conn, part)
-        title = _title(conn, part)
-        overnight = None
-        live = []
-        for h in held:
-            if h["agent"] == agent_id or h["work"] in own_works:
-                continue  # this helper itself, or an inner helper of its session
-            if h["laptop"] == me and not h["ended"] and h.get("session") and overnight is None:
-                overnight = holders.overnight_gone(copy)
-            gone = holders.gone_reason(copy, me, h, overnight)
-            if gone == "process" and not gate.down:
-                holdernote.give_back(copy, me, h, part, gone, gate, conn)
-            elif gone is None:
-                live.append(h)
-    finally:
-        conn.close()
+    read = _read(copy, part, gate)
+    held, handed, title = read["held"], read["handout"], read["title"]
+    overnight = None
+    live, back = [], []
+    for h in held:
+        if h["agent"] == agent_id or h["work"] in own_works:
+            continue  # this helper itself, or an inner helper of its session
+        if h["laptop"] == me and not h["ended"] and h.get("session") and overnight is None:
+            overnight = holders.overnight_gone(copy)
+        gone = holders.gone_reason(copy, me, h, overnight)
+        if gone == "process" and not gate.down:
+            back.append(h)
+        elif gone is None:
+            live.append(h)
+    if back:  # rare: the note's facts need a read of their own
+        from .pagedata import ReadOnlyConnection
+        conn = ReadOnlyConnection(copy / "graph")
+        try:
+            for h in back:
+                holdernote.give_back(copy, me, h, part, "process", gate, conn)
+        finally:
+            conn.close()
     person_hand = handed if handed and handed.get("by") and handed.get("laptop") else None
     if person_hand is not None:
         if person_hand["laptop"] != me:
