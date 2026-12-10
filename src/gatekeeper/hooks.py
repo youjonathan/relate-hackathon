@@ -2980,26 +2980,34 @@ def subject_what(run: Run, subject) -> str:
 
 def fetch_rights(run: Run) -> tuple[dict | None, list]:
     """The rights in force and the answers to this helper's asks, from the running gatekeeper (kept 5
-    seconds); the starter copy and no answers when `up` is down or too old to know the operation. A gatekeeper
-    that is sent the request and does not answer in time is treated as down for the rest of this call: the rights
-    kept in the session state (else the starter copy) are used, and an Ask is noted, not sent."""
+    seconds); when `up` is down, too old to know the operation, or does not answer in time (then treated as
+    down for the rest of this call, and an Ask is noted, not sent), the rights kept in the session state (else
+    the starter copy) and the kept answers."""
+    rights, answers, _ = fetch_rights_live(run)
+    return rights, answers
+
+
+def fetch_rights_live(run: Run) -> tuple[dict | None, list, bool]:
+    """`fetch_rights` and whether the rights came from a running gatekeeper (just now or kept for 5 seconds), which
+    is the only time they say what the team's rights are."""
     ag = run.st.agent(run.key)
     kept = ag.get("rights")
-    if isinstance(kept, dict) and time.time() - kept.get("at", 0) < RIGHTS_KEEP and isinstance(kept.get("rights"), dict):
-        return kept["rights"], kept.get("answers") or []
+    has_kept = isinstance(kept, dict) and isinstance(kept.get("rights"), dict)
+    if has_kept and time.time() - kept.get("at", 0) < RIGHTS_KEEP:
+        return kept["rights"], kept.get("answers") or [], True
     try:
         answer = run.gate.call({"op": "rights", "agent": run.agent_id})
     except Abandon:
         run.gate.down = True
-        if isinstance(kept, dict) and isinstance(kept.get("rights"), dict):
-            return kept["rights"], kept.get("answers") or []
-        return starter_rights(), []
+        answer = None
     if answer is not None and answer.get("ok") and isinstance(answer.get("rights"), dict):
         rights = answer["rights"]
         answers = [a for a in answer.get("answers") or [] if isinstance(a, dict) and isinstance(a.get("ask"), str)]
         ag["rights"] = {"at": time.time(), "rights": rights, "answers": answers}
-        return rights, answers
-    return starter_rights(), []
+        return rights, answers, True
+    if has_kept:  # `up` is down or does not know the operation: what was last heard, not the starter
+        return kept["rights"], kept.get("answers") or [], False
+    return starter_rights(), [], False
 
 
 def current_answer(answers: list, ask_id: str) -> dict | None:
@@ -3226,8 +3234,8 @@ def rights_news(run: Run, look: bool) -> list[str]:
         return []
     lines = answer_lines(run)
     if look:
-        rights, _ = fetch_rights(run)
-        if rights:
+        rights, _, live = fetch_rights_live(run)
+        if rights and live:  # rights that did not come from a running gatekeeper neither tell nor move the baseline
             ag = run.st.agent(run.key)
             now_who = {f"{kind}:{k}": e["who"] for kind, field in (("line", "lines"), ("class", "classes"))
                        for k, e in table(rights.get(field)).items() if e.get("who")}
