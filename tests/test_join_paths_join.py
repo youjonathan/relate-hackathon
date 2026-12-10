@@ -20,8 +20,7 @@ from pathlib import Path
 import pytest
 
 import test_always_on
-from gatekeeper import copy as copy_mod, invitecodes, join, keys, start
-from gatekeeper.copy import Copy
+from gatekeeper import invitecodes, join, keys, start
 from test_join import (CODE_RE, KINDS_SHA, NEW_COPY, OWNER_COPY, PASSPHRASE, REPO, TEST_FOLDERS, Run, World,  # noqa: F401
                        answer_question, home_is_a_temporary_folder, processes_naming, wait_for)
 from test_join_github import (LOGIN, PERSON, add_user, github, installed, nothing_left_running_at_the_end,  # noqa: F401
