@@ -420,8 +420,10 @@ def session_item_id(copy_name: str, agent_id: str) -> str:
     return f"{actions.id_prefix('Session', copy_name)}{sha16(agent_id)}"
 
 
-def ended_item_id(copy_name: str, agent_id: str) -> str:
-    return f"{actions.id_prefix('Ended', copy_name)}{sha16(agent_id)}"
+def ended_item_id(copy_name: str, agent_id: str, n: int = 0) -> str:
+    """The end's record, worked out from its Agent; `n` is 0 for a first end and counts the later ends of a sub-helper
+    that was resumed and ended again (each its own item, so the newest end is the later one)."""
+    return f"{actions.id_prefix('Ended', copy_name)}{sha16(agent_id if not n else f'{agent_id}#{n}')}"
 
 
 HEADLESS_WORDS = ("exec", "e", "review")  # the Codex subcommands that run without a person at a terminal (`codex exec`, its alias `e`, `codex review`)
@@ -1399,8 +1401,16 @@ class Run:
             return
         self.write_ended(ag)
 
+    def resumed(self) -> None:
+        """A sub-helper that had an end record has a moment again (it was resumed): its end no longer stands, so the
+        next end writes a new `Ended` item with a later time. A repeated end with nothing in between still writes nothing."""
+        ag = self.st.agent(self.key)
+        if self.inner and ag.get("ended"):
+            ag["ended"] = False
+
     def write_ended(self, ag: dict) -> None:
-        eid = ended_item_id(self.copy_name, self.agent_id)
+        n = ag.get("ends", 0)   # how many ends of this Agent are written (a main session has one)
+        eid = ended_item_id(self.copy_name, self.agent_id, n)
         add = {"action": "add_item", "kind": "Ended", "item_id": eid, "fields": {}}
         link = {"action": "add_link", "link": "ENDED", "from_id": self.agent_id, "to_id": eid}
         outcome = self.gate.submit(add, note=False)
@@ -1409,6 +1419,7 @@ class Run:
             client.note(self.copy, {"op": "submit", "request": link})
             self.gate.noted += 2
             ag["ended"] = True
+            ag["ends"] = n + 1
             return
         if not (settled(outcome) or "taken" in outcome.get("reason", "")):
             return
@@ -1418,6 +1429,7 @@ class Run:
             self.gate.noted += 1
         if outcome is None or settled(outcome):
             ag["ended"] = True
+            ag["ends"] = n + 1
 
     def link_person(self, view: dict) -> None:
         ag = self.st.agent(self.key)
@@ -3310,6 +3322,8 @@ def answer_lines(run: Run) -> list[str]:
 def handle(run: Run) -> dict | None:
     """The hook's JSON answer, or None to say nothing."""
     ev = run.event
+    if run.inner and not (ev == "SubagentStop" or (ev == "Stop" and run.opencode)):  # a moment other than its end: a sub-helper with an end record is running again
+        run.resumed()
     if ev in CONFIRMING and not run.inner:  # a wake the waiter printed is confirmed by the session's next moment
         with contextlib.suppress(Abandon):
             run.confirm_woken()

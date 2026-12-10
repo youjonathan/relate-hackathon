@@ -387,6 +387,44 @@
     });
   }
 
+  // endings.FINISHED and endings.ACTIVE, word for word (not in web/queries.json: they are not in pagedata.py)
+  var FINISHED = 'MATCH (a:Agent)-[:ENDED]->(e:Ended) WHERE NOT EXISTS { MATCH (a)-[:REGISTERED]->(:Session) } ' +
+    'RETURN a.id AS agent, max(e.at) AS at ORDER BY agent';
+  var ACTIVE = ['MATCH (a:Agent)-[:TOOK]->(w:Work) RETURN a.id AS agent, w.at AS at',
+    'MATCH (a:Agent)-[:HEARD]->(h:Heard) RETURN a.id AS agent, h.at AS at'];
+
+  // PageData._finished and endings.finished_in: {Agent id: the time of its latest end} for each finished sub-helper (an
+  // ENDED link, no REGISTERED link, its latest end not before its latest dated activity); empty when the copy's kinds lack
+  // the ENDED or REGISTERED link or the Ended item
+  function finishedBy(ctx) {
+    var out = new Map();
+    if (!(has(ctx.kinds.links, 'ENDED') && has(ctx.kinds.links, 'REGISTERED') && has(ctx.kinds.fields, 'Ended'))) return out;
+    var ends = new Map();
+    try {
+      ctx.rows(FINISHED, {}).forEach(function (r) { ends.set(r.agent, typeof r.at === 'string' ? r.at : null); });
+    } catch (x) { return out; }
+    if (!ends.size) return out;
+    var last = new Map();
+    ACTIVE.forEach(function (q) {
+      var got;
+      try { got = ctx.rows(q, {}); } catch (x) { return; }
+      got.forEach(function (r) {
+        if (typeof r.at === 'string' && r.at && (!last.has(r.agent) || r.at > last.get(r.agent))) last.set(r.agent, r.at);
+      });
+    });
+    ends.forEach(function (at, agent) {
+      if (!last.has(agent) || (at !== null && at >= last.get(agent))) out.set(agent, at);
+    });
+    return out;
+  }
+
+  // endings.finished_out: the finished sub-helpers out of this sorting's counts (the ones that have not heard the version)
+  function finishedOut(res, finished, signed) {
+    var out = new Set();
+    res.agents.forEach(function (a) { if (finished.has(a.id) && !(signed && a.heard)) out.add(a.id); });
+    return out;
+  }
+
   // ---- the first line a helper hears: hooks.py and PageData._openings ----
 
   var NAME_MAX = 40;   // hooks.NAME_MAX
@@ -625,6 +663,7 @@
       throw e;
     }
     res = leaveOut(res, endedOutOf(ctx, versionId, endedBy(ctx)));   // a listing that ended before this change was signed is out of its counts
+    res = leaveOut(res, finishedOut(res, finishedBy(ctx), true));   // so is a finished sub-helper that has not heard it
     var helpers = res.agents.map(helperAnswer);
     var said = saidBack(ctx), over = overturned(ctx), listedIds = listedBy(ctx);
     var cannot = helpers.filter(function (h) { return !h.heard && cannotHear(h.tool, listedIds.has(h.id)); }).length;
@@ -873,7 +912,7 @@
       heard.set(v, m);
     });
     var said = saidBack(ctx), over = overturned(ctx), listed = listedBy(ctx);
-    var ended = endedBy(ctx), outOf = new Map();
+    var ended = endedBy(ctx), outOf = new Map(), finished = finishedBy(ctx);
     current.forEach(function (v) { outOf.set(v, endedOutOf(ctx, v, ended)); });
     var out = agents.map(function (a) {
       var info = ended.get(a.id);
@@ -882,6 +921,8 @@
         laptop: lap.has(a.id) ? lap.get(a.id) : null,
         listed_by: listed.has(a.id) ? listed.get(a.id) : null,
         ended: info ? { by: info.by, at: info.at, out_of: current.filter(function (v) { return outOf.get(v).has(a.id); }) } : null,
+        // a finished sub-helper is out of each current version it has not heard
+        finished: finished.has(a.id) ? { at: finished.get(a.id), out_of: current.filter(function (v) { var h = heard.get(v).get(a.id); return !(h && h.heard); }) } : null,
         works: works.has(a.id) ? Array.from(works.get(a.id).values()) : [],
         heard: current.map(function (v) {
           var h = heard.get(v).get(a.id), s = saidOf(said, a.id, v);
@@ -890,13 +931,16 @@
         last_seen: seen.has(a.id) ? seen.get(a.id) : null
       };
     });
-    var pool = current.map(function (v) { return out.filter(function (h) { return !(h.ended && h.ended.out_of.indexOf(v) >= 0); }); });
+    var pool = current.map(function (v) {
+      return out.filter(function (h) { return !(h.ended && h.ended.out_of.indexOf(v) >= 0) && !(h.finished && h.finished.out_of.indexOf(v) >= 0); });
+    });
     var counts = current.map(function (v, i) {
       return pool[i].filter(function (h) { return h.heard[i].heard; }).length + ' of ' + pool[i].length + ' have heard ' + v;
     }).join(', ');
     var cannotN = out.filter(function (h) {
       return !h.heard.some(function (x) { return x.heard; }) && cannotHear(h.tool, h.listed_by !== null) &&
-        !(h.ended && current.length && current.every(function (v) { return h.ended.out_of.indexOf(v) >= 0; }));
+        !(h.ended && current.length && current.every(function (v) { return h.ended.out_of.indexOf(v) >= 0; })) &&
+        !(h.finished && current.length && current.every(function (v) { return h.finished.out_of.indexOf(v) >= 0; }));
     }).length;
     if (cannotN) counts += '; ' + cannotN + ' cannot hear';
     return {
@@ -979,6 +1023,16 @@
         ' kinds; ' + plural(gone.size, 'ended listing') + ' left out';
     }
     res = leaveOut(res, gone);
+    var done = finishedOut(res, finishedBy(ctx), true);   // a finished sub-helper that has not heard it has no light: left out too
+    if (done.size) {
+      var over = new Set();   // their end records go with them: no lone dot
+      out.links.forEach(function (e) { if (e.link === 'ENDED' && done.has(e.from)) over.add(e.to); });
+      out.items = out.items.filter(function (i) { return !done.has(i.id) && !over.has(i.id); });
+      out.links = out.links.filter(function (e) { return !done.has(e.from) && !done.has(e.to) && !over.has(e.to); });
+      out.coverage = 'all ' + plural(out.items.length, 'item') + ' and ' + plural(out.links.length, 'link') + ' of the ' + kinds.name +
+        ' kinds; ' + (gone.size ? plural(gone.size, 'ended listing') + ' and ' : '') + plural(done.size, 'finished sub-helper') + ' left out';
+      res = leaveOut(res, done);
+    }
     res.agents.forEach(function (a) {
       out.paths.push({ helper: a.id, name: a.name, answer: a.answer, lit: !!a.heard, heard_at: a.heard_at, path: a.path });
     });

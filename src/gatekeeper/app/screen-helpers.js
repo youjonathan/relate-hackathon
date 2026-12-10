@@ -186,7 +186,7 @@
     var ver = ctx.ver;
     if (!ver) return '';
     var who = ver.signer ? U.personName(ver.signer) : '', at = ver.at ? clockTime(ver.at) : '';
-    var rows = ((ctx.work && ctx.work.rows) || []).filter(function (r) { return !helperList(ctx).some(function (h) { return h.id === r.helper && U.endedFor(h, ctx.ver); }); }), heard = rows.filter(function (r) { return r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go'; }).length;
+    var rows = (ctx.work && ctx.work.rows) || [], heard = rows.filter(function (r) { return r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go'; }).length;
     var after = !!(ver.replaces && ver.replaces.length);
     var sub = after ? (who ? who + '’s change' : 'The change') + (at ? ' at ' + at : '') : (who ? who + ' made the first version' : 'The first version was confirmed') + (at ? ' at ' + at : '');
     if (after && sort && sort.id === ver.id && sort.json && sort.json.dropped) {

@@ -17,6 +17,10 @@ SUB, MAIN = "agent-laptop-sub00000000001", "agent-laptop-main0000000001"
 ENDED_AT = "2026-11-28T11:20:00Z"
 
 
+LATER = "2026-11-28T11:30:00Z"     # after ENDED_AT: the sub-helper's activity once it was resumed
+AGAIN = "2026-11-28T11:40:00Z"     # after LATER: its second end
+
+
 def make_agent(laptop, agent, tag, heard=False, ended=False, session=False):
     steps = [("add_item", {"kind": "Agent", "item_id": agent, "fields": {"name": "helper-" + tag, "tool": "claude-code"}}),
              ("add_item", {"kind": "Work", "item_id": "work-laptop-" + tag, "fields": {"title": "Matching"}}),
@@ -59,7 +63,8 @@ def test_a_finished_subhelper_that_has_not_heard_is_out_of_every_count(world):
     make_agent(laptop, SUB, "sub", ended=True)
     laptop.close()
     change, helpers, graph = reads(world)
-    assert SUB not in [h["id"] for h in change["helpers"]] and "0 of 0" in change["coverage"].replace("helpers", "") or change["helpers"] == []
+    assert SUB not in [h["id"] for h in change["helpers"]]
+    assert change["helpers"] == []
     assert change["counts"]["with_work"] == 0
     assert row_of(helpers, SUB)["finished"] == {"at": ENDED_AT, "out_of": [V1]} and row_of(helpers, SUB)["ended"] is None
     assert "0 of 0 have heard " + V1 in helpers["coverage"]
@@ -106,6 +111,65 @@ def test_an_ended_main_session_is_counted_as_before(world):
     assert "helper-main" in try_text(world, True)
 
 
+def resume(laptop, agent, tag, at=LATER):
+    """The sub-helper takes more work after its end, as a resumed one does."""
+    for action, body in [("add_item", {"kind": "Work", "item_id": "work-laptop-" + tag + "-again", "fields": {"title": "More", "at": at}}),
+                         ("add_link", {"link": "TOOK", "from_id": agent, "to_id": "work-laptop-" + tag + "-again"})]:
+        assert laptop.submit(L, dict(body, action=action)).outcome == "accepted", (action, body)
+
+
+def end_again(laptop, agent, tag, at=AGAIN):
+    for action, body in [("add_item", {"kind": "Ended", "item_id": "ended-laptop-" + tag + "-2", "fields": {"at": at}}),
+                         ("add_link", {"link": "ENDED", "from_id": agent, "to_id": "ended-laptop-" + tag + "-2"})]:
+        assert laptop.submit(L, dict(body, action=action)).outcome == "accepted", (action, body)
+
+
+def test_a_resumed_subhelper_is_counted_again_until_it_ends_again(world):
+    laptop = with_idea(world)
+    make_agent(laptop, SUB, "sub", ended=True)
+    resume(laptop, SUB, "sub")                     # active after its end: running again
+    laptop.close()
+    change, helpers, graph = reads(world)
+    assert [h["id"] for h in change["helpers"]] == [SUB] and change["counts"]["heard"] == 0
+    assert row_of(helpers, SUB)["finished"] is None
+    assert "0 of 1 have heard " + V1 in helpers["coverage"]
+    assert SUB in {p["helper"] for p in graph["paths"]}
+    assert "helper-sub" in try_text(world, True)
+    laptop = world.open(world.laptop)
+    end_again(laptop, SUB, "sub")                  # its second end is the latest
+    laptop.close()
+    change, helpers, graph = reads(world)
+    assert change["helpers"] == [] and row_of(helpers, SUB)["finished"] == {"at": AGAIN, "out_of": [V1]}
+    assert "0 of 0 have heard " + V1 in helpers["coverage"]
+    assert SUB not in {p["helper"] for p in graph["paths"]}
+
+
+def test_finished_in_compares_the_latest_end_with_the_latest_activity():
+    def conn(ends, work=(), heard=()):
+        def run(statement, params):
+            if "[:ENDED]" in statement:
+                return [{"agent": a, "at": at} for a, at in ends]
+            rows = work if "[:TOOK]" in statement else heard
+            return [{"agent": a, "at": at} for a, at in rows]
+        return run
+    a = "agent-a"
+    assert endings.finished_in(conn([(a, ENDED_AT)])) == {a: ENDED_AT}                                   # no activity at all
+    assert endings.finished_in(conn([(a, ENDED_AT)], work=[(a, "2026-11-28T11:00:00Z")], heard=[(a, None)])) == {a: ENDED_AT}
+    assert endings.finished_in(conn([(a, ENDED_AT)], work=[(a, ENDED_AT)])) == {a: ENDED_AT}             # the same second: not after it
+    assert endings.finished_in(conn([(a, ENDED_AT)], heard=[(a, LATER)])) == {}                            # active after the end
+    assert endings.finished_in(conn([(a, None)], work=[(a, LATER)])) == {}                                # cannot compare: not finished
+    assert endings.finished_in(conn([(a, None)], work=[(a, None)])) == {a: None}                          # nothing dated to compare with
+
+
+def test_the_saved_example_has_no_finished_helper_and_its_counts_are_unchanged(tmp_path):
+    from test_pagedata import played_example
+    with PageData(played_example(tmp_path)) as data:
+        got = data.helpers()
+        assert got["helpers"] and all(h["finished"] is None for h in got["helpers"])
+        assert got["coverage"] == "5 of 5 helpers; 4 of 5 have heard version-jonathan-2; 1 cannot hear"
+        assert data.change("version-jonathan-2")["counts"]["with_work"] == 5
+
+
 def test_a_copy_whose_kinds_cannot_say_has_no_finished_helper():
     def broken(statement, params):
         raise RuntimeError("no such link")
@@ -117,7 +181,7 @@ def test_a_copy_whose_kinds_cannot_say_has_no_finished_helper():
 def test_the_screen_shows_finished_for_a_helper_out_of_the_version_and_does_not_count_it_as_not_heard():
     import copy
     import test_screen_helpers as hp
-    h = hp.helper("agent-sub-1", "sub-explore", "claude-code", "maya", "maya", ["Reminders"])
+    h = hp.helper("agent-sub-1", "sub-explore", "claude-code", "emma", "emma", ["Reminders"])
     h["heard"] = [{"version": hp.VER, "heard": False, "at": None}]
     h["finished"] = {"at": ENDED_AT, "out_of": [hp.VER]}
     spec = hp.spec(helpers=copy.deepcopy(hp.HELPERS) + [h], hash="#/helpers/agent-sub-1")

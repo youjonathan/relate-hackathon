@@ -23,6 +23,11 @@ FINISHED = (
     "RETURN a.id AS agent, max(e.at) AS at ORDER BY agent")
 
 
+ACTIVE = (   # the times an Agent was active: the work it took and the changes it heard (what `last_seen` is built from)
+    "MATCH (a:Agent)-[:TOOK]->(w:Work) RETURN a.id AS agent, w.at AS at",
+    "MATCH (a:Agent)-[:HEARD]->(h:Heard) RETURN a.id AS agent, h.at AS at")
+
+
 def records_of(entries: list[dict]) -> dict[str, dict]:
     """{Agent id: the first change-log record (own or received) that ends its listing}, by copy name and number."""
     found: dict[str, dict] = {}
@@ -86,12 +91,28 @@ def out_of(entries: list[dict], version_id: str | None, ended: dict[str, dict]) 
 
 
 def finished_in(conn) -> dict[str, str | None]:
-    """{Agent id: the time of its end} for each finished sub-helper: an Agent with an ENDED link and no REGISTERED link
-    (a main session's end always comes with its Session item). A copy whose kinds lack either link has none."""
+    """{Agent id: the time of its latest end} for each finished sub-helper: an Agent with an ENDED link and no
+    REGISTERED link (a main session's end always comes with its Session item), and whose latest end is not before its
+    latest activity (a sub-helper resumed after its end is running again, so not finished until it ends again; the same second counts as
+    not before, since a sub-helper's last step and its end often share a second). An end with no
+    time cannot be compared: finished only when the Agent has no dated activity at all. A copy whose kinds lack either link
+    has none."""
     try:
-        return {r["agent"]: r["at"] if isinstance(r["at"], str) else None for r in sorting.run(conn, FINISHED)}
+        ends = {r["agent"]: r["at"] if isinstance(r["at"], str) else None for r in sorting.run(conn, FINISHED)}
     except Exception:
         return {}
+    if not ends:
+        return {}
+    last: dict[str, str] = {}   # the latest dated activity of each Agent (an activity record with no time says nothing about order)
+    for query in ACTIVE:
+        try:
+            rows = sorting.run(conn, query)
+        except Exception:  # a copy without Work or Heard has no such activity to compare
+            continue
+        for r in rows:
+            if isinstance(r["at"], str) and r["at"]:
+                last[r["agent"]] = max(last.get(r["agent"], ""), r["at"])
+    return {a: at for a, at in ends.items() if a not in last or (at is not None and at >= last[a])}
 
 
 def finished_out(res: dict, finished, signed: bool = True) -> frozenset[str]:

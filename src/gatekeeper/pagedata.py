@@ -1041,8 +1041,9 @@ class PageData:
         res = endings.leave_out(res, gone)
         done = endings.finished_out(res, self._finished())  # a finished sub-helper that has not heard it has no light: left out too
         if done:
-            out["items"] = [i for i in out["items"] if i["id"] not in done]
-            out["links"] = [e for e in out["links"] if e["from"] not in done and e["to"] not in done]
+            over = {e["to"] for e in out["links"] if e["link"] == "ENDED" and e["from"] in done}  # their end records go with them: no lone dot
+            out["items"] = [i for i in out["items"] if i["id"] not in done and i["id"] not in over]
+            out["links"] = [e for e in out["links"] if e["from"] not in done and e["to"] not in done and e["to"] not in over]
             out["coverage"] = (f"all {_plural(len(out['items']), 'item')} and {_plural(len(out['links']), 'link')} "
                                f"of the {self.kinds.name} kinds; " + (f"{_plural(len(gone), 'ended listing')} and " if gone else "")
                                + f"{_plural(len(done), 'finished sub-helper')} left out")
