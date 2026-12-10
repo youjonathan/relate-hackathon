@@ -236,6 +236,8 @@
         if (i) u.appendChild(document.createTextNode(', '));
         var s = el('span', 'pd-qp' + (selected === g.id ? ' pd-on' : ''), g.title, u);
         attr(attr(attr(s, 'data-part', g.id), 'role', 'button'), 'tabindex', '0');
+        var note = String(g.desc || '').replace(/\.$/, '');
+        if (note !== '') u.appendChild(document.createTextNode(', ' + (/^[A-Z][a-z]/.test(note) ? note.charAt(0).toLowerCase() + note.slice(1) : note)));
         if (!g.owned) { u.appendChild(document.createTextNode(', ')); el('span', 'pd-gapt', W.noGround, u); }
       });
       u.appendChild(document.createTextNode('.'));
@@ -247,7 +249,7 @@
       d.appendChild(document.createTextNode(' '));
       model.dropped.forEach(function (x, i) {
         if (i) d.appendChild(document.createTextNode(', '));
-        el('span', 'pd-gone', x.title, d);
+        el('span', stateOfPart(ans, x.id) === 'dropped' ? 'pd-gone' : 'pd-dropped', x.title, d);   // struck while the drawing shown still has the part
       });
       d.appendChild(document.createTextNode('. '));
       var why = el('span', 'pd-lk', W.why, d);

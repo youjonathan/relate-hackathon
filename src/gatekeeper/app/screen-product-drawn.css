@@ -30,6 +30,7 @@
 .pd-quiet .pd-gapt{font-weight:400}
 .pd-qp{cursor:pointer}
 .pd-qp:hover,.pd-qp.pd-on{color:var(--accent)}
+.pd-dropped{color:var(--text3)}
 .pd-gone{text-decoration:line-through;text-decoration-color:rgba(125,128,138,.7);color:var(--text3)}
 .pd-top{flex:none}
 .pd-rows{flex:none}
