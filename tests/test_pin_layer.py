@@ -67,6 +67,14 @@ function fireWin(type, o) { (winL[type] || []).slice().forEach((f) => f(Object.a
     l.destroy();
     out.destroyed = [el._html, Object.keys(el.listeners).map((k) => el.listeners[k].length).join(',')];
   }
+  // a row's small picture: its own pin marked, the others faint; a box at the very top puts its tag below the corner
+  {
+    const el = makeEl();
+    pins.layer(el, { picture, faint: true, selected: 'p1', pins: [
+      { id: 'p1', n: 1, x: 0.4, y: 0.5, w: 0, h: 0, words: '', state: 'open' },
+      { id: 'p2', n: 2, x: 0.1, y: 0.02, w: 0.3, h: 0.25, words: '', state: 'open' }] });
+    out.faint = el.kids['.pl2-marks'].innerHTML;
+  }
   // a press and a release
   function gesture(mode, from, to, extra) {
     const el = makeEl(); const added = [];
@@ -195,3 +203,18 @@ def test_upload_sends_the_raw_blob_and_rejects_with_the_servers_reason(out):
 
 def test_draw_copy_answers_null_without_a_canvas(out):
     assert out["copy"] is None
+
+
+def test_a_faint_layer_draws_the_selected_mark_plain_and_the_rest_pale(out):
+    h = out["faint"]
+    assert re.search(r'class="pl2-mark pl2-pt pl2-s-open pl2-sel"[^>]*data-pin="p1"', h)
+    assert re.search(r'class="pl2-mark pl2-box pl2-s-open pl2-faint pl2-tag-low"[^>]*data-pin="p2"', h)
+    assert "pl2-faint" not in out["html"]   # a layer that is not faint never fades a mark
+
+
+def test_a_box_is_an_outline_with_its_tag_outside_and_nothing_tinted_inside():
+    css = (APP / "pin-layer.css").read_text(encoding="utf-8")
+    box = re.search(r"\.pl2-box\{([^}]*)\}", css).group(1)
+    assert "background:none" in box
+    assert "bottom:100%" in re.search(r"\.pl2-box \.pl2-n\{([^}]*)\}", css).group(1)
+    assert "rgba" not in re.search(r"\.pl2-rubber\{([^}]*)\}", css).group(1)

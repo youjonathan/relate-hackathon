@@ -114,3 +114,12 @@ def test_with_video_off_nothing_is_drawn_or_asked():
 def test_a_cut_with_nothing_pinned_has_the_button_and_no_list():
     out = screen(cut_answer(frames=[]), pins={"pictures": [], "pins": []})["screen"]
     assert "Pin this frame" in text(out) and "Pinned frames of this cut" not in text(out)
+
+
+def test_a_pinned_frame_whose_file_is_still_syncing_says_it_is_on_its_way_and_draws_no_image():
+    away = [dict(p, here=False) for p in PICTURES]
+    out = screen(pinned_cut(), pins={"pictures": away, "pins": PINS})["screen"]
+    assert out.count("On its way from another laptop") == 2 and 'data-pl="' not in out
+    here = [dict(p, here=True) for p in PICTURES]
+    ok = screen(pinned_cut(), pins={"pictures": here, "pins": PINS})["screen"]
+    assert "On its way" not in text(ok) and 'data-pl="' + PIC + '"' in ok

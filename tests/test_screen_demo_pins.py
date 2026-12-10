@@ -111,3 +111,21 @@ def test_with_the_switch_off_the_screen_is_what_it_was_and_asks_for_no_pins(stub
     assert off["screen"] == base["screen"]
     assert "/api/pins" not in off["fetched"] and set(off["fetched"]) - set(base["fetched"]) <= {"/api/switches"}
     assert last_value(off) == []
+
+
+def test_open_pins_on_an_earlier_picture_are_named_under_the_picture_with_a_link_to_it(stub):
+    out = run_calls(stub)
+    row = [r for r in step_rows(out["screen"]) if 'data-step="s1"' in r][0]
+    assert "1 open pin on an earlier picture" in text(row) and 'data-go="#/pins/%s"' % PIC["id"] in row
+    done = run_calls(stub, pins=dict(PINS, pins=[PIN, dict(ELSEWHERE, state="done")]))
+    assert "earlier picture" not in text(done["screen"])
+    two = run_calls(stub, pins=dict(PINS, pins=[PIN, ELSEWHERE, dict(ELSEWHERE, id="pin-laptop-eeee", n=3)]))
+    assert "2 open pins on an earlier picture" in text(two["screen"])
+
+
+def test_a_picture_whose_file_is_still_syncing_says_so_and_draws_no_image(stub):
+    away = dict(PINS, pictures=[PIC, dict(NEWER, here=False)])
+    out = run_calls(stub, pins=away)
+    row = [r for r in step_rows(out["screen"]) if 'data-step="s1"' in r][0]
+    assert "On its way from another laptop" in text(row) and "dm-pn-pic" not in row
+    assert last_value(out) == []
