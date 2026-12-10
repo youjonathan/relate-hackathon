@@ -58,8 +58,9 @@ def test_with_questions_on_the_team_sees_a_fixed_turn_and_a_drafted_question_and
         assert done == [f"Looked at {turn['id']}: team"] and logged == []
         assert messages(world) == [] and decided_rows(world) == []   # nothing to the helper, no choice line
         [says] = says_turns(world)
-        want = (f"{name_of(world)} asks something that is the team's to decide "
-                f"({next(l['words'] for l in talkanswers.team_lines(world.laptop, agent_id(world)) if l['key'] == 'money')}): “{QUESTION}”")
+        rights = next(l['words'] for l in talkanswers.team_lines(world.laptop, agent_id(world)) if l['key'] == 'money')
+        want = talkanswers.team_words(name_of(world), rights, QUESTION)   # the Rights words cut at a word to 80
+        assert want.startswith(f"{name_of(world)} asks something that is the team's to decide (") and want.endswith(f"“{QUESTION}”")
         assert says["by"] == "" and want in says["answer"]
         got = talkanswers.result(world.laptop, turn["id"])
         assert got["path"] == "team" and got["turn"] == says["id"] and got["offered"] is True
