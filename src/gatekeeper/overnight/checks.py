@@ -18,9 +18,9 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from gatekeeper import demotests, switches
+from gatekeeper import actions, client, demotests, hooks, switches, talkrecords
 
-from . import claude, codex, layout, merge, procs, safety
+from . import cards, claude, codex, layout, merge, procs, safety
 
 SWITCH = "done_checks"
 PATHS_MAX = 200
@@ -384,16 +384,131 @@ def after_merge(night, record: dict, result: dict, more: More) -> bool:
     return False
 
 
+NOTE_FOLDER = "all-nighter-notes"
+GIVEN_BACK_WHY = "the run's own check failed, so a person decides who takes the part"  # stand-in words (picks page)
+TALK_CUTS = ((200, 60), (100, 40), (50, 30), (20, 20))  # how much of the headline line and of the title the Talk line keeps, tried in order
+
+
+def note_path(part_id) -> str:
+    return f"{NOTE_FOLDER}/{re.sub(r'[^A-Za-z0-9_-]', '', str(part_id)) or 'part'}.md"
+
+
+def note_text(part: dict, record: dict, rnd: dict, made: list[dict], tip: str | None, project) -> str:
+    title, branch = part.get("title", ""), record.get("branch", "")
+    times = "twice" if rnd.get("round", 2) >= 2 else "once, while the run was stopping"
+    lines = [f"# {title}: given back", "",  # stand-in words (picks page)
+             f"The run checked this part before counting it done. The check failed {times}, so the part was given back.", "",  # stand-in words (picks page)
+             "What failed:"]  # stand-in words (picks page)
+    lines += [f"- {line}" for line in rnd.get("failing") or ["a check failed"]]
+    lines += ["",
+              f"What is finished: the work committed on {branch} (last commit {(tip or 'none')[:8]}).",  # stand-in words (picks page)
+              "What is left: make the check above pass.",  # stand-in words (picks page)
+              f"Where the work is: branch {branch}, in {project}.", "",  # stand-in words (picks page)
+              "Every check the run made:"]  # stand-in words (picks page)
+    for one in made:
+        for result in one.get("results") or []:
+            lines.append(f"- round {one.get('round')}: {result.get('line', '')}")  # stand-in words (picks page)
+    return "\n".join(lines) + "\n"
+
+
+def write_note(night, record: dict, rnd: dict) -> tuple[str, str | None, str | None]:
+    """Writes the note file in the helper's worktree and commits it on the part's branch. Returns (the note's path
+    in the branch, the commit id or None, why it was not committed or None)."""
+    part = record.get("part") or {}
+    worktree = Path(record.get("worktree") or "")
+    rel = note_path(part.get("id"))
+    if not worktree.is_dir():
+        return rel, None, "its folder is gone, so no note was written"  # stand-in words (picks page)
+    tip = merge.branch_tip(night.kit.project, record.get("branch", ""))
+    try:
+        file = worktree / rel
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(note_text(part, record, rnd, record.get("checks") or [rnd], tip, night.kit.project),
+                        encoding="utf-8")
+    except OSError as error:
+        return rel, None, f"the note could not be written: {error}"  # stand-in words (picks page)
+    held: list[str] = []
+    failed: list[str] = []
+    keyed: list[str] = []
+    commit = merge.commit_wip(worktree, f"{layout.DISPLAY}: {part.get('title', '')} given back (helper {record['n']})",
+                              held, failed, keyed)
+    if commit is None:
+        return rel, None, (failed[0] if failed else "git had nothing new to commit")  # stand-in words (picks page)
+    return rel, commit, None
+
+
+def talk_line(part: dict, headline: str, note: str, branch: str) -> str:
+    """The one sentence for the team: the headline line is cut first, then the title."""
+    title = " ".join(str(part.get("title", "")).split()) or str(part.get("id", ""))
+    headline = " ".join(headline.split())
+    for head_max, title_max in TALK_CUTS:
+        t = title if len(title) <= title_max else title[:title_max - 1].rstrip() + "…"
+        h = headline if len(headline) <= head_max else headline[:head_max - 1].rstrip() + "…"
+        line = (f"“{t}” was given back: the run's check of its work failed ({h}). "  # stand-in words (picks page)
+                f"Its note is {note} on {branch}.")  # stand-in words (picks page)
+        if len(line) <= talkrecords.SENTENCE_MAX:
+            return line
+    return line[:talkrecords.SENTENCE_MAX - 1].rstrip() + "…"
+
+
+def tell_talk(night, record: dict, headline: str, note: str) -> None:
+    """One `says` turn for the team. A failure is one log line; it never stops the night."""
+    n, part = int(record["n"]), record.get("part") or {}
+    try:
+        if not switches.is_on("talk", night.kit.copy):
+            return
+        copy = Path(night.kit.copy)
+        name = client.copy_name(copy)
+        if name is None:
+            raise talkrecords.TalkRecordError(f"{copy} is not a copy folder")
+        title = str(part.get("title", "")) or str(part.get("id", ""))
+        session = record.get("session")
+        if session:
+            rests = [{"kind": "Agent", "item": hooks.agent_item_id(name, str(session)),
+                      "line": f"{session} worked on “{title}”."[:talkrecords.LINE_MAX]}]  # stand-in words (picks page)
+        else:
+            rests = [{"kind": "Choice", "item": str(part.get("id", "")), "line": f"The part “{title}”."[:talkrecords.LINE_MAX]}]  # stand-in words (picks page)
+        turn = {"at": layout.utc_now(), "by": "", "asked": "", "answered": True,
+                "sentences": [{"text": talk_line(part, headline, note, str(record.get("branch", ""))), "rests": [0]}],
+                "rests_on": rests, "drafted": "", "version": ""}
+        turn_id = (f"{actions.id_prefix(talkrecords.KIND, name)}"
+                   f"{hooks.sha16('given back', night.run.root.name, str(n))}")
+        try:
+            talkrecords.record_turn(copy, turn_id, turn, "", kind="says", mentions=[str(part.get("id", ""))])
+        except talkrecords.TalkRecordError as error:
+            if "already recorded" not in str(error):
+                raise
+    except Exception as error:  # telling the team is a help; it never stops the night
+        night.say(f"helper {n:02d}: the team could not be told in Talk: {error}")  # stand-in words (picks page)
+
+
 def give_back(night, record: dict, rnd: dict) -> None:
-    """The part goes back to the team: it ends `checks-failed` and is not started again tonight. (The note file
-    on its branch, the card for the morning summary and the Talk turn are made here by the next piece.)"""
+    """The part goes back to the team: it ends `checks-failed` and is not started again tonight. Its work stays on
+    its branch with a note file saying what failed; a card goes to the morning summary and one line to Talk."""
     n, part = int(record["n"]), record.get("part") or {}
     headline = rnd["failing"][0] if rnd.get("failing") else "a check failed"
     rnd["then"] = "given-back"
     record["end_reason"] = "checks-failed"
     night.skipped.add(part.get("id"))
+    note, commit, why = write_note(night, record, rnd)
+    before = record.get("given_back") or {}
+    if commit is None and before.get("note") == note and before.get("commit"):
+        commit = before["commit"]  # given back again: the first note's commit stays
+    elif why:
+        night.say(f"helper {n:02d}: the note was not committed: {why}")  # stand-in words (picks page)
+    if commit:
+        record["wip_commit"] = commit
+    record["given_back"] = {"note": note, "commit": commit, "line": headline}
     layout.write_json(night.run.helper(n).record, record)
-    night.say(f"helper {n:02d} ({part.get('title', '')}): given back: {headline}")  # stand-in words (picks page)
+    label = f"helper {n:02d} ({part.get('title', '')})"
+    night.say(f"{label}: given back: {headline}")  # stand-in words (picks page)
+    title, branch = part.get("title", ""), record.get("branch", "")
+    question = f"“{title}” was given back: the run's check of its work failed ({headline}). Who takes it?"  # stand-in words (picks page)
+    evidence = f"{'; '.join(rnd.get('failing') or [headline])}; note {note} on {branch}"  # stand-in words (picks page)
+    made = cards.save(night.run, [cards._card(part, n, question, evidence, GIVEN_BACK_WHY, "checks", None)])
+    night.say(f"{label}: note {note} on {branch}, "  # stand-in words (picks page)
+              f"{'a card for a person' if made else 'its card was already made'}")  # stand-in words (picks page)
+    tell_talk(night, record, headline, note)
 
 
 def resume_message(failing: list[str]) -> str:

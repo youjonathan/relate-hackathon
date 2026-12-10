@@ -1,0 +1,136 @@
+"""Giving a part back after its second failed check (`gatekeeper.overnight.checks.give_back`): the note file
+committed on the part's branch, one card for the morning summary, one `says` turn in Talk. Whole nights through the
+CLI with the stand-in `claude`, and `give_back` called directly on a made-up night in a world with a running `up`.
+No model is called."""
+import json
+import re
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+from gatekeeper import talkrecords
+from gatekeeper.overnight import cards, checks, layout
+from test_hooks import CHOICE_MATCH
+from test_overnight_checks_run import ON, PASS_LINES, _night, use_resume_wrapper
+from test_overnight_run import add_list, kitchen  # noqa: F401  (kitchen: a fixture)
+from test_talk_messages_records import query, with_agents, world  # noqa: F401  (world: a fixture)
+from test_always_on import ups  # noqa: F401  (the `ups` fixture)
+
+FAILING = "the run's test command failed: expected 3, got 2"
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout
+
+
+def given_back_night(kitchen, capsys):
+    use_resume_wrapper(kitchen)
+    add_list(kitchen, capsys)
+    _night(kitchen, {**ON, "STANDIN_RESULT_EXTRA": PASS_LINES, "STANDIN_RESUME_EXTRA": PASS_LINES})
+    (record,) = kitchen.records()
+    return record
+
+
+def test_a_second_fail_commits_a_note_on_the_branch_and_makes_one_card(kitchen, capsys):
+    record = given_back_night(kitchen, capsys)
+    run, part, branch = kitchen.run(), record["part"], record["branch"]
+    given = record["given_back"]
+    assert given["note"] == f"all-nighter-notes/{part['id']}.md" and given["line"].endswith("expected 3, got 2")
+    note = git(kitchen.repo, "show", f"{branch}:{given['note']}")
+    assert note.startswith(f"# {part['title']}: given back\n")
+    assert "expected 3, got 2" in note and branch in note and "failed twice" in note
+    assert "- round 1: " in note and "- round 2: " in note
+    assert git(kitchen.repo, "rev-parse", branch).strip() == given["commit"] == record["wip_commit"]
+    assert "given back (helper 1)" in git(kitchen.repo, "log", "-1", "--format=%s", branch)
+    (card,) = cards.load(run)
+    assert card["question"] == f"“{part['title']}” was given back: the run's check of its work failed ({given['line']}). Who takes it?"
+    assert card["source"] == "checks" and card["n"] == 1 and "expected 3, got 2" in card["evidence"]
+    assert given["note"] in card["evidence"] and branch in card["evidence"] and card["why_person"] == checks.GIVEN_BACK_WHY
+    assert len(list(run.cards.glob("*.json"))) == 1
+    text = run.log.read_text()
+    assert f"note {given['note']} on {branch}, a card for a person" in text
+    assert record["end_reason"] == "checks-failed"
+
+
+class FakeNight:
+    """What `give_back` reads of the runner's `Night`."""
+
+    def __init__(self, tmp, copy, project, skipped=None):
+        self.run = layout.RunPaths(tmp / "run")
+        self.run.root.mkdir(parents=True, exist_ok=True)
+        self.kit = SimpleNamespace(copy=copy, project=project)
+        self.skipped, self.said = set(), []
+
+    def say(self, line):
+        self.said.append(line)
+
+
+def a_record(tmp, gone=True, session="sess-1"):
+    worktree = tmp / "wt"
+    if not gone:
+        worktree.mkdir()
+    return {"n": 1, "part": {"id": CHOICE_MATCH, "title": "Shift tables"}, "branch": "overnight/x/part",
+            "worktree": str(worktree), "session": session,
+            "checks": [{"round": 2, "results": [{"kind": "tests", "passed": False, "line": FAILING}]}]}
+
+
+ROUND = {"round": 2, "failing": [FAILING], "passed": False, "results": []}
+
+
+def turns(root):
+    return query(root, "MATCH (t:TalkTurn) RETURN t.id AS id, t.kind AS kind, t.answer AS answer")
+
+
+SENTENCE = (f"“Shift tables” was given back: the run's check of its work failed ({FAILING}). "
+            f"Its note is all-nighter-notes/{CHOICE_MATCH}.md on overnight/x/part.")
+
+
+def test_talk_gets_one_says_turn_and_giving_back_again_adds_nothing(world, ups, tmp_path):
+    with_agents(world, ups)
+    night, record = FakeNight(tmp_path, world.laptop, tmp_path), a_record(tmp_path)
+    checks.give_back(night, record, dict(ROUND))
+    (turn,) = turns(world.laptop)
+    assert turn["kind"] == "says" and json.loads(turn["answer"])[0][0] == SENTENCE
+    links = query(world.laptop, "MATCH (t:TalkTurn)-[r]->(x) RETURN type(r) AS link, x.id AS item")
+    assert ("MENTIONS", CHOICE_MATCH) in {(r["link"], r["item"]) for r in links}
+    assert not [line for line in night.said if "could not be told" in line]
+    checks.give_back(night, json.loads(night.run.helper(1).record.read_text()), dict(ROUND))
+    assert len(turns(world.laptop)) == 1 and len(list(night.run.cards.glob("*.json"))) == 1
+    assert [line for line in night.said if "could not be told" in line] == []
+    assert night.skipped == {CHOICE_MATCH}
+
+
+def test_a_gone_worktree_makes_no_note_one_log_line_and_still_the_card(world, ups, tmp_path):
+    with_agents(world, ups)
+    night, record = FakeNight(tmp_path, world.laptop, tmp_path), a_record(tmp_path, gone=True, session="")
+    checks.give_back(night, record, dict(ROUND))
+    assert [line for line in night.said if "the note was not committed: its folder is gone" in line]
+    saved = json.loads(night.run.helper(1).record.read_text())
+    assert saved["given_back"]["commit"] is None and saved["given_back"]["note"].endswith(f"{CHOICE_MATCH}.md")
+    assert saved["end_reason"] == "checks-failed" and len(list(night.run.cards.glob("*.json"))) == 1
+    (turn,) = turns(world.laptop)  # no session: the line rests on the part
+    assert "Its note is" in json.loads(turn["answer"])[0][0]
+
+
+def test_with_talk_off_no_turn_is_recorded(off, world, ups, tmp_path):
+    with_agents(world, ups)
+    night = FakeNight(tmp_path, world.laptop, tmp_path)
+    checks.give_back(night, a_record(tmp_path), dict(ROUND))
+    assert turns(world.laptop) == [] and len(list(night.run.cards.glob("*.json"))) == 1
+    assert not [line for line in night.said if "Talk" in line]
+
+
+def test_a_world_that_cannot_take_the_turn_says_so_and_the_card_is_still_made(world, tmp_path):
+    night = FakeNight(tmp_path, world.laptop, tmp_path)  # no `up` is running in this copy
+    checks.give_back(night, a_record(tmp_path), dict(ROUND))
+    (line,) = [line for line in night.said if "the team could not be told in Talk: " in line]
+    assert re.match(r"helper 01: the team could not be told in Talk: \S", line)
+    assert len(list(night.run.cards.glob("*.json"))) == 1
+    assert json.loads(night.run.helper(1).record.read_text())["end_reason"] == "checks-failed"
+
+
+def test_the_talk_line_cuts_the_headline_first_to_fit(tmp_path):
+    long = "x" * 900
+    line = checks.talk_line({"id": "p", "title": "Shift tables"}, long, "all-nighter-notes/p.md", "overnight/x/p")
+    assert len(line) <= talkrecords.SENTENCE_MAX and line.startswith("“Shift tables” was given back")
+    assert line.endswith("Its note is all-nighter-notes/p.md on overnight/x/p.")
