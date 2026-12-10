@@ -74,7 +74,7 @@ def video_screen(a, steps=(), on=True, extra=None, hash="#/video"):
 
 def demo_row(a, on=True, steps=(), files=(DEMO, VIDEO)):
     s = demo_spec(steps=steps)
-    s["answers"].update({"/api/video": a, "/api/switches": {"video": on}})
+    s["answers"].update({"/api/video": a, "/api/switches": {"video": on}, "/api/video/make": {"$status": 202, "$body": {"ok": True, "what": "script", "pid": 1}}})
     return run_app(s, *files)
 
 

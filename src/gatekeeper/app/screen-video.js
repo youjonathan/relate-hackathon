@@ -310,7 +310,7 @@
       return;
     }
     if (!S) return;
-    var off = n.getAttribute('class') && /\boff\b/.test(n.getAttribute('class'));
+    var ans = S.ans || {}, off = !!ans.running || (/^(step-|another$)/.test(a) && !ans.can_make) || (a === 'step-film' && !!ans.why_not_pages);   // what a dimmed button would have been
     if (a === 'jump') { jump(n.getAttribute('data-at')); App.redraw(); return; }
     if (a === 'rules-fold') { S.rulesOpen = !S.rulesOpen; App.redraw(); return; }
     if (a === 'rule-new') { S.rule.open = true; App.redraw(); return; }
