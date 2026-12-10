@@ -44,6 +44,8 @@ The app is where you confirm changes. Three things happen once, in this order: y
 2. Click the button to open GitHub's page (github.com/login/device), type the 8 characters there, and click Authorize. GitHub asks this once, to let the app add a signing key to your account.
 3. The app makes a key that only this app can use, adds it to your GitHub account (it shows up there as a signing key whose name starts with `Relate`), and keeps the private half locked on this Mac. It then says "Signed in as @LOGIN" and shows the key's fingerprint: four groups of four letters and digits, such as `1a2b 3c4d 5e6f 7a8b`. LOGIN is your GitHub user name (the name in the address of your GitHub page, for example `maya-gh`). Leave the app open.
 
+When the project's switch `github_keep` is on, step 2 asks for more: GitHub then says the app wants "full access to public and private repositories", which means the app can read and change every repository your GitHub account can reach. It cannot be limited to one. The app keeps that permission in your Mac's login Keychain (the same place the `gh` command keeps its own), so you sign in once for this Mac, not once per project. Reopening the app, or joining a second project, needs no new sign-in. If your team's GitHub organisation limits apps, an owner of the organisation may have to approve All-Nighter first. Any program running as you on this Mac can read the kept permission, so keep your Mac's password to yourself and sign out (see Remove) before you give the Mac to anyone else.
+
 GitHub sign-in in the app works only once the project's OAuth app client id is in `desktop/github-oauth.json` (a short file in the Relate folder, `~/Relate`, empty until the repo's owner has done the one-time setup at the end of this page). Until then the app says it is not set up, and the browser page that `./start` opens, with passkeys (the fingerprint or the Mac's lock sign-in), works as before: run `./start` without `--github` and sign in the browser. A passkey is tied to that page's address, so it cannot be used inside the app.
 
 ### 2. Start or join the project
@@ -89,6 +91,8 @@ If the app later says GitHub does not know its client id, or that sign-in is swi
 Paste the same line again. It updates the project in `~/Relate`, rebuilds the app and replaces the old one; nothing else changes. Quit the app first if it is open. If you changed files in `~/Relate` yourself, the script stops and says so rather than overwrite them. If you installed from a folder you were given, update that folder yourself (`git pull` in it), then run `bash install.sh` from it again.
 
 ## Remove
+
+If the switch `github_keep` is on, first choose File, then "Sign out of GitHub…" in the app: it removes the kept permission and the app's signing key from this Mac. It does not take the permission back on GitHub; do that under GitHub's Settings, then Applications, and revoke All-Nighter there (that also deletes the signing key the app added to your account).
 
 1. Quit the app, then drag it from Applications to the Trash.
 2. Drag the folder `Relate` in your home folder to the Trash (or the folder you installed from). That removes the project, its Python packages, the Node.js copy the script downloaded, and the build's caches (npm, Electron and uv's, all under its `.tools` folder).
