@@ -1,6 +1,6 @@
 # opencode-check: OpenCode on Modal with a stand-in model, to read what its plugin hooks do
 
-OpenCode is installed only on Modal, never on the laptop. Nothing here uses a model or a key: the model is `standin_chat.py`. The 2026-12-06 evidence for OpenCode 1.19.6 is in Jonathan's vault (`Projects/Relate Hackathon/Evidence/OpenCode listener 2026-12-06/`); the 2026-12-09 evidence for OpenCode 2.5.0 is in `/Users/jonathanyou/Projects/relate-hearing-evidence-2026-12-09/opencode-plugin/` (outside the repo). Neither is in this repo.
+OpenCode is installed only on Modal, never on the laptop. Nothing here uses a model or a key: the model is `standin_chat.py`. The 2026-12-06 evidence for OpenCode 1.19.6 is in Jonathan's vault (`Projects/Relate Hackathon/Evidence/OpenCode listener 2026-12-06/`); the 2026-12-09 evidence for OpenCode 2.5.0 is kept outside the repo. Neither is in this repo.
 
 ## Files
 - `modal_app.py`: a Modal function (Debian, Python 3.12, Node 22, git, OpenCode from npm: `@opencode/cli` **2.5.0** by default, or `OC_VERSION=1.19.6` for the old `opencode-ai`). `modal run tools/opencode-check/modal_app.py --script FILE --out DIR` runs a script in the box as the user `tester` with this folder at `/work/check`, the plugin at `/work/plugin` and `src/` at `/work/src`; everything under `/out` comes back into `DIR`. The function ends by itself, so no sandbox is left running. Do not edit files under `tools/` or `src/` while a run is starting (Modal stops: "modified during build process"). A run takes one to three minutes on 2.5.0 (the image is cached); 1.19.6 stalls about 3 minutes at its first start in a fresh folder.
@@ -23,12 +23,12 @@ Real OpenCode 2.5.0, the real plugin (`src/gatekeeper/opencode/relate.ts` at `.o
 Run from the worktree, in the background with one wait; do not edit `tools/` or `src/` while a run is starting. The run ends with `<case> PASS {...}` (or `FAIL`) and `exit code N` (the container's exit code; the case result is the PASS/FAIL line). The case folder holds `result.json` (the checks), `timeline.json`, `standin/requests/` (what the model was sent), `hook-calls/` (each hook call's stdin, stdout, stderr), `graph.json`, and OpenCode's logs.
 - `tell` (mode tell): a helper claims work; version 2 is signed while it is mid-task; its next model request carries version 2's facts and a `Heard` record for version 2 is written.
 - `stop` (mode stop): a signed change drops the helper's work; its next shell call is refused, the command does not run, no `PostToolUse` follows, and the reason reaches the model (inside OpenCode's error wrapper, compared decoded).
-- `wake` (mode tell, switch `wake` on for the run, through the harness's `RELATE_SWITCHES_ON` (a `switches-on.json` in its own world, never the repo's `switches.json`); the background service): an idle helper with a waiter armed is sent the waiter's text (the facts, ending with `hooks.WAKE_READ`) as a new prompt with no keystroke, and `Heard` is written for versions 3 and 2.
+- `wake` (mode tell, switch `wake` on for the run, through the harness's `RELATE_SWITCHES_ON` (a `switches-on.json` in its own world, never the repo's `switches.json`, in which `wake` is now on by default); the background service): an idle helper with a waiter armed is sent the waiter's text (the facts, ending with `hooks.WAKE_READ`) as a new prompt with no keystroke, and `Heard` is written for versions 3 and 2.
 - `sayback`: as `tell`, then the helper runs the `say-back` and `decide` commands from the facts; both are in the graph and linked from its agent and work.
 - `files`: a file made by the `write` tool and one made by a shell command are recorded as changed files under the helper's work.
 - `record` (mode record): nothing is told and nothing refused (the model is told nothing, counting only system, user and tool-result messages, not its own `claim` call); the file is recorded; no `Heard`.
 
-Results on `build/hearing-oc-e2e` (merged with `build/hearing` at 9754ef3f), evidence in `/Users/jonathanyou/Projects/relate-hearing-evidence-2026-12-09/opencode-real-kit/`:
+Results on `build/hearing-oc-e2e` (merged with `build/hearing` at 9754ef3f), evidence kept outside the repo:
 | case | result | folder |
 | --- | --- | --- |
 | tell | PASS | `run2-tell/` (`run1-tell/` the first run, before the merge) |

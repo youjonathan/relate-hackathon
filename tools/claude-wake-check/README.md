@@ -1,6 +1,6 @@
 # claude-wake-check: does an idle Claude Code hear a signed change by itself?
 
-The switch `wake` (`src/gatekeeper/app/switches.json`, off) installs a background "waiting hook" on Claude Code's `Stop` and `SessionStart` (`python -m gatekeeper.hooks wait`, `"asyncRewake": true`, `"timeout": 21600`). When the idle session has a change it has not heard, the waiter prints the facts on stderr and exits 2, which should start a turn in the idle session. `docs/hooks.md`, "Waking an idle session". This check runs that against a **real Claude Code** with a **stand-in model**: no model use, no key, no token. Codex's half was shown with the real `codex` on 2026-12-06 (`docs/always-on.md`, "The wake (Codex)").
+The switch `wake` (`src/gatekeeper/app/switches.json`, on since this check) installs a background "waiting hook" on Claude Code's `Stop` and `SessionStart` (`python -m gatekeeper.hooks wait`, `"asyncRewake": true`, `"timeout": 21600`). When the idle session has a change it has not heard, the waiter prints the facts on stderr and exits 2, which starts a turn in the idle session (shown below). `docs/hooks.md`, "Waking an idle session". This check runs that against a **real Claude Code** with a **stand-in model**: no model use, no key, no token. Codex's half was shown with the real `codex` on 2026-12-06 (`docs/always-on.md`, "The wake (Codex)").
 
 It runs on Modal only. Never start Claude Code on the laptop for this.
 
@@ -10,7 +10,7 @@ It runs on Modal only. Never start Claude Code on the laptop for this.
     /opt/miniconda3/bin/modal run tools/claude-wake-check/modal_app.py --case prompt-idle --out EVIDENCE_DIR
     /opt/miniconda3/bin/modal run tools/claude-wake-check/modal_app.py --cmd 'claude --help'   # one shell line in the same container
 
-`--case` is `prompt-idle`, `start-idle`, `stop-mode`, `wake-off` or `all`. EVIDENCE_DIR must be outside the repo (the last run's is `/Users/jonathanyou/Projects/relate-hearing-evidence-2026-12-09/claude-wake/`). The container ends by itself; the first run builds the image (a few minutes: Node 22, Claude Code `@anthropic-ai/claude-code@2.1.314` (the laptop's version), the repo's tracked files with `./setup`, `pyte`), later runs reuse it unless a tracked file of the repo changed.
+`--case` is `prompt-idle`, `start-idle`, `stop-mode`, `wake-off` or `all`. EVIDENCE_DIR must be outside the repo (the last run's evidence is kept outside the repo). The container ends by itself; the first run builds the image (a few minutes: Node 22, Claude Code `@anthropic-ai/claude-code@2.1.314` (the laptop's version), the repo's tracked files with `./setup`, `pyte`), later runs reuse it unless a tracked file of the repo changed.
 
 ## What is in the container
 
@@ -35,7 +35,7 @@ No model use. Modal: one container of 2 CPUs and 4 GB for the run (about 12 to 2
 
 ## What it showed (run of 2026-12-09, Claude Code 2.1.314, stand-in model)
 
-Evidence: `/Users/jonathanyou/Projects/relate-hearing-evidence-2026-12-09/claude-wake/final/out/<case>/` (and `run4/`, the first full `prompt-idle` run).
+Evidence: kept outside the repo, under `final/out/<case>/` (and `run4/`, the first full `prompt-idle` run).
 
 | case | woke with no keystroke | seconds, accepted signature to the stand-in's request | ending | `Heard` for version 2 | first waiter gone |
 |---|---|---|---|---|---|
