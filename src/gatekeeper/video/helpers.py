@@ -343,7 +343,7 @@ def propose(copy, project, note: dict, *, claude: str, minutes: float = DEFAULT_
     (where / "rules.txt").write_text("\n".join(f"{r['id']} ({r['check']}): {r['words']}" for r in data["rules"]) + "\n",
                                      encoding="utf-8")
     prompt = render("keep.md", note_line=f"Note: {note['words']}", at=codechecks.mmss(note["at"]))
-    call = crew.Call(argv_for(claude, crew.split_budget(cap_usd, 1) or None), prompt, where, where.parent / f"{where.name}.jsonl",
+    call = crew.Call(argv_for(claude, crew.split_budget(cap_usd, 1)), prompt, where, where.parent / f"{where.name}.jsonl",
                      where.parent / f"{where.name}.log")
     run_calls([call], [cap_usd], minutes, cap_usd)
     proposal = None
@@ -377,6 +377,8 @@ def keep(project, note_id: str, yes: bool, words: str | None = None) -> str:
     check = proposed.get("check") if proposed.get("keep") and proposed.get("check") in KEEP_CHECKS else "frames"
     # stand-in words (picks page): the rule's why when the helper gave none
     why = (proposed.get("why") if proposed.get("keep") else "") or f"the team asked for it in note {note_id}"
+    if not rules_mod.rules_path(project).is_file():
+        rules_mod.init(project)
     rid = rules_mod.add(project, text, why, check, "any team", source=f"team note {note_id}",
                         quotes=[{"text": note["words"], "said_by": note.get("by", ""), "at": codechecks.mmss(note["at"])}])
     data = load_notes(project)

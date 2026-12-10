@@ -27,7 +27,10 @@ CLAUDE_ENV = "RELATE_VIDEO_CLAUDE"      # the command that runs `claude`, for te
 MINUTES = (0.05, 720.0)
 CAP_USD = (0.01, 1000.0)
 STEPS = ("script", "moments", "film", "picks", "render")
-FILE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".mp4": "video/mp4", ".html": "text/html"}
+FILE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp",
+              ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".wav": "audio/wav", ".mp3": "audio/mpeg",
+              ".m4a": "audio/mp4"}   # a fixed table; `picks.html` of a make is the one page served as HTML, and any other name is a download
+DOWNLOADS = {".html": None, ".bin": None}   # named files that are only ever sent as a download (the picks page excepted)
 FILE_FOLDERS = ("", "frames", "sheets", "picks")   # where a name is looked for in a check's or a make's folder
 ID = re.compile(r"[0-9A-Za-z][0-9A-Za-z_.\-]{0,60}")
 CUT = re.compile(r"cut-[0-9]+\.mp4")
@@ -234,7 +237,7 @@ class VideoRoutes:
     def _found(folder: Path, name: str) -> Path | None:
         """The file called `name` in the folder's own listing (or in `frames`, `sheets` or `picks` there): never a path built
         from the request, so `..` and a name in another folder find nothing."""
-        if not name or "/" in name or "\\" in name or Path(name).suffix.lower() not in FILE_TYPES:
+        if not name or "/" in name or "\\" in name or Path(name).suffix.lower() not in FILE_TYPES | DOWNLOADS:
             return None
         for sub in FILE_FOLDERS:
             where = folder / sub if sub else folder
@@ -252,13 +255,14 @@ class VideoRoutes:
         if path is None:
             h._json(404, {"ok": False, "reason": "not found"})
             return
-        kind = FILE_TYPES[path.suffix.lower()]
+        picks = path.name == "picks.html" and path.parent == folder and folder.parent == make.makes_dir(self.root)
+        kind = "text/html" if picks else FILE_TYPES.get(path.suffix.lower(), "application/octet-stream")
         size = path.stat().st_size
         start, end, code = 0, size - 1, 200
         header = h.headers.get("Range")
-        if header and kind == "video/mp4":
+        if header and kind.startswith("video/"):
             m = re.fullmatch(r"bytes=(\d*)-(\d*)", header.strip())
-            if not m or (m.group(1) == "" and m.group(2) == ""):
+            if not m or (m.group(1) == "" and m.group(2) in ("", "0")) or size == 0:
                 code = 416
             elif m.group(1) == "":
                 start = max(size - int(m.group(2)), 0)
@@ -279,8 +283,12 @@ class VideoRoutes:
         h.send_header("Accept-Ranges", "bytes")
         if code == 206:
             h.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-        if kind == "text/html":
+        if picks:
             h.send_header("Content-Security-Policy", PICKS_POLICY)
+        else:
+            h.send_header("X-Content-Type-Options", "nosniff")
+        if kind == "application/octet-stream":
+            h.send_header("Content-Disposition", "attachment")
         h.end_headers()
         with open(path, "rb") as f:
             f.seek(start)
@@ -322,9 +330,10 @@ class VideoRoutes:
             if parts == ["pick"]:
                 return self.pick(body)
             if len(parts) == 3 and parts[0] == "file" and parts[2] == "pick":
-                if self._folder_of(unquote(parts[1])) is None:
+                folder = self._folder_of(unquote(parts[1]))
+                if folder is None or folder.parent != make.makes_dir(self.root):
                     raise WriteError(404, "there is no such make")
-                return self.pick(body)
+                return self.pick(body, folder)
             if parts == ["voice"]:
                 return self.voice(body)
             if parts == ["note"]:
@@ -545,13 +554,16 @@ class VideoRoutes:
             out["added"] = new
         return 200, out
 
-    def pick(self, body: dict) -> tuple[int, dict]:
+    def pick(self, body: dict, mk: Path | None = None) -> tuple[int, dict]:
         """`POST /api/video/pick` (also `/api/video/file/<make>/pick`, the address the picks page posts to): `{"moment",
         "option"}`; saves the pick in `moments.toml`."""
         _fields(body, {"moment", "option"}, "pick")
         checkout = self._need_checkout()
         moment, option = _text(body, "moment", 20), _text(body, "option", 40)
-        make.pick(checkout, moment, option, make.newest(self.root))
+        if self.running() is not None:
+            # stand-in words (picks page)
+            raise WriteError(409, f"{self._what} is running, so nothing is picked now")
+        make.pick(checkout, moment, option, mk or make.newest(self.root))
         return 200, {"ok": True, "moment": moment, "option": option}
 
     def voice(self, body: dict) -> tuple[int, dict]:

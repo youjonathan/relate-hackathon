@@ -17,6 +17,19 @@ class VideoError(Exception):
     """One plain line."""
 
 
+def _cap_usd(text: str) -> float:
+    """`--cap-usd`: at least a cent, so a cap is never so small that it counts as none."""
+    try:
+        value = float(text)
+    except ValueError:
+        # stand-in words (picks page)
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of dollars") from None
+    if not value >= 0.01:
+        # stand-in words (picks page)
+        raise argparse.ArgumentTypeError("the cap must be at least 0.01 dollars")
+    return value
+
+
 # stand-in words (picks page): every help text and argument description below
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="gatekeeper video", description="the demo video: its rules and the check")
@@ -50,7 +63,7 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("--claude", metavar="CMD", default="claude", help="the claude command the helpers run (default: claude)")
     c.add_argument("--minutes", metavar="N", type=float, default=helpers_mod.DEFAULT_MINUTES,
                    help="the helpers' time box in minutes (default: 10)")
-    c.add_argument("--cap-usd", metavar="X", type=float, default=helpers_mod.DEFAULT_CAP_USD,
+    c.add_argument("--cap-usd", metavar="X", type=_cap_usd, default=helpers_mod.DEFAULT_CAP_USD,
                    help="the most the helpers may cost, in dollars of Claude Code's own report (default: 3)")
     n = sub.add_parser("note", help="add a note on the cut and ask a helper whether it is a rule")
     n.add_argument("dir", metavar="DIR", help="the copy folder")
@@ -62,7 +75,7 @@ def _parser() -> argparse.ArgumentParser:
     n.add_argument("--no-helper", action="store_true", help="save the note only; ask no helper")
     n.add_argument("--claude", metavar="CMD", default="claude", help="the claude command the helper runs (default: claude)")
     n.add_argument("--minutes", metavar="N", type=float, default=helpers_mod.DEFAULT_MINUTES, help="the helper's time box in minutes")
-    n.add_argument("--cap-usd", metavar="X", type=float, default=helpers_mod.DEFAULT_CAP_USD, help="the most the helper may cost, in dollars")
+    n.add_argument("--cap-usd", metavar="X", type=_cap_usd, default=helpers_mod.DEFAULT_CAP_USD, help="the most the helper may cost, in dollars")
     k = sub.add_parser("keep", help="answer a helper's proposal: keep a note as a rule, or not")
     k.add_argument("dir", metavar="DIR", help="the copy folder")
     k.add_argument("--note", metavar="ID", required=True, help="the note, such as N1")
@@ -90,7 +103,7 @@ def _make_parsers(sub) -> None:
     def helper_args(q):
         q.add_argument("--claude", metavar="CMD", default="claude", help="the claude command the helper runs (default: claude)")
         q.add_argument("--minutes", metavar="N", type=float, default=helpers_mod.DEFAULT_MINUTES, help="the helper's time box in minutes")
-        q.add_argument("--cap-usd", metavar="X", type=float, default=helpers_mod.DEFAULT_CAP_USD, help="the most the helper may cost, in dollars")
+        q.add_argument("--cap-usd", metavar="X", type=_cap_usd, default=helpers_mod.DEFAULT_CAP_USD, help="the most the helper may cost, in dollars")
 
     m = base("make", "start or continue the newest make of the demo video, and say where each step stands")
     m.add_argument("--new", action="store_true", help="start a new make instead of continuing the newest")

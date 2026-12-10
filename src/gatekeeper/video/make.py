@@ -16,6 +16,7 @@ import os
 import shlex
 import shutil
 import tomllib
+import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -318,7 +319,7 @@ def draft_script(copy, project, mk: Path, *, claude: str, minutes: float, cap_us
     (where / "rules.txt").write_text("\n".join(f"{r['id']}: {r['words']}. Why it matters: {r['why']}" for r in wanted) or "(no rules)\n",
                                      encoding="utf-8")
     prompt = helpers.render("script.md", limit=f"{plan['limit_seconds']:.0f} seconds" if plan["limit_seconds"] else "none given")
-    call = crew.Call(helpers.argv_for(claude, crew.split_budget(cap_usd, 1) or None), prompt, where, mk / "script.jsonl", mk / "script.log")
+    call = crew.Call(helpers.argv_for(claude, crew.split_budget(cap_usd, 1)), prompt, where, mk / "script.jsonl", mk / "script.log")
     stopped_by, cost = helpers.run_calls([call], [cap_usd], minutes, cap_usd)
     data = load_state(mk)
     data["limit_override"] = float(limit_seconds) if limit_seconds else None
@@ -508,6 +509,11 @@ def film(project, mk: Path, address_base: str | None = None) -> list[dict]:
             raise NeedsPerson(_film_note())
         failed = []
         for e in entries:
+            where = urllib.parse.urlsplit(e["address"])
+            if where.scheme not in ("http", "https") or not where.netloc:
+                # stand-in words (picks page)
+                failed.append(f"cannot film {e['id']}: {e['address']}: only http and https addresses are filmed")
+                continue
             clip = clip_of(mk, e)
             clip.parent.mkdir(parents=True, exist_ok=True)
             for old in (clip, clip.with_suffix(".png")):

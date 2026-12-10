@@ -375,7 +375,16 @@ def test_the_file_route_serves_only_the_folders_own_files(page, tmp_path, team):
                  f"/api/video/file/{cid}/{frame}/more", f"/api/video/file/{cid}/%2e%2e%2fframes%2f{frame}"):
         status, _, body = page.raw("GET", path)
         assert status == 404 and b"secret" not in body, path
+    # a checked input is never served as a page: not by its name, not even when it is called picks.html
+    (folder / "input.html").write_bytes(b"<script>alert(1)</script>")
+    (folder / "picks.html").write_bytes(b"<script>alert(1)</script>")
+    for name in ("input.html", "picks.html"):
+        status, headers, body = page.raw("GET", f"/api/video/file/{cid}/{name}")
+        assert status == 200 and headers["content-type"] == "application/octet-stream", name
+        assert headers["content-disposition"] == "attachment" and headers["x-content-type-options"] == "nosniff", name
+        assert "content-security-policy" not in headers
     status, headers, body = page.raw("GET", f"/api/video/file/{cid}/input.mp4")
+    assert headers["x-content-type-options"] == "nosniff"
     size = len(body)
     assert headers["accept-ranges"] == "bytes" and int(headers["content-length"]) == size
     status, headers, part = page.raw("GET", f"/api/video/file/{cid}/input.mp4", headers={"Range": "bytes=10-109"})
@@ -384,7 +393,7 @@ def test_the_file_route_serves_only_the_folders_own_files(page, tmp_path, team):
     assert status == 206 and part == body[-50:] and headers["content-range"] == f"bytes {size - 50}-{size - 1}/{size}"
     status, headers, part = page.raw("GET", f"/api/video/file/{cid}/input.mp4", headers={"Range": "bytes=-20"})
     assert status == 206 and part == body[-20:]
-    for bad in (f"bytes={size + 10}-", "bytes=5-2", "bytes=-", "items=0-5", "bytes=a-b"):
+    for bad in (f"bytes={size + 10}-", "bytes=5-2", "bytes=-", "bytes=-0", "items=0-5", "bytes=a-b"):
         status, headers, _ = page.raw("GET", f"/api/video/file/{cid}/input.mp4", headers={"Range": bad})
         assert status == 416 and headers["content-range"] == f"bytes */{size}", bad
 

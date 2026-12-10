@@ -13,6 +13,7 @@ import re
 import secrets
 import shutil
 import socket
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -155,71 +156,133 @@ def sha256(path) -> str:
     return h.hexdigest()
 
 
-def _refuse_address(host: str, port) -> None:
-    """Refuse a host that resolves to this machine or a private or link-local network: the page route will take links
-    from the team's browser, and a link must not reach what only this machine can see."""
-    if ALLOW_LOCAL_ADDRESSES:
-        return
+def resolve_address(host: str, port) -> str:
+    """Looks the host up once and returns the one address to connect to. Refuses a host that does not resolve or that
+    resolves to anything not on the public internet (this machine, a private, link-local or shared network): the page route
+    takes links from the team's browser, and a link must not reach what only this machine can see."""
     try:
-        found = {a[4][0] for a in socket.getaddrinfo(host, port or None, type=socket.SOCK_STREAM)}
+        found = [a[4][0].split("%")[0] for a in socket.getaddrinfo(host, port or None, type=socket.SOCK_STREAM)]
     except (OSError, UnicodeError):
-        return      # an address that does not resolve fails in the download itself, in one plain line
-    for text in found:
-        ip = ipaddress.ip_address(text.split("%")[0])
-        if (ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_unspecified or ip.is_multicast
-                or ip.is_reserved):
-            # stand-in words (picks page)
-            raise CheckError("that link points at this machine or a private network: not downloaded")
+        found = []
+    if not found:
+        # stand-in words (picks page)
+        raise CheckError(f"cannot find the address {host}: not downloaded")
+    if not ALLOW_LOCAL_ADDRESSES and not all(ipaddress.ip_address(text).is_global for text in found):
+        # stand-in words (picks page)
+        raise CheckError("that link points at this machine or a private network: not downloaded")
+    return found[0]
 
 
-def _check_link(url: str) -> urllib.parse.SplitResult:
+def _scheme_ok(url: str) -> urllib.parse.SplitResult:
     parts = urllib.parse.urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.netloc:
         # stand-in words (picks page)
         raise CheckError("the link must be an http or https address")
-    _refuse_address(parts.hostname or "", parts.port)
     return parts
 
 
-class _Redirects(urllib.request.HTTPRedirectHandler):
-    """Follows a redirect only to an http or https address that is not on this machine or a private network."""
+def _check_link(url: str) -> urllib.parse.SplitResult:
+    parts = _scheme_ok(url)
+    resolve_address(parts.hostname or "", parts.port)
+    return parts
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        target = urllib.parse.urljoin(req.full_url, newurl)
-        if urllib.parse.urlsplit(target).scheme not in ("http", "https"):
-            # stand-in words (picks page)
-            raise CheckError("the link sends you on to an address that is not http or https: not followed")
-        _check_link(target)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+class _Pinned:
+    """A connection to one address the check already judged, with the host's own name kept for the Host header and the
+    certificate check (so a second lookup cannot send it somewhere else)."""
+
+    def __init__(self, ip: str):
+        self.ip = ip
+
+    def connect(self):
+        sock = socket.create_connection((self.ip, self.port), self.timeout)
+        self.sock = self._wrap(sock)
+
+
+class _PinnedHTTP(_Pinned, http.client.HTTPConnection):
+    def __init__(self, host, port, ip, timeout):
+        http.client.HTTPConnection.__init__(self, host, port, timeout=timeout)
+        _Pinned.__init__(self, ip)
+
+    def _wrap(self, sock):
+        return sock
+
+
+class _PinnedHTTPS(_Pinned, http.client.HTTPSConnection):
+    def __init__(self, host, port, ip, timeout):
+        http.client.HTTPSConnection.__init__(self, host, port, timeout=timeout, context=ssl.create_default_context())
+        _Pinned.__init__(self, ip)
+
+    def _wrap(self, sock):
+        return self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+REDIRECTS = 5
+
+
+def _open(url: str):
+    """`(connection, response)` for the final address of a link, following at most `REDIRECTS` redirects; every address,
+    the first and each redirect, is looked up once, judged, and connected to by that exact address."""
+    for _ in range(REDIRECTS + 1):
+        parts = _scheme_ok(url)
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+        ip = resolve_address(parts.hostname or "", port)
+        cls = _PinnedHTTPS if parts.scheme == "https" else _PinnedHTTP
+        conn = cls(parts.hostname, port, ip, DOWNLOAD_TIMEOUT)
+        try:
+            conn.request("GET", (parts.path or "/") + ("?" + parts.query if parts.query else ""),
+                         headers={"User-Agent": "all-nighter-video-check", "Accept-Encoding": "identity"})
+            r = conn.getresponse()
+        except BaseException:
+            conn.close()
+            raise
+        if r.status in (301, 302, 303, 307, 308) and r.getheader("Location"):
+            url = urllib.parse.urljoin(url, r.getheader("Location"))
+            conn.close()
+            if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+                # stand-in words (picks page)
+                raise CheckError("the link sends you on to an address that is not http or https: not followed")
+            continue
+        if not 200 <= r.status < 300:
+            conn.close()
+            raise urllib.error.URLError(f"HTTP {r.status} {r.reason}")
+        return conn, r
+    # stand-in words (picks page)
+    raise CheckError(f"the link sends you on more than {REDIRECTS} times: stopped")
 
 
 def download(url: str, target: Path) -> Path:
-    """The video at an `http(s)` address, at most `MAX_DOWNLOAD` bytes and `DOWNLOAD_DEADLINE` seconds; a page address needs `yt-dlp`."""
-    parts = _check_link(url)
+    """The video at an `http(s)` address, at most `MAX_DOWNLOAD` bytes and `DOWNLOAD_DEADLINE` seconds. Only a known video
+    page (`PAGE_HOSTS`) goes to `yt-dlp`; any other web page is refused. The file is saved as `<target>.bin`: the run names
+    it by what it turns out to be."""
+    parts = _scheme_ok(url)
     host = (parts.hostname or "").lower()
     if any(host == h or host.endswith("." + h) for h in PAGE_HOSTS):
+        _check_link(url)
         return _yt_dlp(url, target)
-    out = target.with_suffix(Path(parts.path).suffix[:8] or ".mp4")
+    out = target.with_suffix(".bin")
     started = time.monotonic()
+    conn = None
     try:
-        with urllib.request.build_opener(_Redirects).open(url, timeout=DOWNLOAD_TIMEOUT) as r:
-            if r.headers.get_content_type() == "text/html":
-                return _yt_dlp(url, target)
-            size = r.headers.get("Content-Length")
-            if size and size.isdigit() and int(size) > MAX_DOWNLOAD:
-                # stand-in words (picks page)
-                raise CheckError("that video is larger than 500 MB: not downloaded")
-            got = 0
-            with open(out, "wb") as f:
-                while chunk := r.read(1 << 20):
-                    got += len(chunk)
-                    if got > MAX_DOWNLOAD:
-                        # stand-in words (picks page)
-                        raise CheckError("that video is larger than 500 MB: not downloaded")
-                    if time.monotonic() - started > DOWNLOAD_DEADLINE:
-                        # stand-in words (picks page)
-                        raise CheckError(f"the download took more than {DOWNLOAD_DEADLINE} seconds: stopped")
-                    f.write(chunk)
+        conn, r = _open(url)
+        if r.getheader("Content-Type", "").split(";")[0].strip().lower() == "text/html":
+            # stand-in words (picks page)
+            raise CheckError("that address is a web page, not a video file: give the address of the video file itself")
+        size = r.getheader("Content-Length")
+        if size and size.isdigit() and int(size) > MAX_DOWNLOAD:
+            # stand-in words (picks page)
+            raise CheckError("that video is larger than 500 MB: not downloaded")
+        got = 0
+        with open(out, "wb") as f:
+            while chunk := r.read(1 << 20):
+                got += len(chunk)
+                if got > MAX_DOWNLOAD:
+                    # stand-in words (picks page)
+                    raise CheckError("that video is larger than 500 MB: not downloaded")
+                if time.monotonic() - started > DOWNLOAD_DEADLINE:
+                    # stand-in words (picks page)
+                    raise CheckError(f"the download took more than {DOWNLOAD_DEADLINE} seconds: stopped")
+                f.write(chunk)
     except urllib.error.URLError as e:
         out.unlink(missing_ok=True)
         # stand-in words (picks page)
@@ -231,6 +294,9 @@ def download(url: str, target: Path) -> Path:
     except CheckError:
         out.unlink(missing_ok=True)
         raise
+    finally:
+        if conn is not None:
+            conn.close()
     return out
 
 
@@ -263,12 +329,21 @@ def fetch(folder: Path, file=None, url=None) -> Path:
     if not src.is_file():
         # stand-in words (picks page)
         raise CheckError(f"there is no video file at {src}")
-    target = folder / ("input" + (src.suffix[:8] or ".mp4"))
+    target = folder / "input.bin"
     try:
         os.link(src, target)
     except OSError:
         shutil.copyfile(src, target)
     return target
+
+
+def _named_by_container(path: Path, info: dict) -> Path:
+    """The input renamed `input.mp4`, `input.mov`, `input.webm` or `input.bin` by what ffprobe found in it, never by the
+    suffix of the file or the link it came from (a served file may call itself anything)."""
+    final = path.with_name("input" + info["container"])
+    if final != path:
+        os.replace(path, final)
+    return final
 
 
 def run_check(copy, project, file=None, url=None, transcript=None, limit_seconds=None, product=None,
@@ -289,6 +364,7 @@ def run_check(copy, project, file=None, url=None, transcript=None, limit_seconds
     try:
         path = fetch(folder, file, url)
         info = media.probe(path)
+        path = _named_by_container(path, info)
         if info["seconds"] > media.MAX_SECONDS:
             # stand-in words (picks page)
             raise CheckError(f"the video is {codechecks.mmss(info['seconds'])} long: the check takes videos up to "

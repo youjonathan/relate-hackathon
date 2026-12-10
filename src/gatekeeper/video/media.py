@@ -43,8 +43,16 @@ def _ffmpeg(args: list[str], timeout: int = CALL_TIMEOUT, text: bool = True) -> 
     return _run([tool("ffmpeg"), "-hide_banner", "-nostdin", *args], timeout, text)
 
 
+def container_suffix(fmt: dict) -> str:
+    """`.mp4`, `.mov`, `.webm` or `.bin`, from ffprobe's `format` (the container it found, not a file name)."""
+    names = str(fmt.get("format_name", "")).split(",")
+    if "mp4" in names:
+        return ".mov" if str((fmt.get("tags") or {}).get("major_brand", "")).strip() == "qt" else ".mp4"
+    return ".webm" if "webm" in names else ".bin"
+
+
 def probe(path) -> dict:
-    """`{seconds, width, height, fps, has_audio}` of a video file."""
+    """`{container, seconds, width, height, fps, has_audio}` of a video file."""
     r = _run([tool("ffprobe"), "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)],
              PROBE_TIMEOUT)
     try:
@@ -70,7 +78,7 @@ def probe(path) -> dict:
         fps = float(num) / float(den or 1)
     except (ValueError, ZeroDivisionError):
         fps = 0.0
-    return {"seconds": round(seconds, 3), "width": int(video.get("width", 0)), "height": int(video.get("height", 0)),
+    return {"container": container_suffix(info.get("format") or {}), "seconds": round(seconds, 3), "width": int(video.get("width", 0)), "height": int(video.get("height", 0)),
             "fps": round(fps, 3), "has_audio": any(s.get("codec_type") == "audio" for s in streams)}
 
 

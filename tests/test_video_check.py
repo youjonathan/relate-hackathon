@@ -4,6 +4,7 @@ import functools
 import http.server
 import json
 import shlex
+import socket
 import shutil
 import time
 import subprocess
@@ -443,7 +444,7 @@ def test_the_byte_counter_stops_a_body_longer_than_it_said(odd, tmp_path, monkey
 
 
 def test_a_redirect_to_anything_but_http_is_refused(odd, tmp_path):
-    with pytest.raises(check.CheckError, match="cannot download .*file:///etc/hosts"):    # urllib's own refusal; ours is a second layer
+    with pytest.raises(check.CheckError, match="not http or https"):
         check.download(f"{odd}/out", tmp_path / "input")
     assert not list(tmp_path.glob("input*"))
 
@@ -466,19 +467,112 @@ def test_an_address_on_this_machine_or_a_private_network_is_refused(served, tmp_
 
 
 def test_a_redirect_to_a_local_address_is_refused(odd, tmp_path, monkeypatch):
-    real = check._refuse_address
+    real = check.resolve_address
     seen = []
 
     def only_the_first(host, port):    # the first address (the test server) passes; every later one is judged for real
         if not seen:
             seen.append(host)
-            return
+            return real(host, port)
         monkeypatch.setattr(check, "ALLOW_LOCAL_ADDRESSES", False)
-        real(host, port)
+        return real(host, port)
 
-    monkeypatch.setattr(check, "_refuse_address", only_the_first)
+    monkeypatch.setattr(check, "resolve_address", only_the_first)
     with pytest.raises(check.CheckError, match="this machine or a private network"):
         check.download(f"{odd}/in", tmp_path / "input")
+
+
+def _lookup(monkeypatch, table):
+    """A lookup that answers from `table` (name -> address or None for a failure) and counts its questions."""
+    asked = []
+
+    def fake(host, port, *a, **k):
+        asked.append(host)
+        ip = table.get(host)
+        if ip is None:
+            raise socket.gaierror("no such name")
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port or 0))]
+
+    monkeypatch.setattr(check.socket, "getaddrinfo", fake)
+    return asked
+
+
+def test_a_failed_lookup_and_shared_or_reserved_addresses_are_refused(tmp_path, monkeypatch):
+    asked = _lookup(monkeypatch, {"gone.test": None, "shared.test": "100.64.1.2", "meta.test": "169.254.169.254",
+                                  "fine.test": "93.184.216.34"})
+    for host, words in (("gone.test", "cannot find the address"), ("shared.test", "private network"),
+                        ("meta.test", "private network")):
+        with pytest.raises(check.CheckError, match=words):
+            check.download(f"http://{host}/a.mp4", tmp_path / "input")
+    assert check.resolve_address("fine.test", 80) == "93.184.216.34"
+    assert not list(tmp_path.glob("input*"))
+
+
+def test_a_link_is_looked_up_once_and_connected_by_that_address(clips, tmp_path, monkeypatch, local_ok):
+    """The name is asked once; the connection goes to the address that answer gave, and the Host header keeps the name."""
+    seen = []
+
+    class Host(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(clips), **k)
+
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            seen.append(self.headers["Host"])
+            super().do_GET()
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Host)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    asked = _lookup(monkeypatch, {"clips.test": "127.0.0.1"})
+    try:
+        port = server.server_address[1]
+        out = check.download(f"http://clips.test:{port}/clean.mp4", tmp_path / "input")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert out == tmp_path / "input.bin" and out.stat().st_size > 1000
+    assert asked == ["clips.test"] and seen == [f"clips.test:{port}"]
+
+
+class _Page(http.server.BaseHTTPRequestHandler):
+    """/page.mp4: an HTML page whose address looks like a video; /clip.html: the clip's bytes under an `.html` address."""
+    clip = b""
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        body, kind = (b"<html>hi</html>", "text/html") if self.path == "/page.mp4" else (self.clip, "video/mp4")
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def test_a_clip_under_an_html_address_is_saved_by_what_it_is_and_a_web_page_is_not_handed_to_yt_dlp(
+        team, clips, monkeypatch, local_ok):
+    project, copy = team
+    monkeypatch.setenv("NO_PROXY", "*")
+    monkeypatch.setenv("no_proxy", "*")
+    monkeypatch.setattr(_Page, "clip", (clips / "clean.mp4").read_bytes())
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    called = []
+    monkeypatch.setattr(check, "_yt_dlp", lambda *a: called.append(a))
+    try:
+        report = check.run_check(copy, project, url=f"{base}/clip.html", limit_seconds=100, helpers=False)
+        folder = check.checks_dir(copy) / report["id"]
+        assert (folder / "input.mp4").is_file() and not list(folder.glob("input.html")) and not list(folder.glob("input.bin"))
+        with pytest.raises(check.CheckError, match="web page, not a video file"):
+            check.run_check(copy, project, url=f"{base}/page.mp4", helpers=False)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert called == []
 
 
 def test_the_command_checks_and_shows(team, clips, tmp_path, capsys):

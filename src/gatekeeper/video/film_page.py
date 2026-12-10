@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 from pathlib import Path
 
 WIDTH, HEIGHT = 1920, 1080
@@ -36,6 +37,8 @@ def film(args) -> None:
         assert all(isinstance(c.get("selector"), str) for c in clicks)
     except (ValueError, KeyError, TypeError, AssertionError, AttributeError):
         raise FilmError("the clicks are not a list of {selector, at}") from None
+    if urllib.parse.urlsplit(args.address).scheme not in ("http", "https"):
+        raise FilmError("only http and https addresses are filmed")
     out, still = Path(args.out), Path(args.still)
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="film-page-") as tmp:

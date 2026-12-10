@@ -242,6 +242,19 @@ def test_a_screen_that_fails_to_load_is_failed_with_its_address_and_the_error(te
     assert make.refresh(mk, team[0])["steps"]["film"]["state"] == "failed"
 
 
+def test_only_http_and_https_addresses_are_filmed(team, standin, capsys, fake):
+    project, _ = team
+    moments_made(team, capsys, standin)
+    [e] = make.load_film(project)
+    e["address"] = "file:///etc/hosts"
+    make.save_film(project, [e])
+    assert vid(team, "film") == 1
+    err = out_of(capsys)[1]
+    assert "cannot film F1: file:///etc/hosts: only http and https addresses are filmed" in err
+    assert fake() == []
+    assert make.load_state(make.newest(team[1]))["steps"]["film"]["state"] == "failed"
+
+
 def test_film_without_playwright_refuses_in_one_line(team, standin, capsys, monkeypatch):
     moments_made(team, capsys, standin)
     monkeypatch.setenv("RELATE_VIDEO_PYTHON", "/usr/bin/false")
