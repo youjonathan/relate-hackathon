@@ -35,24 +35,28 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
 
-      # A later piece replaces this step with the repo's own install.ps1.
-      - name: Install Python requirements into .venv
+      - name: Install with install.ps1 (the repo's own one-line installer, run from this checkout)
         shell: pwsh
+        run: ./install.ps1
+
+      - name: install.ps1 listed step by step in Windows PowerShell 5.1 and through iex
+        shell: powershell
         run: |
-          python -m venv .venv
-          .venv\Scripts\python -m pip install -r requirements.txt
+          .\install.ps1 -Dry
+          $env:RELATE_DRY = '1'
+          Get-Content .\install.ps1 -Raw | Invoke-Expression
 
       # --noconftest: tests/conftest.py imports modules that are not Windows-ready yet.
       - name: Windows tests
         shell: pwsh
-        run: .venv\Scripts\python -m pytest -q -p no:cacheprovider --noconftest -rs tests/test_oscompat.py tests/test_secretstore.py
+        run: .venv\Scripts\python -m pytest -q -p no:cacheprovider --noconftest -rs tests/test_oscompat.py tests/test_secretstore.py tests/test_setupkit.py
 
       - name: Build the unsigned Windows installer
         shell: pwsh
         run: |
           npm ci --prefix desktop
           node desktop/build-win.js
-          npx --yes electron-builder@26.18.0 --win nsis --projectDir desktop --prepackaged out/win-app --config electron-builder.json
+          npx --yes electron-builder@26.18.0 --win nsis --projectDir desktop --prepackaged out/win-app --config out/electron-builder.json
 
       - uses: actions/upload-artifact@v4
         with:

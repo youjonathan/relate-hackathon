@@ -1,17 +1,14 @@
 {
   "appId": "local.relate-hackathon.desktop",
-  "productName": "All-Nighter",
   "directories": { "output": "out/installer" },
   "win": {
     "target": [{ "target": "nsis", "arch": ["x64"] }],
     "signAndEditExecutable": false,
-    "verifyUpdateCodeSignature": false,
-    "executableName": "All-Nighter"
+    "verifyUpdateCodeSignature": false
   },
   "nsis": {
     "oneClick": true,
     "perMachine": false,
-    "allowElevation": false,
-    "artifactName": "All-Nighter-Setup-${version}.${ext}"
+    "allowElevation": false
   }
 }

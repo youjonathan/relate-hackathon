@@ -2,7 +2,8 @@
 // Packages the desktop app for Windows (x64) into out/win-app: `npm --prefix desktop ci && node desktop/build-win.js`.
 // Mirrors build.js without its Mac-only steps (entitlements, codesign, Info.plist). Reads the names the same way, through lib.js.
 // Copied from build.js: the Node version check, the list of files staged into the app, and the stage/packager calls.
-// electron-builder (see electron-builder.json) wraps the folder this writes into the unsigned installer.
+// electron-builder wraps the folder this writes into the unsigned installer, with out/electron-builder.json: electron-builder.json plus the
+// display name from name.py (productName, the program's file name, the installer's file name), so the name is written only in name.py.
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
@@ -46,6 +47,12 @@ async function main() {
     JSON.stringify({ name, displayName: display, version, repo: REPO, commit }, null, 2) + '\n');
 
   fs.renameSync(built, APP);
+  const config = JSON.parse(fs.readFileSync(path.join(HERE, 'electron-builder.json'), 'utf8'));
+  config.productName = display;
+  config.directories = { ...config.directories, output: path.join(OUT, 'installer') };
+  config.win = { ...config.win, executableName: display };
+  config.nsis = { ...config.nsis, artifactName: `${display}-Setup-\${version}.\${ext}` };
+  fs.writeFileSync(path.join(OUT, 'electron-builder.json'), JSON.stringify(config, null, 2) + '\n');
   fs.rmSync(stage, { recursive: true, force: true });
   fs.rmSync(pack, { recursive: true, force: true });
   console.log(`built ${APP} (electron ${electronVersion}, win32 x64, commit ${commit.slice(0, 7)})`);
