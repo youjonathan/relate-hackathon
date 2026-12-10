@@ -335,3 +335,24 @@ def test_passed_failing_lines_and_count_passed():
     assert checks.passed(results) is False and checks.passed(results[:4]) is True and checks.passed([]) is True
     assert checks.failing_lines(results) == ["s3", "f2"]
     assert checks.count_passed(results) == 2
+
+
+def test_files_check_reads_non_english_and_odd_names_exactly(tmp_path):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"docs/café.md": "x\n", "plain.txt": "y\n", 'odd "q".txt': "z\n"})
+    start, tip = git("rev-parse", "merged", cwd=repo).strip(), git("rev-parse", "h1", cwd=repo).strip()
+    got = checks.files_check(repo, start, tip, ["docs/café.md", "plain.txt", 'odd "q".txt'])
+    assert got["passed"] is True and got["not_touched"] == []
+
+
+def test_last_line_hides_the_keys_of_the_copy_it_is_given_as_hide_in_file_does(tmp_path, monkeypatch):
+    copy = tmp_path / "copy"
+    monkeypatch.setattr(merge.safety, "key_texts", lambda c, config=None: ["KEY-TEXT-0123456789"] if c == copy else [])
+    log = tmp_path / "t.log"
+    log.write_text("failed with KEY-TEXT-0123456789 inside\n")
+    same = tmp_path / "same.log"
+    same.write_text(log.read_text())
+    merge.safety.hide_in_file(same, copy)
+    assert checks.last_line(log, 0, copy) == same.read_text().strip() == "failed with [key] inside"
+    assert "KEY-TEXT" in checks.last_line(log, 0, tmp_path / "other")
+    assert checks.tests_result({"tests_passed": False}, log, 5, 0, copy)["line"].endswith("failed with [key] inside")

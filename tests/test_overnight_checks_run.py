@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -171,6 +172,82 @@ def test_send_back_is_refused_outside_the_runners_own_process_and_after_the_firs
     assert checks.send_back(Fake(), record, {"round": 1, "failing": ["x"]}) is False  # the run is stopping
 
 
+class ResumeNight:
+    """What `send_back` and `after_merge` read of the runner's `Night`, with a run folder on disk."""
+
+    def __init__(self, tmp, programs=("claude",), stop=None, tampered=False):
+        self.run = layout.RunPaths(tmp / "run")
+        self.run.helper(1).root.mkdir(parents=True, exist_ok=True)
+        self.data, self.stop_reason, self.environ, self.settings = {"runner_pid": os.getpid()}, stop, {}, {}
+        self.kit, self.said, self.tampered, self._programs = SimpleNamespace(copy=tmp, project=tmp), [], tampered, list(programs)
+
+    def look_for_stop(self):
+        pass
+
+    def programs(self):
+        return self._programs
+
+    def hook_tampered(self, record):
+        return self.tampered
+
+    def say(self, line):
+        self.said.append(line)
+
+
+def a_resumable(tmp, program="claude"):
+    (tmp / "wt").mkdir(exist_ok=True)
+    return {"n": 1, "part": {"id": "p", "title": "t"}, "program": program, "session": "s", "argv": ["x", "-p", "m"],
+            "worktree": str(tmp / "wt"), "branch": "b", "checks": []}
+
+
+def test_a_helper_whose_program_hit_its_usage_limit_is_not_sent_back(tmp_path, monkeypatch):
+    started = []
+    monkeypatch.setattr(checks.procs, "spawn_stamped", lambda *a, **k: started.append(a) or 1)
+    night, rnd = ResumeNight(tmp_path, programs=("codex",)), {"round": 1, "failing": ["x"]}
+    assert checks.send_back(night, a_resumable(tmp_path), rnd) is False
+    assert rnd["not_sent_back"] == "the helper's program hit its usage limit" and started == []
+
+
+def test_a_codex_helper_whose_hooks_or_settings_changed_is_not_sent_back(tmp_path, monkeypatch):
+    started = []
+    monkeypatch.setattr(checks.procs, "spawn_stamped", lambda *a, **k: started.append(a) or 1)
+    record = a_resumable(tmp_path, "codex")
+    rnd = {"round": 1, "failing": ["x"]}
+    night = ResumeNight(tmp_path, programs=("codex",))
+    assert checks.send_back(night, record, rnd) is False  # no hooks file in the folder
+    assert rnd["not_sent_back"] == "the helper's hooks or Codex settings changed"
+    monkeypatch.setattr(checks.codex, "verify_hooks", lambda kit, worktree: (True, "ok"))
+    rnd2 = {"round": 1, "failing": ["x"]}
+    assert checks.send_back(ResumeNight(tmp_path, programs=("codex",), tampered=True), record, rnd2) is False
+    assert rnd2["not_sent_back"] == "the helper's hooks or Codex settings changed" and started == []
+
+
+def test_a_branch_merged_on_disk_meanwhile_is_not_resumed_and_not_given_back(tmp_path, monkeypatch):
+    started, gave = [], []
+    monkeypatch.setattr(checks.procs, "spawn_stamped", lambda *a, **k: started.append(a) or 1)
+    monkeypatch.setattr(checks, "give_back", lambda *a: gave.append(a))
+    night = ResumeNight(tmp_path)
+    record = a_resumable(tmp_path)
+    layout.write_json(night.run.helper(1).record, {**record, "checks": [], "merge": {"commit": "abc", "at": "t"}})
+    result = {"merged": False, "commit": None, "tests_passed": None, "reason": "r"}
+    more = checks.More({"kind": "files", "passed": False, "line": "gone"}, checks.StepPlan(), 0)
+    assert checks.after_merge(night, record, result, more) is False
+    assert started == [] and gave == []
+    saved = layout.read_json(night.run.helper(1).record)
+    assert saved["merge"]["commit"] == "abc" and saved["checks"][0]["then"] == "merged"
+
+
+def test_a_merge_refused_for_safety_is_not_sent_back(tmp_path, monkeypatch):
+    sent, gave = [], []
+    monkeypatch.setattr(checks, "send_back", lambda *a: sent.append(a) or True)
+    monkeypatch.setattr(checks, "give_back", lambda night, record, rnd: gave.append(rnd))
+    night, record = ResumeNight(tmp_path), a_resumable(tmp_path)
+    result = {"merged": False, "commit": None, "tests_passed": None, "reason": "r", "card_question": "q?", "card_why": "w"}
+    more = checks.More({"kind": "files", "passed": False, "line": "gone"}, checks.StepPlan(), 0)
+    assert checks.after_merge(night, record, result, more) is False
+    assert sent == [] and gave[0]["then"] == "given-back" and gave[0]["not_sent_back"] == "the merge was refused for safety"
+
+
 def test_the_claude_resume_list_changes_only_the_prompt_and_the_session_flag():
     argv = claude.build_argv("claude", "the prompt", "sess-1", "m", "/sock", None, None, ())
     new = checks.claude_resume_argv(argv, "the message")
@@ -224,9 +301,16 @@ def test_a_codex_helper_is_resumed_in_the_same_thread_with_the_workspace_write_s
         environ = {**os.environ, **extra_env}
         settings = {}
         run = ctx.run
+        kit = ctx.kit
 
         def look_for_stop(self):
             pass
+
+        def programs(self):
+            return ["codex"]
+
+        def hook_tampered(self, record):
+            return False
 
         def say(self, line):
             self.said = line

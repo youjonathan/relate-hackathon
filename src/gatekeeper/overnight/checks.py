@@ -1,15 +1,14 @@
-"""The run's own check of a part before it counts as done, behind the switch `done_checks` (`docs/overnight.md`).
+"""The run's own check of a part before it counts as done, behind the switch `done_checks`. The run's test
+command, the test of each demo step that shows the part and the files the helper's report names against its
+branch's changes each make a result; the results of one check are a round, saved in the helper's `record.json`
+as `checks` (the record's shape is in `docs/overnight.md`, "The run checks "done" itself").
 
-Today a helper's `DONE-WHEN <k>: PASS - <proof>` lines are its own words. With the switch on the runner also
-checks: the run's own test command (the one the merge runs, never a second time), the test of each demo step
-that shows the part, and the files the helper's last message names (`CHANGED: <path>` lines) against what its
-branch changed. Each check makes a result (the shapes are in the build's `common.md`; they are saved in the
-helper's `record.json` as `checks`). The first half holds the switch, the readers of the report and the results the
-merge's own run and the file comparison make; the second half finds the demo steps that show a part and runs
-their tests inside the pending merge (`StepPlan`); `passed`, `failing_lines` and `count_passed` read a list of
-them. The third part is what the runner calls at the one place a part is marked done (`more_for` before the
-merge, `after_merge` after it): it makes the round of results, saves it in the helper's record, and either lets the
-part count as done, sends it back to the same helper once (`send_back`) or gives it back (`give_back`)."""
+The module has three parts. The readers of a helper's report and the first results: the switch (`on`), the
+`CHANGED:` lines (`changed_lines`), the file comparison (`files_check`) and the result of the run's own test
+command (`tests_result`). The demo steps that show a part (`demo_steps`, `step_plan`) and `StepPlan`, which runs
+their tests inside the pending merge; `passed`, `failing_lines` and `count_passed` read a list of results. The
+runner's one place: `more_for` before the merge and `after_merge` after it make the round, save it, and either
+let the part count as done, send it back to the same helper once (`send_back`) or give it back (`give_back`)."""
 from __future__ import annotations
 
 import os
@@ -88,17 +87,17 @@ def files_check(project: Path, start: str, tip: str, named: list[str]) -> dict:
     if not named:
         return {"kind": "files", "passed": None, "named": [], "not_touched": [],
                 "line": "its report named no files, so none were compared"}  # stand-in words (picks page)
-    done = merge._git(Path(project), "diff", "--name-only", "--no-renames", start, tip, read=True,
-                      timeout=merge.GIT_TIMEOUT)
+    done = merge._git(Path(project), "diff", "--name-only", "--no-renames", "-z", start, tip, read=True,
+                      timeout=merge.GIT_TIMEOUT)  # -z: paths exactly, not quoted and escaped
     if done.returncode != 0:
         if getattr(done, "timed_out", False):
-            why = "timed out"
+            why = "timed out"  # stand-in words (picks page)
         else:
             lines = [x for x in (done.stderr or done.stdout).strip().splitlines() if x.strip()]
-            why = lines[-1].strip()[:LINE_MAX] if lines else "timed out"
+            why = lines[-1].strip()[:LINE_MAX] if lines else "timed out"  # stand-in words (picks page)
         return {"kind": "note", "passed": None,
                 "line": f"its changes could not be read, so the files its report names were not compared ({why})"}  # stand-in words (picks page)
-    diff = [x for x in done.stdout.splitlines() if x]
+    diff = [x for x in done.stdout.split("\0") if x]
     missing = [p for p in named if not _touched(p, diff)]
     if not missing:
         n = len(named)
@@ -107,17 +106,18 @@ def files_check(project: Path, start: str, tip: str, named: list[str]) -> dict:
         return {"kind": "files", "passed": True, "named": named, "not_touched": [], "line": line}
     shown = ", ".join(missing[:NAMES_SHOWN])
     if len(missing) > NAMES_SHOWN:
-        shown += f" and {len(missing) - NAMES_SHOWN} more"
+        shown += f" and {len(missing) - NAMES_SHOWN} more"  # stand-in words (picks page)
     return {"kind": "files", "passed": False, "named": named, "not_touched": missing,
             "line": f"your report names {shown}, which your branch does not change"}  # stand-in words (picks page)
 
 
 # ---- the run's own test command ------------------------------------------------------------
 
-def last_line(log_path: Path, start: int = 0) -> str:
+def last_line(log_path: Path, start: int = 0, copy=None) -> str:
     """The last non-empty line written to the file from byte `start` on, leaving out the `$ ` header lines and
     the `[stopped: ...]` lines; UTF-8 with replacement, control characters dropped, at most 200 characters;
-    "" when there is none. The stored token and the kit's keys are hidden in it as the run hides them in its logs."""
+    "" when there is none. The stored token and the keys of the kit's `copy` are hidden in it exactly as
+    `safety.hide_in_file` hides them in the merge's log."""
     try:
         with open(log_path, "rb") as log:
             log.seek(max(0, int(start)))
@@ -125,7 +125,7 @@ def last_line(log_path: Path, start: int = 0) -> str:
     except OSError:
         return ""
     token = safety.stored_token()
-    pairs = [(t, "[key]") for t in safety.key_texts(None)] + ([(token, "[token]")] if token else [])
+    pairs = [(t, "[key]") for t in safety.key_texts(copy)] + ([(token, "[token]")] if token else [])
     for secret, marker in sorted(pairs, key=lambda p: -len(p[0])):
         text = text.replace(secret, marker)
     for line in reversed(text.splitlines()):
@@ -135,16 +135,17 @@ def last_line(log_path: Path, start: int = 0) -> str:
     return ""
 
 
-def tests_result(merge_result: dict, log_path: Path, timeout_min, log_start: int = 0) -> dict | None:
+def tests_result(merge_result: dict, log_path: Path, timeout_min, log_start: int = 0, copy=None) -> dict | None:
     """The `tests` result made from what `merge.try_merge` returned, or None when the merge never ran the test
     command (no test command, a safety refusal, a conflict, nothing new to merge). A test command that ran past
-    its limit is a fail of the check. `log_start` is the byte of the log where this run's output begins."""
+    its limit is a fail of the check. `log_start` is the byte of the log where this run's output begins; `copy` is
+    the kit copy whose keys the line hides."""
     passed = merge_result.get("tests_passed")
     reason = str(merge_result.get("reason") or "")
     if passed is True:
         return {"kind": "tests", "passed": True, "line": "the run's test command passed"}  # stand-in words (picks page)
     if passed is False:
-        why = last_line(log_path, log_start)
+        why = last_line(log_path, log_start, copy)
         line = f"the run's test command failed: {why}" if why else "the run's test command failed"  # stand-in words (picks page)
         return {"kind": "tests", "passed": False, "line": line}
     if passed is None and reason.startswith("the tests ran past"):
@@ -243,7 +244,7 @@ class StepPlan:
         if ok is None:
             return {**base, "passed": False, "result": "timed out", "seconds": seconds,
                     "line": f"the test of demo step {n} (\u201c{title}\u201d) ran past its limit of {test.limit} s"}  # stand-in words (picks page)
-        why = last_line(log_path, start)
+        why = last_line(log_path, start, self.copy)
         line = f"the test of demo step {n} (\u201c{title}\u201d) failed" + (f": {why}" if why else "")  # stand-in words (picks page)
         return {**base, "passed": False, "result": "failed", "seconds": seconds, "line": line}
 
@@ -390,7 +391,8 @@ def after_merge(night, record: dict, result: dict, more: More) -> bool:
     n, part = int(record["n"]), record.get("part") or {}
     paths = night.run.helper(n)
     results: list[dict] = []
-    own = tests_result(result, paths.root / "tests.txt", night.settings.get("test_timeout_min", 20), more.log_start)
+    own = tests_result(result, paths.root / "tests.txt", night.settings.get("test_timeout_min", 20), more.log_start,
+                       night.kit.copy)
     if own is not None:
         results.append(own)
     results += more.results if more.results is not None else [more.files_result, *more.plan.notes]
@@ -403,12 +405,18 @@ def after_merge(night, record: dict, result: dict, more: More) -> bool:
         night.say(f"{label}: checked: {_count_text(count_passed(results))}")  # stand-in words (picks page)
         layout.write_json(paths.record, record)
         return False
-    headline = rnd["failing"][0] if rnd["failing"] else "a check failed"
+    headline = rnd["failing"][0] if rnd["failing"] else "a check failed"  # stand-in words (picks page)
     night.say(f"{label}: check failed: {headline}")  # stand-in words (picks page)
-    rnd["then"] = "sent-back"
-    if send_back(night, record, rnd):
-        return True
-    rnd["then"] = "given-back"
+    if result.get("card_question"):  # a refusal a person must look at: the helper is not started again on it
+        rnd["not_sent_back"] = "the merge was refused for safety"  # stand-in words (picks page)
+        rnd["then"] = "given-back"
+    else:
+        rnd["then"] = "sent-back"
+        if send_back(night, record, rnd):
+            return True
+        if rnd["then"] == "merged":  # a person merged the branch from the Agents screen meanwhile
+            return False
+        rnd["then"] = "given-back"
     give_back(night, record, rnd)
     return False
 
@@ -424,11 +432,15 @@ def note_path(part_id) -> str:
 
 def note_text(part: dict, record: dict, rnd: dict, made: list[dict], tip: str | None, project) -> str:
     title, branch = part.get("title", ""), record.get("branch", "")
-    times = "twice" if rnd.get("round", 2) >= 2 else "once, while the run was stopping"
+    if rnd.get("round", 2) >= 2:
+        failed = "The check failed twice, so the part was given back."  # stand-in words (picks page)
+    else:
+        why = rnd.get("not_sent_back") or "it could not be sent back"  # stand-in words (picks page)
+        failed = f"The check failed once, and the run did not send it back: {why}, so the part was given back."  # stand-in words (picks page)
     lines = [f"# {title}: given back", "",  # stand-in words (picks page)
-             f"The run checked this part before counting it done. The check failed {times}, so the part was given back.", "",  # stand-in words (picks page)
+             f"The run checked this part before counting it done. {failed}", "",  # stand-in words (picks page)
              "What failed:"]  # stand-in words (picks page)
-    lines += [f"- {line}" for line in rnd.get("failing") or ["a check failed"]]
+    lines += [f"- {line}" for line in rnd.get("failing") or ["a check failed"]]  # stand-in words (picks page)
     lines += ["",
               f"What is finished: the work committed on {branch} (last commit {(tip or 'none')[:8]}).",  # stand-in words (picks page)
               "What is left: make the check above pass.",  # stand-in words (picks page)
@@ -459,7 +471,7 @@ def write_note(night, record: dict, rnd: dict) -> tuple[str, str | None, str | N
     held: list[str] = []
     failed: list[str] = []
     keyed: list[str] = []
-    commit = merge.commit_wip(worktree, f"{layout.DISPLAY}: {part.get('title', '')} given back (helper {record['n']})",
+    commit = merge.commit_wip(worktree, f"{layout.DISPLAY}: {part.get('title', '')} given back (helper {record['n']})",  # stand-in words (picks page)
                               held, failed, keyed)
     if commit is None:
         return rel, None, (failed[0] if failed else "git had nothing new to commit")  # stand-in words (picks page)
@@ -489,7 +501,7 @@ def tell_talk(night, record: dict, headline: str, note: str) -> None:
         copy = Path(night.kit.copy)
         name = client.copy_name(copy)
         if name is None:
-            raise talkrecords.TalkRecordError(f"{copy} is not a copy folder")
+            raise talkrecords.TalkRecordError(f"{copy} is not a copy folder")  # stand-in words (picks page)
         title = str(part.get("title", "")) or str(part.get("id", ""))
         session = record.get("session")
         if session:
@@ -515,15 +527,16 @@ def give_back(night, record: dict, rnd: dict) -> None:
     """The part goes back to the team: it ends `checks-failed` and is not started again tonight. Its work stays on
     its branch with a note file saying what failed; a card goes to the morning summary and one line to Talk."""
     n, part = int(record["n"]), record.get("part") or {}
-    headline = rnd["failing"][0] if rnd.get("failing") else "a check failed"
+    headline = rnd["failing"][0] if rnd.get("failing") else "a check failed"  # stand-in words (picks page)
     rnd["then"] = "given-back"
     record["end_reason"] = "checks-failed"
     night.skipped.add(part.get("id"))
-    note, commit, why = write_note(night, record, rnd)
     before = record.get("given_back") or {}
-    if commit is None and before.get("note") == note and before.get("commit"):
-        commit = before["commit"]  # given back again: the first note's commit stays
-    elif why:
+    if before.get("note"):  # given back again: the first note and its commit stay, no second note is written
+        note, commit, why = before["note"], before.get("commit"), None
+    else:
+        note, commit, why = write_note(night, record, rnd)
+    if why:
         night.say(f"helper {n:02d}: the note was not committed: {why}")  # stand-in words (picks page)
     if commit:
         record["wip_commit"] = commit
@@ -580,32 +593,50 @@ def codex_resume_argv(argv: list[str], thread: str, message: str) -> list[str] |
 
 def send_back(night, record: dict, rnd: dict) -> bool:
     """Resumes the same helper once with the failing lines. Only for the first round, while the run is not
-    stopping, in the run's own runner (a `stop` on a dead run or a page server never starts a process), and for
-    a helper whose program can be resumed. Returns False when it did not (the caller gives the part back)."""
-    if rnd.get("round") != 1 or night.data.get("runner_pid") != os.getpid():
+    stopping, in the run's own runner (a `stop` on a dead run or a page server never starts a process), for
+    a helper whose program can still be started (not one at its usage limit, not Codex when its hooks or settings
+    changed) and whose branch no person has merged meanwhile. Returns False when it did not; the reason is then
+    in `rnd["not_sent_back"]` (the caller gives the part back), or `rnd["then"]` is `merged` (nothing is given back)."""
+    if rnd.get("round") != 1:
         return False
+    if night.data.get("runner_pid") != os.getpid():
+        return _not_sent(rnd, "this is not the run's own process")  # stand-in words (picks page)
     night.look_for_stop()
     if night.stop_reason is not None:
-        return False
+        return _not_sent(rnd, "the run is stopping")  # stand-in words (picks page)
     n, part = int(record["n"]), record.get("part") or {}
+    program = record.get("program") or "claude"
+    if program not in night.programs():
+        return _not_sent(rnd, "the helper's program hit its usage limit")  # stand-in words (picks page)
     paths = night.run.helper(n)
     message = resume_message(rnd["failing"])
     worktree = Path(record["worktree"])
     try:
-        if record.get("program") == "codex":
+        if program == "codex":
+            ok, _line = codex.verify_hooks(night.kit, worktree)
+            if not ok or night.hook_tampered(record):
+                return _not_sent(rnd, "the helper's hooks or Codex settings changed")  # stand-in words (picks page)
             thread = record.get("session") or codex.thread_id(paths)
             if not thread:
-                return False
+                return _not_sent(rnd, "it has no session to resume")  # stand-in words (picks page)
             argv = codex_resume_argv(list(record.get("argv") or []), thread, message)
             env = codex.helper_env(night.environ)
         else:
             if not record.get("session"):
-                return False
+                return _not_sent(rnd, "it has no session to resume")  # stand-in words (picks page)
             argv = claude_resume_argv(list(record.get("argv") or []), message)
             env = claude.helper_env(night.environ, night.settings.get("claude_cmd") or "claude")
-        if argv is None or not worktree.is_dir():
-            return False
+        if argv is None:
+            return _not_sent(rnd, "its first start cannot be resumed")  # stand-in words (picks page)
+        if not worktree.is_dir():
+            return _not_sent(rnd, "its folder is gone")  # stand-in words (picks page)
         (paths.root / "prompt-2.md").write_text(message + "\n", encoding="utf-8")
+        on_disk = layout.read_json(paths.record) or {}
+        if on_disk.get("merge"):  # the Merge click on the Agents screen won the race: the part is done
+            record["merge"] = on_disk["merge"]
+            rnd["then"] = "merged"
+            layout.write_json(paths.record, {**on_disk, "checks": record.get("checks") or on_disk.get("checks")})
+            return False
         old = paths.root / "exit-1.json"  # the new process's end is read from a fresh exit.json
         if paths.exit.exists():
             os.replace(paths.exit, old)
@@ -615,11 +646,18 @@ def send_back(night, record: dict, rnd: dict) -> bool:
             if old.exists() and not paths.exit.exists():
                 os.replace(old, paths.exit)
             raise
-    except Exception:  # a helper that cannot be resumed is given back, never a stopped night
-        return False
-    shown = [("(the prompt: prompt-2.md)" if a == message else a) for a in argv] if record.get("program") == "codex" else argv
-    record.update(pid=pid, ended_at=None, end_reason=None, exit_code=None, argv=shown, resumed_at=layout.utc_now())
-    layout.write_json(paths.record, record)
+    except Exception as error:  # a helper that cannot be resumed is given back, never a stopped night
+        return _not_sent(rnd, f"it could not be started again ({type(error).__name__})")  # stand-in words (picks page)
+    shown = [("(the prompt: prompt-2.md)" if a == message else a) for a in argv] if program == "codex" else argv
+    fields = dict(pid=pid, ended_at=None, end_reason=None, exit_code=None, argv=shown, resumed_at=layout.utc_now())
+    record.update(fields)
+    layout.write_json(paths.record, {**(layout.read_json(paths.record) or record), **fields, "checks": record.get("checks")})
     night.say(f"helper {n:02d} ({part.get('title', '')}): sent back once: "  # stand-in words (picks page)
-              f"{rnd['failing'][0] if rnd['failing'] else 'a check failed'}")
+              f"{rnd['failing'][0] if rnd['failing'] else 'a check failed'}")  # stand-in words (picks page)
     return True
+
+
+def _not_sent(rnd: dict, reason: str) -> bool:
+    """Says why the helper was not sent back (the note file and the record's round hold it) and returns False."""
+    rnd["not_sent_back"] = reason
+    return False

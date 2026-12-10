@@ -134,3 +134,33 @@ def test_the_talk_line_cuts_the_headline_first_to_fit(tmp_path):
     line = checks.talk_line({"id": "p", "title": "Shift tables"}, long, "all-nighter-notes/p.md", "overnight/x/p")
     assert len(line) <= talkrecords.SENTENCE_MAX and line.startswith("“Shift tables” was given back")
     assert line.endswith("Its note is all-nighter-notes/p.md on overnight/x/p.")
+
+
+def test_a_round_one_note_says_why_the_helper_was_not_sent_back_and_round_two_says_twice():
+    part, record = {"id": "p", "title": "Shift tables"}, {"branch": "b"}
+    stopping = checks.note_text(part, record, {"round": 1, "failing": ["x"], "not_sent_back": "the run is stopping"}, [], None, "/proj")
+    assert "The check failed once, and the run did not send it back: the run is stopping, so the part was given back." in stopping
+    other = checks.note_text(part, record, {"round": 1, "failing": ["x"], "not_sent_back": "its folder is gone"}, [], None, "/proj")
+    assert "did not send it back: its folder is gone, so" in other and "stopping" not in other
+    assert "The check failed twice, so the part was given back." in checks.note_text(part, record, {"round": 2, "failing": ["x"]}, [], None, "/proj")
+
+
+def test_giving_back_again_writes_no_second_note_and_moves_no_branch(tmp_path, off):
+    repo, wt = tmp_path / "repo", tmp_path / "wt"
+    repo.mkdir()
+    ident = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+    git(repo, "init", "-q", "-b", "main")
+    (repo / "a.txt").write_text("a\n")
+    git(repo, *ident, "add", ".")
+    git(repo, *ident, "commit", "-qm", "one")
+    git(repo, "worktree", "add", "-q", "-b", "overnight/x/part", str(wt))
+    night = FakeNight(tmp_path, tmp_path, repo)
+    record = {**a_record(tmp_path), "worktree": str(wt), "branch": "overnight/x/part"}
+    checks.give_back(night, record, dict(ROUND))
+    first = git(repo, "rev-parse", "overnight/x/part").strip()
+    saved = json.loads(night.run.helper(1).record.read_text())
+    assert saved["given_back"]["commit"] == first
+    checks.give_back(night, saved, dict(ROUND))
+    assert git(repo, "rev-parse", "overnight/x/part").strip() == first
+    assert git(repo, "rev-list", "--count", "overnight/x/part").strip() == "2"
+    assert json.loads(night.run.helper(1).record.read_text())["given_back"]["commit"] == first
