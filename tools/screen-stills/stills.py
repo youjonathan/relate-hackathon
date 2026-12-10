@@ -147,7 +147,7 @@ def wait_until(test, what, limit=LIMIT, step=0.1):
     raise Failure("Gave up after %d s waiting for %s." % (limit, what))
 
 
-def get_json(port, path, timeout=5):
+def get_json(port, path, timeout=30):
     with urllib.request.urlopen("http://localhost:%d%s" % (port, path), timeout=timeout) as r:
         return json.load(r)
 
