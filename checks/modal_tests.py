@@ -233,7 +233,7 @@ def split(files, timings, n):
     default = (sum(known) / len(known)) if known else 10.0
     weight = {f: timings.get(f, default) for f in files}
     groups = [[0.0, []] for _ in range(n)]
-    for f in sorted(files, key=lambda x: -weight[x]):
+    for f in sorted(files, key=lambda x: (-weight[x], x)):
         g = min(groups, key=lambda g: g[0])
         g[0] += weight[f]
         g[1].append(f)
