@@ -182,7 +182,7 @@ def start_laptop(side, copy_dir, copy, helper, remote, owner_pub):
     """`up` and the bridge for one laptop, started by process id in its home."""
     py = python_of(side.checkout)
     home = side.home
-    side.start("up", [py, "-m", "gatekeeper", "up", str(copy_dir), "--shared", str(home / "shared"), "--helper", helper,
+    side.start("up", ["env", f"PYTHONPATH={side.checkout / 'src'}", py, "-m", "gatekeeper", "up", str(copy_dir), "--shared", str(home / "shared"), "--helper", helper,
                       "--push-marker", str(home / "push-now")])
     side.start("bridge", [py, str(side.checkout / "tools" / "shared-bridge" / "bridge.py"), str(home / "shared"), f"git:{remote}",
                           "--mine", copy, "--git-store", str(home / "plan.git"), "--home-id", f"speed-{copy}-{home.name[-8:]}",
