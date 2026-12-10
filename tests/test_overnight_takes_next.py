@@ -393,6 +393,7 @@ def test_a_slow_gatekeeper_does_not_delay_the_stop_time(next_on, kitchen, monkey
         release.wait(60)
         return "taking-stand-in"
     monkeypatch.setattr(taking, "record", slow)
+    monkeypatch.setenv("STANDIN_HOLD", "300")   # the helper stays busy past the stop time on any machine, so only the stop time can end the run
     until = (datetime.now() + timedelta(seconds=8)).isoformat(timespec="seconds")
     args = argv(kitchen, "--foreground", helpers=1)
     args[args.index("--until") + 1] = until
