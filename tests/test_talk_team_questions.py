@@ -81,9 +81,9 @@ def test_with_questions_on_the_team_sees_a_fixed_turn_and_a_drafted_question_and
         [body] = sent
         assert body["ask"] == {"title": ASK["title"], "options": ASK["options"], "under": ""}
         assert body["reason"] == f"Asked in Talk: “{QUESTION}”"
-        [drafted] = [m for m in got["you"]["messages"] if m["id"].startswith("said:")]
+        [drafted] = [m for m in got["team"]["messages"] if m["id"].startswith("said:")]   # kept in the tap's conversation
         assert drafted["text"].startswith(f"Drafted: “{ASK['title']}”")
-        assert by_id(got, "you", f"{says['id']}:ask")["buttons"] == []   # asked once
+        assert by_id(got, "team", f"{says['id']}:ask")["buttons"] == []   # asked once
         assert look(world, person=MAYA) == ([], []) and len(says_turns(world)) == 1   # looked at once
     finally:
         page.stop()
