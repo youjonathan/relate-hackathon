@@ -168,7 +168,7 @@ def state(home) -> list[dict]:
     arrived (`key_id` is then its key id, `asked_at` the UTC time), "admitted" once its helper slip is in;
     `problem` is "" or, for an "asked" invite that `join invite` will refuse (a request from another GitHub login than
     the invite's), one plain sentence; `line` is the line to send; `admit` is the Terminal command that finishes it
-    (`~/Relate/join invite --name NAME`). With the switch `join_paths` on, each also has `install_line` (the one line that
+    (`~/All-Nighter/join invite --name NAME`). With the switch `join_paths` on, each also has `install_line` (the one line that
     installs and joins) and `published` (true when its invite file is in `<home>/shared/invites/`), and `problem` also
     covers a request from another person than the invite's."""
     home, saved, copy = _owner(home)

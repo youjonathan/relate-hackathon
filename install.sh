@@ -1,5 +1,5 @@
 #!/bin/bash
-# One-command install of the Relate desktop app on a Mac: gets the repo, runs ./setup, builds the app from the repo on this Mac and copies it into Applications. No sudo, nothing system-wide. Safe to run twice (it rebuilds and replaces the app). Guide: docs/desktop.md.
+# One-command install of the All-Nighter desktop app on a Mac: gets the repo, runs ./setup, builds the app from the repo on this Mac and copies it into Applications. No sudo, nothing system-wide. Safe to run twice (it rebuilds and replaces the app). Guide: docs/desktop.md.
 #   curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash     (once the repo is public)
 #   bash install.sh [--dry] [--stop-after N] [--join CODE [--github LOGIN --person NAME]]                    (from a clone)
 # Run as a file from inside a git checkout of this project (and RELATE_DIR not set), it uses that checkout as it is: no download, no update.
@@ -10,7 +10,8 @@ set -o pipefail
 
 REPO_URL="${RELATE_REPO_URL:-https://github.com/youjonathan/relate-hackathon.git}"
 REF="${RELATE_REF:-main}"
-DIR="${RELATE_DIR:-$HOME/Relate}"
+DIR="${RELATE_DIR:-$HOME/All-Nighter}"
+OLD_DIR="$HOME/Relate"   # where earlier installs of this project went; their projects' hooks and lines point into it
 LOCAL_CHECKOUT=0   # 1 when this file is run from inside a git checkout of the project and RELATE_DIR is not set
 if [ -z "${RELATE_DIR:-}" ] && [ -f "${BASH_SOURCE[0]:-}" ]; then
     _here=$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P) || _here=""
@@ -108,7 +109,20 @@ refuse_linked_checkout() {
         die "$DIR is a git worktree, or its .venv or .tools is a link to another folder, so it was not built (it would write into that other folder). Run install.sh from a normal clone, or set RELATE_DIR to a new folder."
     fi
 }
+# link_old_install: with the default folder (RELATE_DIR unset, not run from a checkout) and no ~/All-Nighter yet, an earlier install of
+# this project in ~/Relate stays where it is: ~/All-Nighter becomes a link to it. ~/Relate is never moved or deleted.
+link_old_install() {
+    [ -z "${RELATE_DIR:-}" ] && [ "$LOCAL_CHECKOUT" = 0 ] || return 0
+    [ ! -e "$DIR" ] && [ ! -L "$DIR" ] || return 0
+    [ -d "$OLD_DIR/.git" ] || return 0
+    local origin
+    origin=$(git -C "$OLD_DIR" remote get-url origin 2>/dev/null || true)
+    [ -n "$origin" ] && [ "$(normalize_url "$origin")" = "$(normalize_url "$REPO_URL")" ] || return 0
+    ln -s "$OLD_DIR" "$DIR" || die "could not make $DIR a link to $OLD_DIR."
+    say "  Your earlier install in $OLD_DIR stays where it is; $DIR now points to it."   # stand-in words (picks page)
+}
 ensure_repo() {
+    link_old_install
     refuse_linked_checkout
     if [ "$LOCAL_CHECKOUT" = 1 ]; then
         say "  Using the project you ran this from ($DIR) as it is: nothing is downloaded or updated (to update it, run git pull in it yourself)."
@@ -262,7 +276,7 @@ apps_dir() {
     else echo "$HOME/Applications"
     fi
 }
-# install_app BUILT_APP: copies it into the apps folder; replaces an app of the same name only if its bundle id is ours. Prints the new path.
+# install_app BUILT_APP: copies it into the apps folder; replaces an app of the same name only if its bundle id is ours, and removes our own app of the earlier name (the bundle id's <name>.app). Prints the new path.
 install_app() {
     local built="$1" name dest dir newid oldid
     name=$(basename "$built")
@@ -279,6 +293,11 @@ install_app() {
     ditto "$built" "$dest.installing" || { rm -rf "$dest.installing"; die "could not copy the app into $dir."; }
     rm -rf "$dest"
     mv "$dest.installing" "$dest"
+    # our own app under its earlier name (same bundle id, local.<name>.desktop) is removed, so there are not two apps
+    local oldname old
+    oldname=${newid#local.}; oldname=${oldname%.desktop}
+    old="$dir/$oldname.app"
+    if [ "$old" != "$dest" ] && [ -d "$old" ] && [ "$(bundle_id "$old")" = "$newid" ]; then rm -rf "$old"; fi
     echo "$dest"
 }
 
@@ -394,7 +413,7 @@ main() {
     local built=""
     if ! dry_skip; then built=$(build_app "$nodebin" | tail -n 1); fi
     stop_here
-    step "Copying the app into Applications (an app of ours with the same name is replaced)."
+    step "Copying the app into Applications (an app of ours with the same name, or the earlier name, is replaced)."   # stand-in words (picks page)
     local installed=""
     if ! dry_skip; then installed=$(install_app "$built"); fi
     stop_here

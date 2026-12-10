@@ -91,7 +91,7 @@ def test_a_raise_with_the_gatekeeper_gone_queues_nothing(world):
     gate = hooks.Gate(world.laptop)
     with pytest.raises(questionhooks.RaiseError):
         questionhooks.record_raise(gate, world.laptop, "laptop", "agent-laptop-x", "said-x", V2, ["A way"], None,
-                                   "The gatekeeper is not running")
+                                   "All-Nighter is not running")
     assert not (world.laptop / "pending.jsonl").exists()
 
 

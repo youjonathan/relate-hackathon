@@ -411,10 +411,10 @@ def test_with_up_down_preview_and_sign_give_a_plain_error(app):
     shown = app.confirm(v2)["statement"]
     assert app.up.stop() == 0
     status, answer = app.page.post(f"/api/drafts/{v2}/preview")
-    assert status == 503 and "no gatekeeper" in answer["reason"], answer
+    assert status == 503 and "All-Nighter (up) is not running" in answer["reason"], answer
     status, answer = app.page.post(f"/api/drafts/{v2}/sign",
                                    {"statement": shown, "assertion": app.assertion(shown)})
-    assert status == 503 and "no gatekeeper" in answer["reason"], answer
+    assert status == 503 and "All-Nighter (up) is not running" in answer["reason"], answer
     assert app.page.get("/api/changes")[0] == 200  # reads and drafts still work
     assert app.page.post("/api/drafts", {"idea_title": "x", "sentence": "s"})[0] == 201  # drafting needs no `up`
     assert app.change_ids() == [v1]

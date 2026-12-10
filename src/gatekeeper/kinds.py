@@ -77,11 +77,11 @@ def loads(source: bytes, filename: str = "kinds file") -> Kinds:
             bad(f"kind name {kind!r} is longer than {schema.KIND_NAME_MAX} characters")
         if (kind.lower() in {k.lower() for k in schema.SYSTEM_KINDS}
                 or f"{kind.lower()}-".startswith(schema.SYSTEM_ID_PREFIXES)):
-            bad(f"kind {kind} matches one of the gatekeeper's own kinds (capitals are ignored)")
+            bad(f"kind {kind} matches one of All-Nighter's own kinds (capitals are ignored)")
         if kind.lower() in {k.lower() for k in fields}:
             bad(f"kind {kind} repeats another kind's name (capitals are ignored)")
         if kind in schema.SYSTEM_KINDS:
-            bad(f"kind {kind} is one of the gatekeeper's own kinds")
+            bad(f"kind {kind} is one of All-Nighter's own kinds")
         if not isinstance(table, dict) or set(table) - {"fields", "named_by"}:
             bad(f"kind {kind} may hold only fields and named_by")
         names = table.get("fields")
@@ -93,7 +93,7 @@ def loads(source: bytes, filename: str = "kinds file") -> Kinds:
             if not schema.IDENTIFIER.fullmatch(field):
                 bad(f"field name {field!r} on {kind} is not a valid name")
             if field in schema.RESERVED_FIELDS:
-                bad(f"field {field!r} on {kind} is set only by the gatekeeper")
+                bad(f"field {field!r} on {kind} is set only by All-Nighter")
         if len({n.lower() for n in names}) != len(names):
             bad(f"kind {kind} lists a field twice (capitals are ignored)")
         if "named_by" in table:
@@ -109,7 +109,7 @@ def loads(source: bytes, filename: str = "kinds file") -> Kinds:
         if not schema.IDENTIFIER.fullmatch(link):
             bad(f"link name {link!r} is not a valid name")
         if link in system_links:
-            bad(f"link {link} is one of the gatekeeper's own links")
+            bad(f"link {link} is one of All-Nighter's own links")
         if not isinstance(pairs, list):
             bad(f"link {link} needs a list of [from kind, to kind] pairs")
         seen: set[tuple[str, str]] = set()

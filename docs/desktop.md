@@ -1,6 +1,6 @@
 # The desktop app: install guide
 
-This installs the Relate desktop app on a Mac. It is optional: the browser way in the README ("Setup and run", then `./start`) does everything the app does today. The app is built on your own Mac from this project's files, so macOS shows no "unidentified developer" warning.
+This installs the All-Nighter desktop app on a Mac. It is optional: the browser way in the README ("Setup and run", then `./start`) does everything the app does today. The app is built on your own Mac from this project's files, so macOS shows no "unidentified developer" warning.
 
 You need: a Mac (macOS 13 or newer, and macOS 13.5 or newer if the Mac has no Node.js 22.12 or newer of its own, because the Node.js the script downloads needs it; it was run on macOS 26.6.2 only), an internet connection, and about 2 GB of free space. You do not need to know how to code. No password is asked.
 
@@ -18,7 +18,7 @@ You need: a Mac (macOS 13 or newer, and macOS 13.5 or newer if the Mac has no No
 4. **A window from macOS may appear, only if your Mac does not have git yet** (git is a tool that downloads the project's files). It says it needs the command line developer tools. Click **Install**, then **Agree**, and wait: it takes several minutes. The Terminal window waits for it (up to 30 minutes) and carries on by itself. Most Macs that have been used for anything else already have it, and then no window appears.
 5. **Wait.** The slow parts are the downloads and the build. Nothing needs a click. If the Terminal window looks stuck for a minute or two during "Building the app", it is working.
 6. **Read the last lines.** They say "The app is at ..." with the place. If a line starts with "Stopped:", it says what went wrong and what to do (usually: check the internet and paste the same line again).
-7. **Open the app.** Open the Applications folder (in Finder: Go, then Applications; or press Command and space and type the app's name). The app is named after the project (today `relate-hackathon`). Double-click it. macOS shows no warning, because the app was made on this Mac and not downloaded.
+7. **Open the app.** Open the Applications folder (in Finder: Go, then Applications; or press Command and space and type the app's name). The app is called All-Nighter. Double-click it. macOS shows no warning, because the app was made on this Mac and not downloaded.
 
 If the Applications folder is not writable for your user (a Mac set up as a "standard" user), the app goes into a folder called Applications inside your home folder instead, and the last line says where.
 
@@ -46,17 +46,17 @@ The app is where you confirm changes. Three things happen once, in this order: y
 
 When the project's switch `github_keep` is on, step 2 asks for more: GitHub's documentation describes the permission the app asks for (`repo`) as "full access to public and private repositories", which means the app can read and change every repository your GitHub account can reach. It cannot be limited to one. The app keeps that permission in your Mac's login Keychain (the same place the `gh` command keeps its own), so you sign in once for this Mac, not once per project. Reopening the app, or joining a second project, needs no new sign-in. If your team's GitHub organisation limits apps, an owner of the organisation may have to approve All-Nighter first. Any program running as you on this Mac can read the kept permission, so keep your Mac's password to yourself and sign out (see Remove) before you give the Mac to anyone else.
 
-GitHub sign-in in the app works only once the project's OAuth app client id is in `desktop/github-oauth.json` (a short file in the Relate folder, `~/Relate`, empty until the repo's owner has done the one-time setup at the end of this page). Until then the app says it is not set up, and the browser page that `./start` opens, with passkeys (the fingerprint or the Mac's lock sign-in), works as before: run `./start` without `--github` and sign in the browser. A passkey is tied to that page's address, so it cannot be used inside the app.
+GitHub sign-in in the app works only once the project's OAuth app client id is in `desktop/github-oauth.json` (a short file in the All-Nighter folder, `~/All-Nighter`, empty until the repo's owner has done the one-time setup at the end of this page). Until then the app says it is not set up, and the browser page that `./start` opens, with passkeys (the fingerprint or the Mac's lock sign-in), works as before: run `./start` without `--github` and sign in the browser. A passkey is tied to that page's address, so it cannot be used inside the app.
 
 ### 2. Start the project (the owner) or join it (a teammate)
 
 **The owner of the project** (the person who started it) first gets Terminal into the project's folder: type `cd ` (with a space after it), drag the project folder from Finder onto the Terminal window (it types the folder's path), and press Return. Then paste this, with their own GitHub user name in place of `LOGIN`, and press Return:
 
 ```
-~/Relate/start --github LOGIN
+~/All-Nighter/start --github LOGIN
 ```
 
-It keeps the team's page and its helper program running in the background (the app shows the page). It asks for a new passphrase twice (a password only for this team; keep it somewhere safe), then shows your key's fingerprint and asks whether it is the same as the one in your app. Compare them on your own screen, and type `yes`. For each teammate the owner then runs `~/Relate/join invite --github LOGIN --person NAME` in the same folder, with the teammate's GitHub user name and the short name the team will know them by; it prints the line to send (and, under it, the install line) and waits for the teammate.
+It keeps the team's page and its helper program running in the background (the app shows the page). It asks for a new passphrase twice (a password only for this team; keep it somewhere safe), then shows your key's fingerprint and asks whether it is the same as the one in your app. Compare them on your own screen, and type `yes`. For each teammate the owner then runs `~/All-Nighter/join invite --github LOGIN --person NAME` in the same folder, with the teammate's GitHub user name and the short name the team will know them by; it prints the line to send (and, under it, the install line) and waits for the teammate.
 
 **A teammate on their own Mac** starts in one of three ways. Each one is complete by itself and each ends in the same check by the owner (step 3). Each needs the shared folder kept in step between the two Macs (the owner sets that up; the join page shows its path on your Mac), and ways 1 and 2 need the app installed and signed in with GitHub as the login the owner invited (step 1 above).
 
@@ -66,7 +66,7 @@ It keeps the team's page and its helper program running in the background (the a
 
 In all three the app (or Terminal) then shows a **key id** of four groups of four letters and digits. In ways 1 and 3 you read it to the owner by voice or video: "Read this key id to the owner by voice or video." In way 2 the page says "Ask the owner to read you the key id they see. Press a button once they have said it." with two buttons: press **"It matches"** only after the owner has said the same key id (the owner's key and invite are part of the id, so an invite someone else put in the shared folder shows a different one); press "It does not match" if it differs, and the app puts that attempt aside and asks you to get the owner's join line instead. Only after "It matches" does the app wait for the owner's slips. Then it says "Waiting for the owner to say yes. This can take a few minutes." and, when the owner has finished, "The owner said yes. Starting your team page…" and "Done. Opening your team page…". If the wait runs out the page offers "Wait again".
 
-(If you installed from a folder you were given instead of `~/Relate`, type that folder's path in place of `~/Relate`.)
+(If you installed from a folder you were given instead of `~/All-Nighter`, type that folder's path in place of `~/All-Nighter`. If your project is in `~/Relate`, the install line makes `~/All-Nighter` a link to it, so either path works.)
 
 ### 3. The owner checks your key with you
 
@@ -86,21 +86,21 @@ This is done one time, by the person who owns the project's repository on GitHub
 2. Fill in: **Application name** (for example the project's name), **Homepage URL** (the project's GitHub address), and **Authorization callback URL**: `http://127.0.0.1/` (the app's sign-in does not use it, but GitHub wants one).
 3. Tick **Enable Device Flow**.
 4. Click **Register application**. GitHub shows the app's page with a **Client ID** (a short line of letters and digits). Copy it. Do **not** click "Generate a new client secret": the app has no secret and needs none.
-5. In the project's folder in the Relate folder (`~/Relate`), open `desktop/github-oauth.json` in any text editor. It holds `{"client_id": ""}`. Paste the Client ID between the empty quotes, save, then commit and push the change as you do any other change to the project.
-6. Everyone who uses the app pastes the install line from the top of this page again. That updates `~/Relate` and rebuilds the app with the Client ID in it. Quit the app first if it is open.
+5. In the project's folder in the All-Nighter folder (`~/All-Nighter`), open `desktop/github-oauth.json` in any text editor. It holds `{"client_id": ""}`. Paste the Client ID between the empty quotes, save, then commit and push the change as you do any other change to the project.
+6. Everyone who uses the app pastes the install line from the top of this page again. That updates `~/All-Nighter` and rebuilds the app with the Client ID in it. Quit the app first if it is open.
 
 If the app later says GitHub does not know its client id, or that sign-in is switched off, step 2 or 3 was missed: fix it on the OAuth app's page on GitHub (no rebuild is needed for step 3).
 
 ## Update
 
-Paste the same line again. It updates the project in `~/Relate`, rebuilds the app and replaces the old one; nothing else changes. Quit the app first if it is open. If you changed files in `~/Relate` yourself, the script stops and says so rather than overwrite them. If you installed from a folder you were given, update that folder yourself (`git pull` in it), then run `bash install.sh` from it again.
+Paste the same line again. It updates the project in `~/All-Nighter`, rebuilds the app and replaces the old one (the copy step also removes `relate-hackathon.app` of ours from the same Applications folder, so there is one app); nothing else changes. Quit the app first if it is open. If you changed files in `~/All-Nighter` yourself, the script stops and says so rather than overwrite them. If you installed from a folder you were given, update that folder yourself (`git pull` in it), then run `bash install.sh` from it again.
 
 ## Remove
 
 If the switch `github_keep` is on, first choose File, then "Sign out of GitHub…" in the app: it removes the kept permission and the app's signing key from this Mac. It does not take the permission back on GitHub; do that under GitHub's Settings, then Applications, and revoke All-Nighter there (GitHub's page says revoking an app deletes the SSH keys the application generated; it does not say what happens to the signing key the app added, so look under Settings, then SSH and GPG keys, and remove the key whose name starts with `Relate` yourself if it is still there).
 
 1. Quit the app, then drag it from Applications to the Trash.
-2. Drag the folder `Relate` in your home folder to the Trash (or the folder you installed from). That removes the project, its Python packages, the Node.js copy the script downloaded, and the build's caches (npm, Electron and uv's, all under its `.tools` folder).
+2. Drag the folder `All-Nighter` in your home folder to the Trash (or the folder you installed from; if `Relate` is also there, it is your earlier install that `All-Nighter` links to, so drag it too). That removes the project, its Python packages, the Node.js copy the script downloaded, and the build's caches (npm, Electron and uv's, all under its `.tools` folder).
 3. Your team's data is kept outside both (under `~/.local/share/relate-hackathon`, made by `./start` or `join`; a Mac that joined with no project keeps its copy in `no-project/` there), so removing the app does not touch it.
 4. The script also put a few things outside the project and outside Applications. To remove exactly those, paste this in Terminal:
 
@@ -117,12 +117,12 @@ It refuses, with one line, a folder that is a git worktree or whose `.venv` or `
 
 1. Checks this is macOS 13 or newer on arm64 or x86_64; on macOS 13.0 to 13.4 with no Node 22.12 or newer on the PATH it stops, because Node 24 needs macOS 13.5.
 2. git: if `xcode-select -p` or `git --version` fails, runs `xcode-select --install` and checks every 10 seconds, for up to 30 minutes.
-3. The project: in a local checkout (above) uses it as it is. Otherwise clones into `RELATE_DIR` if absent. If present and its `origin` is `RELATE_REPO_URL`, fetches and fast-forwards to `RELATE_REF`, refusing if tracked files have local changes (untracked files such as build output do not count). If present and not this repo, stops.
+3. The project: in a local checkout (above) uses it as it is. Otherwise, with `RELATE_DIR` not set and no `~/All-Nighter`, an earlier install of this repo in `~/Relate` (a git checkout whose `origin` is `RELATE_REPO_URL`) is kept where it is and `~/All-Nighter` is made a symbolic link to it (one line says so; `~/Relate` is never moved or deleted). Otherwise clones into `RELATE_DIR` if absent. If present and its `origin` is `RELATE_REPO_URL`, fetches and fast-forwards to `RELATE_REF`, refusing if tracked files have local changes (untracked files such as build output do not count). If present and not this repo, stops.
 4. uv: if none is on the PATH or in `~/.local/bin`, installs Astral's with its official installer (`UV_NO_MODIFY_PATH=1`, so your shell files are left alone).
 5. `uv python install 3.12` (uv's output goes to `RELATE_DIR/.tools/uv.log`, named if it fails), then `./setup` in `RELATE_DIR`. `./setup` uses `--no-python-downloads`, and finds uv's own Python 3.12 because uv looks in its own folder first.
 6. Node: uses `node` on the PATH if it is 22.12 or newer (with `npm`; Electron 45 and its packager need `node >= 22.12.0`). Otherwise downloads the pinned Node.js release (v24.23.0, the 24 LTS line) for this Mac from nodejs.org, checks it against that release's `SHASUMS256.txt`, and unpacks it into `RELATE_DIR/.tools/node/`, for the build only. A mismatch deletes the download and leaves nothing unpacked.
 7. Build, with `npm_config_cache` and `electron_config_cache` set to folders under `RELATE_DIR/.tools/` (and `UV_CACHE_DIR` to `RELATE_DIR/.tools/uv-cache` for steps 4 and 5): `npm --prefix desktop ci`, then `npm --prefix desktop run build`, expecting exactly one `*.app` in `desktop/out/`. It deletes the old `desktop/out/` first. If the checked-out version has no `desktop/`, it stops.
-8. Copies the app into `RELATE_APPS_DIR` with `ditto` (to a temporary name, then renames it). An app of the same name is replaced only if its bundle id (`local.<name>.desktop`) is the built app's; otherwise it stops.
+8. Copies the app into `RELATE_APPS_DIR` with `ditto` (to a temporary name, then renames it). An app of the same name is replaced only if its bundle id (`local.<name>.desktop`) is the built app's; otherwise it stops. The built app is `All-Nighter.app`; an app `<name>.app` (the bundle id's own name, `relate-hackathon.app`) with the same bundle id is removed from the same folder after the copy.
 9. Prints where the app is and the total time.
 10. Only with `--join CODE` (the total is then "of 10"): runs `$RELATE_DIR/join CODE` in the folder the line was run from when that is a git project other than the kit itself (its input is the terminal when one can be opened), else with `--no-project`; with `--github LOGIN --person NAME` it adds them, says "Open the app and sign in with GitHub as LOGIN first." and opens the app. `--join` checks the code's shape (`rj1.` and letters, digits, dots, underscores, hyphens), that `--github` and `--person` come together, the login and the name, before step 1; `--github` or `--person` without `--join` is refused. If `join` stops, the script says "Joining stopped. Read the line above, fix what it says, then paste the same line again: it carries on from here." and exits 1.
 
@@ -132,7 +132,7 @@ It writes only in `RELATE_DIR` (including `.tools/` with Node, the npm, Electron
 | --- | --- | --- |
 | `RELATE_REPO_URL` | `https://github.com/youjonathan/relate-hackathon.git` | where the project comes from |
 | `RELATE_REF` | `main` | branch, tag or commit to build |
-| `RELATE_DIR` | `$HOME/Relate` | where the project goes |
+| `RELATE_DIR` | `$HOME/All-Nighter` | where the project goes |
 | `RELATE_APPS_DIR` | `/Applications` if writable, else `$HOME/Applications` | where the app goes |
 | `RELATE_NODE_DIST` | `https://nodejs.org/dist` | where Node's releases are read from (tests) |
 | `RELATE_NODE_VERSION` | `v24.23.0` | the Node release to download (tests) |

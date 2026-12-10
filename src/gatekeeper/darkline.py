@@ -141,7 +141,7 @@ def _state_of(copy: Path) -> dict:
         state = json.loads((copy / "state.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise DarkLineError(f"{copy / 'state.json'} cannot be read, so this is not a copy with a running "
-                            "gatekeeper; nothing was stopped") from None
+                            "All-Nighter; nothing was stopped") from None
     if not isinstance(state, dict):
         raise DarkLineError(f"{copy / 'state.json'} is not a state file; nothing was stopped")
     return state
@@ -155,7 +155,7 @@ def miss_gatekeeper(copy_dir) -> str:
     state = _state_of(copy)
     pid = state.get("pid")
     if state.get("up") is not True:
-        raise DarkLineError(f"{copy / 'state.json'} does not say the gatekeeper is up; nothing was stopped")
+        raise DarkLineError(f"{copy / 'state.json'} does not say All-Nighter is up; nothing was stopped")
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
         raise DarkLineError(f"{copy / 'state.json'} has no usable process id; nothing was stopped")
     words = command_of(pid)
@@ -178,7 +178,7 @@ def miss_gatekeeper(copy_dir) -> str:
     _kill_checked(pid, lambda w: parse_up(w, copy) is not None)
     if not _wait_gone(pid):
         raise DarkLineError(f"sent SIGKILL to process id {pid} but it is still running")
-    return (f"missed (gatekeeper): stopped `{PKG} up` for {copy} (process id {pid}) with SIGKILL; "
+    return (f"missed (All-Nighter): stopped `{PKG} up` for {copy} (process id {pid}) with SIGKILL; "
             f"its arguments are saved in {path}; nothing else was stopped")
 
 
@@ -263,7 +263,7 @@ def back_gatekeeper(copy_dir) -> tuple[str, subprocess.Popen]:
             raise DarkLineError(f"`{PKG} up` for {copy} (process id {proc.pid}) did not answer in {WAIT:g} "
                                 "seconds; it was stopped")
         time.sleep(0.1)
-    return (f"back (gatekeeper): started `{PKG} up` for {copy} again with the same arguments; the stopped "
+    return (f"back (All-Nighter): started `{PKG} up` for {copy} again with the same arguments; the stopped "
             f"process id was {saved.get('stopped_pid')}, the new one is {proc.pid}; it answers"), proc
 
 
@@ -507,7 +507,7 @@ def run_scene(root, kind: str, say=print) -> dict:
 
     try:
         line(f"The dark line, kind: {kind}. Folder: {root}")
-        line("What is real: the gatekeeper (`up`) on each laptop copy, the hooks program, the sorting, the labels, the")
+        line("What is real: All-Nighter (`up`) on each laptop copy, the hooks program, the sorting, the labels, the")
         line("sync and the signing are the product as it runs. What is made on purpose: the failure, and the helper:")
         line("Matthew's helper and Jonathan's helper are scripted programs that run the real hooks exactly as Claude Code does")
         line("(the same JSON on stdin). The passkey is a software passkey made for this scene; it protects nothing.")
@@ -566,11 +566,11 @@ def run_scene(root, kind: str, say=print) -> dict:
             matthew_helper.step("claim", choice=choice[title], title=title)
             quiet = [matthew_helper.step("write", path=f)["output"] for f in files]
             result["meanwhile_told"] = quiet
-            line(f"6. The gatekeeper on Matthew's laptop is down and his helper keeps working: it takes the task "
+            line(f"6. All-Nighter on Matthew's laptop is down and his helper keeps working: it takes the task "
                  f"\"{title}\" and touches {' and '.join(files)}. The hooks let the work through and note it; "
                  "nothing is heard.")
             if any(q is not None for q in quiet):
-                raise DarkLineError("a hook said something while the gatekeeper was down")
+                raise DarkLineError("a hook said something while All-Nighter was down")
         else:
             line("6. The helper's program is ended, so it builds nothing.")
         point("during", "while the failure lasts")
@@ -658,7 +658,7 @@ def run_scene(root, kind: str, say=print) -> dict:
             try:
                 stop_own(p)
             except Exception as e:  # noqa: BLE001
-                say(f"could not stop the gatekeeper (process id {p.pid}): {e}")
+                say(f"could not stop All-Nighter (process id {p.pid}): {e}")
         result["left_running"] = [p.pid for p in procs if p.poll() is None] + [
             h.pid for h in helpers if h.proc.poll() is None]
 
