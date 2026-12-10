@@ -22,7 +22,7 @@
     { go: 'research', title: 'Research', text: 'What helpers read for the project, and how the event’s scoring lines stand.', only: 'research' },
     { go: 'helpers', title: 'AI helpers', text: 'Each coding helper, what it is working on, and whether it has heard the latest change.' },
     { go: 'demo', title: 'Demo', text: 'The steps of the demo, and whether each still works after the latest changes.' },
-    { go: 'talk', title: 'Now build on it', text: 'Talk shows what the team still has to settle; to build on it, open the Clipboard folder in Claude Code and start.', only: 'talk', last: true }
+    { go: 'talk', title: 'Now build on it', text: 'Talk is where you ask what to build next. It needs Claude Code on this laptop; without it you can still read everything here.', only: 'talk', last: true }
   ];
   var RING_MS = 500;
 
@@ -47,19 +47,19 @@
 
   function switchOn(name) { return !!(window.App && window.App.switchOn && window.App.switchOn(name)); }
 
+  // The bar is a strip along the page's foot that takes its own space (look.css `#root.jt-on .screen` ends above it, by
+  // the height this file measures into `--jt-h`); a note from the server is a line in the same strip.
   function barHtml(j) {
-    var h = '<div class="jt-bar" style="position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:6;display:flex;' +
-      'align-items:center;gap:10px;max-width:760px;padding:8px 12px;border-radius:12px;background:var(--overlay);' +
-      'border:1px solid rgba(255,255,255,.08);box-shadow:0 8px 28px rgba(0,0,0,.5);font:400 12px/16px var(--font-text);color:var(--text2)">' +
-      '<span class="pill" style="color:var(--accent);white-space:nowrap">' + esc(j.mark || WORDS.mark) + '</span>' +
-      '<span class="jt-line">' + esc(WORDS.line) + '</span>' +
-      '<span class="jt-open" role="button" tabindex="0" data-jt="open" style="margin-left:auto;color:var(--accent);cursor:pointer;white-space:nowrap">' +
-      esc(WORDS.tour) + '</span></div>';
+    var h = '<div class="jt-strip" style="position:fixed;left:0;right:0;bottom:0;z-index:6;box-sizing:border-box;padding:8px 16px;' +
+      'background:var(--overlay);border-top:1px solid rgba(255,255,255,.08);font:400 12px/16px var(--font-text);color:var(--text2)">';
     (j.notes || []).forEach(function (n) {
-      h += '<div class="jt-note" style="position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:6;max-width:760px;' +
-        'padding:8px 12px;border-radius:12px;background:var(--overlay);border:1px solid var(--accent);font:400 12px/16px var(--font-text);color:var(--text2)">' +
-        '<b style="color:var(--text)">' + esc(n.line) + '</b> ' + esc(WORDS.fix) + esc(n.fix) + '</div>';
+      h += '<div class="jt-note" style="padding-bottom:6px"><b style="color:var(--text)">' + esc(n.line) + '</b> ' + esc(WORDS.fix) + esc(n.fix) + '</div>';
     });
+    h += '<div class="jt-bar" style="display:flex;align-items:center;gap:10px">' +
+      '<span class="pill" style="color:var(--accent);white-space:nowrap">' + esc(j.mark || WORDS.mark) + '</span>' +
+      '<span class="jt-line" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">' + esc(WORDS.line) + '</span>' +
+      '<span class="jt-open" role="button" tabindex="0" data-jt="open" style="margin-left:auto;color:var(--accent);cursor:pointer;white-space:nowrap">' +
+      esc(WORDS.tour) + '</span></div></div>';
     return h;
   }
 
@@ -81,7 +81,7 @@
     var h = barHtml(S.judge);
     if (S.open) {
       var list = cards(switchOn);
-      h += '<div class="tour jt-card" style="position:fixed;left:240px;top:72px;z-index:7">' + cardHtml(list, Math.min(S.at, list.length - 1)) + '</div>';
+      h += '<div class="tour jt-card" style="position:fixed;left:12px;top:380px;width:210px;z-index:7">' + cardHtml(list, Math.min(S.at, list.length - 1)) + '</div>';
     }
     return h;
   }
@@ -115,12 +115,23 @@
     if (row && row.classList) row.classList.add('tt');
     S.ringed = row;
     if (root && root.classList) root.classList.toggle('tour', !!S.open);
-    var card = document.querySelector('#judge-tour .jt-card');
-    if (row && card && row.getBoundingClientRect) {
-      var r = row.getBoundingClientRect();
-      card.style.left = Math.round(r.right + 12) + 'px';
-      card.style.top = Math.max(8, Math.round(r.top - 8)) + 'px';
-    }
+    place();
+  }
+
+  // The card sits in the side bar's column, in the empty space under the last row ("Invite a teammate"); in a window too
+  // short for that it sits at the bottom left over the side bar's foot. Never over the main column.
+  function place() {
+    var card = document.querySelector('#judge-tour .jt-card'), strip = document.querySelector('#judge-tour .jt-strip');
+    var root = document.getElementById('root');
+    if (root && root.classList) root.classList.toggle('jt-on', !!S.judge);   // the screens end above the strip
+    if (strip && root && root.style && root.style.setProperty && strip.offsetHeight) root.style.setProperty('--jt-h', strip.offsetHeight + 'px');
+    if (!card || !card.getBoundingClientRect) return;
+    var grow = document.querySelector('.sb .grow'), foot = strip && strip.offsetHeight ? strip.offsetHeight : 36;
+    var low = (window.innerHeight || 900) - foot - 8, h = card.offsetHeight || 0;
+    var top = grow && grow.getBoundingClientRect ? Math.round(grow.getBoundingClientRect().top) + 8 : 380;
+    if (top + h > low) top = Math.max(8, low - h);   // too short: bottom left, above the strip
+    card.style.left = '12px';
+    card.style.top = top + 'px';
   }
 
   function show() {

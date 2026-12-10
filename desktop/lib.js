@@ -327,7 +327,7 @@ function judgeVerdict(answer) {
   return { ok: false, problems: problems.length ? problems : [{ line: JUDGE_WORDS.failed, fix: JUDGE_WORDS.failedFix }], notes: items(answer.notes) };
 }
 
-// A judge's home (kind "judge") is a played copy with no person: the app asks for no sign-in match for it.
+// A judge's home (kind "judge") is a played copy whose person (`judge`) has no slip: the app asks for no sign-in match for it.
 function needsPersonCheck(home, identity, skipped) {
   return Boolean(identity && !skipped && !(home && home.kind === 'judge'));
 }

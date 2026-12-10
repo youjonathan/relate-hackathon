@@ -6,10 +6,11 @@ nothing is made in `~/.local/share/relate-hackathon/`; no test starts `claude`."
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
-from gatekeeper import desktop, judgepath, pageserver, switches
+from gatekeeper import assistant, desktop, judgepath, pageserver, switches
 from test_talk_routes import Live
 
 REPO = judgepath.REPO
@@ -53,7 +54,7 @@ def test_make_copies_the_template_makes_one_commit_and_plays_the_example(made):
     assert not (copy.parent / judgepath.PLAYED).exists()
     assert answer["home"].rsplit("/", 1)[1].startswith("judge-All-Nighter-Clipboard-")
     state = json.loads((copy.parent / "start.json").read_text())
-    assert state["judge"] is True and state["person"] is None and state["project"] == str(project)
+    assert state["judge"] is True and state["person"] == judgepath.PERSON == "judge" and state["project"] == str(project)
     assert json.loads((copy.parent / "judge.json").read_text())["tour_seen"] is False
     assert not list(copy.glob("keys/*.key"))   # a played copy holds no private key
 
@@ -61,7 +62,7 @@ def test_make_copies_the_template_makes_one_commit_and_plays_the_example(made):
 def test_the_app_finds_it_as_a_judge_home_apart_from_starts_own(made):
     home, answer, listed = made
     assert [h["kind"] for h in listed] == ["judge"]
-    assert listed[0]["copy_dir"] == answer["copy_dir"] and listed[0]["person"] is None and listed[0]["port"] is None
+    assert listed[0]["copy_dir"] == answer["copy_dir"] and listed[0]["person"] == "judge" and listed[0]["port"] is None
     with pytest.MonkeyPatch.context() as mp:   # a later ./start in the same folder makes its own home, never this one
         mp.setenv("HOME", str(home))
         from gatekeeper.start import default_home
@@ -161,6 +162,38 @@ def test_on_a_judge_copy_the_page_reads_the_mark_and_marks_the_tour_seen_once(ma
     finally:
         page.stop()
         judgepath._judge_file(answer["copy_dir"]).write_text(json.dumps({"tour_seen": False, "notes": answer["notes"]}))
+
+
+def test_the_judge_is_a_person_of_their_own_in_their_copy(made, monkeypatch):
+    """Talk answers for `judge` as for anyone: the plain Claude Code line (never the developer line), the dock says who sees it,
+    the laptop is the judge's own; and the copy holds no key and no slip for the judge."""
+    from gatekeeper import talkchat
+    _, answer, _ = made
+    monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(assistant, "connected", lambda: False)   # no Claude Code, no key
+    copy = Path(answer["copy_dir"])
+    page = Live(copy, person=judgepath.PERSON)
+    try:
+        code, got = page.get("/api/talk/chat")
+        assert code == 200 and got["person"] == "judge" and got["can_ask"] is False
+        assert got["cannot_ask"] == talkchat.NO_KEY and got["cannot_ask"].startswith("Talk needs Claude Code on this laptop.")
+        assert "--person" not in got["cannot_ask"] and got["team"]["who"] == "Judge sees this"
+        assert page.get("/api/copies")[1]["laptop"] == "judge" and page.get("/api/copies")[1]["person"] == "judge"
+    finally:
+        page.stop()
+    assert not list(copy.glob("keys/*")) and not list(copy.glob("slips/judge*"))   # nothing signs for the judge
+
+
+def test_on_any_other_copy_there_is_no_judge_laptop_and_no_judge_in_who_sees_it(tmp_path):
+    from test_talk_routes import played_until, AFTER_JONATHAN_BEFORE_MATTHEW
+    copy = played_until(tmp_path / "x", AFTER_JONATHAN_BEFORE_MATTHEW)
+    page = Live(copy, person="jonathan")
+    try:
+        assert "laptop" not in page.get("/api/copies")[1]
+        assert "Judge" not in page.get("/api/talk/chat")[1]["team"]["who"]
+    finally:
+        page.stop()
 
 
 def test_on_any_other_copy_it_says_not_a_judge_and_writes_nothing(tmp_path):

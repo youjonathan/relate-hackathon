@@ -417,7 +417,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path.startswith("/app/"):
                 self._static(path[len("/app/"):])
             elif path == "/api/copies":
-                self._json(200, {**data.copies(), "person": self.server.person})
+                own = {"laptop": judgepath.PERSON} if judgepath.is_judge_copy(data.root) else {}   # the judge's own laptop, not the played copy's name
+                self._json(200, {**data.copies(), "person": self.server.person, **own})
             elif path == "/api/changes":
                 self._json(200, data.changes())
             elif path.startswith("/api/changes/"):

@@ -12,8 +12,10 @@ Clipboard project on this Mac, with no Terminal.
   2. plays the saved example (`demo/sessions/example/`, the session `./try` plays) into a team copy in a home of its
      own, `judge-<folder>-<8 hex>` beside the homes `start` makes (`start.default_home`), so a later `./start` in the
      same folder makes its own home and never meets this one;
-  3. writes the home's `start.json` (with `"judge": true`, no person and no port: the app starts the page server
-     without `--person`, so nothing is signed here) and `judge.json` (whether the tour was seen, the notes).
+  3. writes the home's `start.json` (with `"judge": true`, the person `judge` and no port: the app starts the page
+     server with `--person judge`, so Talk and the screens answer for a person of their own; the judge has no slip and
+     no key, so nothing is signed here and none of the example people's keys is ever handed over) and `judge.json`
+     (whether the tour was seen, the notes).
 It prints {"ok": true, "project", "home", "copy_dir", "notes"} or {"ok": false, "problems"}; every problem and note
 is {"line", "fix"}: what is wrong in plain words and the one step that fixes it. A `make` that fails part way removes
 only what it made. Exit 0 either way; 2 for a bad command line.
@@ -36,6 +38,7 @@ REPO = Path(__file__).resolve().parents[2]
 TEMPLATE = REPO / "templates" / "clipboard"
 EXAMPLE = REPO / "demo" / "sessions" / "example"
 EXAMPLE_COPY = "jonathan"           # the copy of the example the app shows, as `./try` reports on it
+PERSON = "judge"                    # the judge's own name in their copy (shown as "Judge"); also their laptop's name
 SWITCH = "judge_path"
 JUDGE_FILE = "judge.json"           # in the home, beside `start.json`
 HOME_PREFIX = "judge-"
@@ -205,7 +208,7 @@ def make(project, now=None) -> dict:
         copy = play_example(home)
         at = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
         write_json(home / JUDGE_FILE, {"tour_seen": False, "notes": looked["notes"], "made_at": at})
-        write_json(home / "start.json", {"judge": True, "project": str(project), "person": None, "port": None,
+        write_json(home / "start.json", {"judge": True, "project": str(project), "person": PERSON, "port": None,
                                          "example": EXAMPLE_COPY, "made_at": at})
     except JudgeError as e:
         for path in reversed(made):
@@ -243,6 +246,10 @@ def page_state(copy_dir) -> dict:
     notes = [n for n in data.get("notes") or [] if isinstance(n, dict)
              and isinstance(n.get("line"), str) and isinstance(n.get("fix"), str)][:5]
     return {"judge": True, "tour_seen": data.get("tour_seen") is True, "mark": MARK, "notes": notes}
+
+
+def is_judge_copy(copy_dir) -> bool:
+    return _read(copy_dir) is not None
 
 
 def tour_seen(copy_dir) -> dict:

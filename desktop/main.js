@@ -292,7 +292,7 @@ async function doShow() {
   }
   let home = choice.home;
   appPerson = null;
-  if (lib.needsPersonCheck(home, identity, skipped)) {   // a judge's home is a played copy with no person
+  if (lib.needsPersonCheck(home, identity, skipped)) {   // a judge's home is a played copy whose person has no slip
     try {
       appPerson = lib.ownPerson(JSON.parse(await python(['-m', 'gatekeeper.desktop', 'people', home.copy_dir])), identity.public_key);
     } catch (e) { return fail(e.message); }

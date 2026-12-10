@@ -24,7 +24,7 @@ def test_cards_one_per_main_screen_and_the_last_opens_talk():
     for cards in (on, off):
         assert 5 <= len(cards) <= 7
         assert cards[-1]["title"] == "Now build on it" and cards[-1]["last"] is True
-        assert all(c["text"].endswith(".") and c["text"].count(". ") == 0 for c in cards)   # one sentence each
+        assert all(c["text"].endswith(".") and c["text"].count(". ") == 0 for c in cards[:-1])   # one sentence each; the last says two things
 
 
 def test_on_a_judge_copy_the_mark_and_the_first_card_show_by_themselves():
@@ -67,6 +67,35 @@ def test_on_any_other_copy_or_with_the_switch_off_nothing_is_drawn():
         assert "/api/judge" in out["fetched"]
         assert out["els"].get("judge-tour", "") == ""
         assert out["posted"] == [] and out["errors"] == []
+
+
+def test_the_last_card_says_what_talk_is_for_and_that_it_needs_claude_code():
+    out = tour(JUDGE, steps=[{"eval": "JudgeTour.cards(function () { return true; })"}])
+    last = out["values"][0][-1]
+    assert last["text"] == ("Talk is where you ask what to build next. It needs Claude Code on this laptop; "
+                            "without it you can still read everything here.")
+    assert "Ask Talk" not in last["text"] and "open the Clipboard folder" not in last["text"]
+
+
+def test_the_bar_is_a_strip_that_takes_its_own_space_and_the_card_sits_in_the_side_bar_column():
+    out = tour({**JUDGE, "notes": [{"line": "Claude Code is not installed.", "fix": "Run the installer."}]})
+    host = out["els"]["judge-tour"]
+    strip = host[host.index('class="jt-strip"'):]
+    assert "position:fixed;left:0;right:0;bottom:0" in strip   # along the whole foot, not a floating pill
+    assert "translateX" not in host and "max-width:760px" not in host
+    assert strip.index("jt-note") < strip.index("jt-bar") and "Run the installer." in strip   # a note is a line in the strip
+    assert 'data-jt="open"' in strip and ">Tour<" in strip
+    card = host[host.index('class="tour jt-card"'):]
+    assert "left:12px" in card and "width:210px" in card and "left:240px" not in host   # in the side bar's column, never over the screen
+
+
+def test_the_screens_end_above_the_strip_and_the_card_is_210_wide_in_the_side_bar():
+    from pathlib import Path
+    css = (Path(__file__).resolve().parents[1] / "src" / "gatekeeper" / "app" / "look.css").read_text(encoding="utf-8")
+    assert "#root.jt-on .screen{height:calc(900px - var(--jt-h,36px))}" in css
+    assert ".jt-card .tourcard{position:static;width:210px" in css
+    source = (Path(__file__).resolve().parents[1] / "src" / "gatekeeper" / "app" / "tour.js").read_text(encoding="utf-8")
+    assert "'--jt-h'" in source and "toggle('jt-on'" in source and "'.sb .grow'" in source
 
 
 def test_every_word_is_marked_stand_in_and_set_as_text():
