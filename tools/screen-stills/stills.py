@@ -147,8 +147,8 @@ def wait_until(test, what, limit=LIMIT, step=0.1):
     raise Failure("Gave up after %d s waiting for %s." % (limit, what))
 
 
-def get_json(port, path):
-    with urllib.request.urlopen("http://localhost:%d%s" % (port, path), timeout=5) as r:
+def get_json(port, path, timeout=5):
+    with urllib.request.urlopen("http://localhost:%d%s" % (port, path), timeout=timeout) as r:
         return json.load(r)
 
 
@@ -589,8 +589,14 @@ def run_assistant(args):
                 wait_until(lambda: len(page.query_selector_all(".td a.tc-open")) > before, "the drafted change's 'Open in New change' link", 40, 0.2)
             except Failure:
                 page.screenshot(path=os.path.join(out, "debug-no-link.png"))
-                raise Failure("No 'Open in New change' link after the chat; draft problems: %s; Talk shows: %s" % (
-                    re.findall(r'"draft[a-z_]*": [^,]{0,300}', json.dumps(get_json(port, "/api/talk/chat")))[-6:], page.evaluate(
+                try:
+                    turns = get_json(port, "/api/talk", timeout=30).get("turns") or []
+                    last = turns[-1] if turns else {}
+                    seen = "newest turn: status %r, drafted %r, draft %r, draft_problem %r, reason %r" % (
+                        last.get("status"), last.get("drafted"), last.get("draft"), last.get("draft_problem"), last.get("reason"))
+                except (OSError, ValueError) as e:
+                    seen = "the turns could not be read (%s)" % e
+                raise Failure("No 'Open in New change' link after the chat; %s; Talk shows: %s" % (seen, page.evaluate(
                     "() => ((document.querySelector('.td-body') || {innerText: ''}).innerText).slice(-300) + ' ## ' + [...document.querySelectorAll('.td .tc-b, .td .tc-note, .td a')].map(e => e.className + ':' + e.textContent.trim().slice(0, 60)).join(' | ')")))
             page.locator(".td a.tc-open").last.click()
             wait_until(lambda: "#/new/suggested/" in page.evaluate("location.hash"), "the suggested form to open", 30, 0.2)
