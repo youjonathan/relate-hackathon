@@ -181,7 +181,7 @@ def test_with_the_gatekeeper_down_the_command_refuses_and_notes_nothing(world, u
     assert up.stop() == 0
     done = decide(world)
     assert done.returncode == 1
-    assert done.stderr.strip() == "error: The gatekeeper is not running, so the choice was not recorded."
+    assert done.stderr.strip() == "error: All-Nighter is not running, so the choice was not recorded."
     assert not (world.laptop / "pending.jsonl").exists() or (world.laptop / "pending.jsonl").read_text() == ""
 
 

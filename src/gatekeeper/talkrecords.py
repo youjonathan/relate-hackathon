@@ -23,6 +23,7 @@ import secrets
 from pathlib import Path
 
 from . import actions, client, handout, hooks
+from .name import DISPLAY_NAME
 from .schema import ITEM_ID, MAX_TEXT
 
 KIND = "TalkTurn"
@@ -77,7 +78,7 @@ SLIP_LINES = (
 
 NO_KINDS = "This copy's kinds have no talk turns yet; ./start offers the upgrade."
 NO_SLIP = "This laptop's helper slip does not allow talk turns yet; ./start offers a newer one."
-NOT_UP = "The gatekeeper is not running, so nothing was recorded."
+NOT_UP = f"{DISPLAY_NAME} is not running, so nothing was recorded."  # stand-in words (picks page)
 NO_MESSAGE_KINDS = "This copy's kinds have no messages yet; ./start offers the upgrade."
 NO_MESSAGE_SLIP = "This laptop's helper slip does not allow messages yet; ./start offers a newer one."
 
@@ -374,7 +375,7 @@ def record_turn(copy_dir, turn_id: str, turn: dict, person: str, kind: str = "as
     try:
         answer = ctx.gate.call({"op": "ping"})
     except hooks.Abandon:
-        raise TalkRecordError("the gatekeeper was asked but did not answer in time; nothing was recorded") from None
+        raise TalkRecordError(f"{DISPLAY_NAME} was asked but did not answer in time; nothing was recorded") from None  # stand-in words (picks page)
     if ctx.gate.down or answer is None or not answer.get("ok"):
         raise TalkRecordError(NOT_UP)
     ok, why = may_record(copy)
@@ -530,7 +531,7 @@ def record_message(copy_dir, agent_id: str, words: str, by: str, turn_id: str | 
     try:
         answer = ctx.gate.call({"op": "ping"})
     except hooks.Abandon:
-        raise TalkRecordError("the gatekeeper was asked but did not answer in time; nothing was recorded") from None
+        raise TalkRecordError(f"{DISPLAY_NAME} was asked but did not answer in time; nothing was recorded") from None  # stand-in words (picks page)
     if ctx.gate.down or answer is None or not answer.get("ok"):
         raise TalkRecordError(NOT_UP)
     ok, why = may_send(copy)
@@ -582,7 +583,7 @@ def record_heads_up(copy_dir, agent_id: str, words: str, message_id_: str, turn_
     try:
         answer = ctx.gate.call({"op": "ping"})
     except hooks.Abandon:
-        raise TalkRecordError("the gatekeeper was asked but did not answer in time; nothing was recorded") from None
+        raise TalkRecordError(f"{DISPLAY_NAME} was asked but did not answer in time; nothing was recorded") from None  # stand-in words (picks page)
     if ctx.gate.down or answer is None or not answer.get("ok"):
         raise TalkRecordError(NOT_UP)
     ok, why = may_send(copy)
@@ -813,7 +814,7 @@ def record_helper_question(copy_dir, agent_id: str, words: str, session: str | N
     try:
         answer = ctx.gate.call({"op": "ping"})
     except hooks.Abandon:
-        raise TalkRecordError("the gatekeeper was asked but did not answer in time; nothing was recorded") from None
+        raise TalkRecordError(f"{DISPLAY_NAME} was asked but did not answer in time; nothing was recorded") from None  # stand-in words (picks page)
     if ctx.gate.down or answer is None or not answer.get("ok"):
         raise TalkRecordError(NOT_UP)
     tid = turn_id(name)

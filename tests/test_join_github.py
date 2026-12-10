@@ -175,6 +175,9 @@ def test_a_github_person_joins_with_her_own_mac_signs_through_her_own_up_and_a_s
     assert not (Copy.open(world.oh.copy).keys_dir / (PERSON + ".key")).exists()   # the carrier key is only on her Mac
 
     world.carry()
+    jn.expect("these sentences to")   # the standing sentences are offered once; this run says no
+    jn.expect("(yes/no)")
+    jn.send("no")
     jn.expect("Ready.")
     code_, out = jn.finish()
     assert code_ == 0 and f"slip for {PERSON} (GitHub account {LOGIN}) is installed" in " ".join(out.split()), out
@@ -212,6 +215,7 @@ def test_a_github_person_joins_with_her_own_mac_signs_through_her_own_up_and_a_s
     assert code_ == 0 and "already admitted" in " ".join(out.split()) and "passphrase" not in out.lower(), out
     code_, out = world.gjoin(code).finish(timeout=120)
     assert code_ == 0 and "Ready." in out and "Started up" not in out and f"process id {up_pid}" in out, out
+    assert "these sentences to" not in out and "(yes/no)" not in out   # the kept answers: no second question
     assert start.up_pid(world.jh.copy) == up_pid
     assert watched() == before
 
@@ -458,6 +462,9 @@ def test_a_machine_that_joined_without_github_adds_its_person_later(world_of, gi
     inv.send(PASSPHRASE)
     assert inv.finish()[0] == 0
     world.carry()
+    jn.expect("these sentences to")   # the standing sentences are offered once; this run says no
+    jn.expect("(yes/no)")
+    jn.send("no")
     jn.expect("Ready.")
     assert jn.finish()[0] == 0
     up_pid = start.up_pid(world.jh.copy)
@@ -491,6 +498,7 @@ def test_a_machine_that_joined_without_github_adds_its_person_later(world_of, gi
     world.carry()
     code_, out = world.gjoin(code).finish(timeout=120)
     assert code_ == 0 and "Ready." in out and f"process id {up_pid}" in out, out
+    assert "these sentences to" not in out and "(yes/no)" not in out   # asked once, on the first run
     assert installed(world.jh.copy, PERSON).github_key == app_key
 
 
@@ -534,6 +542,9 @@ def test_an_invite_made_in_the_app_is_finished_with_join_invite_name_for_a_githu
     assert installed(world.oh.copy, NEW_COPY + "-helper") is not None
     assert [(d["name"], d["status"]) for d in invites.state(world.oh.root)] == [(NEW_COPY, "admitted")]
     world.carry()
+    jn.expect("these sentences to")   # the standing sentences are offered once; this run says no
+    jn.expect("(yes/no)")
+    jn.send("no")
     jn.expect("Ready.")
     assert jn.finish()[0] == 0
     assert installed(world.jh.copy, PERSON).copy == NEW_COPY

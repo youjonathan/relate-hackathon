@@ -21,6 +21,7 @@ from pathlib import Path
 
 from . import actions, client, eventtext, hooks, saidback, switches
 from .schema import ITEM_ID
+from .name import DISPLAY_NAME
 
 
 def _page_saved(copy_dir, sha: str) -> bool:
@@ -275,9 +276,9 @@ class _Context:
         try:
             answer = self.gate.call({"op": "ping"})
         except hooks.Abandon:
-            raise ResearchError("the gatekeeper was asked but did not answer in time; nothing was recorded") from None
+            raise ResearchError(f"{DISPLAY_NAME} was asked but did not answer in time; nothing was recorded") from None  # stand-in words (picks page)
         if self.gate.down or answer is None or not answer.get("ok"):
-            raise ResearchError("The gatekeeper is not running, so nothing was recorded.")
+            raise ResearchError(f"{DISPLAY_NAME} is not running, so nothing was recorded.")  # stand-in words (picks page)
 
     def check_adder(self, found: dict) -> None:
         if self.adder not in found or found[self.adder][0] != self.adder_kind:
@@ -313,8 +314,8 @@ def _run(ctx: _Context, steps, item_step: bool, label: str) -> tuple[bool, list[
         for n, (name, request) in enumerate(steps):
             outcome = ctx.gate.submit(request, note=False)
             if outcome is None:
-                raise ResearchError("The gatekeeper is not running, so nothing was recorded." if n == 0 else
-                                    f"the gatekeeper stopped answering part way, so the {label} may be only partly "
+                raise ResearchError(f"{DISPLAY_NAME} is not running, so nothing was recorded." if n == 0 else  # stand-in words (picks page)
+                                    f"{DISPLAY_NAME} stopped answering part way, so the {label} may be only partly "  # stand-in words (picks page)
                                     "recorded; nothing was noted. Run the command again to finish it")
             is_link = not (item_step and n == 0)
             if outcome.get("outcome") == "accepted":
@@ -323,10 +324,10 @@ def _run(ctx: _Context, steps, item_step: bool, label: str) -> tuple[bool, list[
             elif not is_link and "taken" in str(outcome.get("reason")):
                 item_there = True  # an earlier run made the item; the links are made below if missing
             elif not (is_link and hooks.settled(outcome)):  # a link that is already there counts as done
-                raise ResearchError(f"the gatekeeper did not take the {label}: {outcome.get('headline')}: "
+                raise ResearchError(f"{DISPLAY_NAME} did not take the {label}: {outcome.get('headline')}: "  # stand-in words (picks page)
                                     f"{outcome.get('reason')}")
     except hooks.Abandon:
-        raise ResearchError(f"the gatekeeper was asked but did not answer in time; the {label} may or may "
+        raise ResearchError(f"{DISPLAY_NAME} was asked but did not answer in time; the {label} may or may "  # stand-in words (picks page)
                             "not be recorded, and nothing was noted. Check again before asking twice") from None
     return item_there, made, len(steps)
 

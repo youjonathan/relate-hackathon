@@ -1,0 +1,16 @@
+[
+ {
+  "tool": "subagent",
+  "args": {
+   "agent": "general",
+   "description": "child job",
+   "prompt": "say hi"
+  }
+ },
+ {
+  "text": "child answer"
+ },
+ {
+  "text": "parent done"
+ }
+]

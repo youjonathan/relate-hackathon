@@ -1,0 +1,17 @@
+[
+ {
+  "tool": "shell",
+  "args": {
+   "command": "cp /tmp/late-kit.env .git/relate-kit.env"
+  }
+ },
+ {
+  "tool": "shell",
+  "args": {
+   "command": "echo after > after.txt"
+  }
+ },
+ {
+  "text": "done"
+ }
+]
