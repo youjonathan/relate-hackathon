@@ -1,0 +1,27 @@
+[
+ {
+  "tool": "write",
+  "args": {
+   "filePath": "hello.txt",
+   "content": "hello from the stand-in\n"
+  }
+ },
+ {
+  "tool": "edit",
+  "args": {
+   "filePath": "hello.txt",
+   "oldString": "hello",
+   "newString": "howdy"
+  }
+ },
+ {
+  "tool": "bash",
+  "args": {
+   "command": "echo second > second.txt",
+   "description": "make second.txt"
+  }
+ },
+ {
+  "text": "all done"
+ }
+]

@@ -24,6 +24,9 @@ from test_changes import C, L, MAYA, ORIGIN, TEAM_FILE, World, b64, first, kinds
 from test_research_notes import helper_slip_text
 from test_screen_no_hooks import LEAD, LINE, helpers_spec, maya_row
 
+LISTED_LINE = "It is listed, so All-Nighter cannot tell it about changes."   # a listed OpenCode helper: OpenCode has hooks
+LISTED_LEAD = "4 of 5 AI helpers have heard it. 1 cannot hear: All-Nighter cannot tell 1 listed helper about changes."
+
 AGENT, WORK = "agent-laptop-listed0a1b2c3d", "work-laptop-listed1"
 CAL, SIGNIN, MATCHING = "choice-laptop-calendar", "choice-laptop-signin", "choice-laptop-matching"
 ROOT = Path(__file__).resolve().parent.parent
@@ -297,9 +300,13 @@ def test_a_listed_helper_reads_as_cannot_hear_and_never_as_waiting(world, monkey
     laptop.close()
     with PageData(world.laptop) as data:
         row = next(h for h in data.helpers()["helpers"] if h["id"] == AGENT)
-    assert row["tool"] == "opencode" and row["tool"] not in hooks.PROGRAMS
-    out = hp.go(helpers_spec(monkeypatch, tool=row["tool"]))
-    assert LINE in re.sub(r"\s+", " ", maya_row(out)) and LEAD in hp.text(out["screen"])
+    assert row["tool"] == "opencode" and row["tool"] in hooks.PROGRAMS  # listed, so it cannot hear whatever its program
+    s = helpers_spec(monkeypatch, tool=row["tool"])
+    for h in s["answers"]["/api/helpers"]["helpers"]:
+        if h["id"] == "agent-maya-opencode":   # the row `maya_row` reads: the saved example's helper, given the real read's listing
+            h["listed_by"] = row["listed_by"]
+    out = hp.go(s)
+    assert LISTED_LINE in re.sub(r"\s+", " ", maya_row(out)) and LISTED_LEAD in hp.text(out["screen"])
     assert "Waiting for its next step" not in out["screen"] and "pill attn" not in out["screen"]
 
 
@@ -420,13 +427,14 @@ def test_the_real_read_gives_a_listed_helper_the_laptop_its_listing_names_and_it
 
 def test_cannot_hear_is_one_rule_listed_or_a_program_without_hooks():
     from gatekeeper import pagedata
-    assert pagedata.cannot_hear("opencode", False) and pagedata.cannot_hear("opencode", True)
+    assert pagedata.cannot_hear("aider", False) and pagedata.cannot_hear("aider", True)
+    assert pagedata.cannot_hear("opencode", True) and not pagedata.cannot_hear("opencode", False)  # OpenCode has hooks: only the listing keeps it from hearing
     assert pagedata.cannot_hear("claude-code", True) and not pagedata.cannot_hear("claude-code", False)
     assert not pagedata.cannot_hear(None, False)
 
 
 def test_an_unlisted_helper_of_a_program_with_no_hooks_that_has_heard_counts_as_heard_everywhere(world):
-    """Only raw helper writes can make it (the hooks cover two programs): an Agent of tool aider with a Heard record."""
+    """Only raw helper writes can make it (the hooks cover three programs): an Agent of tool aider with a Heard record."""
     import relate
     from gatekeeper import sorting, trycmd
     laptop = with_idea(world)

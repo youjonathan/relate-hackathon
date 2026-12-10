@@ -178,7 +178,7 @@ def test_the_row_says_what_will_be_recorded_with_a_confirm_button_and_never_the_
     t = re.sub(r"\s+", " ", hp.text(out["screen"]))
     assert ("Listing of maya-opencode waiting for Maya Confirming records that Maya lists maya-opencode (OpenCode) with the task "
             "“Reminders” under the part “Reminders”, on the laptop maya-laptop. "
-            "All-Nighter has no hooks for OpenCode, so it cannot hear. Nothing is recorded until it is confirmed. Confirm Drop") in t
+            "It is listed, so All-Nighter cannot tell it about changes. Nothing is recorded until it is confirmed. Confirm Drop") in t
     row = t[t.index("Listing of"):t.index("Confirm Drop") + len("Confirm Drop")]
     assert "sign" not in row.lower() and f'data-hp-confirm="{AGENT}"' in out["screen"] and f'data-hp-drop="{AGENT}"' in out["screen"]
 

@@ -143,7 +143,7 @@ def test_a_restart_does_not_wake_for_a_record_it_woke_for(world, ups, fake, monk
     up2.stop()
 
 
-def test_nothing_is_woken_with_the_switch_off(world, ups, fake):
+def test_nothing_is_woken_with_the_switch_off(world, ups, fake, wake_off):
     up = begun(world, ups)
     sign(world, up, second())
     quiet(up)
@@ -499,7 +499,7 @@ def test_no_late_state_write_puts_up_back_to_true(world, ups):
         gk.close()
 
 
-def test_with_the_switch_off_codex_is_never_looked_up(world, ups, monkeypatch):
+def test_with_the_switch_off_codex_is_never_looked_up(world, ups, monkeypatch, wake_off):
     from gatekeeper.always_on import AlwaysOn
     from gatekeeper.gatekeeper import Gatekeeper
 
@@ -562,7 +562,7 @@ def test_a_codex_session_that_closed_with_the_switch_off_is_not_queued_when_wake
     up.stop()
 
 
-def test_hooks_that_ran_in_record_mode_with_the_switch_off_leave_a_mode_that_a_later_wake_skips(world, ups, fake, monkeypatch):
+def test_hooks_that_ran_in_record_mode_with_the_switch_off_leave_a_mode_that_a_later_wake_skips(world, ups, fake, monkeypatch, wake_off):
     up = start(world, ups)  # the switch is off for `up` and for the hooks
     sign(world, up, first())
     assert chook(world, "SessionStart", "record", CS, extra={"source": "startup"})[1] == 0
