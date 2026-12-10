@@ -509,6 +509,7 @@ class Night:
         self.mark_problem: int | str | None = None    # the last reason the stopping mark could not be written (logged once)
         self.check_guard = threading.Lock()  # one stop check at a time: the checker thread and the merge's own poll share it
         self.cause: str | None = None   # why a "cap" stop came: "usage-cap", "claude-limit" or "codex-limit"
+        self.rights: dict | None = None  # the team's Rights in force, as last read from the copy (`read_rights`)
         self.skipped: set[str] = set()
         self.claim_ok: set[int] = set()
         self.no_codex = False           # no Codex helper starts tonight: its limit, or its hooks check failed
@@ -576,6 +577,19 @@ class Night:
             except FileExistsError:
                 n += 1
 
+    def read_rights(self) -> dict:
+        """Reads the team's Rights in force from the copy again (the starter's when it cannot be read) and keeps it."""
+        self.rights = plan.read_rights(self.kit.copy)
+        return self.rights
+
+    def rights_in_force(self) -> dict:
+        """The Rights the run last read; the first call reads them."""
+        return self.rights if self.rights is not None else self.read_rights()
+
+    def person_words(self, key: str) -> str:
+        """The words of the Rights line `key` in the record the run read (the starter's when it lacks the line)."""
+        return prompt.line_words(self.rights_in_force(), key)
+
     def context(self, record: dict, version: dict | None = None) -> HelperContext:
         return HelperContext(kit=self.kit, run=self.run, n=int(record["n"]), part=dict(record.get("part") or {}),
                              version=version or {}, worktree=Path(record["worktree"]), branch=record["branch"],
@@ -607,10 +621,11 @@ class Night:
             return None
         start_commit = made.get("start_commit")
         version = (the_plan["versions"] or [{}])[0]
+        rights = self.read_rights()  # read again at each start: a helper hears the record in force now
         ctx = HelperContext(
             kit=self.kit, run=self.run, n=n,
             part={"id": part["id"], "title": part["title"], "note": part.get("note", ""),
-                  "done_when": (self.settings.get("done_when") or {}).get(part["id"], [])},
+                  "done_when": (self.settings.get("done_when") or {}).get(part["id"], []), "rights": rights},
             version={"id": version.get("id"), "sentence": version.get("sentence"), "signer": version.get("signer")},
             worktree=worktree, branch=made["branch"], settings=self.settings, environ=self.environ)
         digest = self.hooks_digest(worktree) if program == "codex" else None
@@ -819,7 +834,8 @@ class Night:
         record["ended_at"] = ended_at or utc_now()
         record["exit_code"] = done.get("code")
         try:
-            found = (cards.from_codex if record.get("program") == "codex" else cards.from_claude)(paths.stream, part, n)
+            found = (cards.from_codex if record.get("program") == "codex" else cards.from_claude)(
+                paths.stream, part, n, self.rights_in_force())
             new = cards.save(self.run, found)
             if new:
                 self.say(f"helper {n:02d}: {len(new)} card{'' if len(new) == 1 else 's'} for a person")
@@ -841,13 +857,13 @@ class Night:
             self.say(f"helper {n:02d}: files holding the Claude token were not committed: {names}")
             cards.save(self.run, [cards._card(
                 part, n, f"Helper {n} wrote the Claude token into {names}; they were not committed. Delete them.",
-                f"files left uncommitted in {worktree}: {names}", prompt.PERSON_LIST[10], "refused-call", None)])
+                f"files left uncommitted in {worktree}: {names}", self.person_words("signin"), "refused-call", None)])
         if keyed:
             names = ", ".join(sorted(set(keyed)))
             self.say(f"helper {n:02d}: files holding a private key of the kit were not committed: {names}")
             cards.save(self.run, [cards._card(
                 part, n, f"Helper {n} wrote a private key of the kit into {names}; they were not committed. Delete them.",
-                f"files left uncommitted in {worktree}: {names}", prompt.PERSON_LIST[10], "refused-call", None)])
+                f"files left uncommitted in {worktree}: {names}", self.person_words("signin"), "refused-call", None)])
         if reason == "finished" and self.hook_tampered(record):
             reason = record["end_reason"] = "stopped"
             self.tampered_card(record)
@@ -865,7 +881,8 @@ class Night:
                                            "reason": result["reason"], "at": at})
             if result.get("card_question"):  # a branch the merge refused that a person must see
                 cards.save(self.run, [cards._card(part, n, result["card_question"], result.get("reason") or "",
-                                                  result.get("card_why") or cards.NOT_ALLOWED, "refused-call", None)])
+                                                  (self.person_words(result["card_line"]) if result.get("card_line")
+                                                   else result.get("card_why") or cards.NOT_ALLOWED), "refused-call", None)])
             if result["merged"]:
                 record["merge"] = {"commit": result["commit"], "at": at, "tests_passed": result["tests_passed"]}
             write_json(paths.record, record)
@@ -919,7 +936,7 @@ class Night:
                         if reason == merge.KEYS_REASON
                         else f"{branch} holds the stored Claude token in its history; it is not merged. Who removes it?")
             cards.save(self.run, [cards._card(part, n, question, reason, merge.NOT_A_HELPER_CALL if hooks
-                                              else prompt.PERSON_LIST[10], "refused-call", None)])
+                                              else self.person_words("signin"), "refused-call", None)])
 
     def last_message(self, record: dict) -> str:
         """The text of the helper's last message ("" when it left none)."""
@@ -1213,6 +1230,7 @@ class Night:
             except OvernightError as error:
                 self.note(f"the plan could not be read: {error}")
                 return None
+            self.read_rights()  # the record is read again at each look, with the plan
             picked, _ = plan.pick(the_plan, [p["id"] for p in self.settings["parts"]])
             tonight = self.tonight(records)
             ready = plan.next_parts(the_plan, picked, tonight)

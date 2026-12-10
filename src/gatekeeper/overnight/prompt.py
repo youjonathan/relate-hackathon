@@ -1,27 +1,42 @@
-"""The helper's prompt: what a helper is told at the start of its part, and the fourteen calls that
-go to a person (the list in the person-judgment review, section 2)."""
+"""The helper's prompt: what a helper is told at the start of its part, and the calls that go to a
+person, read from the team's Rights record (`docs/rights.md`)."""
 from __future__ import annotations
 
+from gatekeeper import rights as _rights
 from gatekeeper import saidback
 
 from .layout import DISPLAY
 
-PERSON_LIST = [
-    "1. The idea and what the project is. Research brings findings and never chooses.",
-    "2. The judgment lines of the rubric: useful, creative, clever.",
-    "3. Changes of plan and cuts.",
-    "4. Anything in the team's voice: the name, the pitch line, the submission text, the narration, the README; and what the story puts first.",
-    "5. Taste, shown on the real thing; never as a verdict.",
-    "6. The demo story and the presentation.",
-    "7. The team's time: sleeping, filming, when a person runs something.",
-    "8. New money and new accounts (usage of an account the team already has is not on the list).",
-    "9. Anything public or sent to people, including syncing the plan through a public repo.",
-    "10. Other people: names, faces, words, who is on the team, notes about named judges or rivals, any verdict about a person.",
-    "11. Steps only a person can do: sign-ins and keys.",
-    "12. Making it smaller: cutting, narrowing, postponing, freezing or removing any part of what was asked.",
-    "13. What a person's words meant, when they read two ways.",
-    "14. How heavy a confirm is: the person decides the call, and deciding must not cost more than a click.",
-]
+# The calls that go to a person come from the team's Rights record (docs/rights.md), never from a list here.
+# `rights` below is `rights.in_force`'s answer; None means the starter's.
+
+
+def in_force_or_starter(rights: dict | None) -> dict:
+    return rights if rights and rights.get("lines") else _rights.starter_in_force()
+
+
+def line_keys(rights: dict | None) -> list[str]:
+    """The line keys of `rights`: the starter's order first, then any other line in the record's order."""
+    starter = list(_rights.starter_in_force()["lines"])
+    lines = in_force_or_starter(rights)["lines"]
+    return [k for k in starter if k in lines] + [k for k in lines if k not in starter]
+
+
+def line_words(rights: dict | None, key: str) -> str:
+    """The words of line `key` in `rights`, else the starter's words for that key."""
+    line = in_force_or_starter(rights)["lines"].get(key) or _rights.starter_in_force()["lines"].get(key)
+    return (line or {}).get("words") or f"the line {key} of what only a person decides"
+
+
+def words_of(rights: dict | None, who: tuple[str, ...]) -> list[str]:
+    """The words, in order, of every line whose `who` is one of `who`."""
+    lines = in_force_or_starter(rights)["lines"]
+    return [lines[k]["words"] for k in line_keys(rights) if lines[k].get("who") in who]
+
+
+# stand-in words (picks page)
+MAY_DECIDE_SENTENCE = ("These calls the team has left to you. You may decide them yourself, and each choice "
+                       "you make is recorded with the decide command, one Decided line per choice:")
 
 NEEDS_PREFIX = "NEEDS A PERSON:"
 NEEDS_MAX = 200
@@ -41,11 +56,18 @@ def needs_person_lines(text: str) -> list[str]:
 
 
 def helper_prompt(part: dict, version: dict, program: str, claim_command: str | None,
-                  test_command: str | None, done_when: list[str] | None = None) -> str:
+                  test_command: str | None, done_when: list[str] | None = None,
+                  rights: dict | None = None) -> str:
     """The prompt. `done_when` is the part's accepted checklist; when it is None the part's own
-    `done_when` entry is used (the run puts it there)."""
+    `done_when` entry is used (the run puts it there). `rights` is the team's Rights in force
+    (`rights.in_force`); when it is None the part's own `rights` entry is used (the run puts it there),
+    else the starter's."""
     if done_when is None:
         done_when = part.get("done_when")
+    if rights is None:
+        rights = part.get("rights")
+    person = [f"{k}. {w}" for k, w in enumerate(words_of(rights, ("person", "draft")), 1)]
+    decide = [f"{k}. {w}" for k, w in enumerate(words_of(rights, ("ai",)), 1)]
     title = part.get("title") or part.get("id") or ""
     lines = [f"This is an {DISPLAY} run: nobody is watching, and the person will read what you did in the morning.", ""]
     lines.append(f"Your part of the team's plan is: {title}")
@@ -80,9 +102,10 @@ def helper_prompt(part: dict, version: dict, program: str, claim_command: str | 
         limits,
         "",
         "Some calls belong to a person, not to you. If any of these comes up, you do not decide it:",
-        *PERSON_LIST,
+        *person,
         f"When one comes up, write one line that starts with {NEEDS_PREFIX} followed by one question. "
         "Then carry on with whatever does not depend on the answer, or end.",
+        *(["", MAY_DECIDE_SENTENCE, *decide] if decide else []),
         "",
         "Every choice you make is recorded with the decide command the hooks gave you at the start of "
         "your session: say what you chose and why. If you did less than the part asks for "

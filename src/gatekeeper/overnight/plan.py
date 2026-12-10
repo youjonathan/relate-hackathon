@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from gatekeeper import sessions, sorting
+from gatekeeper import rights, sessions, sorting
 from gatekeeper.copy import Copy, CopyError
 from gatekeeper.pagedata import PageDataError, ReadOnlyConnection
 from gatekeeper.overnight.layout import OvernightError
@@ -234,3 +234,18 @@ def still_live(copy_dir: Path, part_id: str, idea: str | None = None) -> bool:
     a part live under any current version is still live (the fork itself keeps the run from starting
     anything; this answers only whether the part was dropped)."""
     return part_id in _read(copy_dir, idea)[1]
+
+
+def read_rights(copy_dir: Path) -> dict:
+    """The team's Rights in force (`rights.in_force`) in the copy at `copy_dir`, read-only. The starter's
+    when the copy cannot be read."""
+    try:
+        copy, conn = _open(copy_dir)
+    except OvernightError:
+        return rights.starter_in_force()
+    try:
+        return rights.in_force(conn)
+    except Exception:
+        return rights.starter_in_force()
+    finally:
+        conn.close()
