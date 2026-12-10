@@ -1,0 +1,48 @@
+{
+  "type": "group",
+  "children": [
+    {
+      "type": "nav_bar",
+      "text": "Jordan Lee",
+      "items": [
+        "3"
+      ]
+    },
+    {
+      "type": "chat_thread",
+      "text": "Message",
+      "items": [
+        "# Today 9:38 AM",
+        "< Are you still at the cafe on Pine?",
+        "> Yep, the table by the window",
+        "< Nice. Can you send me the wifi again?",
+        "< And the link to the ticket",
+        "> On it"
+      ]
+    },
+    {
+      "type": "chip_row",
+      "part": "keyboard-row",
+      "children": [
+        {
+          "type": "text",
+          "part": "pins",
+          "text": "wifi: guest-2026"
+        },
+        {
+          "type": "text",
+          "part": "laptop-link",
+          "text": "↗ ticket link"
+        },
+        {
+          "type": "text",
+          "part": "history",
+          "text": "All copies ›"
+        }
+      ]
+    },
+    {
+      "type": "keyboard"
+    }
+  ]
+}
