@@ -361,7 +361,7 @@ def test_run_from_a_checkout_uses_it_without_downloading(tmp_path):
     r = _call_in(co, home, "ensure_repo")
     assert r.returncode == 0, r.stderr
     assert "as it is" in r.stdout
-    assert not (home / "Relate").exists()
+    assert not (home / "Relate").exists() and not (home / "All-Nighter").exists()
     # local changes are built as they are, with a line saying so, and are not touched
     (co / "setup").write_text("#!/bin/sh\n# mine\n")
     r = _call_in(co, home, "ensure_repo")
@@ -381,16 +381,16 @@ def test_checkout_is_the_project_folder_unless_relate_dir_is_set(tmp_path):
     r = subprocess.run(["bash", "-c", '. "$0"; echo "$DIR $LOCAL_CHECKOUT"', str(co / "install.sh")], capture_output=True, text=True,
                        env={"HOME": str(home), "PATH": SYSTEM_PATH, "RELATE_INSTALL_LIB": "1", "RELATE_DIR": str(tmp_path / "elsewhere")})
     assert r.stdout.split() == [str(tmp_path / "elsewhere"), "0"]
-    # a file that is in no git checkout, and a piped script, use ~/Relate
+    # a file that is in no git checkout, and a piped script, use ~/All-Nighter
     lone = tmp_path / "lone"
     lone.mkdir()
     shutil.copy(INSTALL, lone / "install.sh")
     r = subprocess.run(["bash", "-c", '. "$0"; echo "$DIR $LOCAL_CHECKOUT"', str(lone / "install.sh")], capture_output=True, text=True,
                        env={"HOME": str(home), "PATH": SYSTEM_PATH, "RELATE_INSTALL_LIB": "1"})
-    assert r.stdout.split() == [f"{home}/Relate", "0"]
+    assert r.stdout.split() == [f"{home}/All-Nighter", "0"]
     r = subprocess.run(["bash"], input='RELATE_INSTALL_LIB=1\n' + INSTALL.read_text() + '\necho "$DIR $LOCAL_CHECKOUT"\n', capture_output=True, text=True,
                        env={"HOME": str(home), "PATH": SYSTEM_PATH}, cwd=co)
-    assert r.stdout.split()[-2:] == [f"{home}/Relate", "0"]
+    assert r.stdout.split()[-2:] == [f"{home}/All-Nighter", "0"]
 
 
 def test_a_git_worktree_or_linked_tools_folder_is_refused(tmp_path):
@@ -408,3 +408,94 @@ def test_a_git_worktree_or_linked_tools_folder_is_refused(tmp_path):
     r = _call_in(co, home, "ensure_repo")
     assert r.returncode != 0
     assert "link" in r.stderr
+
+
+def _lone_install(tmp_path):
+    """install.sh copied to a folder that is no checkout, so the default install folder applies."""
+    lone = tmp_path / "lone"
+    lone.mkdir()
+    shutil.copy(INSTALL, lone / "install.sh")
+    return lone / "install.sh"
+
+
+def _call_lone(script, home, func, extra_env=None):
+    env = {"HOME": str(home), "PATH": SYSTEM_PATH, "RELATE_INSTALL_LIB": "1"}
+    env.update(extra_env or {})
+    return subprocess.run(["bash", "-c", '. "$0"; "$@"', str(script), func], capture_output=True, text=True, env=env)
+
+
+def _old_install(tmp_path, home, src):
+    old = home / "Relate"
+    subprocess.run(["git", "clone", "-q", f"file://{src}", str(old)], check=True, capture_output=True,
+                   env={"HOME": str(home), "PATH": SYSTEM_PATH, "GIT_CONFIG_GLOBAL": "/dev/null"})
+    return old
+
+
+def test_an_earlier_install_in_relate_is_linked_not_moved(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    src = _source_repo(tmp_path, home)
+    old = _old_install(tmp_path, home, src)
+    r = _call_lone(_lone_install(tmp_path), home, "link_old_install", {"RELATE_REPO_URL": f"file://{src}"})
+    assert r.returncode == 0, r.stderr
+    assert (home / "All-Nighter").is_symlink() and (home / "All-Nighter").resolve() == old.resolve()
+    assert not old.is_symlink() and (old / "a.txt").read_text() == "one"
+    assert len(r.stdout.strip().splitlines()) == 1
+    # the whole repo step then works through the link
+    r = _call_lone(_lone_install(tmp_path), home, "ensure_repo", {"RELATE_REPO_URL": f"file://{src}", "GIT_CONFIG_GLOBAL": "/dev/null"})
+    assert r.returncode == 0, r.stderr
+    assert old.exists() and not old.is_symlink()
+
+
+def test_no_earlier_install_leaves_all_nighter_to_be_made_by_the_download(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    src = _source_repo(tmp_path, home)
+    env = {"RELATE_REPO_URL": f"file://{src}", "GIT_CONFIG_GLOBAL": "/dev/null"}
+    r = _call_lone(_lone_install(tmp_path), home, "ensure_repo", env)
+    assert r.returncode == 0, r.stderr
+    assert (home / "All-Nighter" / "a.txt").read_text() == "one"
+    assert not (home / "All-Nighter").is_symlink() and not (home / "Relate").exists()
+
+
+def test_an_existing_all_nighter_is_used_as_it_is(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    src = _source_repo(tmp_path, home)
+    _old_install(tmp_path, home, src)
+    mine = home / "All-Nighter"
+    mine.mkdir()
+    r = _call_lone(_lone_install(tmp_path), home, "link_old_install", {"RELATE_REPO_URL": f"file://{src}"})
+    assert r.returncode == 0, r.stderr
+    assert not mine.is_symlink() and r.stdout == ""
+
+
+def test_relate_that_is_another_project_or_relate_dir_set_is_not_linked(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    src = _source_repo(tmp_path, home)
+    old = _old_install(tmp_path, home, src)
+    script = _lone_install(tmp_path)
+    r = _call_lone(script, home, "link_old_install", {"RELATE_REPO_URL": "https://example.com/not-this.git"})
+    assert r.returncode == 0 and not (home / "All-Nighter").exists()
+    r = _call_lone(script, home, "link_old_install", {"RELATE_REPO_URL": f"file://{src}", "RELATE_DIR": str(tmp_path / "elsewhere")})
+    assert r.returncode == 0 and not (home / "All-Nighter").exists() and old.exists()
+
+
+@mac_only
+def test_our_app_under_its_earlier_name_is_removed_but_another_app_is_not(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    apps = tmp_path / "Apps"
+    built = tmp_path / "out" / "Shown.app"
+    _plist(built, "local.codename.desktop")
+    _plist(apps / "codename.app", "local.codename.desktop")
+    _plist(apps / "Stranger.app", "com.someone.else")
+    r = call(home, "install_app", str(built), extra_env={"RELATE_APPS_DIR": str(apps)})
+    assert r.returncode == 0, r.stderr
+    assert (apps / "Shown.app").is_dir() and not (apps / "codename.app").exists()
+    assert (apps / "Stranger.app").is_dir()
+    # an app of the earlier name that is someone else's stays
+    _plist(apps / "codename.app", "com.someone.else")
+    assert call(home, "install_app", str(built), extra_env={"RELATE_APPS_DIR": str(apps)}).returncode == 0
+    assert (apps / "codename.app").is_dir()

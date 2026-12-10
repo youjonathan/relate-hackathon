@@ -109,6 +109,13 @@ function productNameFrom(text) {
   return m[1];
 }
 
+// The display name (what people see: the .app's name, the window title) from the text of src/gatekeeper/name.py.
+function displayNameFrom(text) {
+  const m = /^DISPLAY_NAME\s*=\s*"([^"\\\n]+)"\s*$/m.exec(text);
+  if (!m) throw new Error('DISPLAY_NAME not found in name.py');
+  return m[1];
+}
+
 // The person of a copy whose GitHub key is the app's own: `people` is what `gatekeeper.desktop people`
 // printed, `publicKey` the app's `ssh-ed25519 ...` text. The name of that person, or null.
 function ownPerson(people, publicKey) {
@@ -283,4 +290,4 @@ function selfTestJoinLine(env, isPackaged) {
 }
 
 module.exports = { JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
-  classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, productNameFrom };
+  classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, productNameFrom, displayNameFrom };

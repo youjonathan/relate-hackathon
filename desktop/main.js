@@ -36,13 +36,19 @@ if (refused) {
 }
 
 // build-info.json sits next to the app's code in Resources, outside the asar; the build writes
-// {name, version, repo, commit}.
-// An unpackaged dev run (electron <app path>) has no build-info.json: it takes the name from name.py and the repo it sits in.
+// {name, displayName, version, repo, commit}: `name` is the code name (data folder, key store), `displayName` what people see.
+// An unpackaged dev run (electron <app path>) has no build-info.json: it takes the names from name.py and the repo it sits in.
+const namePy = app.isPackaged ? null : fs.readFileSync(path.join(__dirname, '..', 'src', 'gatekeeper', 'name.py'), 'utf8');
 const info = app.isPackaged
   ? JSON.parse(fs.readFileSync(path.join(process.resourcesPath, 'build-info.json'), 'utf8'))
-  : { name: lib.productNameFrom(fs.readFileSync(path.join(__dirname, '..', 'src', 'gatekeeper', 'name.py'), 'utf8')),
+  : { name: lib.productNameFrom(namePy), displayName: lib.displayNameFrom(namePy),
       version: require('./package.json').version, repo: path.resolve(__dirname, '..') };
 const PRODUCT = info.name;
+const DISPLAY = info.displayName;
+// Electron's safeStorage keeps its key in the login Keychain in an item named `<app name> Safe Storage`, the app name read
+// once after this file has run. The app is shown as DISPLAY, so the name is pinned to the code name here, before the app is
+// ready: an already signed-in person's stored sign-in stays readable.
+app.setName(PRODUCT);
 const REPO = info.repo;
 
 // ---- the data folder: from os.homedir() (follows HOME), never Electron's default ---------
@@ -218,7 +224,7 @@ function makeWindow() {
   if (selfTestPath && forced) size = { width: Number(forced[1]), height: Number(forced[2]) };
   win = new BrowserWindow({
     width: size.width, height: size.height, useContentSize: true, minWidth: lib.MIN_WIDTH, minHeight: lib.MIN_HEIGHT,
-    title: PRODUCT, show: false,
+    title: DISPLAY, show: false,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, offscreen: Boolean(selfTestPath),
       preload: path.join(__dirname, 'preload.js'), additionalArguments: [`--relate-desktop-version=${info.version}`] },
   });
@@ -276,12 +282,12 @@ async function doShow() {
   const choice = lib.chooseHome(homes, (readJson(CHOICE_FILE) || {}).copy_dir);
   if (choice.kind === 'none') {
     await stopServer();
-    win.setTitle(PRODUCT);
+    win.setTitle(DISPLAY);
     return win.loadFile(path.join(__dirname, 'pages', 'none.html'));
   }
   if (choice.kind === 'pick') {
     await stopServer();
-    win.setTitle(PRODUCT);
+    win.setTitle(DISPLAY);
     return win.loadFile(path.join(__dirname, 'pages', 'pick.html'), { query: { homes: JSON.stringify(homes) } });
   }
   let home = choice.home;
@@ -292,14 +298,14 @@ async function doShow() {
     } catch (e) { return fail(e.message); }
     if (!appPerson) {
       await stopServer();
-      win.setTitle(PRODUCT);
+      win.setTitle(DISPLAY);
       return win.loadFile(path.join(__dirname, 'pages', 'notadmitted.html'));
     }
     home = { ...home, person: appPerson };
   }
   try {
     const s = await startServer(home);
-    win.setTitle(lib.windowTitle(PRODUCT, home.project));
+    win.setTitle(lib.windowTitle(DISPLAY, home.project));
     await win.loadURL(`http://localhost:${s.port}/`);
   } catch (e) { fail(e.message); }
 }
@@ -320,14 +326,14 @@ async function showSignIn() {
   appPerson = null;
   // choosing another copy (or any new show) during sign-in: the running one stops polling and a fresh one starts
   signIn.reset(!oauth ? 'unconfigured' : !store.available() ? 'noencrypt' : 'idle');
-  win.setTitle(PRODUCT);
+  win.setTitle(DISPLAY);
   return win.loadFile(path.join(__dirname, 'pages', 'signin.html'));
 }
 
 async function showSignOut() {
   if (!win) return;
   await stopServer();
-  win.setTitle(PRODUCT);
+  win.setTitle(DISPLAY);
   return win.loadFile(path.join(__dirname, 'pages', 'signout.html'));
 }
 
@@ -415,7 +421,7 @@ async function showJoin() {
   if (!win) return;
   if (win.webContents.getURL().endsWith('/pages/join.html')) return;
   await stopServer();
-  win.setTitle(PRODUCT);
+  win.setTitle(DISPLAY);
   if (runner.state().phase === 'idle') {                // a launch with a join left unfinished: it carries on
     try { await runJoin(); } catch { return doShow(); }
   }
@@ -543,7 +549,7 @@ function showConfirmWindow(view) {
     // resolves the answer with the times the window was shown and focused and answered, so the one-second wait counts from the first
     const finish = (answer, at = Date.now()) => { if (done) return; done = true; resolve({ answer, shownAt: confirmShownAt === null ? Infinity : confirmShownAt, answeredAt: at }); };
     const w = new BrowserWindow({ parent: win, modal: true, show: false, width: 780, height: 640, useContentSize: true, minWidth: 520, minHeight: 360,
-      minimizable: false, maximizable: false, title: `${PRODUCT} \u2014 Confirm`,
+      minimizable: false, maximizable: false, title: `${DISPLAY} \u2014 Confirm`,
       webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, offscreen: Boolean(selfTestPath), preload: path.join(__dirname, 'preload-confirm.js') } });
     confirmWin = w; confirmView = view; confirmFinish = finish; confirmShownAt = null;
     // the clocks start when the window is actually shown and focused (a hidden self-test window never is: it starts at load)

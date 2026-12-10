@@ -12,7 +12,17 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def test_the_two_names():
     assert DISPLAY_NAME == "All-Nighter"
-    assert PRODUCT_NAME == "relate-hackathon"   # folders on disk and the desktop bundle keep the code name
+    assert PRODUCT_NAME == "relate-hackathon"   # folders on disk, the data folder and the bundle id keep the code name
+
+
+def test_the_desktop_app_is_shown_as_the_display_name_and_keeps_the_code_name_for_data():
+    build = (ROOT / "desktop" / "build.js").read_text(encoding="utf-8")
+    main = (ROOT / "desktop" / "main.js").read_text(encoding="utf-8")
+    assert "lib.displayNameFrom(" in build and "${display}.app" in build and "name: display," in build
+    assert "appBundleId: `local.${name}.desktop`" in build and "${name}-desktop" in build   # the code name stays on disk
+    assert "lib.windowTitle(DISPLAY," in main and "lib.dataDir(os.homedir(), PRODUCT)" in main
+    # Electron's safeStorage names its Keychain item after the app's name: pinned to the code name, before the app is ready
+    assert "app.setName(PRODUCT);" in main and main.index("app.setName(PRODUCT);") < main.index("app.whenReady()")
 
 
 def test_the_app_page_is_titled_with_the_display_name_from_the_server(server):

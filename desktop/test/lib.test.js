@@ -98,6 +98,10 @@ test('title, data folder, product name', () => {
   assert.equal(lib.dataDir('/tmp/h', 'x'), '/tmp/h/Library/Application Support/x-desktop');
   assert.equal(lib.productNameFrom('# c\nPRODUCT_NAME = "abc-d"\n'), 'abc-d');
   assert.throws(() => lib.productNameFrom('nothing'));
+  const py = '# c\nDISPLAY_NAME = "All-Nighter"\nPRODUCT_NAME = "abc-d"\n';
+  assert.equal(lib.displayNameFrom(py), 'All-Nighter');
+  assert.equal(lib.productNameFrom(py), 'abc-d');
+  assert.throws(() => lib.displayNameFrom('PRODUCT_NAME = "abc-d"\n'));
 });
 
 // ---- joining in the app (B2-3) ----
