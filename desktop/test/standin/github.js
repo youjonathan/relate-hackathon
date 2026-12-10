@@ -2,7 +2,8 @@
 // A stand-in GitHub for the hidden self-test: `node github.js PORT` serves the device flow on
 // 127.0.0.1:PORT (github.com's two paths and api.github.com's two, on one port). The first token request
 // answers authorization_pending, the next one gives a token. It logs method, path and the key's title
-// (never a token) to stdout, and keeps the registered keys at GET /_keys.
+// (never a token) to stdout, and keeps the registered keys at GET /_keys. GET /user answers the login in the
+// environment variable RELATE_STANDIN_GITHUB_LOGIN when it is set (default maya-gh).
 const http = require('node:http');
 const port = Number(process.argv[2]);
 let polls = 0;
@@ -18,7 +19,7 @@ http.createServer((req, res) => {
       polls += 1; note(`poll ${polls}`);
       return send(200, polls < 2 ? { error: 'authorization_pending' } : { access_token: 'standin-token', token_type: 'bearer', scope: 'write:ssh_signing_key' });
     }
-    if (req.method === 'GET' && req.url === '/user') { note(`auth=${req.headers.authorization ? 'bearer' : 'none'}`); return send(200, { login: 'maya-gh', id: 4242 }); }
+    if (req.method === 'GET' && req.url === '/user') { note(`auth=${req.headers.authorization ? 'bearer' : 'none'}`); return send(200, { login: process.env.RELATE_STANDIN_GITHUB_LOGIN || 'maya-gh', id: 4242 }); }
     if (req.method === 'POST' && req.url === '/user/ssh_signing_keys') { const k = JSON.parse(body); keys.push(k); note(`title=${k.title}`); return send(201, { id: keys.length, title: k.title, key: k.key }); }
     if (req.method === 'GET' && req.url === '/_keys') return send(200, keys);
     note('unknown'); send(404, { message: 'not found' });
