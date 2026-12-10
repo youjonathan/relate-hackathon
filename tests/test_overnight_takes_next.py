@@ -68,6 +68,12 @@ def leaves(root):
     return [p["id"] for p in plan.read_plan(root)["parts"] if p.get("leaf", True)]
 
 
+def titles(root, ids):
+    """The titles of the given parts, as the plan has them."""
+    by_id = {p["id"]: p["title"] for p in plan.read_plan(root)["parts"]}
+    return [by_id[i] for i in ids]
+
+
 def utc(text):
     return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
 
@@ -84,7 +90,7 @@ def test_a_run_with_no_parts_takes_the_plans_parts_in_order_records_them_and_sto
     assert data["settings"]["takes_next"] is True and data["settings"]["parts"] == []
     records = kitchen.records()
     order = leaves(kitchen.world.laptop)
-    assert len(order) == 3 and CALENDAR not in order   # Calendar view holds Drag-to-swap: a parent part is not handed out
+    assert len(order) == 3 and CALENDAR not in order   # Background saver holds Copy alerts: a parent part is not handed out
     assert [r["part"]["id"] for r in records] == order   # the plan's leaf parts in the plan's own order
     assert [r["end_reason"] for r in records] == ["finished"] * 3
     assert all(r["merge"] and r["merge"]["tests_passed"] for r in records)
@@ -107,13 +113,15 @@ def test_a_run_with_no_parts_takes_the_plans_parts_in_order_records_them_and_sto
     # the summary names the parts the run took by itself
     text = run.summary_txt.read_text()
     assert "Parts the run took" in text
-    for title in ("Drag-to-swap", "Shift tables", "Google sign-in"):
+    for title in titles(kitchen.world.laptop, order):
         assert f'- "{title}": taken by the run itself (' in text
-    assert '- "Calendar view"' not in text
+    [parent] = titles(kitchen.world.laptop, [CALENDAR])
+    assert f'- "{parent}"' not in text
     shown = json.loads(kitchen.cli("summary", "--json", *kitchen.where()).stdout)
     assert [(t["id"], t["by"]) for t in shown["took"]] == [(i, "") for i in order]
     status = kitchen.cli("status", *kitchen.where()).stdout
-    assert "It takes the plan's next ready parts itself; so far it took 3: Drag-to-swap, Shift tables and Google sign-in." in status
+    first, second, third = titles(kitchen.world.laptop, order)
+    assert f"It takes the plan's next ready parts itself; so far it took 3: {first}, {second} and {third}." in status
 
 
 def _newest(root):
@@ -137,8 +145,9 @@ def test_a_part_a_person_handed_to_this_laptop_goes_first_with_its_brief_in_the_
     assert [(t["id"], t["by"]) for t in data["took"]] == [(SIGNIN, "Emma")] + [(i, "") for i in order if i != SIGNIN]
     assert data["took"][0]["why"] == "Emma asked for it first"
     text = kitchen.run().summary_txt.read_text()
-    assert '- "Google sign-in": handed to this laptop by Emma (Emma asked for it first).' in text
-    assert '- "Shift tables": taken by the run itself (' in text
+    signin, *others = titles(kitchen.world.laptop, [SIGNIN] + [i for i in order if i != SIGNIN])
+    assert f'- "{signin}": handed to this laptop by Emma (Emma asked for it first).' in text
+    assert f'- "{others[0]}": taken by the run itself (' in text
     # the brief sits after the done-when list, under the fixed heading, quoted, with the framing line after it
     first = kitchen.run().helper(1).prompt.read_text()
     assert "1. the sign-in page loads" in first
@@ -196,7 +205,8 @@ def test_with_the_switch_off_a_missing_parts_is_todays_error(runner_next_off, ki
 def test_with_parts_given_the_old_run_holds_with_the_switch_on_and_writes_no_taking(next_on, kitchen):
     done = kitchen.cli("start", "--parts", CHOICE_MATCH, *argv(kitchen, "--foreground", helpers=1)[1:])
     assert done.returncode == 0, done.stdout + done.stderr
-    assert done.stdout.startswith("All-Nighter starts now on 1 part (Shift tables).")
+    [title] = titles(kitchen.world.laptop, [CHOICE_MATCH])
+    assert done.stdout.startswith(f"All-Nighter starts now on 1 part ({title}).")
     data = kitchen.data()
     assert "takes_next" not in data["settings"] and "took" not in data
     assert taking_rows(kitchen.world.laptop) == [] and handouts(kitchen.world.laptop) == {}

@@ -24,7 +24,7 @@ from gatekeeper import changes, handout, handoutheard, taking
 from gatekeeper.overnight import plan, procs
 from gatekeeper.pagedata import PageData
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
-from test_changes import C, L, MAYA as SIGNER  # the signing key every shared fixture holds (test_changes, test_hooks): a stand-in person key, not a name in this file
+from test_changes import C, L, JONATHAN as SIGNER  # the signing key every shared fixture holds (test_changes, test_hooks): a stand-in person key, not a name in this file
 from test_handout_records import items_of, world  # noqa: F401  (the `world` fixture: slips that allow handouts and taking work)
 from test_hooks import cli, sign
 from test_overnight_run import NO_SUCH_SERVICE, WRAPPER, Kitchen, never_the_real_keychain  # noqa: F401  (the guard is autouse)
