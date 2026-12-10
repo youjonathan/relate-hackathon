@@ -461,8 +461,57 @@ def test_two_starts_at_once_make_one_run(kitchen, capsys, monkeypatch):
 
 def test_a_start_that_cannot_take_the_lock_in_time_says_a_run_is_going(tmp_path):
     with runner._start_lock(tmp_path):
+        with pytest.raises(layout.OvernightError, match="Another start is still going"):
+            with runner._start_lock(tmp_path, wait=0.2):
+                pass
+    with runner._start_lock(tmp_path, wait=0.2):   # freed when the first is released, the one that gave up leaves nothing held
+        pass
+    with runner._start_lock(tmp_path, wait=0.2):
+        pass
+
+
+def test_a_second_start_looks_for_a_run_itself_when_the_wait_ends(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "_runner_alive", lambda data: True)
+    layout.write_json(layout.run_root(tmp_path, "20261210-100000") / "run.json", {"id": "20261210-100000", "runner_pid": 1})
+    with runner._start_lock(tmp_path):
         with pytest.raises(layout.OvernightError, match="A run is already going"):
             with runner._start_lock(tmp_path, wait=0.2):
                 pass
-    with runner._start_lock(tmp_path, wait=0.2):   # freed when the first is released
-        pass
+
+
+def test_a_second_start_after_a_first_that_fails_gets_its_own_run(kitchen, capsys, monkeypatch):
+    import threading
+    import time
+    from gatekeeper.overnight import claude
+    real, calls = claude.preflight, []
+
+    def preflight(cmd, env):
+        calls.append(1)
+        if len(calls) == 1:   # the first start holds the lock a moment, then fails
+            time.sleep(1.5)
+            return False, "the first start failed"
+        return real(cmd, env)
+    monkeypatch.setattr(claude, "preflight", preflight)
+    monkeypatch.setattr(runner, "_detach", lambda root: 0)
+    codes = []
+    first = threading.Thread(target=lambda: codes.append(overnight_main(kitchen.argv())))
+    first.start()
+    time.sleep(0.5)
+    second = threading.Thread(target=lambda: codes.append(overnight_main(kitchen.argv())))
+    second.start()
+    first.join(timeout=120)
+    second.join(timeout=120)
+    assert sorted(codes) == [0, 1], codes
+    assert len(kitchen.runs()) == 1
+    assert "the first start failed" in say(capsys)
+
+
+def test_a_run_file_nested_too_deep_to_read_keeps_the_last_good_stop_time(tmp_path):
+    from gatekeeper.overnight import stamp as wrapper
+    path = tmp_path / "run.json"
+    run_json_with(path, stamp(timedelta(seconds=-100)))
+    held = wrapper.StopTime(stamp(timedelta(hours=1)), str(path))
+    assert held.up() is True
+    kept = held.current()
+    path.write_text("[" * 200000)
+    assert held.current() == kept and held.up() is True

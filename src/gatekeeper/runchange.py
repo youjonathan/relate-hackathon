@@ -28,6 +28,7 @@ SLIP_LINES = (
 
 SETTINGS = ("until", "keep", "helpers", "codex", "test")
 LIFETIME_HOURS = 24
+CLOCK_SLACK_MINUTES = 5   # a change dated further ahead than this does not count yet (another laptop's clock)
 BY_MAX = 100
 WHY_MAX = 300
 TEST_MAX = 500
@@ -214,19 +215,31 @@ def _newer(a: dict, b: dict) -> bool:
     return (a["at"], a["id"]) > (b["at"], b["id"])
 
 
-def in_force(rows, now: datetime) -> dict:
-    """{(setting, laptop): row} for the rows whose `at` is within `LIFETIME_HOURS` before `now` (a timezone-aware UTC time):
-    per (setting, laptop) the newest `at` wins, then the larger id. A row with a bad `at`, a setting not in `SETTINGS`, or
-    a value that fails `check_value` does not count. Pure."""
-    oldest = now - timedelta(hours=LIFETIME_HOURS)
+def written_by(row: dict, copy_name: str) -> bool:
+    """Whether `row` is a change this copy wrote: the row is for this laptop, its own id is one this copy made (an add-only
+    copy checks an item's id against the writing copy when the record arrives) and the Agent that links it is this copy's.
+    The link itself is not checked on arrival, so the Agent alone proves nothing."""
+    from . import actions
+    return (bool(copy_name) and row.get("laptop") == copy_name and actions.is_own_id("RunChange", copy_name, str(row.get("id") or ""))
+            and actions.is_own_id("Agent", copy_name, str(row.get("agent") or "")))
+
+
+def in_force(rows, now: datetime, copy_name: str | None = None) -> dict:
+    """{(setting, laptop): row} for the rows whose `at` is within `LIFETIME_HOURS` before `now` and not more than
+    `CLOCK_SLACK_MINUTES` after it (a timezone-aware UTC time): per (setting, laptop) the newest `at` wins, then the larger
+    id. A row with a bad `at`, a setting not in `SETTINGS`, or a value that fails `check_value` does not count. With
+    `copy_name` a `test` row counts only when that copy wrote it (`written_by`), so another copy's row never hides it. Pure."""
+    oldest, newest = now - timedelta(hours=LIFETIME_HOURS), now + timedelta(minutes=CLOCK_SLACK_MINUTES)
     best: dict[tuple, dict] = {}
     for row in rows:
         at = _parse(row.get("at"))
-        if at is None or at <= oldest or row.get("setting") not in SETTINGS:
+        if at is None or at <= oldest or at > newest or row.get("setting") not in SETTINGS:
             continue
         try:
             check_value(row["setting"], row.get("value"))
         except RunChangeError:
+            continue
+        if copy_name and row["setting"] == "test" and not written_by(row, copy_name):
             continue
         key = (row["setting"], row.get("laptop") or "")
         if key not in best or _newer(row, best[key]):
@@ -237,9 +250,15 @@ def in_force(rows, now: datetime) -> dict:
 def for_laptop(forced: dict, copy_name: str) -> dict:
     """{setting: row} for one laptop from `in_force`'s answer: for each setting the laptop's own row if any, else the row for
     every laptop (laptop ""); when both exist the newer `at` wins (then the larger id), so a later change for every laptop
-    overrides an earlier one for this laptop. Pure."""
+    overrides an earlier one for this laptop. The `test` setting is code that runs here, so only a row this copy wrote for
+    itself counts (`written_by`), never a row for every laptop or one another copy wrote. Pure."""
     out = {}
     for setting in SETTINGS:
+        if setting == "test":
+            own = forced.get((setting, copy_name))
+            if own is not None and written_by(own, copy_name):
+                out[setting] = own
+            continue
         own, every = forced.get((setting, copy_name)), forced.get((setting, ""))
         if own is not None and every is not None:
             out[setting] = own if _newer(own, every) else every

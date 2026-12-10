@@ -171,7 +171,7 @@ class StopTime:
                     self.seen = mark
                     if isinstance(found, str) and _when(found) is not None:
                         self.until = found
-            except (OSError, ValueError, AttributeError):   # a file that cannot be read now is tried again at the next look
+            except Exception:   # whatever a file holds (even nesting too deep to read): the last good value stays, and it is tried again at the next look
                 pass
         return self.until
 
