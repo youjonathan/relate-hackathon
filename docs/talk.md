@@ -99,6 +99,9 @@ The click records one message to that helper, tied to the question (`SENT_TO` th
 
 The words this adds (the program's own, no model): `{name} asks the team: “{question}”`, `Answer {name}`, `Send to {name}`, `{who} answered: “{words}”`, `{who} also answered, later: “{words}”`; the status lines are the ones in "Hand-offs and messages". The code is `talkrecords.helper_questions`, `talkwrites.answer_helper` and `talkchat.helper_messages`. Switched off, no question shows, no box is drawn and the address answers as an unknown one.
 
+## Talk and the demo video (switch `video`)
+Only with the switch `video` on; off, Talk's facts, schema, system text and turns are exactly as without it. The newest check's notes (`docs/video.md`) become facts: one `VideoCheck` line (when it ran, on which cut) and at most 12 `VideoNote` lines, each `0:41 the label leaves before it can be read (rule R14)`: the note and the rule's id, never a quote or the rule's evidence. The answer's schema gains `video: {"wants": bool}` and the system text one line about it. `wants` is kept only when the answer is an answer, nothing in it came from looking back through the chat, and the person's own question names the video; it is an offer: nothing starts until a person clicks "Check our video" in Talk (the screen is a later piece). A turn then carries `video_offer` (`{"make", "cut", "line"}` for the newest cut of the newest make, or null when there is none), shown only with the switch on; the click is `POST /api/video/check` `{"make", "cut"}`. The system line and the schema are in `src/gatekeeper/video/talkbits.py`, not in the contract, whose relay copy stays byte for byte as it was.
+
 ## The records
 All of Talk's records are a helper's records, written through the running gatekeeper under the laptop's one helper slip (`talkrecords.SLIP_LINES`, `handout.SLIP_LINES`). None is a person's confirmed statement and none changes a plan.
 

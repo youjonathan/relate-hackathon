@@ -14,7 +14,7 @@ The caps, the system prompt and the user-message template live in the `talk` sec
 import re
 import unicodedata
 
-from . import assistant, decided, handout, sorting, talkrecords
+from . import assistant, decided, handout, sorting, switches, talkrecords
 from .assistant import SuggestionError, _strip
 from .eventstate import EventStateError
 from .pagedata import PageDataError, cannot_hear
@@ -62,9 +62,14 @@ def team_call_label(call_id: str) -> str:
     return words.split(":", 1)[0].strip()
 
 
-def system_text() -> str:
-    """The contract's system prompt with `{{team_calls}}` filled from the list, one line for each entry."""
-    return TALK["system"].replace("{{team_calls}}", "\n".join(f"- {c['words']}" for c in TEAM_CALLS))
+def system_text(offers=None) -> str:
+    """The contract's system prompt with `{{team_calls}}` filled from the list, one line for each entry; with
+    `offers["video"]` (the switch `video` is on) one more line about the demo video."""
+    text = TALK["system"].replace("{{team_calls}}", "\n".join(f"- {c['words']}" for c in TEAM_CALLS))
+    if offers and offers.get("video"):
+        from .video import talkbits
+        text += "\n\n" + talkbits.SYSTEM_LINE
+    return text
 
 
 def questions_allowed(kinds, copy_dir=None) -> bool:
@@ -348,6 +353,11 @@ def facts(data, turns, handouts=None) -> list[dict]:
                     if it["shown_by"] else "nothing in the record shows it yet")
             add("RequiredItem", it["id"], f'Required item ({said}): {it["words"]}', read)
 
+    if switches.is_on("video", data.root):   # the newest check of the demo video (docs/talk.md)
+        from .video import talkbits
+        for kind, item, line in talkbits.facts_for(data.root):
+            add(kind, item, line, "GET /api/video")
+
     shown = list(turns)[-TALK["turns_in_facts"]:]
     # The demo test lines come after the plan's own lines and before the earlier turns. They take only the room
     # the plan's lines leave once the earlier turns' lines are kept, so they never crowd either out; when there
@@ -464,6 +474,9 @@ def schema_for(facts_: list[dict], state, first=None, offers=None) -> dict:
             "wants": {"type": "boolean"}, "agent": {"type": "string", "enum": [*offers["agents"], ""]},
             "words": {"type": "string"}},
             "required": ["wants", "agent", "words"], "additionalProperties": False}
+    if offers is not None and not first and offers.get("video"):
+        from .video import talkbits
+        props["video"] = talkbits.SCHEMA
     if not first:
         under = [p["id"] for p in (state or {}).get("parts", [])]
         props["team_call"] = {"type": "object", "properties": {
@@ -499,7 +512,7 @@ def body(asked: str, facts_: list[dict], state, first=None, offers=None) -> dict
     """The request to Anthropic: the contract's model, prompt and limits, the facts, the product state
     (when there is one) and the question, and a schema built for these facts."""
     c = assistant.CONTRACT
-    return {"model": c["model"], "max_tokens": TALK["max_tokens"], "system": system_text(),
+    return {"model": c["model"], "max_tokens": TALK["max_tokens"], "system": system_text(offers),
             "messages": [{"role": "user", "content": user_message(asked, facts_, state, first)}],
             "output_config": {"format": {"type": "json_schema", "schema": schema_for(facts_, state, first, offers)}}}
 
@@ -610,6 +623,7 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
         want |= {"team_call", "decided"}
     if isinstance(raw, dict) and offers is not None and not first:
         want |= {k for k, held in (("handout", "parts"), ("message", "agents")) if k in raw and held in offers}
+        want |= {"video"} if "video" in raw and offers.get("video") else set()
     if not isinstance(raw, dict) or set(raw) != want:
         raise _bad("it does not have the fields of an answer")
     if not isinstance(raw["answered"], bool) or not isinstance(raw[wish], bool):
@@ -617,10 +631,14 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
     if not isinstance(raw["sentences"], list):
         raise _bad("the sentences are not a list")
     call = None if first else _team_call(raw["team_call"], offers, state)
+    video = {}   # with the switch `video` on: whether the answer offers a check of the team's video (docs/talk.md)
+    if offers and offers.get("video") and not first:
+        from .video import talkbits
+        video = {"video": talkbits.checked(raw.get("video"), asked, looked) and raw["answered"]}
     if not raw["answered"]:
         return {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None,
                 "message": None, "offers_held_back": False, "draft_problem": "", "team_call": call,
-                "decided": None if first or raw[wish] else _decided(raw["decided"], facts_, looked)}
+                "decided": None if first or raw[wish] else _decided(raw["decided"], facts_, looked), **video}
     if not 1 <= len(raw["sentences"]) <= TALK["sentences_max"]:
         raise _bad(f"an answer has 1 to {TALK['sentences_max']} sentences")
     known = {f["id"] for f in facts_}
@@ -676,7 +694,7 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
     drafts = raw[wish] or change is not None or plan is not None or offer is not None or message is not None
     return {"answered": True, "sentences": sentences, "change": change, "plan": plan, "offer": offer,
             "message": message, "offers_held_back": looked_back and asked_for, "draft_problem": problem,
-            "team_call": call, "decided": None if first or drafts else _decided(raw["decided"], facts_, looked)}
+            "team_call": call, "decided": None if first or drafts else _decided(raw["decided"], facts_, looked), **video}
 
 
 def _plain_text(value, limit: int):

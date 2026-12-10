@@ -114,6 +114,25 @@ def script_reply(entry: dict) -> str:
     return "Drafted.\n" + json.dumps({"lines": lines})
 
 
+def zero_of(schema):
+    """The emptiest value that fits a JSON schema of the kinds Talk uses (objects, arrays, text, true or false)."""
+    kind = schema.get("type")
+    if kind == "object":
+        return {k: zero_of(v) for k, v in schema["properties"].items()}
+    return {"array": [], "string": "", "boolean": False}.get(kind)
+
+
+def talk_answer(schema: dict, facts: list, video: bool) -> dict:
+    """A Talk answer that fits `schema` (as `talk.schema_for` made it) with one sentence resting on the first fact, no change,
+    no offer, and `video.wants` as given when the schema has a `video` field. It stands in for the model in Talk tests."""
+    out = zero_of(schema)
+    out["answered"] = True
+    out["sentences"] = [{"text": "The newest check of the video has notes.", "facts": [facts[0]["id"]]}]
+    if "video" in out:
+        out["video"] = {"wants": video}
+    return out
+
+
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if "--version" in argv:

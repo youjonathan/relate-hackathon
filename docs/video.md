@@ -102,3 +102,13 @@ The package's own Python (`.venv`) has no Playwright and never imports it. Drawi
 
 ### Tests (this part)
 `tests/test_video_templates.py`: the pages (valid, `window.seek`, no `http`, only the app's font files), the registry's fits, the Python finder (env set, `python3` on the PATH, none: refused), the drawer's and the filmer's argument lists (a fake Python records them and writes a tiny mp4), `film.toml` written empty then filled, a split's two entries, a failed clip, the picks page and `video pick`, and a render that draws pages. `tests/test_video_make.py` now restricts the registry to `plain` (an autouse fixture) so it still runs without a browser.
+
+## From the app
+With the switch on the page server (`--project FOLDER --person NAME`) serves the demo video: `src/gatekeeper/video/routes.py`, reached from two one-line hooks in `pageserver.py`. `docs/app-writes.md` lists each POST, `docs/page-data.md` the `GET /api/video` read and the file route, `docs/talk.md` the Talk part.
+- A step runs detached as `python -m gatekeeper video <sub> DIR --project F ...` with `--claude` the command in `RELATE_VIDEO_CLAUDE` (default `claude`; tests set the stand-in); one at a time; its last line is `last.line` when it ends. The page server holds no key.
+- The picks page posts `{moment, option}` to `pick` beside its own address, which under `GET /api/video/file/<make>/picks.html` is `POST /api/video/file/<make>/pick`. That page is served with its own content security policy (inline script, data pictures and clips, `connect-src 'self'`).
+- A cut can be checked by name (`{"make", "cut"}`): the cut's own `.srt` goes in as the transcript. A link is refused up front when it points at this machine or a private network (`check._check_link`), and again by the download.
+- A note's reviewer is one thread in the page server using the crew's `Call`; a note stays saved whatever it does. `POST /api/video/notes/<id>/part` writes a Notes suggestion (kind `video`), never the plan.
+
+### Tests (this part)
+`tests/test_video_routes.py` (the switch off: every address as unknown; the read's shape, no project; make, script, pick (both addresses), voice, check (file, cut by name, each refusal), a step running is 409, a failed step's `last`, the file route's allowed names, `..`, links, `Range`; notes, keep, rules; a note's part draft) and `tests/test_video_talk.py` (the switch off: facts, schema, system text and answers as before; on: the VideoNote facts, the `video` field, the offer kept only when the question names the video, the turn's `video_offer`, the click). Every helper is `tests/video_standin.py`; no browser, no real `claude`.
