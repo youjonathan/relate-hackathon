@@ -98,3 +98,12 @@ def test_without_the_block_the_helpers_screen_is_unchanged():
     s["answers"]["/api/connection"] = conn(LAPTOPS)
     out = run_app(s, HELPERS)
     assert "cn-block" not in out["screen"] and "/api/connection" not in out["fetched"]
+
+
+def test_the_speed_line_shows_only_when_the_answer_carries_the_measured_figure():
+    out = go(conn(LAPTOPS))
+    assert "cn-speed" not in out["screen"]   # no figure measured yet: nothing about speed
+    out = go({**conn(LAPTOPS), "speed": "A signed change reaches a teammate in about 6 seconds (the slowest took 9)."})
+    assert re.findall(r'<div class="cn-speed">(.*?)</div>', out["screen"]) == ["A signed change reaches a teammate in about 6 seconds (the slowest took 9)."]
+    out = go({**conn(LAPTOPS), "speed": EVIL})
+    assert EVIL not in out["screen"] and "&lt;img" in out["screen"]

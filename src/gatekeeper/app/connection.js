@@ -38,6 +38,7 @@
       out += '<div class="cn-row"><span class="cn-name">' + esc(l.copy) + (here && l.copy === here ? ' <span class="cn-here">(' + WORDS.here + ')</span>' : '') +
         '</span><span class="cn-when">' + esc(l.last_swap ? ago(l.last_swap) : WORDS.notYet) + '</span></div>';
     });
+    if (typeof a.speed === 'string' && a.speed) out += '<div class="cn-speed">' + esc(a.speed) + '</div>';   // only when the measured figure is filled in (share.py MEASURED_SECONDS)
     return out + '</div>';
   }
 

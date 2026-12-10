@@ -21,6 +21,11 @@ MAX_FILE = 1 << 16     # the most bytes read of one invite file
 MAX_FILES = 200        # invite files read in all
 INVITE_NAME = re.compile(r"(?=[a-z0-9-]{1,39}\.)[a-z0-9]+(?:-[a-z0-9]+)*\.[0-9a-f]{16}\.json")
 
+# The figure the real measurement fills (docs/sync.md "Speed", tools/records-speed/measure.py): `(median, slowest)` in seconds
+# for a signed change to reach a teammate through GitHub. While it is None nothing about speed is shown anywhere: not in the
+# app's connection line, not here. The README's line `<!-- MEASURED: ... -->` is filled from the same run.
+MEASURED_SECONDS = None
+
 # stand-in words (picks page)
 WORDS = {
     "no_repo": "There is no repo to look in: pick the project's folder or type the repo's address.",
@@ -28,6 +33,7 @@ WORDS = {
     "not_found": "{where} was not found, or this laptop's git sign-in is not allowed to read it. Ask the owner to add you to the repo.",
     "offline": "Could not reach {where}. Check this laptop's internet connection, then try again.",
     "bad_address": "{where} is not a repo address this can use.",
+    "speed": "A signed change reaches a teammate in about {median} seconds (the slowest took {slowest}).",
     "has_other": "This project already has a different remote ({now}), so {new} was not added.",
     "git_missing": "Git did not run on this laptop, so the remote was not added.",
     "not_a_project": "{project} is not a folder in a git repo, so a remote cannot be added to it.",
@@ -149,7 +155,8 @@ def _iso(timestamp) -> str | None:
 def connection(home_root) -> dict:
     """How this laptop's home shares its records: `{"how": "git"|"folder", "where": OWNER/REPO or the address (git) or
     the shared folder's path, "words": "Through your repo on GitHub (OWNER/REPO)" or "Through a shared folder",
-    "laptops": [{"copy": NAME, "last_swap": ISO time or null}]}`. `last_swap` is when this laptop last took in that
+    "laptops": [{"copy": NAME, "last_swap": ISO time or null}]}`, and in git mode `"speed": "<sentence>"` only when
+    `MEASURED_SECONDS` holds the measured figure (no key while it is None). `last_swap` is when this laptop last took in that
     laptop's records (the time its file in the shared folder last changed); for this laptop's own entry, when it last
     sent its own (git: the bridge's last push; folder: its file's last change). No credential value is read; the
     answer holds an address and names only."""
@@ -191,8 +198,12 @@ def connection(home_root) -> dict:
         else:
             swaps.setdefault(mine, None)
     order = ([mine] if mine else []) + sorted(c for c in swaps if c != mine)
-    return {"how": "git" if git else "folder", "where": where, "words": words,
-            "laptops": [{"copy": c, "last_swap": swaps[c]} for c in order]}
+    out = {"how": "git" if git else "folder", "where": where, "words": words,
+           "laptops": [{"copy": c, "last_swap": swaps[c]} for c in order]}
+    if git and MEASURED_SECONDS is not None:   # the measured figure, once the real measurement has filled it
+        median, slowest = MEASURED_SECONDS
+        out["speed"] = WORDS["speed"].format(median=f"{median:g}", slowest=f"{slowest:g}")
+    return out
 
 
 def attach_remote(project, url: str) -> dict:
