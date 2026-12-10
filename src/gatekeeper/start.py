@@ -37,7 +37,7 @@ from .cli import (CliError, _ask_passphrase, _make_owner_key,
 from .copy import Copy, CopyError
 from .gatekeeper import GatekeeperError
 from .invitecodes import (COPY_SUFFIX, HELPER_SUFFIX, PERSON_MAX, Home, StartError, check_git_address,  # noqa: F401
-                          check_person, read_json)
+                          check_person, command_of, read_json)
 from .name import PRODUCT_NAME
 
 REPO = Path(__file__).resolve().parents[2]
@@ -89,17 +89,6 @@ def write_json(path: Path, data: dict) -> None:
 
 
 # ---- processes: found and stopped only by process id, after a check ------------------------
-
-def command_of(pid) -> str | None:
-    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
-        return None
-    try:
-        out = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True,
-                             text=True, timeout=10).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return out or None
-
 
 def up_pid(copy_root: Path) -> int | None:
     """The process id of this copy's running `up`, by the stop rule in CLAUDE.md: the copy's
@@ -1008,7 +997,8 @@ def start_bridge(home: Home, copy_name: str, home_id: str, url: str, git_config:
                   "--git-store", str(home.plan), "--home-id", home_id, "--owner-pub", str(home.copy / "owner.pub"),
                   "--python", py, "--log", str(home.logs / "bridge.log"),
                   "--publish-file", str(home.root / "publish.json"), *(["--github-repo", slug] if slug else []),
-                  *(["--git-config-file", str(config_file)] if git_config else [])], log_path, home.root)
+                  *(["--git-config-file", str(config_file)] if git_config else [])], log_path, home.root,
+                 drop=("ANTHROPIC_API_KEY",))   # no git, ssh or credential-helper program the bridge runs can read the key
     record = {"up": True, "pid": proc.pid, "store": str(home.plan), "url": url, "log": str(log_path)}
     write_json(home.bridge, record)
 

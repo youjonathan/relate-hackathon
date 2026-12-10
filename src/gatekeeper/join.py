@@ -801,16 +801,17 @@ def cmd_join(args) -> int:
     if ours != code["kinds_sha256"]:
         raise JoinError("This repo's kinds/team.toml is not the owner machine's: run the same commit as the owner's "
                         "machine, then run this again. Nothing was made")
+    git = code["transport"] == "git"
     no_project = args.no_project
     if not no_project and switches.is_on("join_paths") and not in_git_repo(Path.cwd()):
         no_project = True
-        say(WORDS["no_repo"])
-    project = None if no_project else start.project_of(Path.cwd())
-    git = code["transport"] == "git"
-    git_url = None
-    if git and project is None:   # piece 2b: a laptop with no project folder in git mode
+        if not git:
+            say(WORDS["no_repo"])
+    if git and no_project:   # piece 2b: a laptop with no project folder in git mode
         # stand-in words (picks page)
         raise JoinError("this code is for a repo, so run join in a clone of it (joining with no project folder in git mode is not built yet). Nothing was made")
+    project = None if no_project else start.project_of(Path.cwd())
+    git_url = None
     if git:   # the code is for the owner's repo: the project here must be a clone of it
         try:
             origin = start.project_origin(project)

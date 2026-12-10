@@ -335,8 +335,8 @@ def test_in_git_mode_the_form_makes_the_rj2_code_with_the_repo_address(world, br
     got = invites.make(world.oh.root, "emma-claude", github="emma-gh", person="emma")
     assert got["code"].startswith("rj2.") and got["line"] == f"{join.script_line()} {got['code']} --github emma-gh --person emma"
     parsed = join.parse_code(got["code"])
-    assert parsed["transport"] == "git" and parsed["repo"] == GIT_URL and parsed["copy"] == "emma-laptop"
-    assert parsed["invite"] == entry_of(world, "emma-laptop")["invite"]
+    assert parsed["transport"] == "git" and parsed["repo"] == GIT_URL and parsed["copy"] == "emma-claude"
+    assert parsed["invite"] == entry_of(world, "emma-claude")["invite"]
     if switches.is_on("join_paths", world.oh.copy):
         assert f"--join {got['code']} --github emma-gh --person emma" in got["install_line"]
     listed = invites.state(world.oh.root)   # the list gives the same line for the same invite

@@ -19,9 +19,7 @@ import hashlib
 import http.client
 import json
 import os
-import pty
 import re
-import select
 import shutil
 import signal
 import socket
@@ -33,11 +31,13 @@ from pathlib import Path
 
 THIS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(THIS / "src"))
+sys.path.insert(0, str(THIS / "tests"))
 from gatekeeper import passkeys  # noqa: E402  (only the software passkey: the same in both checkouts)
+from test_start_git import Run   # noqa: E402  (the tests' pseudo-terminal runner: one copy of it)
 
 PASSPHRASE = "folder mode same passphrase"
-PERSON = "maya"
-PERSON_NAME = "emma"
+PERSON = "jonathan"
+GITHUB_PERSON = "emma"
 SAY_BACK = ("When the hooks tell you about a signed change, record in one line, with the say-back command "
             "they name, what the change means for your task.")
 ENV = {**os.environ, "DO_NOT_TRACK": "1"}
@@ -50,14 +50,23 @@ from gatekeeper import invites, switches
 home, paths = sys.argv[1], sys.argv[2]
 if paths == "off":
     switches.from_file = lambda: {"join_paths": False}
+# fresh names for each setting (the two settings share one owner home), so both answers and refusals are compared
+tag = "" if paths == "on" else "-off"
 out = {}
 def attempt(label, fn):
     try:
         out[label] = fn()
     except invites.InviteError as e:
-        out[label] = {"refused": str(e)}
-attempt("make machine", lambda: invites.make(home, "emma-claude"))
-attempt("make person", lambda: invites.make(home, "emma", github="emma-gh"))
+        out[label] = {"refused": type(e).__name__ + ": " + str(e)}
+attempt("machine", lambda: invites.make(home, "matthew-codex-2" + tag))
+attempt("person with a GitHub login", lambda: invites.make(home, "matthew" + tag, github="matthew-gh" + tag))
+attempt("person with a GitHub login and a copy name", lambda: invites.make(home, "emma-claude-2" + tag, github="emma-gh2" + tag, person="emma2" + tag))
+attempt("refused: a name already in use", lambda: invites.make(home, "emma-claude"))
+attempt("refused: a person already admitted", lambda: invites.make(home, "emma-claude-3" + tag, github="emma-gh", person="emma"))
+attempt("refused: no name", lambda: invites.make(home, "  "))
+attempt("refused: a bad name", lambda: invites.make(home, "Not A Name!"))
+attempt("refused: a bad GitHub login", lambda: invites.make(home, "matthew-codex-4" + tag, github="-no-"))
+attempt("refused: a person without a GitHub login", lambda: invites.make(home, "matthew-codex-5" + tag, person="matthew"))
 out["state"] = invites.state(home)
 print(json.dumps(out, indent=2, sort_keys=True))
 '''
@@ -76,84 +85,24 @@ def git(*args, cwd):
                    capture_output=True)
 
 
-class Run:
-    """One run of a script (`start` or `join`) under a pseudo-terminal, with the answers a person would type."""
-
-    def __init__(self, script, argv, cwd, home_dir):
-        env = {**ENV, "HOME": str(home_dir), "RELATE_NO_BROWSER": "1"}
-        self.pid, self.fd = pty.fork()
-        if self.pid == 0:
-            try:
-                os.chdir(cwd)
-                os.execve(str(script), [str(script), *argv], env)
-            finally:
-                os._exit(127)
-        self.seen, self.eof = "", False
-
-    def _read(self, timeout):
-        ready, _, _ = select.select([self.fd], [], [], timeout)
-        if not ready:
-            return
-        try:
-            chunk = os.read(self.fd, 65536)
-        except OSError:
-            chunk = b""
-        if not chunk:
-            self.eof = True
-            return
-        self.seen += chunk.decode("utf-8", "replace").replace("\r", "")
-
-    def drive(self, answers, until=None, timeout=300, on_text=None):
-        """Read until the command ends (or `until` shows); answer each prompt in `answers` (text -> reply) the first time it shows."""
-        done_prompts, end = set(), time.monotonic() + timeout
-        while not self.eof and time.monotonic() < end:
-            self._read(0.2)
-            for text, reply in answers.items():
-                at = self.seen.find(text)
-                if at >= 0 and text not in done_prompts:
-                    done_prompts.add(text)
-                    if on_text:
-                        on_text(text)
-                    os.write(self.fd, (reply + "\n").encode())
-            if until and until in self.seen:
-                break
-        else:
-            if not self.eof:
-                raise SystemExit(f"timed out; saw:\n{self.seen}")
-        return self.seen
-
-    def finish(self):
-        end = time.monotonic() + 30
-        while time.monotonic() < end:
-            with contextlib.suppress(ChildProcessError):
-                done, status = os.waitpid(self.pid, os.WNOHANG)
-                if done:
-                    break
-            time.sleep(0.1)
-        with contextlib.suppress(OSError):
-            os.close(self.fd)
-        self.pid = None
-
-    def abandon(self):
-        """Stop the run by its process id and reap it (the terminal's master side is closed first)."""
-        if self.pid is None:
-            return
-        with contextlib.suppress(OSError):
-            os.close(self.fd)
-        for sig in (signal.SIGTERM, signal.SIGKILL):
-            with contextlib.suppress(ProcessLookupError, OSError):
-                os.kill(self.pid, sig)
-            end = time.monotonic() + 10
-            while time.monotonic() < end:
-                try:
-                    done, _status = os.waitpid(self.pid, os.WNOHANG)
-                except ChildProcessError:
-                    done = self.pid
-                if done:
-                    self.pid = None
-                    return
-                time.sleep(0.1)
-        self.pid = None
+def drive(r, answers, until=None, timeout=300, on_text=None):
+    """Read what `r` (the tests' pseudo-terminal `Run`) prints until the command ends (or `until` shows), and type each
+    answer in `answers` (prompt text -> reply) the first time its prompt shows."""
+    done_prompts, end = set(), time.monotonic() + timeout
+    while not r.eof and time.monotonic() < end:
+        r._read(0.2)
+        for text, reply in answers.items():
+            if text in r.seen and text not in done_prompts:
+                done_prompts.add(text)
+                if on_text:
+                    on_text(text)
+                r.send(reply)
+        if until and until in r.seen:
+            break
+    else:
+        if not r.eof:
+            raise SystemExit(f"timed out; saw:\n{r.seen}")
+    return r.seen
 
 
 def post(port, path, body):
@@ -226,15 +175,15 @@ class Scenario:
                 "credential": passkeys.b64u_encode(self.passkey.credential_id), "origin": f"http://localhost:{self.port}"})
             assert status == 200, answer
         # the page is up once "Waiting for it." shows; the admission is made on it, and the run goes on
-        out = r.drive({**answers, "Waiting for it.": ""}, timeout=400, on_text=lambda t: admit(t) if t == "Waiting for it." else None)
-        r.finish()
-        self.note("start (first run, folder mode)", out)
+        out = drive(r, {**answers, "Waiting for it.": ""}, timeout=400, on_text=lambda t: admit(t) if t == "Waiting for it." else None)
+        code, out = r.finish()
+        self.note(f"start (first run, folder mode; exit {code})", out)
         self.note("start.json", read_state(self.home / "start.json"))
 
     def invite(self, title, *extra):
         argv = ["invite", "--home", str(self.home), "--key", str(self.key), *extra]
         r = self.run("join", argv, self.projects["owner"])
-        out = r.drive({"Owner key passphrase": PASSPHRASE}, until=STOP_AT_WAIT, timeout=120)
+        out = drive(r, {"Owner key passphrase": PASSPHRASE}, until=STOP_AT_WAIT, timeout=120)
         r.abandon()
         self.note(title, out)
         return out
@@ -242,7 +191,7 @@ class Scenario:
     def join(self, code):
         argv = [code, "--home", str(self.joiner_home), "--person", PERSON]
         r = self.run("join", argv, self.projects["joiner"])
-        out = r.drive({"New passphrase": PASSPHRASE}, until=STOP_AT_WAIT, timeout=300)
+        out = drive(r, {"New passphrase": PASSPHRASE}, until=STOP_AT_WAIT, timeout=300)
         r.abandon()
         self.note("join CODE (a teammate's, up to its waiting line)", out)
         self.note("joiner join.json", read_state(self.joiner_home / "join.json"))
@@ -265,8 +214,13 @@ class Scenario:
                                   ("start", ["--stop", "--home", str(self.home)], self.projects["owner"])):
             r = self.run(script, argv, cwd)
             with contextlib.suppress(BaseException):
-                r.drive({}, timeout=90)
-            r.finish() if r.eof else r.abandon()
+                drive(r, {}, timeout=90)
+            if r.eof:
+                code, out = r.finish()
+                self.note(f"{script} --stop (exit {code})", out)
+            else:
+                r.abandon()
+                self.note(f"{script} --stop", "(did not end)")
         for r in self.runs:
             r.abandon()
         left = self.processes()
@@ -291,9 +245,9 @@ class Scenario:
     def go(self):
         try:
             self.start()
-            machine = self.invite("join invite --name emma-m2 (a machine)", "--name", "emma-m2")
-            person = self.invite("join invite --name emma-laptop --github emma-gh --person emma", "--name", "emma-laptop",
-                                 "--github", "emma-gh", "--person", PERSON_NAME)
+            machine = self.invite("join invite --name jonathan-opencode (a machine)", "--name", "jonathan-opencode")
+            self.invite("join invite --name emma-claude --github emma-gh --person emma", "--name", "emma-claude",
+                        "--github", "emma-gh", "--person", GITHUB_PERSON)
             code = re.search(r"rj1\.[A-Za-z0-9_.-]+", machine)
             assert code, f"no join code in:\n{machine}"
             self.join(code.group(0))
@@ -313,9 +267,10 @@ def normalise(text: str, scenario: Scenario) -> str:
         text = text.replace(str(path), word)
         text = text.replace(str(path).replace("/private", "", 1), word) if str(path).startswith("/private") else text
     text = text.replace(str(Path.home()), "<HOME>")
-    text = re.sub(r"rj1\.[A-Za-z0-9_.-]+", "<CODE>", text)
+    text = re.sub(r"\brj1\.[A-Za-z0-9_-]{43}\.([0-9a-f]{64})\.([a-z0-9-]+)\.[0-9a-f]{16}\.[0-9a-f]{4}\b",
+                  r"rj1.<OWNERKEY>.\1.\2.<INVITE>.<CHECK>", text)   # the layout of a code stays; only these three differ per run
     text = re.sub(r"(?<![0-9a-fA-F])[0-9a-f]{64}(?![0-9a-fA-F])", "<HEX64>", text)
-    text = re.sub(r"(?<![0-9a-fA-F-])[0-9a-f]{16}(?![0-9a-fA-F])", "<HEX16>", text)
+    text = re.sub(r"(?<![0-9a-fA-F-])[0-9a-f]{16}(?![0-9a-fA-F])", "<INVITE>", text)
     text = re.sub(r"\b[0-9a-f]{4}(?: [0-9a-f]{4}){3}\b", "<KEYID>", text)                       # a key id or fingerprint, grouped
     text = re.sub(r"(?:\b[0-9A-F]{2}:){15}[0-9A-F]{2}\b", "<FINGERPRINT>", text)
     text = re.sub(r"\b20\d\d-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?Z?\b", "<TIME>", text)

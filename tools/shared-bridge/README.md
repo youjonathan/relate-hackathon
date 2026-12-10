@@ -8,7 +8,7 @@ python3 tools/shared-bridge/bridge.py LOCAL_SHARED REMOTE_SHARED --mine COPY[,CO
 ```
 The second line is git mode (below): the other side is a branch set in a git repository the team already shares.
 
-`REMOTE_SHARED` is `host:/absolute/path` (or `user@host:/absolute/path`; no spaces in the path) or a local folder. `--mine` names the copies whose `<copy>.jsonl` lives on this side; every other copy's file lives on the remote side. It runs with the `.venv` Python or a plain `python3` (standard library only; 3.8 or later) in the folder and ssh modes. In git mode the slip check needs the kit's Python (3.11 or later, its `.venv/bin/python`): the bridge refuses to start with one plain line unless `--python` (default `<kit>/.venv/bin/python`, else the Python running the bridge) is 3.11 or later, so run the bridge with the kit's `.venv/bin/python` too. It prints `pid N` at start.
+`REMOTE_SHARED` is `host:/absolute/path` (or `user@host:/absolute/path`; no spaces in the path) or a local folder. `--mine` names the copies whose `<copy>.jsonl` lives on this side; every other copy's file lives on the remote side. It runs with the `.venv` Python or a plain `python3` (standard library only; 3.8 or later) in the folder and ssh modes. In git mode the slip check needs the kit's Python (3.11 or later, its `.venv/bin/python`): the bridge refuses to start with one plain line unless `--python` (default `<kit>/.venv/bin/python`, else the Python running the bridge) is 3.11 or later, so run the bridge with the kit's `.venv/bin/python` too. It prints `pid N` at start.  A remote that starts `git:` is git mode, so an ssh host named `git` is written `user@git:/path`.
 
 ## What travels
 - `<copy>.jsonl`: only from the side where that copy lives to the other side.

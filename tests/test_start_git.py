@@ -579,7 +579,7 @@ def test_start_waits_for_an_earlier_bridge_that_is_still_exiting_before_it_start
     start.write_json(home.bridge, {"up": True, "pid": exiting.pid})
     seen = {}
 
-    def fake_spawn(argv, log_path, cwd):
+    def fake_spawn(argv, log_path, cwd, drop=()):
         seen["old_gone"] = start.pid_gone(exiting.pid)
         seen["argv"] = argv
         raise start.StartError("stop here")
@@ -593,6 +593,24 @@ def test_start_waits_for_an_earlier_bridge_that_is_still_exiting_before_it_start
     conf = home.root / "bridge-git.conf"
     assert argv[argv.index("--git-config-file") + 1] == str(conf) and (conf.stat().st_mode & 0o777) == 0o600
     assert conf.read_text().splitlines() == ["core.sshcommand=ssh -i k", "url.file:///v/.insteadof=alias:"]
+
+
+def test_the_bridge_is_started_without_anthropic_api_key_in_its_environment(tmp_path, monkeypatch):
+    home = start.Home(tmp_path / "kit")
+    (home.root / "logs").mkdir(parents=True)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "stand-in-value-not-a-key")
+    real_spawn, seen = start.spawn, {}
+
+    def spawn_a_probe(argv, log_path, cwd, drop=()):   # the real `spawn` with its `drop`, running a program that reports its environment
+        probe = real_spawn([sys.executable, "-c", "import os; print('has key:', 'ANTHROPIC_API_KEY' in os.environ)"], log_path, cwd, drop)
+        probe.wait(timeout=30)
+        seen["log"] = log_path.read_text()
+        raise start.StartError("stop here")
+    monkeypatch.setattr(start, "spawn", spawn_a_probe)
+    with pytest.raises(start.StartError, match="stop here"):
+        start.start_bridge(home, OWNER_COPY, "a" * 24, "file:///x/remote.git", [])
+    assert "has key: False" in seen["log"]
+    assert os.environ["ANTHROPIC_API_KEY"]   # the starting shell still has it
 
 
 def test_the_projects_own_git_settings_for_reaching_its_remote_are_given_to_the_bridge_and_nothing_else(tmp_path):

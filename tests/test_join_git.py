@@ -245,6 +245,19 @@ def test_join_in_a_clone_of_another_repo_is_one_plain_line_and_nothing_is_made(w
     assert not world.jh.root.exists() and out.strip().count("\n") == 0
 
 
+@pytest.mark.parametrize("extra", [[], ["--no-project"]])
+def test_a_git_code_outside_a_clone_stops_in_one_plain_line_and_says_nothing_about_no_project_folder_before_it(world, extra):
+    private, public = keys.generate_keypair()
+    code = join.make_code(public, join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest(), NEW_COPY,
+                          "ab" * 8, world.url)
+    elsewhere = world.base / "not-a-repo"
+    elsewhere.mkdir()
+    code_, out = world.join(code, *extra, cwd=elsewhere).finish(timeout=60)
+    assert code_ == 1 and out.strip().count("\n") == 0
+    assert "this code is for a repo, so run join in a clone of it" in out and "joins with no project folder" not in out
+    assert not world.jh.root.exists()
+
+
 def test_join_with_the_same_owner_and_repo_at_another_host_shows_both_and_goes_on_only_on_a_typed_yes(world):
     _private, public = keys.generate_keypair()
     sha = join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest()
