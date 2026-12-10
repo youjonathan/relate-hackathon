@@ -96,7 +96,18 @@ WORDS = {
     "needs_person": "Give --person NAME, the name the team will know you by; this run cannot ask. Nothing was made",
     # stand-in words (picks page)
     "stopped": "Stopped. Nothing is half done that the next run cannot carry on from.",
+    # stand-in words (picks page)
+    "opencode_question": "OpenCode was found in this project ({why}). Write the plugin for OpenCode here too, so "
+                         "OpenCode helpers hear a signed change?",
+    # stand-in words (picks page)
+    "sentences_add": "Add {what} to {path}?",
+    # stand-in words (picks page)
+    "sentences_create": "Create the file and add {what} to {path}?",
+    # stand-in words (picks page)
+    "bad_answer": "--answer takes opencode=yes, opencode=no, sentences=yes or sentences=no, not {given}; nothing was made",
 }
+
+ANSWER_KEYS = ("opencode", "sentences")
 
 
 class StoppedWaiting(StartError):
@@ -643,11 +654,25 @@ def wait_for_own_slip(copy: Copy, home: JoinHome, helper: str, helper_b64: str, 
                          + f"Run the same command again to carry on: {again}", interrupted)
 
 
-def join_opencode(project: Path, home: JoinHome, state: dict, person: str, mode: str, again: str | None = None) -> bool:
+def parse_answers(given: list[str] | None) -> dict:
+    """`--answer KEY=yes|no` (repeatable, the last one for a key wins) as {key: "yes"|"no"}; anything else is refused."""
+    answers = {}
+    for item in given or []:
+        key, _, value = item.partition("=")
+        if key not in ANSWER_KEYS or value not in ("yes", "no"):
+            raise JoinError(WORDS["bad_answer"].format(given=item))
+        answers[key] = value
+    return answers
+
+
+def join_opencode(project: Path, home: JoinHome, state: dict, person: str, mode: str, again: str | None = None,
+                  answers: dict | None = None, offers: list | None = None) -> bool:
     """join's OpenCode step. Our plugin committed in the project is all OpenCode needs (the kit file join already
     wrote): nothing more. Where it is absent and OpenCode is found on this laptop, asked once on a terminal (the
     answer kept in `state["opencode_hooks"]`); yes writes only the plugin file and its exclude line, a missing
-    committed file and never a rewrite of the owner's files. True when `state` changed."""
+    committed file and never a rewrite of the owner's files. An `--answer opencode=...` is used as if typed, with or
+    without a terminal; with no terminal and no answer, a question not asked is added to `offers` (for `--events`).
+    True when `state` changed."""
     main = hooks.worktrees(project)[0]
     plugin = hooks.opencode_plugin_state(main)
     if plugin in ("current", "older") or state.get("opencode_hooks") == "no":
@@ -660,16 +685,17 @@ def join_opencode(project: Path, home: JoinHome, state: dict, person: str, mode:
         why = start.opencode_found(project)
         if why is None:
             return False
-        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        given = (answers or {}).get("opencode")
+        if given is None and not (sys.stdin.isatty() and sys.stdout.isatty()):
             # (`hooks install --shared` would rewrite the files the owner committed, which join never does: join, run
             # again in a terminal, asks and writes only the plugin file)
             # stand-in words (picks page)
             say(f"Not asked (no terminal): OpenCode was found in this project ({why}). To be asked, and to install "
                 f"the plugin for OpenCode, run this again in a terminal: {again or 'the join command you ran'}")
+            if offers is not None:
+                offers.append({"kind": "opencode", "text": WORDS["opencode_question"].format(why=why), "why": why})
             return False
-        # stand-in words (picks page)
-        answer = ask(f"OpenCode was found in this project ({why}). Write the plugin for OpenCode here too, so "
-                     "OpenCode helpers hear a signed change? (yes/no) ")
+        answer = given if given is not None else ask(WORDS["opencode_question"].format(why=why) + " (yes/no) ")
         state["opencode_hooks"] = "yes" if answer.lower() in ("yes", "y") else "no"
         if state["opencode_hooks"] == "no":
             return True
@@ -680,19 +706,44 @@ def join_opencode(project: Path, home: JoinHome, state: dict, person: str, mode:
     return True
 
 
-def join_sentences(project: Path, state: dict) -> bool:
+def sentences_not_asked(project: Path, state: dict, filename: str, suffix: str = "") -> dict | None:
+    """The `offer` event for the standing sentences of `filename` that `start.offer_sentences` could not ask
+    (no terminal) and so left unanswered in `state`; None when none is left or the file cannot be read."""
+    todo = [item for item in start.SENTENCES if not state.get(item[0] + suffix)]
+    path = project / filename
+    try:
+        if path.exists():
+            path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not todo:
+        return None
+    what = "these sentences" if len(todo) > 1 else "this sentence"
+    words = WORDS["sentences_add" if path.exists() else "sentences_create"].format(what=what, path=path)
+    return {"kind": "sentences", "text": words, "file": str(path), "sentences": [item[1] for item in todo]}
+
+
+def join_sentences(project: Path, state: dict, answers: dict | None = None, offers: list | None = None) -> bool:
     """The standing sentences join offers, as start does: `CLAUDE.md`, and `AGENTS.md` when OpenCode is in
-    place (our plugin committed, or wanted here) and the project has one. True when `state` changed."""
-    changed = start.offer_sentences(project, state)
+    place (our plugin committed, or wanted here) and the project has one. An `--answer sentences=...` answers
+    for both files; with no terminal and no answer each file's sentences not asked are added to `offers`.
+    True when `state` changed."""
+    given = (answers or {}).get("sentences")
+    changed = start.offer_sentences(project, state, answer=given)
+    if given is None and offers is not None and (item := sentences_not_asked(project, state, "CLAUDE.md")):
+        offers.append(item)
     main = hooks.worktrees(project)[0]
     opencode = state.get("opencode_hooks") == "yes" or hooks.opencode_plugin_state(main) in ("current", "older")
     if start.agents_offer_wanted(project, {"opencode_hooks": "yes" if opencode else state.get("opencode_hooks")}):
-        changed = start.offer_sentences(project, state, start.SENTENCES, "AGENTS.md", "_agents") or changed
+        changed = start.offer_sentences(project, state, start.SENTENCES, "AGENTS.md", "_agents", answer=given) or changed
+        if given is None and offers is not None and (item := sentences_not_asked(project, state, "AGENTS.md", "_agents")):
+            offers.append(item)
     return changed
 
 
 def cmd_join(args) -> int:
     start.check_wait_seconds(args.wait_seconds)
+    answers = parse_answers(args.answer)
     code = parse_code(args.code)
     if args.github is not None and not args.person:
         raise JoinError("--github needs --person NAME, the name the team will know you by (a name nobody on the "
@@ -819,8 +870,9 @@ def cmd_join(args) -> int:
         return 0
     join_hooks(project, home.copy, person, mode)
     rows = start.hook_rows(project)
-    changed = join_opencode(project, home, state, person, mode, again)
-    changed = join_sentences(project, state) or changed
+    offers: list | None = [] if EVENTS is not None else None   # what `--events` could not ask, for the app to ask
+    changed = join_opencode(project, home, state, person, mode, again, answers, offers)
+    changed = join_sentences(project, state, answers, offers) or changed
     if changed:
         write_json(home.join, state)
     opencode_have, _total = start.opencode_count(project)
@@ -836,6 +888,8 @@ def cmd_join(args) -> int:
         say(start.opencode_closing_line(state))
     say(f"  Logs:            {home.logs}")
     say(f"To stop it (from any folder): {stop}")
+    for item in offers or []:
+        event("offer", **item)
     event("ready", copy_dir=str(home.copy), up_pid=up, project=str(project))
     return 0
 
@@ -955,6 +1009,8 @@ def join_parser() -> argparse.ArgumentParser:
                    "its own, install no hooks and start up with no --project (also what happens outside any git repo)")
     p.add_argument("--request-only", action="store_true", help="make the request and show the key id, then stop; run "
                    "again without this to wait for the owner's slips and finish")
+    p.add_argument("--answer", action="append", metavar="KEY=yes|no", help="answer a question join would ask, in advance "
+                   "(opencode=yes|no for the OpenCode plugin, sentences=yes|no for the standing sentences; repeatable)")
     p.add_argument("--events", action="store_true", help="for the desktop app: one JSON object per line on stdout, "
                    "nothing else, and never a question")
     return p

@@ -246,7 +246,7 @@ def test_a3_request_only_makes_the_request_installs_nothing_and_the_next_run_car
     assert not list((w.jh.copy / "slips").glob(f"{NEW_COPY}-helper*"))
     assert start.up_pid(w.jh.copy) is None
     assert (w.jh.shared / "joins" / f"{NEW_COPY}.json").read_bytes() == request   # nothing made twice
-    third = w.run(argv, w.joiner_project)
+    third = w.run([*argv, "--answer", "sentences=no"], w.joiner_project)   # no question in the way of "Ready."
     third.expect("Ready.")
     code_, out = third.finish()
     assert code_ == 0 and start.up_pid(w.jh.copy) is not None, out
@@ -267,7 +267,7 @@ def test_a4_events_for_a_normal_join_are_json_lines_with_the_owners_key_id(jworl
     asked = owner_admits(w, inv)
     assert ev.finish() == 0, ev.out_path.read_text()
     assert asked == key["grouped"] and key["key_id"] == asked.replace(" ", "") and len(key["key_id"]) == 16
-    assert ev.names() == ["key_id", "waiting", "admitted", "ready"], ev.lines()
+    assert ev.names() == ["key_id", "waiting", "admitted", "offer", "ready"], ev.lines()   # the sentences, not asked: no terminal
     ready = [e for e in ev.lines() if e["event"] == "ready"][0]
     assert key["copy"] == NEW_COPY and key["person"] == TEAMMATE and key["github"] is None
     assert Path(key["home"]) == w.jh.root and Path(key["shared"]) == w.jh.shared
@@ -395,7 +395,7 @@ def test_a6_a_github_request_made_request_only_and_admitted_reaches_ready_on_the
     assert code_ == 0, out
     world.carry()
     assert installed(world.jh.copy, PERSON) is None   # the owner's slips are in the shared folder, not installed
-    second = world.gjoin(code)
+    second = world.gjoin(code, "--answer", "sentences=no")   # no question in the way of "Ready."
     second.expect("Ready.")
     code_, out = second.finish()
     assert code_ == 0 and f"slip for {PERSON} (GitHub account {LOGIN}) is installed" in " ".join(out.split()), out
