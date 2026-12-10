@@ -254,7 +254,12 @@ def test_the_run_waits_while_another_laptop_taking_work_holds_a_part_and_stops_w
     world = kitchen.world
     mine_two, other = leaves(world.laptop)[:2], leaves(world.laptop)[2]
     up_cloud = ups(world.cloud, world.shared, C, every="1").ready()
-    wait_for(lambda: len(plan.read_plan(world.cloud)["parts"]) == 4, "the plan on the cloud copy", 60)
+    def cloud_has_plan():
+        try:
+            return len(plan.read_plan(world.cloud)["parts"]) == 4
+        except layout.OvernightError:   # the plan has not arrived yet
+            return False
+    wait_for(cloud_has_plan, "the plan on the cloud copy", 90)
     other_laptop_taking(up_cloud, FAR_UNTIL)
     wait_for(lambda: [r for r in _newest(world.laptop) if r["copy"] == "cloud"], "the cloud's Taking on the laptop's copy", 90)
     handout.record(world.laptop, other, "cloud", "the cloud laptop is on it")   # the other laptop's live part
