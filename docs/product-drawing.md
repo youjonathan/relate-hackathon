@@ -28,7 +28,7 @@ In `kinds/team.toml`, only added (`kindsupgrade`); not in `[signed]`. Every valu
 | --- | --- | --- |
 | ProductDrawing | at, by, source, frame, hash, ext, regions | the drawing of one signed version. `source` is `drawn` (the assistant's block tree) or `picture` (a teammate's screenshot boxed with the pins box tool); never `plain`. `frame` is one of `FRAMES` (`phone`, `browser`, `desktop`, `terminal`, `diagram`) or `FRAMES_EXTRA` (`android`, `tablet`, `windows`). `hash` is the sha256 hex (64 lowercase hex characters) of the stored file. `ext` is `json` for a drawn tree, `png` or `jpg` for a picture (then `hash` and `ext` name the pins Picture's file). `regions` is JSON text of at most 2000 characters: for a picture the list of `{"part","x","y","w","h"}` (fractions 0 to 1 of the picture; `x + w` and `y + h` at most 1; a part boxed once), for a drawn tree the sorted list of the part ids it tagged. The newest ProductDrawing for a version is in force. |
 
-`at` is set by the gatekeeper. `by` is the person who clicked (at most 100 characters). The id is
+`at` is set by the gatekeeper (whole seconds; two drawings of one version in the same second are told apart by their order in this copy's change log, then by id). `by` is the person who clicked (at most 100 characters). The id is
 `productdrawing-<copy>-<16 hex>` (`productdrawing.drawing_id`).
 
 | Link | From | To | What it means |
@@ -184,7 +184,7 @@ shows the plain fallback.
 ## The two writes
 
 `record_picture_route` refuses with `WriteError`: 404 for a version that does not exist; 422 for a body that is not exactly
-`{version, picture, regions}`, a picture that is not a pins `Picture`, a region that is not exactly `{part, x, y, w, h}`, a part
+`{version, picture, regions}`, a picture that is not a pins `Picture` or whose file is not stored on this laptop, a region that is not exactly `{part, x, y, w, h}`, a part
 that is not a live top-level part of the version, a part boxed twice, a fraction that is not a number from 0 to 1, or a box
 that runs past the edge (`x + w` or `y + h` over 1); 409 when the kinds, the helper slip or the gatekeeper do not allow
 recording. It records `source` `picture`, `frame` `diagram`, `hash` and `ext` of the Picture's file. Boxing no part at all is allowed
