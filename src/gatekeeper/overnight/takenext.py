@@ -174,7 +174,7 @@ def _taking_names(data, me: str, now) -> set:
     return set(taking.live(taking.newest(data), now)) | {me}
 
 
-def _read_all(copy: Path, me: str, the_plan: dict, tonight: dict, running_parts, now, for_hand_out: bool):
+def _read_all(copy: Path, me: str, the_plan: dict, tonight: dict, running_parts, now, for_hand_out: bool, home=None):
     """Everything the choice reads from the graph, in one read: {"held", "acted", "names", "first", "opens", "lapse",
     "taking_now", "by_files"}. With `for_hand_out` False the last three are None (`anything_left` needs no more)."""
     from .. import handout
@@ -188,7 +188,7 @@ def _read_all(copy: Path, me: str, the_plan: dict, tonight: dict, running_parts,
             held = handout.current(data)
             acted = acted_on(data, me)
             names = _taking_names(data, me, now)
-            first = mine(the_plan, tonight, held, me, merged_parts(copy.parent))
+            first = mine(the_plan, tonight, held, me, merged_parts(home or copy.parent))
             opens = open_parts(the_plan, tonight, held, names, acted)
             out = {"held": held, "acted": acted, "names": names, "first": first, "opens": opens,
                    "lapse": lapsed(held, names, acted), "taking_now": None, "by_files": None}
@@ -202,9 +202,9 @@ def _read_all(copy: Path, me: str, the_plan: dict, tonight: dict, running_parts,
         data.close()
 
 
-def next_for(copy_dir, the_plan: dict, tonight: dict, running_parts, now) -> dict | None:
+def next_for(copy_dir, the_plan: dict, tonight: dict, running_parts, now, home=None) -> dict | None:
     """The next part for this laptop, or None when nothing is for it now. `tonight` is the runner's own, `running_parts`
-    the ids this run runs now, `now` a timezone-aware UTC time. Returns {"part": the plan's part dict, "handout": its id,
+    the ids this run runs now, `now` a timezone-aware UTC time, `home` the kit home whose run folders say what this laptop merged (the copy's parent when not given). Returns {"part": the plan's part dict, "handout": its id,
     "why": a line, "by": "" or the person, "brief": the Handout's brief ("" for none), "took": True when the program
     chose it}. Raises handout.HandoutError, one plain line, when the plan or the records cannot be read or recorded.
     The one rule is `handout.assign`; a part whose program Handout lapsed (`lapsed`) is given again with a Handout that
@@ -214,7 +214,7 @@ def next_for(copy_dir, the_plan: dict, tonight: dict, running_parts, now) -> dic
     me = client.copy_name(copy)
     if me is None:
         raise handout.HandoutError(f"{copy} is not a copy folder")
-    got = _read_all(copy, me, the_plan, tonight, running_parts, now, True)
+    got = _read_all(copy, me, the_plan, tonight, running_parts, now, True, home)
     if got["first"] is not None:
         return got["first"]
     if not got["opens"]:
@@ -229,7 +229,7 @@ def next_for(copy_dir, the_plan: dict, tonight: dict, running_parts, now) -> dic
     return {"part": by_id[part], "handout": hid, "why": mine_now["why"], "by": "", "brief": "", "took": True}
 
 
-def anything_left(copy_dir, the_plan: dict, tonight: dict, running_parts, now) -> bool:
+def anything_left(copy_dir, the_plan: dict, tonight: dict, running_parts, now, home=None) -> bool:
     """Whether the runner may still get work from the plan: True while a part is open (`open_parts`), a Handout in force
     hands this laptop a part it has not been through (`mine`), a live part is claimed by a running session with no Handout
     in force (from any laptop, this one too: it reopens when that session ends), or a program Handout in force names another
@@ -240,7 +240,7 @@ def anything_left(copy_dir, the_plan: dict, tonight: dict, running_parts, now) -
     me = client.copy_name(copy)
     if me is None:
         raise handout.HandoutError(f"{copy} is not a copy folder")
-    got = _read_all(copy, me, the_plan, tonight, running_parts, now, False)
+    got = _read_all(copy, me, the_plan, tonight, running_parts, now, False, home)
     if got["first"] is not None or got["opens"]:
         return True
     gone = set(tonight.get("merged", ())) | set(tonight.get("skipped", ()))

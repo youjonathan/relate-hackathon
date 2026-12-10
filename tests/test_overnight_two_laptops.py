@@ -24,7 +24,7 @@ from gatekeeper import changes, handout, handoutheard, taking
 from gatekeeper.overnight import plan, procs
 from gatekeeper.pagedata import PageData
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
-from test_changes import C, L
+from test_changes import C, L, MAYA as SIGNER  # the signing key every shared fixture holds (test_changes, test_hooks): a stand-in person key, not a name in this file
 from test_handout_records import items_of, world  # noqa: F401  (the `world` fixture: slips that allow handouts and taking work)
 from test_hooks import cli, sign
 from test_overnight_run import NO_SUCH_SERVICE, WRAPPER, Kitchen, never_the_real_keychain  # noqa: F401  (the guard is autouse)
@@ -49,7 +49,7 @@ class Stand(Kitchen):
     def __init__(self, world, up, root, name):
         self.world, self.up, self.root, self.name = world, up, root, name
         self.repo = repo_with_commit(world.tmp, f"proj-{name}")
-        done = cli("install", str(self.repo), "--copy", str(root), "--person", PERSON.lower(), "--mode", "tell", "--shared", "--codex",
+        done = cli("install", str(self.repo), "--copy", str(root), "--person", SIGNER, "--mode", "tell", "--shared", "--codex",
                    cwd=self.repo)
         assert done.returncode == 0, done.stderr
         commit_all(self.repo)
@@ -93,7 +93,7 @@ def two(next_on, world, ups):
     """The cloud and the laptop: version 1 of the idea (five parts, O4 needs O3) on both, the laptop's helper's Work on O1's
     file, both `up`s swapping every second, and the laptop already taking work."""
     up_l = ups(world.laptop, world.shared, L, every="1").ready()
-    text = changes.build_statement(PERSON.lower(), "laptop", VERSION, IDEA, "volunteers use a clipboard app", "the first plan", "", (), (),
+    text = changes.build_statement(SIGNER, "laptop", VERSION, IDEA, "volunteers use a clipboard app", "the first plan", "", (), (),
                                    ADDS, "Clipboard", needs=[("choice-laptop-texts", "choice-laptop-signin")])
     sign(world, up_l, text)
     up_c = ups(world.cloud, world.shared, C, every="1").ready()

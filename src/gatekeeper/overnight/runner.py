@@ -1357,7 +1357,7 @@ class Night:
             if takes_next:
                 try:
                     taken = takenext.next_for(self.kit.copy, the_plan, tonight, running_parts(running),
-                                              datetime.now(timezone.utc))
+                                              datetime.now(timezone.utc), self.kit.home)
                 except handout.HandoutError as error:
                     if str(error) not in self.handout_said:  # once for each message, not every round
                         self.handout_said.add(str(error))
@@ -1374,7 +1374,8 @@ class Night:
         """Whether a takes-next run that has nothing to start must wait: another laptop may give a part back, a need may
         merge, a person may hand one over (`takenext.anything_left`). A problem reading is a wait, said once."""
         try:
-            return takenext.anything_left(self.kit.copy, the_plan, tonight, running_parts(running), datetime.now(timezone.utc))
+            return takenext.anything_left(self.kit.copy, the_plan, tonight, running_parts(running), datetime.now(timezone.utc),
+                                       self.kit.home)
         except handout.HandoutError as error:
             if str(error) not in self.handout_said:
                 self.handout_said.add(str(error))
