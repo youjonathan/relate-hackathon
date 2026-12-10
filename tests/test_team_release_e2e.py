@@ -103,7 +103,7 @@ def test_a_join_from_a_kit_on_another_release_says_release_makes_nothing_and_goe
 
     # the app updates the kit to the team's release (here: the checkout); the same join line goes through
     kits.checkout(kit, team)
-    second = kits.run(kit, "gatekeeper.join", code, "--events", "--request-only", "--no-project", home=joiner_home)
+    second = kits.run(kit, "gatekeeper.join", code, "--events", "--request-only", "--no-project", "--person", "emma", home=joiner_home)
     assert second.returncode == 0, second.stdout + second.stderr
     assert all(e["event"] != "release" for e in events_of(second.stdout))
     assert list(joiner_home.rglob("requests/emma-laptop.json")), second.stdout   # the join made its request
@@ -122,7 +122,7 @@ def test_a_development_copy_is_named_by_its_commit_and_a_code_without_a_release_
     # a code made before codes named a release goes through whatever the kit is on
     public = keys.generate_keypair()[1]
     old_code = invitecodes.make_code(public, KINDS_SHA, "emma-laptop", "0123456789abcdef")
-    result = kits.run(kit, "gatekeeper.join", old_code, "--events", "--request-only", "--no-project", home=joiner_home)
+    result = kits.run(kit, "gatekeeper.join", old_code, "--events", "--request-only", "--no-project", "--person", "emma", home=joiner_home)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
