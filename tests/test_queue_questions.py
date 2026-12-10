@@ -95,7 +95,7 @@ def built(monkeypatch, switches, state=EMPTY_STATE, answer=RAISED):
 def test_a_raise_with_no_question_is_one_item_and_one_asked_from_is_none(monkeypatch):
     items = [i for i in built(monkeypatch, "queue,questions") if i["kind"] == "raised"]
     assert items == [{"id": f"raised:{MATTHEW_RAISE}", "kind": "raised",
-                      "title": "matthew-codex-1 says a change clashes with its work: ‘Laptop link needs an account we do not have yet’",
+                      "title": "matthew-codex-1 says a change clashes with its work: ‘The laptop link needs a pairing code we do not build yet’",
                       "why": queuestate.WHY_RAISED, "at": "2026-12-06T11:20:00Z",
                       "opens": f"#/question/new?raised={MATTHEW_RAISE}", "parts": [], "helper_waiting": False}]
 
@@ -126,7 +126,7 @@ def test_a_dismissed_raise_leaves_and_a_raise_with_a_part_names_it(monkeypatch):
 def card_run(steps):
     from test_screen_queue import ROW, go, queue
     item = {"id": f"raised:{MATTHEW_RAISE}", "kind": "raised",
-            "title": "matthew-codex-1 says a change clashes with its work: ‘Laptop link needs an account we do not have yet’",
+            "title": "matthew-codex-1 says a change clashes with its work: ‘The laptop link needs a pairing code we do not build yet’",
             "why": queuestate.WHY_RAISED, "at": "2026-12-06T11:20:00Z", "opens": f"#/question/new?raised={MATTHEW_RAISE}",
             "parts": [], "helper_waiting": False}
     q = queue(items=[item])

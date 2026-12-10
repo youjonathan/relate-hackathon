@@ -841,11 +841,11 @@ def test_needs_builds_sorted_and_parses_back():
     text = needs_first([("choice-laptop-accountsignin", "choice-laptop-backgroundsaver"),
                         ("choice-laptop-copyalerts", "choice-laptop-accountsignin")])
     d = json.loads(text)
-    assert d["needs"] == ["choice-laptop-copyalerts|choice-laptop-accountsignin",
-                          "choice-laptop-accountsignin|choice-laptop-backgroundsaver"]
+    assert d["needs"] == ["choice-laptop-accountsignin|choice-laptop-backgroundsaver",
+                          "choice-laptop-copyalerts|choice-laptop-accountsignin"]
     st = parse_statement(text)
-    assert [(n.part, n.needs) for n in st.needs] == [("choice-laptop-copyalerts", "choice-laptop-accountsignin"),
-                                                     ("choice-laptop-accountsignin", "choice-laptop-backgroundsaver")]
+    assert [(n.part, n.needs) for n in st.needs] == [("choice-laptop-accountsignin", "choice-laptop-backgroundsaver"),
+                                                     ("choice-laptop-copyalerts", "choice-laptop-accountsignin")]
     assert changes.to_text(st) == text
 
 
@@ -865,8 +865,8 @@ def with_needs(**over):
     lambda: with_needs(needs=["a|b|c"]),
     lambda: with_needs(needs=["choice-laptop-accountsignin|choice-laptop-accountsignin"]),  # itself
     lambda: with_needs(needs=["choice-laptop-accountsignin|choice-laptop-backgroundsaver"] * 2),  # twice
-    lambda: with_needs(needs=["choice-laptop-accountsignin|choice-laptop-backgroundsaver",
-                              "choice-laptop-copyalerts|choice-laptop-backgroundsaver"]),  # not sorted
+    lambda: with_needs(needs=["choice-laptop-copyalerts|choice-laptop-backgroundsaver",
+                              "choice-laptop-accountsignin|choice-laptop-backgroundsaver"]),  # not sorted
     lambda: with_needs(needs=[f"p{i:03}|q{i:03}" for i in range(201)]),
     lambda: with_needs(needs=[5]),
 ])

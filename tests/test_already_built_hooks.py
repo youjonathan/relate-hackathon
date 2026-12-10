@@ -174,7 +174,7 @@ def test_two_helpers_on_different_parts_with_no_overlap_hear_nothing_new(world, 
     assert on[2:] == off[2:] and not any(on[2:])  # the steps after the starts: the same, and nothing at all
     assert on[0] is not None and "From the team's other helpers" not in json.dumps(on[:2])
     assert graph_names(world, "MATCH (:Work {id: '%s'})-[:CREATED]->(f:File) RETURN f.path AS n" % c.work()) \
-        == ["src/moreOn.py", "src/laptopLinkOn.py"]  # recorded all the same
+        == ["src/laptop_linkOn.py", "src/moreOn.py"]  # recorded all the same
     assert not any("From the team's other helpers" in json.dumps(x) for x in on)
 
 

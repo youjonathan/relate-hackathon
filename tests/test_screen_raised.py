@@ -43,7 +43,7 @@ def test_a_raise_marks_the_helpers_row_with_the_ways_and_the_asked_link():
     assert "/api/questions" in out["fetched"]
     emma = row_of(out, "emma-claude")
     t = re.sub(r"\s+", " ", emma["text"])
-    assert "Raised a clash" in t and "Keyboard row for everyone" in t and "Share sheet for one-off pastes, keyboard row for the rest" in t
+    assert "Raised a clash" in t and "Keyboard row for everyone" in t and "Menu bar on the laptop, keyboard row on the phone" in t
     assert "It said back" not in t or t.index("Raised a clash") > t.index("It said back")   # the mark is beside the said-back line
     assert "The team was asked:" in t and "Which paste flow?" in t and "Ask the team" not in t
     assert f'data-go="#/question/{QID}"' in out["screen"]
@@ -54,7 +54,7 @@ def test_a_raise_nobody_asked_from_has_ask_the_team_that_opens_the_form_from_the
     matthew = row_of(out, "matthew-codex-1")
     t = re.sub(r"\s+", " ", matthew["text"])
     assert "Raised a clash" in t and "Ask the team" in t and "The team was asked" not in t
-    assert "Laptop link copies need a device name we do not collect yet" in t     # the line, with no ways under it
+    assert "The laptop link needs a pairing code we do not build yet" in t     # the line, with no ways under it
     assert f'data-go="#/question/new?raised={MATTHEW}"' in out["screen"]
 
 
@@ -113,9 +113,9 @@ def ask_from(*steps, hash_=RAISED_HASH, a=None, **kw):
 def test_the_form_shows_the_helpers_line_and_fills_the_ways_as_options_with_the_title_empty():
     out = ask_from()
     s, t = out["screen"], text_of(out["screen"])
-    assert "emma-claude-1, on emma, said: “A share sheet means a second paste flow; mine assumes one”" in t
+    assert "emma-claude-1, on emma, said: “A menu bar means a second paste flow; mine assumes one”" in t
     assert 'data-jf="qu:ask-opt-0"' in s and 'value="Keyboard row for everyone"' in s
-    assert 'value="Share sheet for one-off pastes, keyboard row for the rest"' in s and 'data-jf="qu:ask-opt-2"' not in s
+    assert 'value="Menu bar on the laptop, keyboard row on the phone"' in s and 'data-jf="qu:ask-opt-2"' not in s
     assert 'data-jf="qu:ask-title"' in s and 'placeholder="Which paste flow?" value=""' in s
     assert "Ask the team a question" in t and "Ask a question" in text_of(out["tb"])
 
@@ -123,7 +123,7 @@ def test_the_form_shows_the_helpers_line_and_fills_the_ways_as_options_with_the_
 def test_a_raise_with_no_ways_gives_two_empty_fields():
     out = ask_from(hash_="#/question/new?raised=" + MATTHEW)
     s = out["screen"]
-    assert "Laptop link copies need a device name" in text_of(s)
+    assert "The laptop link needs a pairing code" in text_of(s)
     assert 'data-jf="qu:ask-opt-1"' in s and 'data-jf="qu:ask-opt-2"' not in s and 'value="Text' not in s
 
 
@@ -134,7 +134,7 @@ def test_confirm_sends_from_raised_with_the_options_the_person_left():
                    click("ask-go"), GET_SIGNED, answers={"/api/questions/drafts": drafts_ok(st)})
     body = json.loads(out["posted"][0]["body"])
     assert body["ask"] == {"title": "Who signs up by email?", "under": "", "options": [
-        "Keyboard row for everyone", "Share sheet for one-off pastes, keyboard row for the rest"], "from_raised": EMMA}
+        "Keyboard row for everyone", "Menu bar on the laptop, keyboard row on the phone"], "from_raised": EMMA}
     assert out["steps"][-1]["value"] == [["version-laptop-draft", st]]
 
 
@@ -167,7 +167,7 @@ def text_of(html):
 def test_the_question_page_says_where_it_was_asked_from():
     fixture_q = FIXTURE["questions"][0]
     out = run_question(FIXTURE, hash_="#/question/" + fixture_q["id"])
-    assert "Asked from emma-claude-1’s line: “A share sheet means a second paste flow; mine assumes one”" in text_of(out["screen"])
+    assert "Asked from emma-claude-1’s line: “A menu bar means a second paste flow; mine assumes one”" in text_of(out["screen"])
 
 
 def test_a_question_not_asked_from_a_raise_has_no_such_line():

@@ -91,7 +91,7 @@ def test_the_schema_obeys_the_api_limits_and_lists_only_main_parts():
             assert node["required"] == list(node["properties"])
     part = schema["properties"]["parts"]["items"]["properties"]["part"]
     assert part == {"type": "string",
-                    "enum": ["account-sign-in", "background-saver", "history", "laptop-link", "pins"]}
+                    "enum": ["background-saver", "pins", "account-sign-in", "laptop-link", "history"]}
     assert "copy-alerts" not in json.dumps(schema)
     assert set(schema["properties"]) == {"fits", "why_not", "sentence", "reason", "product", "parts", "new_parts"}
 

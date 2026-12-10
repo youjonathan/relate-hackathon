@@ -563,7 +563,7 @@ def test_a_name_in_use_or_too_long_stops_invite(world, how):
         name = OWNER_COPY + "-helper"   # the owner's own helper's slip names it, and so does the copy's own name
         name = "jonathan"                   # the person's slip's name
     elif how == "too long":
-        name = "jonathan-" + "x" * 19
+        name = "jonathan-" + "x" * 15
         assert len(name) == 24
     elif how == "own copy":
         name = OWNER_COPY

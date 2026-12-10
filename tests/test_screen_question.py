@@ -318,7 +318,7 @@ def test_cancel_closes_the_panel():
 
 
 # ---- 4. asking ----
-def ask_steps(title="Which paste flow?", a="Text", b="Email", reason="Not decided"):
+def ask_steps(title="Which paste flow?", a="Keyboard", b="Share sheet", reason="Not decided"):
     return [typed("qu:ask-title", title), typed("qu:ask-opt-0", a), typed("qu:ask-opt-1", b), typed("qu:ask-reason", reason)]
 
 
@@ -345,7 +345,7 @@ def test_the_page_refuses_before_posting():
         (ask_steps(title=""), "Write the question first."),
         (ask_steps(b=""), "at least two options"),
         (ask_steps(a="", b=""), "at least two options"),
-        (ask_steps(a="Text", b=" text "), "twice"),
+        (ask_steps(a="Keyboard", b=" keyboard "), "twice"),
         (ask_steps(reason=""), "Say why"),
     ]
     for steps, words in cases:
