@@ -160,7 +160,7 @@ def test_links_carry_all_three_stances_to_all_four_kinds(seeded):
     a = by_id(read(seeded)[0])[A]
     got = [(l["stance"], l["kind"], l["id"], l["name"]) for l in a["links"]]
     assert got == [("supports", "ScoringLine", LN1, "Creativity"), ("supports", "Choice", SIGNIN, "Account sign-in"),
-                   ("supports", "Version", V1, "copies are saved in an app"),
+                   ("supports", "Version", V1, "an app saves everything you copy"),
                    ("supports", "Version", V2, "You paste earlier copies from the keyboard, not from an app."),
                    ("contradicts", "Choice", CHOICE_MATCH, "History"),
                    ("concerns", "Idea", IDEA, "Clipboard")]

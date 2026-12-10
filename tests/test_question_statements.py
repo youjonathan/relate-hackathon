@@ -88,7 +88,7 @@ def with_key(text, key, value, drop=()):
 
 def test_a_statement_without_the_keys_is_byte_for_byte_what_it_was():
     assert first() == FIRST_TEXT
-    assert build_statement(JONATHAN, "laptop", V1, "idea-laptop-i1", "copies are saved in an app", "the first plan", "", (), (), [
+    assert build_statement(JONATHAN, "laptop", V1, "idea-laptop-i1", "an app saves everything you copy", "the first plan", "", (), (), [
         (CAL, V1, "Background saver"), (SIGNIN, V1, "Account sign-in"), ("choice-laptop-copyalerts", CAL, "Copy alerts"),
         (SHIFT, V1, "History")], "Clipboard", asks=(), options=(), picks=(), rested_on=()) == FIRST_TEXT
     d = json.loads(second())

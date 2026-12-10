@@ -107,7 +107,7 @@ def test_a_statement_with_all_three_parses_back_and_is_canonical():
     assert changes.to_text(st) == text
     d = json.loads(text)
     assert d["part_notes"] == sorted(d["part_notes"]) and d["drop_reasons"] == sorted(d["drop_reasons"])
-    assert d["drop_reasons"][0].startswith(cid("backgroundsaver") + "|People no longer use")
+    assert d["drop_reasons"][0].startswith(cid("accountsignin") + "|The laptop link pairs")
 
 
 def test_a_statement_without_them_has_none_of_the_three_keys_and_the_same_text_as_before():

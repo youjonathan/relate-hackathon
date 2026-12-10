@@ -33,7 +33,7 @@ FIRST_TEXT = ('{"adds":["choice-laptop-backgroundsaver|version-laptop-v1|Backgro
               'version-laptop-v1|Account sign-in","choice-laptop-copyalerts|choice-laptop-backgroundsaver|Copy alerts",'
               '"choice-laptop-history|version-laptop-v1|History"],"copy":"laptop","goes":[],"idea":'
               '"idea-laptop-i1","idea_title":"Clipboard","person":"jonathan","reason":"the first plan",'
-              '"replaces":"","sentence":"copies are saved in an app","stays":[],"version":"version-laptop-v1",'
+              '"replaces":"","sentence":"an app saves everything you copy","stays":[],"version":"version-laptop-v1",'
               '"what":"change of mind"}')
 
 
@@ -166,7 +166,7 @@ def test_a_statement_without_based_on_is_byte_for_byte_what_it_was():
     assert first() == FIRST_TEXT
     assert "based_on" not in json.loads(second())
     assert to_text(parse_statement(first())) == first()
-    assert build_statement(JONATHAN, "laptop", V1, IDEA, "copies are saved in an app", "the first plan", "", (), (), [
+    assert build_statement(JONATHAN, "laptop", V1, IDEA, "an app saves everything you copy", "the first plan", "", (), (), [
         ("choice-laptop-backgroundsaver", V1, "Background saver"), ("choice-laptop-accountsignin", V1, "Account sign-in"),
         ("choice-laptop-copyalerts", "choice-laptop-backgroundsaver", "Copy alerts"),
         ("choice-laptop-history", V1, "History")], "Clipboard", based_on=()) == FIRST_TEXT
