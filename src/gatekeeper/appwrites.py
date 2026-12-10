@@ -1229,7 +1229,11 @@ class AppWrites:
         ask, answer, words = _text(body, "ask"), _text(body, "answer"), _text(body, "words", "")
         if answer not in rights.ANSWER_VALUES:
             raise WriteError(422, ASK_BAD_ANSWER)
-        if not any(k["id"] == ask for k in queuestate.waiting_asks(self.data)):
+        try:
+            waiting = queuestate.waiting_asks(self.data)
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        if not any(k["id"] == ask for k in waiting):
             raise WriteError(404, ASK_GONE)
         copy_name = self.copy.name
         try:

@@ -205,6 +205,18 @@ def test_a_read_the_page_cannot_make_answers_503_when_checking_the_ask_still_wai
     assert e.value.status == 503 and "could not answer" in e.value.reason
 
 
+def test_a_read_the_page_cannot_make_answers_503_when_making_an_ask_draft(monkeypatch):
+    writes, _ = _writes_whose_read_fails(monkeypatch)
+    writes.data.root = None
+    writes.data.kinds = type("K", (), {"fields": {"Ask": 1, "AskAnswer": 1}})()
+    monkeypatch.setattr(appwrites.switches,
+                        "on", lambda name, root=None: True)
+    monkeypatch.setattr(writes, "_need_person", lambda: JONATHAN)
+    with pytest.raises(appwrites.WriteError) as e:
+        writes.make_ask_draft({"ask": ASK, "answer": "once"})
+    assert e.value.status == 503 and "could not answer" in e.value.reason
+
+
 def test_a_draft_that_does_not_fit_is_refused(app):
     write_ask(app)
     for body, status, why in (

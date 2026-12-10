@@ -87,7 +87,10 @@ class Page:
 
     def log_tail(self, lines=8):
         """The last lines the page server wrote to stderr."""
-        self._log.flush()
+        log = getattr(self, "_log", None)   # a subclass that builds its own server has no log file
+        if log is None:
+            return ""
+        log.flush()
         return "".join(self.log.read_text(encoding="utf-8", errors="replace").splitlines(True)[-lines:])
 
     def get(self, path, **kw):
@@ -106,7 +109,8 @@ class Page:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
                 self.proc.wait()
-        self._log.close()
+        if getattr(self, "_log", None) is not None:
+            self._log.close()
 
 
 class App:
