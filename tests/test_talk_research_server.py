@@ -173,7 +173,7 @@ def test_a_message_asking_for_research_calls_start_from_talk_with_the_person_the
     assert tw.crew.calls == [("start", (JONATHAN, "how images are stored", TURN, None, None))]
     assert done["research"] == {"kind": "ask", "question": "how images are stored", "follows_up": ""} and done["shared"] is True
     assert done["asked"] == "research how images are stored"   # the turn keeps the person's own words
-    assert "research" in tw._shown(done, True, "")["research"].values() or tw._shown(done, True, "")["research"]["kind"] == "ask"
+    assert tw._shown(done, True, "")["research"]["kind"] == "ask"
 
 
 def test_a_message_that_quotes_a_passage_records_the_quote_for_the_turn_and_follows_up_its_report(tw):
@@ -194,7 +194,7 @@ def test_a_judgment_of_a_quoted_passage_keeps_the_words_in_the_quote_and_starts_
     done = finish(tw, "this feels overhyped", want("view"), quote={**QUOTE, "by": JONATHAN, "words": ""})
     assert tw.quotes == [(JONATHAN, "section-1", 0, 12, "a history of copies", "this feels overhyped", TURN)]
     assert tw.crew.calls == [] and done["quote"]["words"] == "this feels overhyped"
-    assert "research" not in done or done["research"] is None
+    assert done.get("research") is None
 
 
 def test_a_reaction_that_bears_on_the_plan_is_not_kept_as_a_view(tw):
@@ -284,7 +284,7 @@ def test_the_route_takes_the_quote_and_the_picks_as_fields_and_refuses_others(tm
 # ---- the feed ----
 def turn(**over):
     t = {"id": TURN, "at": "2026-12-10T12:00:00Z", "by": JONATHAN, "asked": "look into images", "status": "ready", "answered": True,
-         "sentences": [{"text": "Researchers will look into that.", "rests": []}], "rests_on": [], "kind": "asked", "for": [JONATHAN],
+         "sentences": [{"text": "Researchers will look into that.", "rests": []}], "rests_on": [], "kind": "asked", "for": [],
          "mine": True, "shared": True, "quote": None, "research": None, "research_problem": "", "writeup": False}
     t.update(over)
     return t
@@ -317,7 +317,7 @@ def test_the_rows_say_how_far_along_only_while_it_runs_and_a_stopped_researcher_
     stopped = talkacts.research_messages(inputs([turn()], {"reports": [], "runs": [run([{"name": "A", "status": "stopped", "done": 1, "total": 4}])]}))
     assert stopped[0]["text"] == "A: stopped"
     bare = talkacts.research_messages(inputs([turn()], {"reports": [], "runs": [run([])]}))
-    assert [m["text"] for m in bare] == ["Looking into look into images: starting"] or bare[0]["text"].startswith("Looking into")
+    assert [m["text"] for m in bare] == ["Looking into look into images: starting"]
 
 
 def test_a_run_with_one_researcher_says_one_researcher_and_the_topic_is_cut_when_long():
@@ -329,12 +329,13 @@ def test_a_run_of_a_turn_this_feed_does_not_have_is_left_out_and_a_kept_turn_kee
     assert talkacts.research_messages(inputs([], {"reports": [], "runs": [run(JOBS)]})) == []
     assert talkacts.research_messages(inputs([turn()], None)) == []
     kept = talkacts.research_messages(inputs([turn(**{"for": [JONATHAN]})], {"reports": [], "runs": [run(JOBS)]}))
-    assert {m["conv"] for m in kept} == {"you"} or {m["conv"] for m in kept} == {"team"}
+    assert {m["conv"] for m in kept} == {"you"}
+    assert talkacts.research_messages(inputs([turn(**{"for": ["emma"]})], {"reports": [], "runs": [run(JOBS)]})) == []   # another person's kept turn is not this feed's
 
 
 def test_a_finished_report_is_a_card_that_opens_its_place_on_the_shelf_and_says_which_kind():
     reports = [{**REPORTS[0], "turn": TURN, "follows_up": "report-0", "at": "2026-12-10T11:52:00Z"}, {**REPORTS[1], "turn": TURN}]
-    first, follow = talkacts.research_messages(inputs([turn()], {"reports": list(reversed(reports)), "runs": []}))[::-1] if False else talkacts.research_messages(inputs([turn()], {"reports": reports, "runs": []}))
+    first, follow = talkacts.research_messages(inputs([turn()], {"reports": reports, "runs": []}))
     assert follow["text"] == "Here's the report." and follow["card"]["href"] == "#/research/report-2" and follow["card"]["open"] == "Open"
     assert first["text"] == "They're back. I wrote it up as its own report, under the first one on the shelf."
     assert first["card"]["title"] == "Clipboard" and first["card"]["meta"].startswith("follow-up · ") and first["card"]["href"] == "#/research/report-1"
