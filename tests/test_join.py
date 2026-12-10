@@ -828,3 +828,32 @@ def test_an_invite_made_in_the_app_without_a_login_is_finished_with_join_invite_
     jn.send("no")
     jn.expect("Ready.")
     assert jn.finish()[0] == 0
+
+
+def test_a_join_request_is_written_in_one_step_by_a_temporary_file_in_its_folder(tmp_path, monkeypatch):
+    """What a waiting `join invite` can see: the request path holds nothing, or the whole request; the whole request is
+    in a temporary file in the same folder when `os.replace` puts it in place."""
+    folder = tmp_path / "shared" / "joins"
+    path = folder / "m2.json"
+    data = json.dumps({"copy": "m2", "key": "k" * 40}).encode()
+    seen = []
+    real = os.replace
+
+    def watching(src, dst):
+        seen.append((Path(src).parent, Path(src).read_bytes(), Path(dst), Path(dst).exists()))
+        real(src, dst)
+    monkeypatch.setattr(os, "replace", watching)
+    join.atomic_write(path, data)
+    assert seen == [(folder, data, path, False)]
+    assert path.read_bytes() == data and [p.name for p in folder.iterdir()] == ["m2.json"]
+    seen.clear()
+    join.atomic_write(path, data + b" ")   # a rewrite is one replace of a whole file too, never a write into the request itself
+    assert seen == [(folder, data + b" ", path, True)] and path.read_bytes() == data + b" "
+
+
+def test_no_code_writes_into_a_join_request_except_by_atomic_write():
+    root = Path(join.__file__).parent
+    for name in ("join.py", "invitecodes.py", "invites.py"):
+        for n, line in enumerate((root / name).read_text().splitlines(), 1):
+            if "requests" in line:
+                assert not re.search(r"write_(text|bytes)|open\(|\.touch|shutil\.", line), f"{name}:{n} writes a request by itself: {line}"
