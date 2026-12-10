@@ -12,7 +12,7 @@ python -m gatekeeper up DIR --shared SHARED --helper NAME [--every SECONDS]
 - Syncs on the timer: `sync.sync` exports this copy's own records and pulls everyone else's through the shared folder, going round the files again until a round brings nothing new (`docs/sync.md`). A record that waits for one this copy has not read is counted under `waiting` in the sync's `brought` and listed in `state.json`; the next sync reads it again. A sync that fails (a full disk, a bad shared folder) is warned about on stderr, shown in `state.json` and tried again at the next round.
 - Syncs straight after any accepted person's change or demo statement, so it reaches the other copy without waiting for the timer. Helper records wait for the timer.
 - On `SIGTERM` or Ctrl-C it stops taking new requests, finishes the ones in hand, closes the gatekeeper cleanly (which removes the marker), removes the socket, writes `state.json` once more with `"up": false` and exits 0.
-- Wakes an idle Codex session, behind the switch `wake` (off unless `switches.json` has `"wake": true` or `RELATE_SWITCHES_ON` names it): "The wake", below.
+- Wakes an idle Codex session, behind the switch `wake` (on by default: `switches.json` has `"wake": true`; a person turns it off by changing that line, and `RELATE_SWITCHES_ON` names it for one run): "The wake", below.
 - Runs a demo step's test again after a change under it, behind the switch `demo_tests` and with `--project FOLDER` given: "Running a demo test again", below.
 
 ## The one helper identity

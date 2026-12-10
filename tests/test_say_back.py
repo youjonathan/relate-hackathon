@@ -89,7 +89,7 @@ def test_a_down_gatekeeper_records_nothing_and_notes_nothing(world, ups):
     assert up.stop() == 0
     done = say(world, V2, "A line while the gatekeeper is away.")
     assert done.returncode == 1
-    assert "The gatekeeper is not running, so the line was not recorded." in done.stderr
+    assert "All-Nighter is not running, so the line was not recorded." in done.stderr
     assert not (world.laptop / "pending.jsonl").exists()
 
 
@@ -132,7 +132,7 @@ def test_a_helper_slip_without_the_say_back_lines_is_refused_with_a_plain_reason
     done = say(world, V2, "A line the slip does not allow.")
     assert done.returncode == 1
     err = done.stderr.strip()
-    assert err.startswith("error: the gatekeeper did not take the line") and "SaidBack" in err, err
+    assert err.startswith("error: All-Nighter did not take the line") and "SaidBack" in err, err
     assert "Traceback" not in err and every_saidback(world) == []
 
 

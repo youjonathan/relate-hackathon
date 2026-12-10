@@ -86,7 +86,7 @@ function defaults() {
     '/api/helpers': { helpers: [
       { id: 'h1', name: 'Emma helper', tool: 'codex', person: 'emma', laptop: 'emma-laptop', works: [] },
       { id: 'h2', name: 'Matthew helper', tool: 'claude-code', person: 'matthew', laptop: 'matthew-laptop', works: [] },
-      { id: 'h3', name: 'Jonathan helper', tool: 'opencode', person: 'jonathan', laptop: 'jonathan-laptop', works: [] }] },
+      { id: 'h3', name: 'Jonathan helper', tool: 'aider', person: 'jonathan', laptop: 'jonathan-laptop', works: [] }] },
     '/api/copies': { copy: spec.replay ? 'jonathan-laptop-replay' : 'jonathan-desk', replay_of: spec.replay ? 'jonathan-laptop' : null,
       served_at: new Date(served).toISOString(), own_records: spec.own || 0, person: spec.person || null,
       others: ['jonathan-laptop', 'emma-laptop', 'matthew-laptop'].map((c) => ({ copy: c, newest_record_at: '2026-11-28T12:00:48Z',

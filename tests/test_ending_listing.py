@@ -296,7 +296,7 @@ def test_try_still_says_cannot_hear_for_the_change_signed_before_the_ending(worl
         text = "\n".join(trycmd._answer(conn, False, [], None, input, world.laptop / "changes.jsonl"))
     finally:
         conn.close()
-    assert "CANNOT HEAR version v2: 1 of 1 helpers\n  jonathan-opencode: All-Nighter has no hooks for OpenCode, so it cannot hear." in text
+    assert "CANNOT HEAR version v2: 1 of 1 helpers\n  jonathan-opencode: It is listed, so All-Nighter cannot tell it about changes." in text
 
 
 # ---- the JavaScript mirror ------------------------------------------------------------------------

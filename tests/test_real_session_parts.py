@@ -203,18 +203,29 @@ def hooked_run(world, ups, tmp, mode):
         cmd = helper_cmd(tmp, name, trees[name], prompt, claim % (choice, title), f"{'3' if name == 'H3' else '4'}"
                          "5555555-2222-3333-4444-555555555555", out, pause, n=1)
         procs[name] = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, env={**ENV, "STANDIN_PAUSE": pause})
-    reminders = trees["H3"] / "pantry" / "reminders.py"
-    end = time.monotonic() + 60
-    while not reminders.exists() and time.monotonic() < end:
-        time.sleep(0.02)
-    assert reminders.exists(), "H3 never wrote its first part file"
-    text = second()
-    answer = up.call({"op": "change", "person": JONATHAN, "statement": text, "assertion": world.sign(text),
-                      "credential": world.credential()})
-    assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
-    for p in procs.values():
-        p.communicate(timeout=400)
-        assert p.returncode == 0
+    try:
+        reminders = trees["H3"] / "pantry" / "reminders.py"
+        end = time.monotonic() + 60
+        while not reminders.exists() and time.monotonic() < end:
+            time.sleep(0.02)
+        assert reminders.exists(), "H3 never wrote its first part file"
+        text = second()
+        answer = up.call({"op": "change", "person": JONATHAN, "statement": text, "assertion": world.sign(text),
+                          "credential": world.credential()})
+        assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
+        for p in procs.values():
+            p.communicate(timeout=400)
+            assert p.returncode == 0
+    finally:   # a failed run must not leave H3 and H4 (and their waiting hooks) running
+        for p in procs.values():
+            if p.poll() is None:
+                p.terminate()
+        for p in procs.values():
+            try:
+                p.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
     return proj, trees, out
 
 

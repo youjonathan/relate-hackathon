@@ -228,8 +228,8 @@ def test_a_name_that_is_not_a_person_is_refused_plainly_and_a_bad_kind_or_list_r
 
 def test_a_message_is_refused_in_one_plain_line_when_it_cannot_be_recorded(world, ups):
     assert refused(talkrecords.record_message, world.laptop, CLOUD_AGENT, "hi", JONATHAN) == (
-        "The gatekeeper is not running, so nothing was recorded.")
-    assert talkrecords.may_send(world.laptop) == (False, "The gatekeeper is not running, so nothing was recorded.")
+        "All-Nighter is not running, so nothing was recorded.")
+    assert talkrecords.may_send(world.laptop) == (False, "All-Nighter is not running, so nothing was recorded.")
     up_a, up_b = with_agents(world, ups)
     assert talkrecords.may_send(world.laptop) == (True, "")
     assert "is not an AI helper in the plan" in refused(talkrecords.record_message, world.laptop, "agent-laptop-nobody", "hi", JONATHAN)

@@ -17,9 +17,11 @@ settled and says which way the team picked. Standard library only.
 """
 
 import argparse
+import atexit
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -64,6 +66,24 @@ class Session:
         self.settings = self.read_settings()
         self.pending = []  # texts that hooks added, not yet acted on
         self.blocked = None
+        self.background = []  # hooks run in the background (async / asyncRewake), stopped when the stand-in ends
+
+    def stop_background(self) -> None:
+        """Stop every background hook this stand-in started, each by its own process group (its pid)."""
+        for p in self.background:
+            if p.poll() is None:
+                try:
+                    os.killpg(p.pid, signal.SIGTERM)
+                except OSError:
+                    pass
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+        self.background = []
 
     # -- the hooks the worktree has installed
     def read_settings(self) -> dict:
@@ -119,6 +139,18 @@ class Session:
             if self.hook_events:
                 emit({"type": "system", "subtype": "hook_started", "hook_id": hook_id, "hook_name": name,
                       "hook_event": event, "uuid": str(uuid.uuid4()), "session_id": self.session})
+            if h.get("asyncRewake") or h.get("async"):
+                # real Claude Code runs these in the background and does not wait; their output (an exit 2 wake) is not read back here
+                try:
+                    p = subprocess.Popen(h["command"], shell=True, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL, text=True, cwd=self.cwd, start_new_session=True,
+                                         env={**os.environ, "CLAUDE_PROJECT_DIR": self.cwd})
+                    p.stdin.write(json.dumps(data))
+                    p.stdin.close()
+                    self.background.append(p)
+                except OSError:
+                    pass
+                continue
             try:
                 done = subprocess.run(h["command"], shell=True, input=json.dumps(data), capture_output=True, text=True,
                                       cwd=self.cwd, timeout=h.get("timeout", 60),
@@ -301,6 +333,8 @@ def main(argv=None) -> int:
         return 1
     pause = args.standin_pause if args.standin_pause is not None else float(os.environ.get("STANDIN_PAUSE", DEFAULT_PAUSE))
     s = Session(args)
+    atexit.register(s.stop_background)   # also covers an error before the main try
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))   # a stop from the helper still runs the cleanup
     t0 = time.monotonic()
     texts, _ = s.fire("SessionStart", extra={"source": "resume" if s.resumed else "startup"})
     s.pending += texts
@@ -371,6 +405,8 @@ def main(argv=None) -> int:
         emit({"type": "result", "subtype": "error_max_turns", "is_error": True, "duration_ms": int((time.monotonic() - t0) * 1000),
               "num_turns": s.turns, "session_id": s.session, "total_cost_usd": 0, "usage": {}, "uuid": str(uuid.uuid4())})
         return 1
+    finally:
+        s.stop_background()
 
 
 if __name__ == "__main__":

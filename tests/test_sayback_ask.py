@@ -42,9 +42,9 @@ def said(world, version=V1):
 
 def test_the_switch_is_off_by_default_and_the_reader_follows_the_environment(monkeypatch):
     monkeypatch.delenv(switches.ENV, raising=False)
-    assert switches.is_on("sayback_ask") is False and switches.is_on("wake") is False
+    assert switches.is_on("sayback_ask") is False and switches.is_on("wake") is True
     monkeypatch.setenv(switches.ENV, "research, sayback_ask")
-    assert switches.is_on("sayback_ask") is True and switches.is_on("wake") is False
+    assert switches.is_on("sayback_ask") is True and switches.is_on("wake") is True
 
 
 def test_a_helper_that_heard_a_version_and_wrote_no_line_is_asked_once(world, ups):

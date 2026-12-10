@@ -27,10 +27,11 @@ STATES = (BROKEN, RUN_AGAIN, NEVER_RUN, WORKED)
 TEST_FAILED = "broken (test failed)"   # only with the demo tests on (docs/demo-check.md): rank 0, like BROKEN
 
 # what no answer can see; the page, the command and docs/demo-check.md show these lines word for word
+# stand-in words (picks page)
 CANNOT_SEE = (
     "Edits to recorded files made on other laptops.",
     "Working folders of the project that this laptop's git does not list (for example a worktree on another laptop).",
-    "Files no task recorded: no `claim`, OpenCode helpers (no hooks), and Bash edits that neither Claude "
+    "Files no task recorded: no `claim`, OpenCode helpers on a laptop without the plugin, and Bash edits that neither Claude "
     "Code reported nor git showed changed during a Codex helper's call.",
     "Code a part depends on that is not recorded under it.",
     "A NEEDS link added through a helper's slip is never named as a change since the run (a need "

@@ -381,12 +381,17 @@ def test_invite_join_yes_both_up_running_records_travel_run_twice_and_stop(world
 
     # the joining machine installs the slips that came, starts up and the hooks, and says it is ready
     world.carry()
+    jn.expect("these sentences to")   # the standing sentences are offered once; this run says no
+    jn.expect("(yes/no)")
+    jn.send("no")
     jn.expect("Ready.")
     code_, out = jn.finish()
     assert code_ == 0, out
     flat = " ".join(out.split())
     assert (start.SAY_BACK_SENTENCE in flat and start.DECIDED_SENTENCE in flat and start.NOTE_SENTENCE in flat
-            and not (world.joiner_project / "CLAUDE.md").exists())
+            and "Create the file and add these sentences to" in flat and not (world.joiner_project / "CLAUDE.md").exists())
+    kept = json.loads((world.jh.root / "join.json").read_text())   # the declined answers are kept in the state file
+    assert [kept[k] for k, *_ in start.SENTENCES] == ["declined"] * len(start.SENTENCES)
     assert str(world.jh.copy) in out and "in tell mode" in out and "--stop" in out
     up_pid = start.up_pid(world.jh.copy)
     assert up_pid is not None and f"process id {up_pid}" in out
@@ -429,6 +434,8 @@ def test_invite_join_yes_both_up_running_records_travel_run_twice_and_stop(world
     jn2 = world.join(code)
     code_, out = jn2.finish(timeout=120)
     assert code_ == 0 and "Ready." in out and "Started up" not in out and f"process id {up_pid}" in out, out
+    assert "these sentences to" not in out and "(yes/no)" not in out and "Not asked" not in out   # the kept answers: no second question
+    assert {k: v for k, v in json.loads((world.jh.root / "join.json").read_text()).items() if k in kept} == kept
     assert start.up_pid(world.jh.copy) == up_pid
     assert (world.joiner_project / hooks.SHARED_SETTINGS).read_text() == settings
     assert "Commit these files" not in out and "Installed the hooks" not in out
@@ -755,7 +762,7 @@ def test_join_never_changes_committed_hook_files_that_are_older_than_the_code(tm
     assert "Commit these files" in out
 
 
-def test_join_says_the_same_line_when_the_committed_files_have_more_moments_than_this_laptops_switches_want(tmp_path, capsys, monkeypatch):
+def test_join_says_the_same_line_when_the_committed_files_have_more_moments_than_this_laptops_switches_want(tmp_path, capsys, monkeypatch, wake_off):
     """The owner ran `start` with `wake` on (the files hold Stop and the waiting entries); this laptop's switches are off."""
     from gatekeeper import join as join_mod
 
@@ -816,5 +823,8 @@ def test_an_invite_made_in_the_app_without_a_login_is_finished_with_join_invite_
     assert errors == [] and book.current(NEW_COPY + "-helper") is not None
     assert [d["status"] for d in invites.state(world.oh.root)] == ["admitted"]
     world.carry()
+    jn.expect("these sentences to")
+    jn.expect("(yes/no)")
+    jn.send("no")
     jn.expect("Ready.")
     assert jn.finish()[0] == 0

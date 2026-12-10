@@ -331,7 +331,7 @@ def test_a_helper_stopped_for_a_dropped_part_and_a_set_aside_option_is_given_bot
     reason = refusal(world, SESSION_B)["hookSpecificOutput"]["permissionDecisionReason"]
     aside, dropped = reason.find("was set aside by Jonathan"), reason.find("was dropped by Jonathan")
     assert 0 <= aside < dropped, reason
-    assert "The gatekeeper's sorting stops this helper." in reason and "A small fix to the plan" in reason
+    assert "All-Nighter's sorting stops this helper." in reason and "A small fix to the plan" in reason
     heard = rows(world, "MATCH (:Agent {id: $a})-[:HEARD]->(:Heard)-[:OF]->(v:Version) RETURN v.id AS id",
                  a=agent_id(world, SESSION_B))
     assert V4 in {r["id"] for r in heard}  # the version whose sentence the refusal carried is heard

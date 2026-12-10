@@ -1,6 +1,6 @@
 # A listed helper
 
-The kit hears an AI helper through hooks, and only Claude Code and Codex have them (`hooks.PROGRAMS`, `docs/hooks.md`). A helper of any other program, OpenCode for one, cannot hear a change and cannot write a record: it has no key, so nothing in the graph can honestly say it heard, said back, noted a thing or took a task. A **listing** is how it still shows up: a person lists it, in one signed record, with its one task. The screens show it as "Cannot hear", and the read says who listed it. Only a person can say it is gone: they end the listing (below).
+The kit hears an AI helper through hooks, and Claude Code, Codex and OpenCode (through its plugin) have them (`hooks.PROGRAMS`, `docs/hooks.md`). A helper of any other program cannot hear a change and cannot write a record: it has no key, so nothing in the graph can honestly say it heard, said back, noted a thing or took a task. A person may still list an OpenCode helper by hand, for two reasons: a laptop that has no plugin cannot hear, and a listing signed before the plugin existed is still checked when it is replayed or arrives (`event.program_refusal`); a helper of Claude Code or Codex is refused a listing, because hooks for it are set up instead. A **listing** is how it still shows up: a person lists it, in one signed record, with its one task. The screens show it as "Cannot hear", and the read says who listed it. Only a person can say it is gone: they end the listing (below).
 
 ## The statement
 

@@ -4,11 +4,12 @@ record it has not heard, and when it has, writes the facts on stderr, records `H
 `up` with the fixtures of `test_hooks.py`; the waiter itself is run in this process (its time limit and its look interval
 made short by the test), the install entries are read from the files.
 
-Behind its own switch, off by default (`RELATE_SWITCHES_ON=wake`)."""
+Behind its own switch, `wake` (on in the shipped file; a test of the off case asks for `wake_off`)."""
 
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -42,8 +43,18 @@ def _env(monkeypatch, tmp_path):
 
 def switched_off(world, monkeypatch):
     """The switch off for everything: this process, and the run `up` holds (its run file in the copy folder)."""
-    monkeypatch.delenv("RELATE_SWITCHES_ON")
+    monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)  # (a test of the off case asks for `wake_off`: the file says off too)
     (world.laptop / "switches-on.json").unlink(missing_ok=True)
+
+
+def off_src(tmp_path):
+    """A copy of the source in `tmp_path / "off-src"` whose switch file has `wake` off, for a test that runs a launcher or a
+    hook entry (they set their own PYTHONPATH to one source folder, so the shipped file would be the one read). Its folder."""
+    here = Path(hooks.__file__).resolve().parents[1]
+    shutil.copytree(here / "gatekeeper", tmp_path / "off-src" / "gatekeeper", ignore=shutil.ignore_patterns("__pycache__"))
+    shipped = json.loads((here / "gatekeeper" / "app" / "switches.json").read_text())
+    (tmp_path / "off-src" / "gatekeeper" / "app" / "switches.json").write_text(json.dumps({**shipped, "wake": False}))
+    return tmp_path / "off-src"
 
 
 def data(world, event="Stop", session=SESSION, **more):
@@ -111,7 +122,7 @@ def test_the_command_exits_2_with_the_facts_on_stderr_and_nothing_else(world, up
     assert hooks.WAIT_MARK  # the command line names the waiting hook, not the run hook
 
 
-def test_nothing_with_the_switch_off(world, ups, monkeypatch, capsys):
+def test_nothing_with_the_switch_off(world, ups, monkeypatch, capsys, wake_off):
     up, _ = started(world, ups)
     sign(world, up, second())
     switched_off(world, monkeypatch)
@@ -456,7 +467,7 @@ def test_a_waiter_whose_parent_is_gone_or_changed_ends(world, ups, monkeypatch):
         assert "waiter" not in st.data
 
 
-def test_the_switch_is_read_at_each_look(world, ups, monkeypatch):
+def test_the_switch_is_read_at_each_look(world, ups, monkeypatch, wake_off):
     up, _ = started(world, ups)
     got = []
     t = threading.Thread(target=lambda: got.append(wait(world, timeout=60)))
@@ -520,8 +531,9 @@ def test_the_launcher_pointed_at_a_kit_without_wait_exits_0_never_2(tmp_path):
 def test_the_launcher_runs_the_waiter_of_a_kit_that_has_wait(tmp_path):
     src = str(Path(hooks.__file__).resolve().parents[1])
     clone = kit_for(tmp_path, {"__init__.py": ""})
+    off_src(tmp_path)
     kit = (clone / ".git" / "relate-kit.env")
-    kit.write_text(kit.read_text().replace(f"RELATE_SRC='{tmp_path / 'src'}'", f"RELATE_SRC='{src}'"))
+    kit.write_text(kit.read_text().replace(f"RELATE_SRC='{tmp_path / 'src'}'", f"RELATE_SRC='{tmp_path / 'off-src'}'"))
     done = subprocess.run([str(clone / ".relate-hook"), "claude-code", "wait"], input=json.dumps(
         {"session_id": SESSION, "hook_event_name": "Stop", "cwd": str(clone)}), capture_output=True, text=True, cwd=clone, timeout=60,
         env={k: v for k, v in os.environ.items() if k != "RELATE_SWITCHES_ON"})

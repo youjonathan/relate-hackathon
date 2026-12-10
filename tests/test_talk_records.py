@@ -307,8 +307,8 @@ def test_a_recorded_turn_changes_nothing_a_helper_is_told(world, ups):
 def test_recording_is_refused_in_one_plain_line_when_up_is_not_running(world):
     with pytest.raises(talkrecords.TalkRecordError) as e:
         talkrecords.record_turn(world.laptop, talkrecords.turn_id("laptop"), a_turn(), JONATHAN)
-    assert str(e.value) == "The gatekeeper is not running, so nothing was recorded."
-    assert talkrecords.may_record(world.laptop) == (False, "The gatekeeper is not running, so nothing was recorded.")
+    assert str(e.value) == "All-Nighter is not running, so nothing was recorded."
+    assert talkrecords.may_record(world.laptop) == (False, "All-Nighter is not running, so nothing was recorded.")
 
 
 def test_a_turn_that_breaks_a_cap_is_refused_before_anything_is_sent(world, ups):
