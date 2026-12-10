@@ -29,8 +29,8 @@
   function fresh() {
     return { ans: null, loaded: false, idea: null, watch: null, ctx: null, mode: 'read', key: false,
       ed: null, mk: null, seeOpen: false, nextKey: 1,
-      askLine: null,   // a scoring line Talk's waiting thing sent the person here to answer
       research: null, rw: null,   // GET /api/research's last answer and its watch (only with the research switch on)
+      queue: null, qw: null,      // GET /api/queue's last answer and its watch: this person's own waiting scoring lines (with the research switch on)
       cm: { off: {}, busy: false, foot: null, passkey: false, done: false } };   // the crew's drafted marks: the unticked, a call running, a plain line
   }
 
@@ -691,11 +691,11 @@
     if (!App.switchOn('research') || S.mode !== 'read' || !sc || !Array.isArray(sc.lines)) return '';
     var asked = U.askedLines(sc);
     if (!asked.length) return '';
-    if (sc.event && App.queue) App.queue.moment('writeup', { key: sc.event });   // the queue opens once for this event (queue.js)
-    var mine = App.queue && App.queue.state().ans ? App.queue.state().ans.items.filter(function (i) { return i.kind === 'judgment' && i.line; }) : null;   // this person's own waiting things
+    if (sc.event && App.queue) App.queue.moment('writeup', { key: sc.event });   // the queue opens once for this event (queue.js; goes with the panel)
+    var mine = S.queue && Array.isArray(S.queue.items) ? S.queue.items.filter(function (i) { return i.kind === 'judgment' && i.line; }) : null;   // this person's own waiting things
     var waiting = mine ? mine.length : asked.filter(function (l) { return l.waiting; }).length;
     var first = mine && mine.length ? mine[0].line.id : (asked.filter(function (l) { return l.waiting; })[0] || {}).id;
-    var link = App.switchOn('queue') && first ? ' <span class="lk ev-link" data-go="#/event/ask/' + esc(encodeURIComponent(first)) + '">' + (waiting === 1 ? 'Answer it' : 'Answer them') + '</span>' : '';
+    var link = App.switchOn('talk') && first ? ' <span class="lk ev-link" data-go="#/talk/ask/' + esc(encodeURIComponent(first)) + '">' + (waiting === 1 ? 'Answer it' : 'Answer them') + '</span>' : '';
     return '<div class="ev-sec" id="ev-write">Before the write-up</div><div class="ev-ptr">' +   // stand-in words (scores in Talk)
       (waiting ? esc(plural(waiting, 'question waits', 'questions wait')) + ' for you in Talk\u2019s waiting things.' + link : 'Nothing is waiting for you. Every answer is above, beside its line.') + '</div>';
   }
@@ -919,7 +919,6 @@
     mount: function (el, ctx) {
       S = fresh();
       S.ctx = ctx;
-      if (ctx.params && ctx.params[0] === 'ask' && ctx.params[1]) S.askLine = ctx.params[1];   // Talk's waiting thing opened here: its answer card opens in the queue
       startWatch(ctx.ver && ctx.ver.idea_id ? ctx.ver.idea_id : null);
       var mounted = S;
       App.get('/api/assistant').then(function (a) { if (S === mounted) { S.key = !!a && (a.source === 'key' || a.source === 'claude'); render(); } }, function () { /* no suggest button */ });
@@ -935,8 +934,9 @@
         var owner = S;
         S.rw = App.watch('/api/research', EVERY_MS, function (j) { if (S === owner) S.research = j; });
         S.research = S.rw.last();
+        S.qw = App.watch('/api/queue', EVERY_MS, function (j) { if (S === owner) S.queue = j; });
+        S.queue = S.qw.last();
       }
-      if (S.askLine && App.queue && App.queue.state().ans) { var ask = S.askLine; S.askLine = null; App.queue.show(ask); }
       var out = html();
       if (el._html === out) return;
       var cols = ['.ev-wrap', '.ev-side'], scrolls = cols.map(function (c) { var b = el.querySelector ? el.querySelector(c) : null; return b ? b.scrollTop : 0; });
@@ -959,6 +959,7 @@
       pointerMode(false);
       if (S && S.watch) S.watch.stop();
       if (S && S.rw) S.rw.stop();
+      if (S && S.qw) S.qw.stop();
       S = null;
     },
     // the plain functions, so tests can call them

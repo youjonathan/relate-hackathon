@@ -109,6 +109,37 @@
     return 'tc-count-' + S.conversation + '-' + S.boxes[id];
   }
 
+  // A scoring line that needs this person's view (a message with `judge`, docs/talk.md "Waiting things"): the line, the crew's
+  // check with its proof behind "Show proof" when there is one, then App.judgeCards' own card (Yes / No / Unsure, their own words,
+  // Confirm), which drafts the judgment and signs it by the person's own signing path, so it is the same Judgment record as ever.
+  function jcards(S) {
+    if (!S.jc) S.jc = App.judgeCards({ lines: function () { return messagesOf(S).filter(function (m) { return m.judge; }).map(function (m) { return m.judge; }); },
+                                       redraw: function () { draw(S); }, refresh: function () { return refreshFeed(S); }, fold: true });
+    return S.jc;
+  }
+  function refreshFeed(S) {   // a confirmed answer: the feed is read at once, so the answered item leaves without waiting for the next poll
+    return App.get('/api/talk/chat').then(function (f) {
+      if (!(f && f.team && f.you)) return;
+      var ui = App.talkDock && App.talkDock.state ? App.talkDock.state() : null;
+      if (ui) { ui.feed = f; ui.rev = (ui.rev || 0) + 1; App.redraw(); } else { S.feed = f; draw(S); }
+    }, function () { /* the next poll shows it */ });
+  }
+  function checkHtml(l) {
+    var c = l.check, f = l.facts, h = '';
+    if (c) {
+      h += '<div class="tc-ck"><b>The crew checked it.</b> ' + (c.unreadable ? 'The check could not be read.' : esc(c.given) + ' of ' + esc(l.points) + ' points. ') +
+        (c.found ? 'Found: ' + esc(c.found) : '') + '</div>';
+      if (c.proof) h += App.util.proofHtml('tck:' + l.id, [['Proof', esc(c.proof)]]);
+    } else if (f) {
+      h += '<div class="tc-ck"><b>The crew listed the facts.</b> ' + esc(f.summary || f.title || '') + '</div>';
+    }
+    return h;
+  }
+  function judgeHtml(S, m) {
+    var l = m.judge;
+    return '<div class="tc-judge" data-judge-line="' + esc(l.id) + '">' + checkHtml(l) + jcards(S).card(l) + '</div>';
+  }
+
   function isLive(S, m) { return !S.pending[m.id] && m.status !== 'waiting' && !!(m.buttons && m.buttons.length); }
 
   // one message that is not a group and not a sentence of an answer
@@ -122,6 +153,7 @@
       (mine ? bubble(m, m.status === 'failed' ? 'tc-failed' : '') : say(m)) +
       (m.note && !open ? '<span class="tc-note">' + nb(m.note) + '</span>' : '') + restsOn(m.rests_on) +
       (live && shut ? '<div class="tc-pills"><button type="button" class="tc-pill tc-small" data-tc-open="' + esc(m.id) + '">' + nb(m.edit.opener) + '</button></div>' : '') +
+      (live && m.judge ? judgeHtml(S, m) : '') +
       (live && m.edit && !shut ? editBox(S, m) : '') + (live && !shut ? pills(m) : '') +
       (S.errors[m.id] && !pend ? '<span class="tc-err">' + nb(S.errors[m.id]) + '</span>' : '');
     var out;
@@ -217,8 +249,15 @@
     var act = typeof document !== 'undefined' ? document.activeElement : null;
     var typing = act && act.getAttribute ? act.getAttribute('data-tc-edit') : null, s0, s1, top = el.scrollTop;
     if (typing != null) { s0 = act.selectionStart; s1 = act.selectionEnd; }
-    el.innerHTML = '<div class="tc" data-tc-conv="' + esc(S.conversation) + '">' + html +
+    var all = '<div class="tc" data-tc-conv="' + esc(S.conversation) + '">' + html +
       (S.conversation === 'team' ? decided(S.feed && S.feed.decided) : '') + '</div>';
+    if (App.keepJudgeFocus) App.keepJudgeFocus(el, function () { el.innerHTML = all; }); else el.innerHTML = all;   // typing in an answer box keeps its focus
+    var ask = /^#\/talk\/ask\/([^\/?]+)$/.exec(typeof location !== 'undefined' ? location.hash || '' : '');   // Event's "Answer it": the card scrolls into view once
+    if (ask && S.asked !== ask[1] && el.querySelector) {
+      var target = null;
+      try { target = el.querySelector('[data-judge-line="' + decodeURIComponent(ask[1]).replace(/["\\]/g, '') + '"]'); } catch (x) { target = null; }
+      if (target) { S.asked = ask[1]; if (target.scrollIntoView) target.scrollIntoView({ block: 'center' }); return; }
+    }
     if (typing != null && el.querySelectorAll) {
       var boxes = el.querySelectorAll('[data-tc-edit]');
       for (var k = 0; k < boxes.length; k++) {
@@ -291,6 +330,7 @@
       S = el.__talkChat = { el: el, pending: {}, edits: {}, errors: {}, editing: {}, boxes: {} };
       el.addEventListener('click', function (e) {
         var c = e.target && e.target.closest ? function (sel) { return e.target.closest(sel); } : function () { return null; };
+        if (S.jc && S.jc.click(e)) return;   // the answer card's own controls
         var l = c('[data-tc-line]');
         if (l) { var lid = 'line:' + l.getAttribute('data-tc-line'); OPEN[lid] = !OPEN[lid]; draw(S); return; }
         var r = c('[data-tc-row]');
@@ -303,6 +343,7 @@
         if (t) tap(S, t.getAttribute('data-tc-msg'), t.getAttribute('data-tc-reply'));
       });
       el.addEventListener('input', function (e) {
+        if (S.jc && S.jc.input(e)) return;
         var t = e.target && e.target.closest && e.target.closest('[data-tc-edit]');
         if (!t) return;
         var m = findMessage(S, t.getAttribute('data-tc-edit'));

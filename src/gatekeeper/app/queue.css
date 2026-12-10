@@ -11,6 +11,3 @@
 .qi-a{margin-top:2px}
 .qi-none{padding:4px 0}
 .qp-f{font-variant-numeric:tabular-nums}
-/* a scoring line answered where it waits: the cards' own jc- names, tightened for the panel */
-.qi-j .jc-card{border-top:0;padding:4px 0 2px}
-.qi-ck{overflow-wrap:anywhere;text-wrap:pretty}
