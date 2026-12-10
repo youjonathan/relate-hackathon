@@ -12,7 +12,7 @@ import pytest
 
 from gatekeeper import handout, hooks, keys, taking
 from gatekeeper.copy import Copy, install_slip
-from gatekeeper.overnight import prompt
+from gatekeeper.overnight import plan, prompt
 from gatekeeper.pagedata import PageData
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_handout_records import world  # noqa: F401  (the `world` fixture: slips that allow handouts and taking work)
@@ -72,17 +72,19 @@ def test_a_run_with_no_parts_takes_the_plans_parts_in_order_records_them_and_sto
     assert data["stop_reason"] == "no-parts"
     assert data["settings"]["takes_next"] is True and data["settings"]["parts"] == []
     records = kitchen.records()
-    assert [r["part"]["title"] for r in records] == ["Shift tables", "Google sign-in"]
-    assert [r["end_reason"] for r in records] == ["finished", "finished"]
+    order = [p["id"] for p in plan.read_plan(kitchen.world.laptop)["parts"]]
+    assert len(order) == 4
+    assert [r["part"]["id"] for r in records] == order   # the plan's own order
+    assert [r["end_reason"] for r in records] == ["finished"] * 4
     assert all(r["merge"] and r["merge"]["tests_passed"] for r in records)
     assert "not_started" not in data or data["not_started"] == {}
     # each part has a program Handout to this very laptop
     held = handouts(kitchen.world.laptop)
-    assert sorted(held) == sorted([CHOICE_MATCH, SIGNIN])
+    assert sorted(held) == sorted(order)
     for part in held.values():
         assert part["laptop"] == "laptop" and part["by"] == "" and part["why"]
-    assert [t["id"] for t in data["took"]] == [CHOICE_MATCH, SIGNIN]
-    assert [t["handout"] for t in data["took"]] == [held[CHOICE_MATCH]["handout"], held[SIGNIN]["handout"]]
+    assert [t["id"] for t in data["took"]] == order
+    assert [t["handout"] for t in data["took"]] == [held[i]["handout"] for i in order]
     assert all(t["by"] == "" and t["why"] for t in data["took"])
     # a Taking at the start (until in the future, no later than the stop time) and an ending one at the stop
     rows = taking_rows(kitchen.world.laptop)
@@ -94,11 +96,12 @@ def test_a_run_with_no_parts_takes_the_plans_parts_in_order_records_them_and_sto
     # the summary names the parts the run took by itself
     text = run.summary_txt.read_text()
     assert "Parts the run took" in text
-    assert '- "Shift tables": taken by the run itself (' in text and '- "Google sign-in": taken by the run itself (' in text
+    for title in ("Calendar view", "Drag-to-swap", "Shift tables", "Google sign-in"):
+        assert f'- "{title}": taken by the run itself (' in text
     shown = json.loads(kitchen.cli("summary", "--json", *kitchen.where()).stdout)
-    assert [(t["id"], t["by"]) for t in shown["took"]] == [(CHOICE_MATCH, ""), (SIGNIN, "")]
+    assert [(t["id"], t["by"]) for t in shown["took"]] == [(i, "") for i in order]
     status = kitchen.cli("status", *kitchen.where()).stdout
-    assert "It takes the plan's next ready parts itself; so far it took 2: Shift tables and Google sign-in." in status
+    assert "It takes the plan's next ready parts itself; so far it took 4: Calendar view, Drag-to-swap, Shift tables and Google sign-in." in status
 
 
 def _newest(root):
@@ -115,10 +118,11 @@ def test_a_part_a_person_handed_to_this_laptop_goes_first_with_its_brief_in_the_
     done = kitchen.cli(*argv(kitchen, "--foreground", helpers=1))
     assert done.returncode == 0, done.stdout + done.stderr
     records = kitchen.records()
-    assert [r["part"]["id"] for r in records] == [SIGNIN, CHOICE_MATCH]   # the plan's own order would put Shift tables first
+    order = [p["id"] for p in plan.read_plan(kitchen.world.laptop)["parts"]]
+    assert [r["part"]["id"] for r in records] == [SIGNIN] + [i for i in order if i != SIGNIN]   # the plan's own order has it last
     data = kitchen.data()
-    assert [(t["id"], t["by"], t["why"]) for t in data["took"]] == [
-        (SIGNIN, "Emma", "Emma asked for it first"), (CHOICE_MATCH, "", data["took"][1]["why"])]
+    assert [(t["id"], t["by"]) for t in data["took"]] == [(SIGNIN, "Emma")] + [(i, "") for i in order if i != SIGNIN]
+    assert data["took"][0]["why"] == "Emma asked for it first"
     text = kitchen.run().summary_txt.read_text()
     assert '- "Google sign-in": handed to this laptop by Emma (Emma asked for it first).' in text
     assert '- "Shift tables": taken by the run itself (' in text
