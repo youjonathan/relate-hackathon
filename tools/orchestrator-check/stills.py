@@ -7,7 +7,7 @@ It plays demo/sessions/example whole into a new folder under $TMPDIR, gives the 
 git project and an All-Nighter kit (tools/orchestrator-check/world.py), runs `up` on it, a stand-in for Anthropic
 (tests/talk_standin.py) and the page server on a port from 8970 up (never 8770 or 8765) with
 RELATE_SWITCHES_ON=orchestrator_decides,talk,overnight,runner_next (switches.json is never edited), and opens the app as
-Jonathan in headless Chromium. It takes talk-pull, talk-handed, talk-overruled, helpers-no-agents and research-no-form,
+Jonathan in headless Chromium. It takes talk-pull, talk-handed, talk-overruled, helpers-no-agents, side-bar, research-no-form and talk-words (the words "pull an all-nighter" typed in Team, started by the stand-in Claude),
 prints one PASS or FAIL line per picture (and the checks behind it) and exits 1 on any FAIL. Everything it starts is stopped
 by process id (tools/orchestrator-check/README.md). It reuses tools/screen-stills/stills.py."""
 import argparse
@@ -30,6 +30,9 @@ FAKE_KEY = "sk-ant-orchestrator-check-made-up"
 HELPER = "orchestrator-check-helper"
 LAPTOP = "emma"            # the laptop whose All-Nighter does the hand-out round: emma-claude (free in the example) is on it
 OVERRULE_TO = "matthew-codex-1"
+SIDE_BOX = """() => { let e = document.querySelector('.ni'); if (!e) return null;
+  while (e.parentElement && e.parentElement.getBoundingClientRect().width < innerWidth * 0.4) e = e.parentElement;
+  const r = e.getBoundingClientRect(); return {x: Math.max(0, r.x), y: Math.max(0, r.y), width: r.width, height: Math.min(r.height, innerHeight)}; }"""
 SWITCHES = "orchestrator_decides,talk,overnight,runner_next"
 HANDED_RE = re.compile(r"^Handed (.+) to (\S+): it answers (\d+) of the (\d+) scoring lines")
 results = []     # one entry per picture: True when every check behind it passed
@@ -146,7 +149,10 @@ def run(args):
     env_page = {"HOME": iso_home, "CFFIXED_USER_HOME": iso_home, "RELATE_NO_BROWSER": "1", "RELATE_SWITCHES_ON": SWITCHES,
                 "ANTHROPIC_API_KEY": FAKE_KEY, "RELATE_ANTHROPIC_URL": "http://127.0.0.1:%d/v1/messages" % sport,
                 "RELATE_ASSISTANT_CLAUDE": "/usr/bin/false",
-                "RELATE_CREW_CLAUDE": os.path.join(REPO, "tests", "crew_standin.py")}   # the research crew's `claude` is its stand-in (no model, no login)
+                "RELATE_CREW_CLAUDE": os.path.join(REPO, "tests", "crew_standin.py"),
+                # a night started in Talk runs the stand-in Claude (no model, no login, no cost), with a token service that does not exist
+                "RELATE_AGENTS_CLAUDE_CMD": "python3 " + os.path.join(REPO, "tools", "real-session", "standin_claude.py"),
+                "RELATE_REAL_SESSION_TOKEN_SERVICE": "relate-orchestrator-check-standin-no-such-service", "STANDIN_PAUSE": "2"}   # the research crew's `claude` is its stand-in (no model, no login)
     env_tool = dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", TZ="UTC", **env_page)
 
     # the played copy, its helper and project, `up` (without the hand-out round: the check runs the round itself, once), the page server
@@ -267,6 +273,17 @@ def run(args):
             shoot(page, out, "helpers-no-agents")
             pic.end("side bar without Agents, and the AI helpers screen")
 
+            # 3b. the side bar alone
+            box = js(page, SIDE_BOX)
+            pic = Pic("side-bar")
+            pic.check(box is not None and box["width"] > 100 and box["x"] == 0, "the side bar is found at the left edge (%s)" % box)
+            pic.check(len(s["items"]) >= 5 and not any(i.startswith("Agents") for i in s["items"]), "its rows: %s; none is Agents" % " | ".join(i[:14] for i in s["items"]))
+            if box:
+                path = os.path.join(out, "side-bar.png")
+                page.screenshot(path=path, clip=box)
+                S.say("Took %s." % path)
+            pic.end("the side bar with its rows and no Agents row")
+
             # 5. Research
             page.evaluate("(h) => { location.hash = h; }", "#/research")
             S.settled(page, {"sel": [".rs-cp"]}, "research")
@@ -284,10 +301,55 @@ def run(args):
             pic.check(vis, "the button and the line are in view in the picture")
             shoot(page, out, "research-no-form")
             pic.end("Research with one button and the line saying what the run is given")
+
+            # 6. the words that start a night, typed in Team: the same start as the button (the stand-in Claude runs it)
+            page.evaluate("(h) => { location.hash = h; }", "#/product")
+            S.settled(page, {"sel": [".pr-lists"]}, "product")
+            S.wait_until(lambda: pull_label in js(page, PROBE)["pills"], "the standing 'Pull an all-nighter' button", 40, 0.2)
+            typed = "pull an all-nighter"
+            before = len(js(page, PROBE)["bubbles"])
+            page.fill("#td-in", typed)
+            page.click('[data-td="ask"]')
+            S.wait_until(lambda: len(js(page, PROBE)["bubbles"]) >= before + 2, "the answer to %r" % typed, 90, 0.3)
+            S.nap(1.5)
+            p = js(page, PROBE)
+            texts = [b["text"] for b in p["bubbles"]]
+            i_s = texts.index(typed) if typed in texts else -1
+            answer = texts[i_s + 1] if 0 <= i_s < len(texts) - 1 else ""
+            run = S.get_json(port, "/api/agents").get("run") or {}
+            pic = Pic("talk-words")
+            pic.check(texts.count(typed) == 1 and [b["me"] for b in p["bubbles"] if b["text"] == typed] == [True], "the person's words %r show as theirs, once" % typed)
+            pic.check(bool(answer) and not [b for b in p["bubbles"] if b["text"] == answer][0]["me"], "All-Nighter's answer follows them: %r" % answer[:200])
+            pic.check(bool(re.search(r"\b(until|stop)", answer)) and "helpers" in answer and "test" in answer.lower(),
+                      "the answer is the one line of what it chose: the stop time, the helpers and the test command")
+            pic.check(bool(run.get("running")) or bool(run.get("id")) or bool(run.get("run")), "a night was started through the real start (the run: %s)" % sorted(run)[:6])
+            pic.check(pull_label not in p["pills"], "the standing 'Pull an all-nighter' button is gone: a run is going")
+            shoot(page, out, "talk-words")
+            pic.end("Team after the words 'pull an all-nighter': the person's message and the one-line answer of what All-Nighter chose")
             context.close()
         finally:
             browser.close()
     return errors
+
+
+def stop_runs(folders):
+    """Stops a night the words started: the runner's process id is in the run's own run.json under one of this tool's folders;
+    it is stopped by that id (SIGTERM), never by name."""
+    for top in folders:
+        for here, _, names in os.walk(top):
+            if "run.json" not in names:
+                continue
+            try:
+                pid = json.load(open(os.path.join(here, "run.json"))).get("runner_pid")
+            except (OSError, ValueError):
+                continue
+            if isinstance(pid, int) and pid > 1:
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                    S.say("Stopped the night's runner (process %d)." % pid)
+                except OSError:
+                    pass
+    S.nap(3)
 
 
 def _answers(port):
@@ -327,14 +389,15 @@ def main():
         S.say("Failed: %s: %s" % (type(e).__name__, e))
         code = 1
     finally:
+        stop_runs(S.folders)
         if not S.stop_children():
             code = 1
         for d in S.folders:
             shutil.rmtree(d, ignore_errors=True)
         S.say("Removed the temporary folders.")
-    if len(results) < 5 or not all(results):
+    if len(results) < 7 or not all(results):
         code = 1
-    S.say("%d of 5 pictures passed." % sum(results))
+    S.say("%d of 7 pictures passed." % sum(results))
     try:
         with open(os.path.join(os.path.abspath(args.out_dir), "orchestrator-check.log"), "w", encoding="utf-8") as fh:
             fh.write("\n".join(S.log_lines) + "\n")
