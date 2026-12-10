@@ -4,10 +4,10 @@ and the text each hook adds saved as `heard.txt`.
 Run from the repo root (a worktree is fine):
     .venv/bin/python tools/already-built-check/heard.py OUT_DIR
 
-Priya's helper (on Reminders) and Theo's helper (on Shift tables) each work in a git folder of their own:
-  (a) Priya's helper adds `sqlalchemy` to `requirements.txt` and creates `src/db.py`; Theo's helper's next step;
-  (b) Priya's helper edits `src/app.py`, then Theo's helper edits it; both next steps;
-  (c) Theo's helper adds `peewee`; both next steps;
+Emma's helper (on Reminders) and Matthew's helper (on Shift tables) each work in a git folder of their own:
+  (a) Emma's helper adds `sqlalchemy` to `requirements.txt` and creates `src/db.py`; Matthew's helper's next step;
+  (b) Emma's helper edits `src/app.py`, then Matthew's helper edits it; both next steps;
+  (c) Matthew's helper adds `peewee`; both next steps;
   (d) two other helpers, on Calendar view and Billing, write `src/calendar_view.py` and `src/reminders.py`: both next steps.
 Then the same story again on a second fresh copy with the switch `built` off. Each story gets a team copy in a temporary
 folder (the parts and the two people written through the gatekeeper, a software passkey for each person), a real `up`
@@ -42,27 +42,27 @@ from gatekeeper.copy import Copy, install_slip, store_helper_key
 import test_changes as T
 from test_research_notes import helper_slip_text
 root = Path(sys.argv[1])
-T.MAYA = "priya"
+T.JONATHAN = "emma"
 w = T.World(root)
 data = helper_slip_text(T.L, "laptop", w.helper_keys[T.L][1], hooks.SLIP_LINES)
 install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
-theo_pk = passkeys.SoftwarePasskey()
+matthew_pk = passkeys.SoftwarePasskey()
 carrier, carrier_pub = keys.generate_keypair()
-slip = ('helper = "theo"\nversion = 1\nkey = "%s"\ncopy = "laptop"\npasskey = "%s"\ncredential = "%s"\norigin = "%s"\n'
-        'allow = ["add Choice (text, title)"]\n' % (T.b64(carrier_pub), passkeys.b64u_encode(theo_pk.public_key_spki_der),
-                                                    passkeys.b64u_encode(theo_pk.credential_id), T.ORIGIN)).encode()
+slip = ('helper = "matthew"\nversion = 1\nkey = "%s"\ncopy = "laptop"\npasskey = "%s"\ncredential = "%s"\norigin = "%s"\n'
+        'allow = ["add Choice (text, title)"]\n' % (T.b64(carrier_pub), passkeys.b64u_encode(matthew_pk.public_key_spki_der),
+                                                    passkeys.b64u_encode(matthew_pk.credential_id), T.ORIGIN)).encode()
 install_slip(Copy.open(w.laptop), slip, keys.sign(w.owner, slip))
-store_helper_key(Copy.open(w.laptop), "theo", carrier)
+store_helper_key(Copy.open(w.laptop), "matthew", carrier)
 gk = w.open(w.laptop)
 V1 = "version-laptop-v1"
 ids = {k: "choice-laptop-" + k for k in PARTS_LIST}
-one = T.first(V1, "idea-laptop-i1", "volunteers get reminders", "the first plan", "priya",
+one = T.first(V1, "idea-laptop-i1", "volunteers get reminders", "the first plan", "emma",
               adds=[(ids["reminders"], V1, "Reminders"), (ids["calendar"], V1, "Calendar view"), (ids["billing"], V1, "Billing")])
 two = T.second("version-laptop-v2", "Shift tables are added to the plan.", "managers need shift tables", goes=(),
                stays=(ids["reminders"], ids["calendar"], ids["billing"]),
-               adds=[(ids["shifts"], "version-laptop-v2", "Shift tables")], person="theo")
-assert w.submit(gk, one, person="priya").outcome == "accepted"
-assert w.submit(gk, two, person="theo", assertion=w.sign(two, theo_pk), credential=w.credential(theo_pk)).outcome == "accepted"
+               adds=[(ids["shifts"], "version-laptop-v2", "Shift tables")], person="matthew")
+assert w.submit(gk, one, person="emma").outcome == "accepted"
+assert w.submit(gk, two, person="matthew", assertion=w.sign(two, matthew_pk), credential=w.credential(matthew_pk)).outcome == "accepted"
 w.close_all()
 print(T.L)
 '''.replace("PARTS_LIST", repr(list(PARTS)))
@@ -159,9 +159,9 @@ def story(tmp, switch_on):
         steps.append((heading, text))
 
     top = tmp / "folders"
-    p = Helper(laptop, top, "priya-helper", "priya", "reminders")
-    t = Helper(laptop, top, "theo-helper", "theo", "shifts")
-    P, T = "Priya's helper", "Theo's helper"
+    p = Helper(laptop, top, "emma-helper", "emma", "reminders")
+    t = Helper(laptop, top, "matthew-helper", "matthew", "shifts")
+    P, T = "Emma's helper", "Matthew's helper"
     note(f"{P}, at its start:", p.begin())
     note(f"{T}, at its start:", t.begin())
     note(f"{P}, its next step:", p.prompt())
@@ -182,9 +182,9 @@ def story(tmp, switch_on):
     note(f"{T}, its next step after adding peewee:", t.prompt())
     note(f"{P}, its step after that:", p.prompt())
     # (d)
-    c = Helper(laptop, top, "calendar-helper", "priya", "calendar")
-    d = Helper(laptop, top, "billing-helper", "theo", "billing")
-    C, D = "Priya's second helper (Calendar view)", "Theo's second helper (Billing)"
+    c = Helper(laptop, top, "calendar-helper", "emma", "calendar")
+    d = Helper(laptop, top, "billing-helper", "matthew", "billing")
+    C, D = "Emma's second helper (Calendar view)", "Matthew's second helper (Billing)"
     note(f"{C}, at its start (new to the team):", c.begin())
     note(f"{D}, at its start (new to the team):", d.begin())
     note(f"{C}, after it created src/calendar_view.py:", c.create("src/calendar_view.py", "x = 1\n"))
@@ -238,7 +238,7 @@ def main():
     on_steps = {h: t or "" for h, t in results["switch on"][0]}
     off_steps = results["switch off"][0]
     from gatekeeper import alreadybuilt
-    P, T = "Priya's helper", "Theo's helper"
+    P, T = "Emma's helper", "Matthew's helper"
     ok = []
 
     def check(what, value):
@@ -249,23 +249,23 @@ def main():
         [text] = [t for h, t in on_steps.items() if h.startswith(start)]
         return text
     a = at(f"{T}, after {P} added sqlalchemy")
-    check("(a) Theo's helper hears the heading", a.startswith(alreadybuilt.HEADING))
-    check("(a) it hears sqlalchemy, a database library, added by Priya's helper for Reminders",
-          '"sqlalchemy", a database library, was added by Priya\'s helper "priya-helper' in a and "for Reminders." in a)
-    check("(a) it hears src/db.py was created by Priya's helper", '"src/db.py" was created by Priya\'s helper "priya-helper' in a)
+    check("(a) Matthew's helper hears the heading", a.startswith(alreadybuilt.HEADING))
+    check("(a) it hears sqlalchemy, a database library, added by Emma's helper for Reminders",
+          '"sqlalchemy", a database library, was added by Emma\'s helper "emma-helper' in a and "for Reminders." in a)
+    check("(a) it hears src/db.py was created by Emma's helper", '"src/db.py" was created by Emma\'s helper "emma-helper' in a)
     check("(a) it hears it once", at(f"{T}, its step after that") == "")
-    check("(a) Priya's own edits told her nothing new", at(f"{P}, after it added") == "" and at(f"{P}, after it created") == "")
+    check("(a) Emma's own edits told her nothing new", at(f"{P}, after it added") == "" and at(f"{P}, after it created") == "")
     b_t = at(f"{T}, after it edited src/app.py")
     b_p = at(f"{P}, its next step after {T} edited")
-    check("(b) Theo's helper hears at once that Priya's helper changes src/app.py too",
-          'Your task, Shift tables, changes "src/app.py", which Priya\'s helper "priya-helper' in b_t and "(for Reminders) also changes" in b_t)
-    check("(b) Priya's helper hears that Theo's helper changes src/app.py too",
-          'Your task, Reminders, changes "src/app.py", which Theo\'s helper "theo-helper' in b_p and "(for Shift tables) also changes" in b_p)
-    check("(b) Theo's next step after that hears nothing new", at(f"{T}, its next step after that") == "")
-    check("(b) Priya's own edit of src/app.py told her nothing (nobody else had touched it)", at(f"{P}, after it edited") == "")
+    check("(b) Matthew's helper hears at once that Emma's helper changes src/app.py too",
+          'Your task, Shift tables, changes "src/app.py", which Emma\'s helper "emma-helper' in b_t and "(for Reminders) also changes" in b_t)
+    check("(b) Emma's helper hears that Matthew's helper changes src/app.py too",
+          'Your task, Reminders, changes "src/app.py", which Matthew\'s helper "matthew-helper' in b_p and "(for Shift tables) also changes" in b_p)
+    check("(b) Matthew's next step after that hears nothing new", at(f"{T}, its next step after that") == "")
+    check("(b) Emma's own edit of src/app.py told her nothing (nobody else had touched it)", at(f"{P}, after it edited") == "")
     c_t = at(f"{T}, after it added peewee")
     c_p = at(f"{P}, after {T} added peewee")
-    for who, text, other in (("Theo's helper", c_t, "Priya's helper"), ("Priya's helper", c_p, "Theo's helper")):
+    for who, text, other in (("Matthew's helper", c_t, "Emma's helper"), ("Emma's helper", c_p, "Matthew's helper")):
         check(f"(c) {who} hears both added database things, names {other}, and that a person is asked",
               "both are about the database" in text and f'{other} "' in text
               and "A person on the team is asked whether they are the same thing." in text)
@@ -276,7 +276,7 @@ def main():
     every = "\n".join(t for _, t in results["switch on"][0] if t)
     check("(manifests) no line says requirements.txt is a file both changed",
           'changes "requirements.txt"' not in every)
-    d_steps = [(h, t) for h, t in results["switch on"][0] if h.startswith(("Priya's second", "Theo's second"))]
+    d_steps = [(h, t) for h, t in results["switch on"][0] if h.startswith(("Emma's second", "Matthew's second"))]
     check("(d) the two helpers on other parts hear nothing of each other's files",
           all("calendar_view" not in (t or "") and "reminders.py" not in (t or "") for _, t in d_steps))
     check("(d) their steps after creating the files hear nothing new",

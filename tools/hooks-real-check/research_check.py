@@ -11,7 +11,7 @@ with `summary.md`, the transcripts, the JSON answers and the pictures). Never co
 
 What it does, in one throwaway team copy and one throwaway git project:
   setup    a fresh team copy with the team's kinds, `up`, the page server (RELATE_SWITCHES_ON=research, a person
-           named maya), headless Chromium with a virtual authenticator; the passkey is made through New change and a
+           named jonathan), headless Chromium with a virtual authenticator; the passkey is made through New change and a
            first version (an idea with three parts: Calendar view, Text sign-up, Dashboard) is signed through the page.
   part 1   the hooks are installed in `tell` mode in the project; one real helper (`claude -p`) is asked, the way a
            person would, to save a pasted thread as a research note linked to whichever part it supports or argues
@@ -272,7 +272,7 @@ def main():
         up = start(up_args, ENV, "gatekeeper up", stdout=subprocess.DEVNULL, stderr=open(root / "up.log", "w"))
         port = free_port()
         server_env = dict(ENV, RELATE_SWITCHES_ON="research")
-        server = start([PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(port), "--person", "maya", "--project", str(project)],
+        server = start([PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(port), "--person", "jonathan", "--project", str(project)],
                        server_env, "page server on port %d" % port, stdout=open(root / "pageserver.log", "w"), stderr=subprocess.STDOUT)
         until(lambda: "listening on" in (root / "pageserver.log").read_text(), "the page server's listening line")
         until(lambda: (laptop / "gatekeeper.sock").exists(), "up's socket")
@@ -331,7 +331,7 @@ def main():
             page.click('[data-nw="sign"]')
             until(lambda: page.evaluate("location.hash") == "#/graph", "the Graph after signing; the foot says: " + page.inner_text(".np-f"))
             v1 = until(lambda: api("/api/changes")["changes"], "the first change on /api/changes")[0]
-            check(v1["signer"] == "maya", "version 1 (Shift Match; Calendar view, Text sign-up, Dashboard) is signed by maya through the page: %s" % v1["id"])
+            check(v1["signer"] == "jonathan", "version 1 (Shift Match; Calendar view, Text sign-up, Dashboard) is signed by jonathan through the page: %s" % v1["id"])
             parts = {p["title"]: p["id"] for p in (api("/api/event") or {}).get("parts", [])}
             facts["version_1"] = v1["id"]
             facts["parts"] = parts
@@ -381,7 +381,7 @@ def part1(args, root, out, laptop, project, ENV, port, api, page, go, facts, v1,
     from gatekeeper import hooks
     say("-- part 1: the note and the citation")
     p1 = facts["part1"] = {}
-    inst = subprocess.run([PY, "-m", "gatekeeper.hooks", "install", str(project), "--copy", str(laptop), "--person", "maya", "--mode", "tell"],
+    inst = subprocess.run([PY, "-m", "gatekeeper.hooks", "install", str(project), "--copy", str(laptop), "--person", "jonathan", "--mode", "tell"],
                           capture_output=True, text=True, env=ENV, cwd=str(REPO))
     say("hooks install: " + norm(inst.stdout)[:200].replace(str(root), "ROOT"))
     check(inst.returncode == 0, "the hooks are installed in tell mode in the project folder")
@@ -394,7 +394,7 @@ def part1(args, root, out, laptop, project, ENV, port, api, page, go, facts, v1,
     p1["session"], p1["agent"] = session, agent
     if args.stand_in_note:
         say("(stand-in: a person runs the note command; no model use)")
-        r = subprocess.run([PY, "-m", "gatekeeper.hooks", "note", "--copy", str(laptop), "--person", "maya", "--title", "Volunteers text but will not install",
+        r = subprocess.run([PY, "-m", "gatekeeper.hooks", "note", "--copy", str(laptop), "--person", "jonathan", "--title", "Volunteers text but will not install",
                             "--summary", "31 of 40 answered texts; 4 installed the app.", "--address", "https://example.org/thread-1",
                             "--supports", parts["Text sign-up"], "--contradicts", parts["Dashboard"]],
                            capture_output=True, text=True, env=ENV, cwd=str(REPO))
@@ -457,8 +457,8 @@ def part1(args, root, out, laptop, project, ENV, port, api, page, go, facts, v1,
     if args.stand_in_note:
         check(by.get("kind") == "person", "stand-in: the note is NOTED by a person: %s" % by)
     else:
-        check(by.get("kind") == "helper" and by.get("id") == agent and by.get("person") == "maya" and by.get("tool") == "claude-code",
-              "the note is NOTED by the helper's own Agent %s (answer says: %s), working for maya" % (agent, by))
+        check(by.get("kind") == "helper" and by.get("id") == agent and by.get("person") == "jonathan" and by.get("tool") == "claude-code",
+              "the note is NOTED by the helper's own Agent %s (answer says: %s), working for jonathan" % (agent, by))
     links = note.get("links") or []
     part_ids = set(parts.values())
     on_parts = [l for l in links if l.get("id") in part_ids]
@@ -608,7 +608,7 @@ def part2(args, root, out, laptop, project, ENV, port, api, page, go, facts):
         say("(--skip-crew: the crew run is skipped)")
         return
     # ---- the crew run ----
-    cmd = [PY, "-m", "gatekeeper", "crew", str(laptop), "--person", "maya", "--minutes", str(args.crew_minutes), "--cap-usd", str(args.crew_cap_usd),
+    cmd = [PY, "-m", "gatekeeper", "crew", str(laptop), "--person", "jonathan", "--minutes", str(args.crew_minutes), "--cap-usd", str(args.crew_cap_usd),
            "--rounds", str(args.crew_rounds), "--model", args.model, "--project", str(project)]
     say("crew: " + " ".join(c.replace(str(root), "ROOT") for c in cmd[2:]))
     p2["command"] = " ".join(c.replace(str(root), "ROOT") for c in cmd[2:])

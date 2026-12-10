@@ -6,7 +6,7 @@ Run from the repo root (a worktree is fine):
 
 It needs Playwright in /opt/miniconda3/bin/python, `git`, and `.venv` (the repo's Python). In a temporary
 folder it makes a fresh team copy and an owner key (--no-passphrase), a small git project, starts `up` and the
-page server (`--person maya --project <the project>`), makes the passkey through the page, signs the event from
+page server (`--person jonathan --project <the project>`), makes the passkey through the page, signs the event from
 the saved example's two pages through the Event screen's own controls, a first version and three demo steps, corrects the
 event, tries the suggestion path against a stand-in for Anthropic (a made-up key), signs marks, reads Product and
 the `event` command, saves pictures into --out, prints one line per check, and stops every process it started by its
@@ -202,7 +202,7 @@ def main():
         up_args = [PY, "-m", "gatekeeper", "up", str(laptop), "--shared", str(shared), "--helper", "laptop-helper", "--every", "1"]
         up = start(up_args, stdout=subprocess.DEVNULL, stderr=open(tmp / "up.log", "w"))
         port = free_port()
-        serve_args = lambda p: [PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(p), "--person", "maya", "--project", str(project)]
+        serve_args = lambda p: [PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(p), "--person", "jonathan", "--project", str(project)]
         server = start(serve_args(port), stdout=open(tmp / "pageserver.log", "w"), stderr=subprocess.STDOUT)
         until(lambda: "listening on" in (tmp / "pageserver.log").read_text(), "the page server's listening line")
         until(lambda: (tmp / "laptop" / "gatekeeper.sock").exists(), "up's socket")
@@ -322,7 +322,7 @@ def main():
             page.click('[data-ev="ed-sign"]')
             e1 = until(lambda: event_now()["event"] and event_now(), "the signed event on /api/event", 40)
             ev1 = e1["event"]
-            check(ev1["name"] == NAME and ev1["deadline_words"] == DEADLINE and ev1["deadline"] == "2026-12-12T02:00:00Z" and ev1["signed_by"] == "maya",
+            check(ev1["name"] == NAME and ev1["deadline_words"] == DEADLINE and ev1["deadline"] == "2026-12-12T02:00:00Z" and ev1["signed_by"] == "jonathan",
                   "GET /api/event holds the event: %s, words %r, %s, signed by %s" % (ev1["name"], ev1["deadline_words"], ev1["deadline"], ev1["signed_by"]))
             check([l["words"] for l in e1["lines"]] == [L1, L2] and [l["points"] for l in e1["lines"]] == [30, 25] and [l["name"] for l in e1["lines"]] == [N1, N2],
                   "both scoring lines are held with the page's exact words, names and points")
@@ -351,7 +351,7 @@ def main():
             page.click('[data-nw="sign"]')
             until(lambda: page.evaluate("location.hash") == "#/graph", "the Graph after signing; the foot says: " + page.inner_text(".np-f"))
             first = until(lambda: api("/api/changes")["changes"], "the first change on /api/changes")[0]
-            check(first["signer"] == "maya", "the first version is signed by maya in the app")
+            check(first["signer"] == "jonathan", "the first version is signed by jonathan in the app")
             go("#/demo")
             page.wait_for_selector('[data-dm="start-write"]')
             check(event_now()["clock"]["line"] in page.inner_text(".dm-dl"), "the empty Demo screen shows the event's deadline line")

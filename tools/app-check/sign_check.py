@@ -6,7 +6,7 @@ Run from the repo root (a worktree is fine):
 
 It needs Playwright in /opt/miniconda3/bin/python and `.venv` (the repo's Python). It makes a fresh team
 copy and an owner key (--no-passphrase) in a temporary folder, starts `up` and the page server
-(`--person maya`), uses Chromium's virtual authenticator for the passkey, runs the three commands the
+(`--person jonathan`), uses Chromium's virtual authenticator for the passkey, runs the three commands the
 page shows, saves new-step1.png and new-step2.png (the second change's two steps) into --out, prints one line
 per check, and stops every process it started by its process id (also on Ctrl-C), deleting its temporary folder. Exit 0 only when every check passes and the console has no errors.
 """
@@ -130,7 +130,7 @@ def main():
         up_args = [PY, "-m", "gatekeeper", "up", str(laptop), "--shared", str(shared), "--helper", "laptop-helper", "--every", "1"]
         up = start(up_args, stdout=subprocess.DEVNULL, stderr=open(tmp / "up.log", "w"))
         port = free_port()
-        page_proc = start([PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(port), "--person", "maya"],
+        page_proc = start([PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(port), "--person", "jonathan"],
                           stdout=open(tmp / "pageserver.log", "w"), stderr=subprocess.STDOUT)
         until(lambda: "listening on" in (tmp / "pageserver.log").read_text(), "the page server's listening line")
         until(lambda: (tmp / "laptop" / "gatekeeper.sock").exists(), "up's socket")
@@ -250,7 +250,7 @@ def main():
         changes = until(lambda: (lambda c: c if len(c) == 3 else None)(call(port, "GET", "/api/changes")[1]["changes"]), "all three changes on /api/changes")
         result["changes"] = [{k: c.get(k) for k in ("sentence", "reason", "signer", "product", "part_notes", "drop_reasons", "replaces")} for c in changes]
         third, new, old = changes[0], changes[1], changes[2]
-        check(old["signer"] == new["signer"] == "maya", "the first two versions are signed by maya")
+        check(old["signer"] == new["signer"] == "jonathan", "the first two versions are signed by jonathan")
         check(old["product"] == "A food bank fills its volunteer shifts in an app.", "the first version\'s product line is as written")
         named = ("Calendar view", "Shift tables", "Texts")
         check({n["name"]: n["text"] for n in old["part_notes"] if n["name"] in named} == {"Calendar view": "Pick a day on a calendar", "Shift tables": "Who works when"}, "the first version\'s part notes read as written")
@@ -262,7 +262,7 @@ def main():
         check(new["reason"] == "Volunteers will not install an app" and new["replaces"] == [old["id"]], "the second version has its reason and replaces the first")
         # noise the page's own fonts can make when the Mac is offline is reported, not hidden
         result["console_errors"] = errors
-        check(third["reason"] == "The calendar was never opened" and third["replaces"] == [new["id"]] and third["signer"] == "maya", "the third version has its reason, replaces the second, signed by maya")
+        check(third["reason"] == "The calendar was never opened" and third["replaces"] == [new["id"]] and third["signer"] == "jonathan", "the third version has its reason, replaces the second, signed by jonathan")
         check([d["name"] for d in third["drop_reasons"]] == [] and third["product"] == new["product"], "the third version drops no part and keeps the product line")
         check(errors == [], "the page console has no errors" + ("" if not errors else ": " + "; ".join(errors)))
         print("sign_check: every check passed; pictures new-step1.png and new-step2.png in %s" % out, flush=True)

@@ -4,11 +4,11 @@ Run from the repo root:
     /opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR [--port N] [--browser PATH]
 
 It plays demo/sessions/example into a new folder under $TMPDIR, serves the played copy with the
-page server (--person maya) and takes 1440 x 900 pictures in headless Chromium (time zone UTC) of
+page server (--person jonathan) and takes 1440 x 900 pictures in headless Chromium (time zone UTC) of
 Product, Product with a part pressed, a change's page, AI helpers, Graph and Notes, 48 seconds after
-Maya signed version 2 (theo-codex-1 not yet heard). A second play that holds only version 1 gives
+Jonathan signed version 2 (matthew-codex-1 not yet heard). A second play that holds only version 1 gives
 Product before the change. A third play holds every record (the event, signed at 10:58, the research from 11:01,
-the demo story, 11:20 to 11:26, the marks, 11:28, and Maya's judgment, 11:29) and gives the Demo screen (demo.png), the Event screen's read view (event.png),
+the demo story, 11:20 to 11:26, the marks, 11:28, and Jonathan's judgment, 11:29) and gives the Demo screen (demo.png), the Event screen's read view (event.png),
 Product with the event's lines at its top (product-event.png) and New change's review of a drafted cut that
 breaks a demo step (newchange-breaks.png); every page server it starts reads the demo, the event and the hours left against the
 example's clock, 2026-11-28 11:30:00 UTC, except the research stills (and the queue and decided stills), which read 2026-12-11 18:00 UTC, 8 hours before the example event's deadline. It writes stills.log beside the pictures. Everything it starts is stopped
@@ -47,7 +47,7 @@ WIDTH, HEIGHT, SCALE = 1440, 900, 1   # the pictures' size in CSS px and Playwri
 CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
 SHELL_PATH = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
 REPO = os.getcwd()
-LATE_HELPER = "theo-codex-1"
+LATE_HELPER = "matthew-codex-1"
 
 children = []      # (name, Popen), stopped in the end
 folders = []       # the tool's own temporary folders, deleted in the end
@@ -211,13 +211,13 @@ def play_and_serve(label, pace, port, extra_env=None, clock=DEMO_CLOCK):
     play = start("%s play (pace \"%s\")" % (label, pace),
                  ["-m", "gatekeeper.session", "play", SESSION, "--into", folder, "--pace", pace])
     PlayLog(play)
-    wait_until(lambda: os.path.isdir(os.path.join(folder, "maya", "graph")) or play.poll() is not None,
+    wait_until(lambda: os.path.isdir(os.path.join(folder, "jonathan", "graph")) or play.poll() is not None,
                "the played copy's graph folder", 40)
     if play.poll() not in (None, 0):   # an instant play ends by itself, cleanly, once every record is in
         raise Failure("The %s play stopped early." % label)
     serve = ["-c", SERVE_AT_CLOCK % clock]   # by default the example's clock, so Demo and Product say the same hours left
     server = start("%s page server on port %d" % (label, port),
-                   serve + [os.path.join(folder, "maya"), "--port", str(port), "--person", "maya"],
+                   serve + [os.path.join(folder, "jonathan"), "--port", str(port), "--person", "jonathan"],
                    log_path=os.path.join(folder, "pageserver.log"), extra_env=extra_env)
 
     def answers():
@@ -294,7 +294,7 @@ def run(args):
                 page.goto("http://localhost:%d/#/product" % port)
                 return context, page
 
-            # ---- version 2 signed, theo-codex-1 not heard ----
+            # ---- version 2 signed, matthew-codex-1 not heard ----
             port = args.port or free_port()
             play, server, folder = play_and_serve("first", PACE_AFTER, port)
             changes = get_json(port, "/api/changes")["changes"]
@@ -362,9 +362,9 @@ def run(args):
             shared = tempfile.mkdtemp(prefix="screen-stills-shared-", dir=os.environ.get("TMPDIR") or "/tmp")
             folders.append(shared)
             up = start("gatekeeper (up) on the third copy",
-                       ["-m", "gatekeeper", "up", os.path.join(folder3, "maya"), "--shared", shared, "--helper", "maya-helper"],
+                       ["-m", "gatekeeper", "up", os.path.join(folder3, "jonathan"), "--shared", shared, "--helper", "jonathan-helper"],
                        log_path=os.path.join(folder3, "up.log"))
-            wait_until(lambda: up.poll() is not None or os.path.exists(os.path.join(folder3, "maya", "gatekeeper.sock")),
+            wait_until(lambda: up.poll() is not None or os.path.exists(os.path.join(folder3, "jonathan", "gatekeeper.sock")),
                        "the gatekeeper's socket", 30, 0.2)
             if up.poll() is not None:
                 raise Failure("The gatekeeper (up) stopped early: " + open(os.path.join(folder3, "up.log")).read()[-300:])
@@ -375,7 +375,7 @@ def run(args):
             # a cut drafted, never signed: Dashboard dropped, the review step open (nothing is sent but the draft)
             page.evaluate("(h) => { location.hash = h; }", "#/new")
             settled(page, {"sel": ['[data-nw="drop"]']}, "new (for the cut)")
-            page.click('[data-nw="drop"][data-id="choice-maya-dashboard"]')
+            page.click('[data-nw="drop"][data-id="choice-jonathan-dashboard"]')
             page.fill('[data-f="sentence"]', "Volunteers sign up by text message; the coordinator gets a weekly email instead of a dashboard.")
             page.fill('[data-f="reason"]', "The food bank only reads email on Mondays.")
             page.click('[data-nw="review"]')
@@ -396,7 +396,7 @@ def run(args):
             server3.wait(timeout=20)
             server4 = start("research page server on port %d" % port4,
                             ["-c", SERVE_AT_CLOCK % RESEARCH_CLOCK,
-                             os.path.join(folder3, "maya"), "--port", str(port4), "--person", "maya"],
+                             os.path.join(folder3, "jonathan"), "--port", str(port4), "--person", "jonathan"],
                             log_path=os.path.join(folder3, "pageserver-research.log"),
                             extra_env={"HOME": iso_home, "RELATE_NO_BROWSER": "1"})
             def answers4():

@@ -6,7 +6,7 @@ Run from the repo root (a worktree is fine):
 
 It needs Playwright in /opt/miniconda3/bin/python, `git`, and `.venv` (the repo's Python). In a temporary
 folder it makes a fresh team copy and an owner key (--no-passphrase), a small git project, starts `up` and
-the page server (`--person maya --project <the project>`), makes the passkey through the page and signs
+the page server (`--person jonathan --project <the project>`), makes the passkey through the page and signs
 two versions, three demo steps and two runs in the app, changes work under the steps as a helper's hooks do,
 drafts a cut in New change, saves five pictures into --out, prints one line per check, and stops every process
 it started by its process id (also on Ctrl-C), deleting its temporary folder. Exit 0 only when every check passes
@@ -148,14 +148,14 @@ def main():
         up_args = [PY, "-m", "gatekeeper", "up", str(laptop), "--shared", str(shared), "--helper", "laptop-helper", "--every", "1"]
         up = start(up_args, stdout=subprocess.DEVNULL, stderr=open(tmp / "up.log", "w"))
         port = free_port()
-        start([PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(port), "--person", "maya",
+        start([PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(port), "--person", "jonathan",
                "--project", str(project)], stdout=open(tmp / "pageserver.log", "w"), stderr=subprocess.STDOUT)
         until(lambda: "listening on" in (tmp / "pageserver.log").read_text(), "the page server's listening line")
         until(lambda: (tmp / "laptop" / "gatekeeper.sock").exists(), "up's socket")
 
         def hook(event, extra=None):
             data = {"session_id": SESSION, "cwd": str(project), "hook_event_name": event, **(extra or {})}
-            done = subprocess.run([PY, "-m", "gatekeeper.hooks", "run", "--copy", str(laptop), "--mode", "record", "--person", "maya"],
+            done = subprocess.run([PY, "-m", "gatekeeper.hooks", "run", "--copy", str(laptop), "--mode", "record", "--person", "jonathan"],
                                   input=json.dumps(data), capture_output=True, text=True, cwd=str(project), env=ENV, timeout=120)
             assert done.returncode == 0, done.stderr
             return done
@@ -224,7 +224,7 @@ def main():
             page.click('[data-nw="sign"]')
             until(lambda: page.evaluate("location.hash") == "#/graph", "the Graph after signing; the foot says: " + page.inner_text(".np-f"))
             first = until(lambda: call(port, "GET", "/api/changes")[1]["changes"], "the first change on /api/changes")[0]
-            check(first["signer"] == "maya", "the first version is signed by maya in the app")
+            check(first["signer"] == "jonathan", "the first version is signed by jonathan in the app")
             graph = until(lambda: call(port, "GET", "/api/graph?version=" + first["id"])[1].get("parts") and call(port, "GET", "/api/graph?version=" + first["id"])[1],
                           "the graph of the first version")
             titles = {it["name"]: it["id"] for it in graph["items"] if it["kind"] == "Choice"}
@@ -303,15 +303,15 @@ def main():
             page.wait_for_selector('[data-dm="run-sign"]')
             run_text = page.inner_text(".dm-run")
             run_json = json.loads(page.inner_text(".dm-run .dm-code"))
-            check(run_json["what"] == "demo run" and run_json["step"] == s1["id"] and "Maya says" in run_text and words[0] in run_text,
-                  "the exact statement is shown: Maya says step 1 was run and it worked")
+            check(run_json["what"] == "demo run" and run_json["step"] == s1["id"] and "Jonathan says" in run_text and words[0] in run_text,
+                  "the exact statement is shown: Jonathan says step 1 was run and it worked")
             page.click('[data-dm="run-sign"]')
             until(lambda: step(1)["state"] == "worked", "step 1 to read worked")
             until(lambda: page.inner_text('.dm-step[data-step="%s"] .dm-st' % s1["id"]).strip() == "Worked", "the page to show step 1's pill as Worked")
             open_step(s1["id"])
             det = page.inner_text('.dm-step[data-step="%s"] .dm-det' % s1["id"])
-            check(re.search(r"Confirmed as worked by Maya at \d+ \w+, \d\d:\d\d", det) is not None, "step 1 reads Worked, signed by Maya with a time: %s" % det)
-            check(step(1)["run"]["who"] == "maya", "/api/demo names maya on step 1's run")
+            check(re.search(r"Confirmed as worked by Jonathan at \d+ \w+, \d\d:\d\d", det) is not None, "step 1 reads Worked, signed by Jonathan with a time: %s" % det)
+            check(step(1)["run"]["who"] == "jonathan", "/api/demo names jonathan on step 1's run")
             page.screenshot(path=str(out / "demo-worked.png"))
 
             # ---- 5. work changes under step 1: a task under its part and a new file ----

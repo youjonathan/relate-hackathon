@@ -27,7 +27,7 @@ os.environ["DO_NOT_TRACK"] = "1"
 from gatekeeper import client, hooks, keys, sorting  # noqa: E402
 from gatekeeper.copy import Copy, install_slip  # noqa: E402
 from gatekeeper.pagedata import ReadOnlyConnection  # noqa: E402
-from test_changes import World, first, second, b64, L, MAYA  # noqa: E402
+from test_changes import World, first, second, b64, L, JONATHAN  # noqa: E402
 
 PYTHON = str(REPO / ".venv" / "bin" / "python")  # a worktree's .venv is a link to the main checkout's
 EVIDENCE = Path("/Users/jonathanyou/Obsidian Vault/Projects/Relate Hackathon/Evidence/Codex listeners 2026-12-05")
@@ -142,7 +142,7 @@ def make_world(root: Path, mode: str, proj: Path):
         time.sleep(0.2)
     sign(world, first())
     inst = subprocess.run([PYTHON, "-m", "gatekeeper.hooks", "install", str(proj), "--copy", str(world.laptop),
-                           "--person", MAYA, "--mode", mode, "--codex"], capture_output=True, text=True,
+                           "--person", JONATHAN, "--mode", mode, "--codex"], capture_output=True, text=True,
                           env={**env, "HOME": os.environ["HOME"]})
     if inst.returncode:
         raise SystemExit(f"install failed: {inst.stdout} {inst.stderr}")
@@ -150,7 +150,7 @@ def make_world(root: Path, mode: str, proj: Path):
 
 
 def sign(world, text):
-    answer = client.call(world.laptop, {"op": "change", "person": MAYA, "statement": text,
+    answer = client.call(world.laptop, {"op": "change", "person": JONATHAN, "statement": text,
                                         "assertion": world.sign(text), "credential": world.credential()}, timeout=30)
     assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
     return answer["outcome"]

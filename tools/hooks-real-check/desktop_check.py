@@ -26,7 +26,7 @@ os.environ["DO_NOT_TRACK"] = "1"
 from gatekeeper import client, hooks, keys, sorting  # noqa: E402
 from gatekeeper.copy import Copy, install_slip  # noqa: E402
 from gatekeeper.pagedata import ReadOnlyConnection  # noqa: E402
-from test_changes import World, first, second, b64, L, MAYA  # noqa: E402
+from test_changes import World, first, second, b64, L, JONATHAN  # noqa: E402
 
 # the hooks and the claim command point at the main checkout, so they keep working when a worktree goes
 MAIN = Path("/Users/jonathanyou/Projects/relate-hackathon")
@@ -46,7 +46,7 @@ def git(*args, cwd):
 
 
 def sign(world, text):
-    answer = client.call(world.laptop, {"op": "change", "person": MAYA, "statement": text,
+    answer = client.call(world.laptop, {"op": "change", "person": JONATHAN, "statement": text,
                                         "assertion": world.sign(text), "credential": world.credential()}, timeout=30)
     assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
     return answer["outcome"]
@@ -117,7 +117,7 @@ def setup(root: Path) -> int:
         time.sleep(0.2)
     sign(world, first())
     inst = subprocess.run([PYTHON, "-m", "gatekeeper.hooks", "install", str(proj), "--copy", str(world.laptop),
-                           "--person", MAYA, "--mode", "tell"], capture_output=True, text=True, env=ENV)
+                           "--person", JONATHAN, "--mode", "tell"], capture_output=True, text=True, env=ENV)
     if inst.returncode:
         say("install failed:", inst.stdout, inst.stderr)
         return 1

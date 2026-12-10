@@ -206,7 +206,7 @@ def main():
         up_args = [PY, "-m", "gatekeeper", "up", str(laptop), "--shared", str(shared), "--helper", "laptop-helper", "--every", "1"]
         up = start(up_args, stdout=subprocess.DEVNULL, stderr=open(tmp / "up.log", "w"))
         port = free_port()
-        start([PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(port), "--person", "maya",
+        start([PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(port), "--person", "jonathan",
                "--project", str(project)], stdout=open(tmp / "pageserver.log", "w"), stderr=subprocess.STDOUT)
         until(lambda: "listening on" in (tmp / "pageserver.log").read_text(), "the page server's listening line")
         until(lambda: (tmp / "laptop" / "gatekeeper.sock").exists(), "up's socket")
@@ -260,8 +260,8 @@ def main():
             first = until(lambda: api("/api/changes")[1]["changes"], "the first change on /api/changes")[0]
             graph = until(lambda: (lambda g: g if g.get("parts") else None)(api("/api/graph?version=" + first["id"])[1]), "the graph of the first version")
             parts = {it["name"]: it["id"] for it in graph["items"] if it["kind"] == "Choice"}
-            check(first["signer"] == "maya" and {"Sign-up", "Calendar view"} <= set(parts),
-                  "1: the first version is confirmed by maya in the app and holds the part Sign-up: %s" % sorted(parts))
+            check(first["signer"] == "jonathan" and {"Sign-up", "Calendar view"} <= set(parts),
+                  "1: the first version is confirmed by jonathan in the app and holds the part Sign-up: %s" % sorted(parts))
             signup_id = parts["Sign-up"]
             sw = api("/api/switches")[1]
             check(questions().get("switched_on") is True, "1: the questions switch is on for this run (GET /api/questions switched_on)")
@@ -269,7 +269,7 @@ def main():
                 return 0
 
             # ---- 2. asking ----
-            say("== 2. Maya asks 'Which sign-up flow?' under Sign-up")
+            say("== 2. Jonathan asks 'Which sign-up flow?' under Sign-up")
             page.goto(base + "#/question/new")
             page.wait_for_selector('[data-jf="qu:ask-title"]')
             page.fill('[data-jf="qu:ask-title"]', "Which sign-up flow?")
@@ -284,8 +284,8 @@ def main():
             until(lambda: page.evaluate("location.hash") == "#/question/" + qid, "the page to open the new question's page")
             opts = {o["title"]: o for o in q["options"]}
             check(q["title"] == "Which sign-up flow?" and q["state"] == "open" and len(q["options"]) == 2 and set(opts) == {"Text message sign-up", "Email link sign-up"}
-                  and q["asked_by"] == "maya" and (q.get("under") or {}).get("title") == "Sign-up",
-                  "2: GET /api/questions shows the question open, asked by maya under Sign-up, with two options: %s" % sorted(opts))
+                  and q["asked_by"] == "jonathan" and (q.get("under") or {}).get("title") == "Sign-up",
+                  "2: GET /api/questions shows the question open, asked by jonathan under Sign-up, with two options: %s" % sorted(opts))
             check(questions().get("open") == 1, "2: GET /api/questions counts one open question")
             sms, email = opts["Text message sign-up"], opts["Email link sign-up"]
             qb = api("/api/queue")[1]
@@ -310,7 +310,7 @@ def main():
                 folder = tmp / "options" / slug
                 branch = "option/%s/%s" % (qslug, slug)
                 git("worktree", "add", "-q", "-b", branch, str(folder))
-                done = gk(laptop, "install", str(folder), "--copy", str(laptop), "--person", "maya", "--mode", "tell")
+                done = gk(laptop, "install", str(folder), "--copy", str(laptop), "--person", "jonathan", "--mode", "tell")
                 check(done.returncode == 0, "3: hooks installed (tell) in the worktree of %s on branch %s" % (opt["title"], branch))
                 helpers[key_] = {"opt": opt, "folder": folder, "branch": branch, "code": code, "session": str(uuid.uuid4()),
                                  "log": tmp / ("helper-%s.log" % key_)}
@@ -333,17 +333,17 @@ def main():
             check(questions().get("can_build") is False, "3: can_build is false in step 1 of the build (the claim line stands in for the button)")
 
             # ---- 4. a research note that supports Text message sign-up ----
-            say("== 4. Priya's interview note supports Text message sign-up")
+            say("== 4. Emma's interview note supports Text message sign-up")
             (tmp / "interview.txt").write_text("Interview with a volunteer, Saturday: she never reads email on her phone, but answers a text within minutes.\n")
             done = gk(laptop, "note", "--copy", str(laptop), "--title", "Volunteer interview: never reads email on her phone",
                       "--summary", "One volunteer never reads email on her phone and answers texts within minutes.",
-                      "--text-file", str(tmp / "interview.txt"), "--supports", sms["id"], "--person", "maya")
+                      "--text-file", str(tmp / "interview.txt"), "--supports", sms["id"], "--person", "jonathan")
             say("note command: exit %d: %s" % (done.returncode, (done.stdout + done.stderr).strip()[:300]))
-            check(done.returncode == 0, "4: the note command is accepted (a person who has confirmed something on this team must save it: Priya has not, so Maya saves Priya's interview)")
+            check(done.returncode == 0, "4: the note command is accepted (a person who has confirmed something on this team must save it: Emma has not, so Jonathan saves Emma's interview)")
             q = until(lambda: (lambda x: x if next(o for o in x["options"] if o["id"] == sms["id"])["evidence"] else None)(questions()["questions"][0]), "the note on the option's evidence")
             ev = next(o for o in q["options"] if o["id"] == sms["id"])["evidence"]
             note_id = ev[0]["note"]
-            check(len(ev) == 1 and ev[0]["stance"] == "supports" and ev[0]["added_by"] == "maya" and "never reads email" in ev[0]["title"]
+            check(len(ev) == 1 and ev[0]["stance"] == "supports" and ev[0]["added_by"] == "jonathan" and "never reads email" in ev[0]["title"]
                   and not next(o for o in q["options"] if o["id"] == email["id"])["evidence"],
                   "4: Text message sign-up's evidence is the note (supports, added by %s), Email link sign-up has none" % ev[0].get("added_by"))
             page.goto(base + "#/question/" + qid)
@@ -354,7 +354,7 @@ def main():
                   "4: the question page shows the note as Text message sign-up's evidence only: %s" % " ".join(otxt.split())[:160])
             side = page.inner_text(".qu-side")
             check("--option %s" % sms["id"] in side and "--option %s" % email["id"] in side, "3: the page shows each option's claim line in the right column (no button yet)")
-            check("Maya asked at" in page.inner_text(".qu-main"), "2: the question page says who asked and when")
+            check("Jonathan asked at" in page.inner_text(".qu-main"), "2: the question page says who asked and when")
             for h in helpers.values():
                 t = page.inner_text(".qu-opt[data-option='%s']" % h["opt"]["id"]).lower()
                 check("laptop" in t and "claude" in t, "3: the question page shows the helper under %s: %s" % (h["opt"]["title"], " ".join(t.split())[:140]))
@@ -383,7 +383,7 @@ def main():
                 return 0
 
             # ---- 5. the pick ----
-            say("== 5. Maya picks Text message sign-up, resting on the note")
+            say("== 5. Jonathan picks Text message sign-up, resting on the note")
             page.goto(base + "#/question/" + qid)
             page.wait_for_selector('[data-qu="pick-open"]')
             page.click('[data-qu="pick-open"][data-option="%s"]' % sms["id"])
@@ -441,8 +441,8 @@ def main():
                   "6: before either helper steps, /api/helpers says: %s" % before_hj.get("coverage"))
             check("0 of 2 AI helpers have heard it" in before_txt and all("Not heard yet" in r for r in rows.values()) and len(rows) == 2,
                   "6: before either helper steps, the screen says '0 of 2 AI helpers have heard it', each row Not heard yet")
-            check("Email link sign-up" in rows.get("email-link-sign-up", "") and "set aside by Maya" in rows.get("email-link-sign-up", "") and "Stop." in rows.get("email-link-sign-up", "")
-                  and "picked by Maya" in rows.get("text-message-sign-up", ""),
+            check("Email link sign-up" in rows.get("email-link-sign-up", "") and "set aside by Jonathan" in rows.get("email-link-sign-up", "") and "Stop." in rows.get("email-link-sign-up", "")
+                  and "picked by Jonathan" in rows.get("text-message-sign-up", ""),
                   "6: before it steps, each option helper's row says what it will hear first: set aside and Stop for Email link sign-up, picked for Text message sign-up")
             for h in helpers.values():
                 os.kill(h["proc"].pid, signal.SIGCONT)
@@ -456,7 +456,7 @@ def main():
             q = questions()["questions"][0]
             so = {o["title"]: o for o in q["options"]}
             check(so["Text message sign-up"]["state"] == "picked" and so["Email link sign-up"]["state"] == "set aside" and len(so["Email link sign-up"]["work"]) == 1
-                  and q["pick"]["by"] == "maya",
+                  and q["pick"]["by"] == "jonathan",
                   "5: Text message sign-up is picked, Email link sign-up is set aside and still lists its helper's work")
             check(q["pick"]["rested"] == "evidence" and [n["note"] for n in q["pick"]["rested_on"]] == [note_id],
                   "5: the pick says it rested on the note: %s" % json.dumps(q["pick"]["rested_on"]))
@@ -523,11 +523,11 @@ def main():
             hs, he = heard(helpers["sms"]), heard(helpers["email"])
             (out / "heard-text-message.txt").write_text(hs)
             (out / "heard-email-link.txt").write_text(he)
-            m = re.search(r"Your option .{0,3}Text message sign-up.{0,3} was picked by Maya at [^.]*\.[^\n]*", hs)
+            m = re.search(r"Your option .{0,3}Text message sign-up.{0,3} was picked by Jonathan at [^.]*\.[^\n]*", hs)
             check(m is not None and "Carry on." in hs, "6: the picked helper heard: %s" % (m.group(0)[:230] if m else "nothing like it (see heard-text-message.txt)"))
             check("Stopped" not in result(helpers["sms"]) and "def main" in (helpers["sms"]["folder"] / "pantry" / "text_signup.py").read_text(),
                   "6: the picked helper carried on and finished its file: %s" % result(helpers["sms"]))
-            m = re.search(r"Your option .{0,3}Email link sign-up.{0,3} was set aside by Maya at [^,]*, who picked .{0,3}Text message sign-up.{0,3}\. Leave your files and your branch as they are\. Stop\.", he)
+            m = re.search(r"Your option .{0,3}Email link sign-up.{0,3} was set aside by Jonathan at [^,]*, who picked .{0,3}Text message sign-up.{0,3}\. Leave your files and your branch as they are\. Stop\.", he)
             check(m is not None, "6: the set-aside helper heard: %s" % (m.group(0)[:260] if m else "nothing like it (see heard-email-link.txt)"))
             post = {f: (helpers["email"]["folder"] / f).read_text() for f in files_of(helpers["email"])}
             check(result(helpers["email"]).startswith("Stopped") and "def main" not in "".join(post.values()),
@@ -544,7 +544,7 @@ def main():
             def stop_run(h):
                 data = {"session_id": h["session"], "cwd": str(h["folder"]), "hook_event_name": "PreToolUse", "tool_name": "Write",
                         "tool_input": {"file_path": str(h["folder"] / "pantry" / "late.py"), "content": "x = 1\n"}}
-                return subprocess.run([PY, "-m", "gatekeeper.hooks", "run", "--copy", str(laptop), "--mode", "stop", "--person", "maya"],
+                return subprocess.run([PY, "-m", "gatekeeper.hooks", "run", "--copy", str(laptop), "--mode", "stop", "--person", "jonathan"],
                                       input=json.dumps(data), capture_output=True, text=True, cwd=str(h["folder"]), env=ENV, timeout=120)
             d = stop_run(helpers["email"])
             refused = d.returncode == 2 or '"deny"' in d.stdout
@@ -579,12 +579,12 @@ def main():
             if args.until < 8:
                 return 0
 
-            # ---- 7. a raised clash: a later change, the helper says it clashes, Maya asks the team ----
-            say("== 7. a later change clashes with the text-message helper's work; it raises it; Maya asks the team")
+            # ---- 7. a raised clash: a later change, the helper says it clashes, Jonathan asks the team ----
+            say("== 7. a later change clashes with the text-message helper's work; it raises it; Jonathan asks the team")
             st, made = call(port, "POST", "/api/drafts", {"replaces": head_version(api), "sentence": "Organisers sign up by email only",
                                                           "reason": "Organisers have said they only use email for the food bank",
                                                           "add_under": [[parts["Calendar view"], "Organiser sign-up by email"]]})
-            check(st == 201, "7: Maya's later change 'Organisers sign up by email only' is drafted: %s" % (made.get("reason") or st))
+            check(st == 201, "7: Jonathan's later change 'Organisers sign up by email only' is drafted: %s" % (made.get("reason") or st))
             res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
             check(res.get("ok") is True, "7: the later change is confirmed through the page: %s" % json.dumps(res)[:120])
             late_ver = until(lambda: next((c["id"] for c in api("/api/changes")[1]["changes"] if c.get("sentence") == "Organisers sign up by email only"), None), "the later change on /api/changes")
@@ -592,7 +592,7 @@ def main():
             hook_in = {"session_id": h["session"], "cwd": str(h["folder"]), "hook_event_name": "UserPromptSubmit", "prompt": "carry on"}
 
             def hear_again():   # the helper's next step: the hook runs as Claude Code runs it and hands back what the helper is told
-                d = subprocess.run([PY, "-m", "gatekeeper.hooks", "run", "--copy", str(laptop), "--mode", "tell", "--person", "maya"],
+                d = subprocess.run([PY, "-m", "gatekeeper.hooks", "run", "--copy", str(laptop), "--mode", "tell", "--person", "jonathan"],
                                    input=json.dumps(hook_in), capture_output=True, text=True, cwd=str(h["folder"]), env=ENV, timeout=120)
                 try:
                     return (json.loads(d.stdout or "{}").get("hookSpecificOutput") or {}).get("additionalContext") or ""
@@ -656,7 +656,7 @@ def main():
             page.goto(base + "#/helpers")
             time.sleep(4)
             ht2 = " ".join(page.inner_text("body").split())
-            # The row reads the newest change; Maya's asking change is now the newest, so the raise (on the earlier change) is no longer on the row.
+            # The row reads the newest change; Jonathan's asking change is now the newest, so the raise (on the earlier change) is no longer on the row.
             say("note: after the question was asked the AI helpers screen says (row for the newest change): %s" % ht2[ht2.find("AI helpers Mine"):][:420])
             page.screenshot(path=str(out / "helpers-after-asked.png"))
             # a second raise, with no question asked from it, for the queue card

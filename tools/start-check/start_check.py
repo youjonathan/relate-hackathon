@@ -6,7 +6,7 @@ Run from the repo root (a worktree is fine):
 
 It needs Playwright in /opt/miniconda3/bin/python and `.venv` (the repo's Python). In a temporary folder it
 makes a project (a git repo with a second working folder), runs `start` from inside it with `--home`, `--key`,
-`--person maya` and `--no-open` (the owner key is made with a test passphrase typed on the terminal), makes the
+`--person jonathan` and `--no-open` (the owner key is made with a test passphrase typed on the terminal), makes the
 passkey on the page with Chromium's virtual authenticator, compares the fingerprint, signs the first version
 in New change, runs `start` again, runs `start --stop`, saves the transcript and three pictures into --out,
 prints one line per check and stops what it started by process id. Exit 0 only when every check passes.
@@ -23,7 +23,7 @@ START = REPO / "start"
 FORBIDDEN_PORT = 8770   # Jonathan's own copy runs there: this check never binds, connects to or names it
 FIRST_PORT = 8790
 PASSPHRASE = "pelican walnut 4417 lantern"   # a made-up test passphrase; it must not appear in anything saved
-PERSON = "maya"
+PERSON = "jonathan"
 CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
 SHELL = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
 ENV = dict(os.environ, DO_NOT_TRACK="1", RELATE_NO_BROWSER="1",
