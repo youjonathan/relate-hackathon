@@ -698,6 +698,7 @@ def test_a_failed_export_is_named_by_its_real_file_and_the_pull_still_runs(world
 
     def boom(*a, **k):
         raise PermissionError(13, "Permission denied")
+    (world.shared / "laptop.jsonl").write_text("")  # the file differs from the records, so the export has to write it
     monkeypatch.setattr(sync_mod.os, "replace", boom)
     warnings = []
     outs = sync(laptop, world.shared, warnings.append)
