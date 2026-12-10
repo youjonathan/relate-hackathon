@@ -48,6 +48,7 @@ CHANGED_B = "”, which now reads “"
 GONE_B = "”, which is no longer in the plan."
 HELD_BACK = "This answer looked back through old chat, so it offers nothing to an AI helper. Type what you want sent in your own words."
 KEPT = "Kept on this laptop only"
+ANSWERED_IN_YOU = "Answered in You: only you see this"   # stand-in words (picks page): Team's one line where a kept answer would be
 NOT_SAID = "The plan does not say."
 WAITING = "Reading the plan…"
 NO_ANSWER = "No answer could be written."
@@ -881,6 +882,14 @@ def build(inp: Inputs) -> dict:
 
     for t in turns:
         conv = conversation_of(t.get("for") or [], person)
+        if conv == "team" and t.get("status") == "ready" and t.get("shared") is False and t.get("kind", "asked") == "asked":
+            # an answer kept on this laptop only is not the team's: it is read in You; Team keeps the question and one line that goes there
+            made = turn_messages(t, person)
+            convs["team"] += [{**m, "to": m["to"] or to_label(t.get("for") or [])} for m in made if m["id"].endswith(":asked")]
+            go = msg(f"{t['id']}:routed", "agent", ANSWERED_IN_YOU, t.get("at") or "", to=to_label(t.get("for") or []))
+            go["goto"], go["answered"] = "you", True   # the screen draws it as a line that switches to You; it is never unread
+            convs["team"].append(go)
+            conv = "you"
         if conv is not None:
             r = kept.get(t["id"], (0, {}))[1]
             for b in r.get("before") or []:

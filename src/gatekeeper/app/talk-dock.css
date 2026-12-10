@@ -5,16 +5,25 @@
 body.td-open .scr{margin-right:420px}
 .sky-on .td{background:transparent;border-left-color:rgba(190,210,255,.13)}
 .sky-on .td::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(rgba(110,135,220,.04),rgba(110,135,220,.04)),rgb(15,22,50);
-  -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 40px);mask-image:linear-gradient(90deg,transparent 0,#000 40px)}   /* the glass of the main card painted in full over the card's own moon layer (the moon is that layer's top picture, so nothing behind the panel can blur it away); at the dock's left border the glass thins to nothing over 40 px, so the moon's glow fades out into the panel instead of ending on a hard vertical edge, and no word sits on it (the first bubble starts 40 px in, where the glass is whole) */
+  -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 20px);mask-image:linear-gradient(90deg,transparent 0,#000 20px)}   /* the glass of the main card painted in full over the card's own moon layer (the moon is that layer's top picture, so nothing behind the panel can blur it away); at the dock's left border the glass thins to nothing over 20 px, so the moon's glow fades out into the panel instead of ending on a hard vertical edge, and no word sits on it (the text starts 20 px in, where the glass is whole) */
 .sky-on .td .near-moon{background-image:none}   /* no moon shows here, so no plate behind a word, and a word the sky marked moon-white goes back to the colour its own rule gives it */
 .sky-on .td .moonlit{color:inherit}
-.sky-on .td :is(.tc-lk,.tc-err,.tc-edit-l,.tr-go,.tn-note,.td-hide,.td-cant,.td-err,.tc-pill.tc-small,.tc-b.tc-failed).moonlit{color:var(--text2)}
-.sky-on .td :is(.tc-to,.tc-by,.tc-note,.tc-rests,.tc-decided,.tc-count,.td-who,.td-tab:not(.act),.tc-b.tc-wait).moonlit{color:var(--text3)}
+.sky-on .td :is(.tc-lk,.tc-link,.tc-err,.tc-edit-l,.tr-go,.tn-note,.td-cant,.td-err,.tc-pill.tc-small,.tc-b.tc-failed,.tc-say.tc-failed).moonlit{color:var(--text2)}
+.sky-on .td :is(.tc-to,.tc-by,.tc-note,.tc-rests,.tc-decided,.tc-count,.td-who,.td-hide,.td-tab:not(.act),.tc-say.tc-wait,.tc-sum,.tc-goto).moonlit{color:var(--text3)}
 .td-in-wrap{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0}
-.td-wide-wrap{width:100%;max-width:760px;margin:0 auto;border-left:0}
-.td-wide-wrap .tc-col{max-width:560px}
-.td-wide-wrap .tc-me .tc-col,.td-wide-wrap .tc-other .tc-col{max-width:560px}
-.td-head{flex:none;display:flex;align-items:center;gap:16px;height:47px;padding:12px 16px 0 12px;border-bottom:1px solid var(--line)}
+/* #/talk (the V1 drawing's full-screen frame): the tabs centred across the card, the column 700 px wide and centred under them, larger type */
+.td-wide-wrap{width:100%;margin:0 auto;border-left:0}
+.td-wide-wrap .td-head{justify-content:center}
+.td-wide-wrap .td-body{padding:24px max(0px,calc((100% - 700px) / 2)) 16px}
+.td-wide-wrap .td-foot{padding:0 max(0px,calc((100% - 700px) / 2)) 16px}
+.td-wide-wrap .tc{gap:14px}
+.td-wide-wrap .tc-say{font-size:14.5px;line-height:23px}
+.td-wide-wrap .tc-b{font-size:14px}
+.td-wide-wrap .tc-me .tc-col,.td-wide-wrap .tc-other .tc-col{max-width:70%}
+.td-wide-wrap .tc-sum,.td-wide-wrap .tc-step{font-size:13.5px}
+.td-wide-wrap .td-box{min-height:52px;border-radius:16px}
+.td-wide-wrap .td-in{font-size:14px}
+.td-head{flex:none;display:flex;align-items:stretch;gap:16px;height:46px;padding:0 14px 0 10px;border-bottom:1px solid var(--line)}
 .sky-on .td-head{border-bottom-color:rgba(190,210,255,.13)}
 .td-tabs{display:flex;align-items:stretch;gap:2px;height:100%}
 .td-tab{position:relative;display:flex;align-items:center;gap:6px;height:100%;padding:0 10px;border:0;background:transparent;
@@ -23,20 +32,19 @@ body.td-open .scr{margin-right:420px}
 .td-tab.act{color:var(--text);border-bottom-color:var(--accent)}
 .td-tab:focus-visible,.td-hide:focus-visible,.td-opener:focus-visible,.td-ask:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .td-dot{display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;background:var(--attn)}
-.td-who{flex:1;min-width:0;text-align:right;color:var(--text3);font-size:12px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.td-hide{flex:none;border:0;background:transparent;color:var(--text2);font:400 12px/16px var(--font-text);text-decoration:underline;
-  text-underline-offset:2px;cursor:pointer;padding:0}
-.td-hide:hover{color:var(--text)}
-.td-body{flex:1;min-height:0;overflow-y:auto;padding:18px 12px 12px 14px;overscroll-behavior:contain;
-  -webkit-mask-image:linear-gradient(180deg,transparent 0,#000 18px,#000 calc(100% - 10px),transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 18px,#000 calc(100% - 10px),transparent 100%)}   /* what scrolls under the tabs or the box fades out instead of ending on a hard edge */
+.td-who{padding:6px 4px 0;color:var(--text3);font-size:12px;line-height:16px;text-wrap:pretty}   /* who sees the open conversation: small and grey, under the box */
+.td-hide{flex:none;align-self:center;margin-left:auto;border:0;background:transparent;color:var(--text3);font:400 12px/16px var(--font-text);cursor:pointer;padding:0}
+.td-hide:hover{color:var(--text2)}
+.td-body{flex:1;min-height:0;overflow-y:auto;padding:18px 20px 16px;overscroll-behavior:contain;
+  -webkit-mask-image:linear-gradient(180deg,transparent 0,#000 8px,#000 calc(100% - 10px),transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 8px,#000 calc(100% - 10px),transparent 100%)}   /* what scrolls under the tabs or the box fades out instead of ending on a hard edge */
 .td-ph{margin-bottom:8px;padding:8px 12px;border-radius:12px;background:var(--raised);color:var(--text);max-width:92%}
 .td-foot{flex:none;padding:8px 12px 12px}
-.td-box{display:flex;align-items:flex-end;gap:8px;padding:6px 6px 6px 12px;border:1px solid var(--line2);border-radius:10px;background:var(--bg)}
-.td-in{flex:1;min-width:0;resize:none;border:0;outline:none;background:transparent;color:var(--text);font:400 13px/18px var(--font-text);
+.td-box{display:flex;align-items:center;gap:8px;min-height:46px;padding:0 7px 0 14px;border:1px solid rgba(190,210,255,.18);border-radius:14px;background:rgba(6,9,22,.55)}
+.td-in{flex:1;min-width:0;resize:none;border:0;outline:none;background:transparent;color:var(--text);font:400 13.5px/18px var(--font-text);
   padding:4px 0;max-height:140px;field-sizing:content}
 .td-in::placeholder{color:var(--text3)}
-.td-ask{flex:none;height:26px;padding:0 12px;border:0;border-radius:7px;background:var(--accent-fill);color:var(--on-fill,#fff);
-  font:600 12px/16px var(--font-text);cursor:pointer}
+.td-ask{flex:none;display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:9px;background:rgba(140,158,255,.18);color:var(--accent);cursor:pointer}
+.td-ask:hover{background:rgba(140,158,255,.3)}
 .td-ask.off{opacity:.55;cursor:default}
 .td-cant,.td-err{padding:8px 4px 0;color:var(--text2);font-size:12px;line-height:16px}
 .td-cant{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}

@@ -1,8 +1,14 @@
 // The chat's turns (switch `talk`): App.talkChat(el, conversation, feed, onReply) draws one conversation of
 // GET /api/talk/chat (feed[conversation].messages, oldest first) into el, then, in Team, the choice log line.
-// An agent's message is a bubble on the left under a small "A" mark (shown once, beside the first agent message of the conversation); the
-// person's own message and another person's are bubbles on the right (another person's with their name above).
-// A reply button is a pill under its bubble: a tap calls onReply(messageId, buttonId, editedText), the pills go away and
+// The look is Claude's chat: the person's own message and another person's are bubbles on the right (another person's with
+// their name above in small grey); All-Nighter's replies are plain text with no bubble and no mark. The sentences of one
+// answer (ids ending :s0, :s1) read as one paragraph, and their "What this rests on" rows merge into one fold under it.
+// A message of kind "acts" (what All-Nighter did in the turn) is one grey summary line with a chevron, folded; opened, it is a
+// box of rows, one per act (its `line` with each of `names` brighter); a row opens in place to its detail, "Brief: ...",
+// and the quiet links "Edit brief" (opens the brief box inside the row), "Reassign" (puts the act's reassign words in the
+// Talk box and focuses it) and the act's open buttons. Which lines and rows are open is kept per id while the page lives.
+// A line with `goto` (a turn answered in the other conversation) is one quiet button that switches to it.
+// A reply button is a pill under its text: a tap calls onReply(messageId, buttonId, editedText), the pills go away and
 // the tapped label shows at once as the person's own bubble; when the call fails (it rejects, or answers
 // { error: "one plain line" }) the pills come back with that line. When it answers a whole feed ({ team, you }), that
 // feed is drawn. An edit with a `placeholder` is a small box (two rows) with that placeholder and no label (an AI helper's
@@ -18,20 +24,51 @@
   var READING = 'Reading the plan…';
   var CHOICE_LOG = 'See the choice log';
   var NOT_SENT = 'That did not go through. Try again.';
-  var MARK = 'A';
+  var BRIEF = 'Brief: ';
+  var REASSIGN = 'Reassign';   // stand-in words (picks page)
+  var CHEVRON = {   // the V1 drawing's own chevrons: right (folded), down (open)
+    right: '<svg class="tc-chev" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.8 2.2L6.6 5 3.8 7.8"/></svg>',
+    down: '<svg class="tc-chev" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 3.8L5 6.6 7.8 3.8"/></svg>'
+  };
+
+  var OPEN = {};   // which summary lines and act rows are open, by id: kept while the page lives, across redraws and conversations
 
   function nb(text) {   // a helper's name does not break at its hyphen
     return esc(text).replace(/[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+/g, '<span class="tc-nb">$&</span>');
   }
   function safeHref(h) { return /^(#|\/|https?:)/.test(String(h || '')) ? String(h) : ''; }
 
-  function bubble(m, cls) {
-    var text = m.status === 'waiting' && !m.text ? READING : m.text;
-    return '<div class="tc-b ' + cls + (m.status === 'waiting' ? ' tc-wait' : '') + '">' + nb(text) + '</div>';
+  function named(line, names) {   // the line as text, with each of its names (found by plain substring) in a brighter element
+    var out = '', rest = String(line || ''), list = (names || []).filter(function (n) { return typeof n === 'string' && n; });
+    while (rest) {
+      var at = -1, len = 0;
+      list.forEach(function (n) {
+        var i = rest.indexOf(n);
+        if (i >= 0 && (at < 0 || i < at || (i === at && n.length > len))) { at = i; len = n.length; }
+      });
+      if (at < 0) { out += nb(rest); break; }
+      out += nb(rest.slice(0, at)) + '<b class="tc-name">' + nb(rest.slice(at, at + len)) + '</b>';
+      rest = rest.slice(at + len);
+    }
+    return out;
   }
 
-  function restsOn(m) {
-    var rows = (m.rests_on || []).map(function (r) {
+  function bubble(m, cls) {
+    return '<div class="tc-b' + (cls ? ' ' + cls : '') + '">' + nb(m.text) + '</div>';
+  }
+  function say(m) {   // the agent's own words: plain text, no bubble
+    var wait = m.status === 'waiting', text = wait && !m.text ? READING : m.text;
+    return '<div class="tc-say' + (wait ? ' tc-wait' : '') + (m.status === 'failed' ? ' tc-failed' : '') + '">' + nb(text) + '</div>';
+  }
+
+  function restsOn(rests) {
+    var seen = {};
+    var rows = (rests || []).filter(function (r) {   // the same line, said by two sentences, shows once
+      var k = r.label + '\n' + (r.href || '');
+      if (seen[k]) return false;
+      seen[k] = true;
+      return true;
+    }).map(function (r) {
       var href = safeHref(r.href);
       return '<li>' + (href ? '<a class="tc-lk" href="' + esc(href) + '">' + nb(r.label) + '</a>' : nb(r.label)) + '</li>';
     }).join('');
@@ -48,37 +85,94 @@
     }).join('') + '</div>';
   }
 
-  function editBox(S, conversation, m, n) {
+  function editBox(S, m) {
     var e = m.edit, max = e.max || 2000;
     var v = S.edits[m.id] != null ? S.edits[m.id] : String(e.text || '');
     return '<label class="tc-edit">' + (e.label ? '<span class="tc-edit-l">' + esc(e.label) + '</span>' : '') +
       '<textarea class="tc-edit-t' + (e.placeholder ? ' tc-edit-s' : '') + '" rows="' + (e.placeholder ? 2 : 4) + '"' +
       (e.placeholder ? ' placeholder="' + esc(e.placeholder) + '"' : '') + ' maxlength="' + esc(max) + '" data-tc-edit="' + esc(m.id) + '">' + esc(v) + '</textarea>' +
-      '<span class="tc-count" id="' + countId(conversation, n) + '">' + v.length + ' / ' + esc(max) + '</span></label>';
+      '<span class="tc-count" id="' + countId(S, m.id) + '">' + v.length + ' / ' + esc(max) + '</span></label>';
   }
-  function countId(conversation, n) { return 'tc-count-' + conversation + '-' + n; }
+  function countId(S, id) {   // a box's count has an id of its own: the n-th box drawn this time
+    if (S.boxes[id] == null) S.boxes[id] = Object.keys(S.boxes).length;
+    return 'tc-count-' + S.conversation + '-' + S.boxes[id];
+  }
 
-  function message(S, conversation, m, n, firstOfRun) {
-    var pend = S.pending[m.id];
-    var live = !pend && m.status !== 'waiting' && m.buttons && m.buttons.length;
+  function isLive(S, m) { return !S.pending[m.id] && m.status !== 'waiting' && !!(m.buttons && m.buttons.length); }
+
+  // one message that is not a group and not a sentence of an answer
+  function message(S, m) {
+    var pend = S.pending[m.id], live = isLive(S, m);
     // an edit with an `opener` keeps its box shut: the brief shows once, as the note, and one small button opens the box
     var shut = !!(m.edit && m.edit.opener && !S.editing[m.id]);
     var open = !!(m.edit && m.edit.opener && S.editing[m.id]);
-    var body = (m.to ? '<span class="tc-to">' + nb(m.to) + '</span>' : '') + bubble(m, m.status === 'failed' ? 'tc-failed' : '') +
-      (m.note && !open ? '<span class="tc-note">' + nb(m.note) + '</span>' : '') + restsOn(m) +
+    var mine = m.from === 'me' || m.from === 'person';
+    var body = (m.to ? '<span class="tc-to">' + nb(m.to) + '</span>' : '') +
+      (mine ? bubble(m, m.status === 'failed' ? 'tc-failed' : '') : say(m)) +
+      (m.note && !open ? '<span class="tc-note">' + nb(m.note) + '</span>' : '') + restsOn(m.rests_on) +
       (live && shut ? '<div class="tc-pills"><button type="button" class="tc-pill tc-small" data-tc-open="' + esc(m.id) + '">' + nb(m.edit.opener) + '</button></div>' : '') +
-      (live && m.edit && !shut ? editBox(S, conversation, m, n) : '') + (live && !shut ? pills(m) : '') +
+      (live && m.edit && !shut ? editBox(S, m) : '') + (live && !shut ? pills(m) : '') +
       (S.errors[m.id] && !pend ? '<span class="tc-err">' + nb(S.errors[m.id]) + '</span>' : '');
     var out;
-    if (m.from === 'me' || m.from === 'person') {
+    if (mine) {
       out = '<div class="tc-row tc-' + (m.from === 'me' ? 'me' : 'other') + '"><div class="tc-col">' +
         (m.from === 'person' && m.by ? '<span class="tc-by">' + nb(m.by) + '</span>' : '') + body + '</div></div>';
     } else {
-      out = '<div class="tc-row tc-agent"><span class="tc-mark' + (firstOfRun ? '' : ' tc-gap') + '">' + (firstOfRun ? MARK : '') +
-        '</span><div class="tc-col">' + body + '</div></div>';
+      out = '<div class="tc-row tc-agent"><div class="tc-col">' + body + '</div></div>';
     }
     if (pend) out += '<div class="tc-row tc-me"><div class="tc-col"><div class="tc-b">' + nb(pend.label) + '</div></div></div>';
     return out;
+  }
+
+  // the sentences of one answer: one paragraph, their notes under it, their "What this rests on" rows merged into one fold
+  function sentenceOf(m) {
+    return m.from === 'agent' && m.status === 'ready' && !m.kind && !(m.buttons && m.buttons.length) && !m.edit && !m.goto && /:s\d+$/.test(String(m.id));
+  }
+  function answer(run) {
+    var rests = [], notes = '';
+    run.forEach(function (m) {
+      rests = rests.concat(m.rests_on || []);
+      if (m.note) notes += '<span class="tc-note">' + nb(m.note) + '</span>';
+    });
+    var text = run.map(function (m) { return nb(m.text); }).join(' ');
+    return '<div class="tc-row tc-agent"><div class="tc-col">' + (run[0].to ? '<span class="tc-to">' + nb(run[0].to) + '</span>' : '') +
+      '<div class="tc-say">' + text + '</div>' + notes + restsOn(rests) + '</div></div>';
+  }
+
+  // what All-Nighter did in a turn: the grey summary line, and, opened, the box of rows
+  function actRow(S, a) {
+    var act = a.act || {}, on = !!OPEN['row:' + a.id], live = isLive(S, a), editing = !!(a.edit && a.edit.opener && S.editing[a.id] && live);
+    var h = '<button type="button" class="tc-step' + (on ? ' tc-on' : '') + '" aria-expanded="' + (on ? 'true' : 'false') + '" data-tc-row="' + esc(a.id) + '">' +
+      '<span>' + named(act.line || a.text, act.names) + '</span>' + (on ? CHEVRON.down : CHEVRON.right) + '</button>';
+    if (!on) return h;
+    var d = '';
+    if (act.detail) d += '<span>' + nb(act.detail) + '</span>';
+    if (editing) d += editBox(S, a);
+    else if (act.brief) d += '<span class="tc-brief">' + nb(BRIEF + act.brief) + '</span>';
+    if (!act.detail && !act.brief && a.note) d += '<span>' + nb(a.note) + '</span>';
+    var links = '';
+    if (live && a.edit && a.edit.opener && !editing) links += '<button type="button" class="tc-link" data-tc-open="' + esc(a.id) + '">' + nb(a.edit.opener) + '</button>';
+    if (act.reassign) links += '<button type="button" class="tc-link" data-tc-reassign="' + esc(a.id) + '">' + REASSIGN + '</button>';
+    (a.buttons || []).forEach(function (b) {
+      if (b.kind === 'open' && safeHref(b.href)) links += '<a class="tc-link" href="' + esc(safeHref(b.href)) + '">' + nb(b.label) + '</a>';
+    });
+    if (links) d += '<div class="tc-links">' + links + '</div>';
+    if (editing) d += pills(a);
+    if (S.errors[a.id]) d += '<span class="tc-err">' + nb(S.errors[a.id]) + '</span>';
+    return h + '<div class="tc-detail">' + d + '</div>';
+  }
+  function acts(S, m) {
+    var on = !!OPEN['line:' + m.id];
+    var h = '<div class="tc-row tc-agent"><div class="tc-col"><button type="button" class="tc-sum" aria-expanded="' + (on ? 'true' : 'false') +
+      '" data-tc-line="' + esc(m.id) + '"><span>' + nb(m.summary || m.text) + '</span>' + (on ? CHEVRON.down : CHEVRON.right) + '</button>';
+    if (on) h += '<div class="tc-steps">' + (m.acts || []).map(function (a) { return actRow(S, a); }).join('') + '</div>';
+    return h + '</div></div>';
+  }
+
+  // a turn answered in the other conversation: one quiet line that goes there
+  function goto(m) {
+    var to = m.goto === 'you' ? 'you' : 'team';
+    return '<div class="tc-row tc-agent"><div class="tc-col"><button type="button" class="tc-goto" data-td="tab" data-tab="' + to + '">' + nb(m.text) + '</button></div></div>';
   }
 
   function decided(d) {
@@ -87,15 +181,25 @@
     return '<div class="tc-decided">' + nb(d.line) + (href ? ' <a class="tc-lk" href="' + esc(href) + '">' + CHOICE_LOG + '</a>' : '') + '</div>';
   }
 
+  function messagesOf(S) {
+    var conv = S.feed && S.feed[S.conversation];
+    return (conv && conv.messages) || [];
+  }
+
   function draw(S) {
-    var el = S.el, conv = S.feed && S.feed[S.conversation];
-    var msgs = (conv && conv.messages) || [];
-    var marked = false, html = '';
-    msgs.forEach(function (m, n) {
-      var first = m.from === 'agent' && !marked;   // the mark sits only beside the conversation's first agent message
-      if (first) marked = true;
-      html += message(S, S.conversation, m, n, first);
-    });
+    var el = S.el, msgs = messagesOf(S), html = '', i = 0;
+    S.boxes = {};
+    while (i < msgs.length) {
+      var m = msgs[i];
+      if (m.kind === 'acts') { html += acts(S, m); i++; }
+      else if (m.goto) { html += goto(m); i++; }
+      else if (sentenceOf(m)) {
+        var run = [m], prefix = String(m.id).replace(/:s\d+$/, '');
+        while (i + run.length < msgs.length && sentenceOf(msgs[i + run.length]) && String(msgs[i + run.length].id).replace(/:s\d+$/, '') === prefix) run.push(msgs[i + run.length]);
+        html += answer(run);
+        i += run.length;
+      } else { html += message(S, m); i++; }
+    }
     var near = !(el.scrollHeight > 0) || el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     // a person typing in one of the chat's boxes keeps it: the same box is found again after the redraw, focused, with the
     // same caret or selection, and the chat is not scrolled away from it
@@ -106,10 +210,10 @@
       (S.conversation === 'team' ? decided(S.feed && S.feed.decided) : '') + '</div>';
     if (typing != null && el.querySelectorAll) {
       var boxes = el.querySelectorAll('[data-tc-edit]');
-      for (var i = 0; i < boxes.length; i++) {
-        if (boxes[i].getAttribute('data-tc-edit') !== typing) continue;
-        try { boxes[i].focus({ preventScroll: true }); } catch (x) { boxes[i].focus(); }
-        try { boxes[i].setSelectionRange(s0, s1); } catch (x) { /* not a text field */ }
+      for (var k = 0; k < boxes.length; k++) {
+        if (boxes[k].getAttribute('data-tc-edit') !== typing) continue;
+        try { boxes[k].focus({ preventScroll: true }); } catch (x) { boxes[k].focus(); }
+        try { boxes[k].setSelectionRange(s0, s1); } catch (x) { /* not a text field */ }
         el.scrollTop = top;
         return;
       }
@@ -117,10 +221,12 @@
     if (near && el.scrollHeight > 0) el.scrollTop = el.scrollHeight;
   }
 
-  function findMessage(S, id) {
-    var conv = S.feed && S.feed[S.conversation];
-    var ms = (conv && conv.messages) || [];
-    for (var i = 0; i < ms.length; i++) if (ms[i].id === id) return ms[i];
+  function findMessage(S, id) {   // a message of the conversation, or an act inside one of its groups
+    var ms = messagesOf(S);
+    for (var i = 0; i < ms.length; i++) {
+      if (ms[i].id === id) return ms[i];
+      if (ms[i].kind === 'acts') for (var j = 0; j < (ms[i].acts || []).length; j++) if (ms[i].acts[j].id === id) return ms[i].acts[j];
+    }
     return null;
   }
 
@@ -128,6 +234,16 @@
     if (!x) return NOT_SENT;
     if (typeof x === 'string') return x;
     return String(x.error || x.message || x.line || NOT_SENT);
+  }
+
+  function reassign(S, id) {   // the act's words go into the Talk box, which gets the focus with the caret at the end
+    var m = findMessage(S, id), words = m && m.act && m.act.reassign;
+    var box = words && typeof document !== 'undefined' && document.getElementById ? document.getElementById('td-in') : null;
+    if (!box) return;
+    box.value = words;
+    try { box.dispatchEvent(new Event('input', { bubbles: true })); } catch (x) { /* the dock reads the box when it is asked */ }
+    try { box.focus(); } catch (x) { /* not a field */ }
+    try { box.setSelectionRange(words.length, words.length); } catch (x) { /* not a text field */ }
   }
 
   function tap(S, msgId, btnId) {
@@ -161,11 +277,18 @@
   function talkChat(el, conversation, feed, onReply) {
     var S = el.__talkChat;
     if (!S) {
-      S = el.__talkChat = { el: el, pending: {}, edits: {}, errors: {}, editing: {} };
+      S = el.__talkChat = { el: el, pending: {}, edits: {}, errors: {}, editing: {}, boxes: {} };
       el.addEventListener('click', function (e) {
-        var o = e.target && e.target.closest && e.target.closest('[data-tc-open]');
+        var c = e.target && e.target.closest ? function (sel) { return e.target.closest(sel); } : function () { return null; };
+        var l = c('[data-tc-line]');
+        if (l) { var lid = 'line:' + l.getAttribute('data-tc-line'); OPEN[lid] = !OPEN[lid]; draw(S); return; }
+        var r = c('[data-tc-row]');
+        if (r) { var rid = 'row:' + r.getAttribute('data-tc-row'); OPEN[rid] = !OPEN[rid]; draw(S); return; }
+        var g = c('[data-tc-reassign]');
+        if (g) { reassign(S, g.getAttribute('data-tc-reassign')); return; }
+        var o = c('[data-tc-open]');
         if (o) { S.editing[o.getAttribute('data-tc-open')] = true; draw(S); return; }
-        var t = e.target && e.target.closest && e.target.closest('[data-tc-reply]');
+        var t = c('[data-tc-reply]');
         if (t) tap(S, t.getAttribute('data-tc-msg'), t.getAttribute('data-tc-reply'));
       });
       el.addEventListener('input', function (e) {
@@ -174,10 +297,9 @@
         var m = findMessage(S, t.getAttribute('data-tc-edit'));
         var max = (m && m.edit && m.edit.max) || 2000;
         var v = String(t.value == null ? '' : t.value).slice(0, max);
-        S.edits[m ? m.id : t.getAttribute('data-tc-edit')] = v;
-        var n = 0, ms = (S.feed && S.feed[S.conversation] && S.feed[S.conversation].messages) || [];
-        ms.forEach(function (x, i) { if (m && x.id === m.id) n = i; });
-        var c = el.querySelector('#' + countId(S.conversation, n));
+        var id = m ? m.id : t.getAttribute('data-tc-edit');
+        S.edits[id] = v;
+        var c = S.boxes[id] != null ? el.querySelector('#tc-count-' + S.conversation + '-' + S.boxes[id]) : null;
         if (c) c.textContent = v.length + ' / ' + max;
       });
     }

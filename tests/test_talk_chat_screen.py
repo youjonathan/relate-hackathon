@@ -55,10 +55,10 @@ def scr(step):
     return step["els"]["scr"]
 
 
-def test_question_waiting_shows_bubbles_mark_once_and_pills_without_a_pick():
+def test_question_waiting_is_plain_text_with_pills_under_it_and_no_pick():
     html, _, _ = draw(feed(msg("m1", "Keyboard row answers 3 of the 5 scoring lines (55 of the 100 points), and no one is building it."), QUESTION))
-    assert html.count('class="tc-mark"') == 1 and ">A</span>" in html
-    assert html.count("tc-mark tc-gap") == 1          # the second agent message keeps the column, with no mark
+    assert "tc-mark" not in html and ">A</span>" not in html          # no "A" mark
+    assert html.count('class="tc-say"') == 2 and "tc-b" not in html   # plain text, no bubble
     assert "Who takes Keyboard row?" in html
     pills = re.findall(r'<button type="button" class="tc-pill"[^>]*>(.*?)</button>', html)
     assert [re.sub("<[^>]+>", "", p) for p in pills] == ["emma-claude", "matthew-codex-1", "Not yet"]
@@ -82,14 +82,14 @@ def test_waiting_message_is_the_reading_bubble_and_failed_is_plain():
 
 def test_my_message_is_on_the_right_and_another_persons_has_a_name_above():
     html, _, _ = draw(feed(msg("a", "Who takes Keyboard row?"), msg("b", "emma-claude", "me"), msg("c", "I would wait.", "person", by="emma")))
-    assert '<div class="tc-row tc-me"><div class="tc-col"><div class="tc-b ">' in html
+    assert '<div class="tc-row tc-me"><div class="tc-col"><div class="tc-b">' in html
     assert '<div class="tc-row tc-other"><div class="tc-col"><span class="tc-by">emma</span>' in html
-    assert html.count('class="tc-mark"') == 1          # only the agent's has the mark
+    assert html.count('class="tc-b"') == 2 and html.count('class="tc-say"') == 1   # the two people's are bubbles, the agent's is plain
 
 
-def test_the_mark_shows_only_beside_the_first_agent_message_not_after_a_persons_turn():
+def test_no_agent_message_has_a_mark_before_or_after_a_persons_turn():
     html, _, _ = draw(feed(msg("a", "One."), msg("b", "Two."), msg("c", "Mine", "me"), msg("d", "Three.")))
-    assert html.count('class="tc-mark"') == 1 and html.count("tc-mark tc-gap") == 2
+    assert "tc-mark" not in html and html.count('class="tc-say"') == 3 and html.count('class="tc-b"') == 1
 
 
 def test_to_and_note_and_rests_on_fold():
@@ -97,7 +97,7 @@ def test_to_and_note_and_rests_on_fold():
             rests_on=[{"label": "Version 2 was made by Jonathan.", "href": "#/change/v2"}, {"label": "No link here", "href": ""},
                       {"label": "Bad", "href": "javascript:alert(1)"}])
     html, _, _ = draw(feed(m))
-    assert '<span class="tc-to">To Emma</span><div class="tc-b ">' in html
+    assert '<span class="tc-to">To Emma</span><div class="tc-say">' in html
     assert '</div><span class="tc-note">Kept on this laptop.</span>' in html
     assert '<details class="tc-rests"><summary>What this rests on</summary>' in html and "open" not in html.split("<details")[1].split(">")[0]
     assert '<a class="tc-lk" href="#/change/v2">Version 2 was made by Jonathan.</a>' in html
