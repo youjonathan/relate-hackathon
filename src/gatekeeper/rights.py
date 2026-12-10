@@ -568,6 +568,20 @@ def starter_problem(st: Statement) -> str | None:
     return None
 
 
+RIGHTS_NOT_IN_FORCE = "the team's rights changed since this was drafted, so this does not replace the rights in force. Draft it again"   # stand-in words (picks page)
+
+
+def stale_problem(st: Statement, conn) -> str | None:
+    """Plain words if a rights statement does not replace the Rights in force on this copy (`""` only
+    when none is signed), else None. Checked only where the statement is signed, with the starter check
+    (not on arrival or replay: two copies signing while apart is a fork `pick_current` settles)."""
+    if not isinstance(st, RightsStatement):
+        return None
+    now = in_force(conn)
+    current = now["id"] if now["source"] == "signed" else ""
+    return None if st.replaces == current else RIGHTS_NOT_IN_FORCE
+
+
 # ---- what each statement writes ---------------------------------------------------------------
 
 def statements_for_rights(st: RightsStatement, person_id: str, at: str, kinds: Kinds):

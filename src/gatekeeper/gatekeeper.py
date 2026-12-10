@@ -768,7 +768,7 @@ class Gatekeeper:
         demo.require_kinds(self.copy.kinds, st)
         if rights.is_statement(st):
             rights.check_facts(st, rights.facts(self._store, st), self.copy.name)
-            if (why := rights.starter_problem(st)) is not None:
+            if (why := rights.starter_problem(st) or rights.stale_problem(st, self._store.connection)) is not None:
                 raise demo.DemoError(why)
         else:
             demo.check_facts(st, self._store.demo_facts(st), self.copy.name)
@@ -1183,6 +1183,9 @@ class Gatekeeper:
                        item_id=item, slip_version=version)
         if (why := rights.starter_problem(st) if rights.is_statement(st) else None) is not None:
             return out("invalid", helper, "the rights drop a kind the starter names", why,
+                       item_id=item, slip_version=version)
+        if (why := rights.stale_problem(st, self._store.connection) if rights.is_statement(st) else None) is not None:
+            return out("invalid", helper, "the rights in force changed", why,
                        item_id=item, slip_version=version)
         if (big := self._size_problem(helper, actions.to_dict(action))) is not None:
             return out("invalid", helper, "the record is too big to share", big,
