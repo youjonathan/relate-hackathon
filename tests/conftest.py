@@ -187,6 +187,12 @@ def all_nighter_tests_never_read_the_real_keychain(request, monkeypatch):
     never_asked_for_the_default(asked)
 
 
+@pytest.fixture
+def wake_off(monkeypatch, tmp_path_factory):
+    """The `wake` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "wake")
+
+
 _TEAM_FILE = Path(__file__).resolve().parent.parent / "kinds" / "team.toml"
 _UNSIGNED_DIR = Path(tempfile.mkdtemp(prefix="unsigned-team-"))
 atexit.register(shutil.rmtree, _UNSIGNED_DIR, ignore_errors=True)

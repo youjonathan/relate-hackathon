@@ -554,29 +554,52 @@ def wait_for_own_slip(copy: Copy, home: JoinHome, helper: str, helper_b64: str, 
                      + f"Run the same command again to carry on: {again}")
 
 
-def say_back_words(project: Path) -> list[str]:
-    path = project / "CLAUDE.md"
-    flat = ""
-    with contextlib.suppress(OSError, UnicodeDecodeError):
-        if path.exists():
-            flat = " ".join(path.read_text(encoding="utf-8").split())
-    missing = [x for x in (start.SAY_BACK_SENTENCE, start.DECIDED_SENTENCE) if x not in flat]
-    if not missing:
-        return [f"{path} already holds the standing sentences that make helpers say a signed change back and log their choices."]
-    return ["For helpers to say a signed change back and log their choices, add "
-            f"{'these sentences' if len(missing) > 1 else 'this sentence'} to the project's CLAUDE.md yourself "
-            f"({path}, as its own paragraph); this command never writes that file:",
-            *[f"  {x}" for x in missing]]
+def join_opencode(project: Path, home: JoinHome, state: dict, person: str, mode: str, again: str | None = None) -> bool:
+    """join's OpenCode step. Our plugin committed in the project is all OpenCode needs (the kit file join already
+    wrote): nothing more. Where it is absent and OpenCode is found on this laptop, asked once on a terminal (the
+    answer kept in `state["opencode_hooks"]`); yes writes only the plugin file and its exclude line, a missing
+    committed file and never a rewrite of the owner's files. True when `state` changed."""
+    main = hooks.worktrees(project)[0]
+    plugin = hooks.opencode_plugin_state(main)
+    if plugin in ("current", "older") or state.get("opencode_hooks") == "no":
+        return False
+    if plugin == "foreign":
+        # stand-in words (picks page)
+        say(f"{main / hooks.OPENCODE_PLUGIN_PATH} is a file that is not ours, so the OpenCode plugin was not written.")
+        return False
+    if state.get("opencode_hooks") != "yes":
+        why = start.opencode_found(project)
+        if why is None:
+            return False
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            # (`hooks install --shared` would rewrite the files the owner committed, which join never does: join, run
+            # again in a terminal, asks and writes only the plugin file)
+            # stand-in words (picks page)
+            say(f"Not asked (no terminal): OpenCode was found in this project ({why}). To be asked, and to install "
+                f"the plugin for OpenCode, run this again in a terminal: {again or 'the join command you ran'}")
+            return False
+        # stand-in words (picks page)
+        answer = ask(f"OpenCode was found in this project ({why}). Write the plugin for OpenCode here too, so "
+                     "OpenCode helpers hear a signed change? (yes/no) ")
+        state["opencode_hooks"] = "yes" if answer.lower() in ("yes", "y") else "no"
+        if state["opencode_hooks"] == "no":
+            return True
+    wrote = hooks.write_opencode_plugin(main)
+    if wrote:
+        # stand-in words (picks page)
+        say(f"Wrote the OpenCode plugin. {start.commit_note(main, [hooks.OPENCODE_PLUGIN_PATH])[0]}")
+    return True
 
 
-def note_words(project: Path) -> list[str]:
-    path = project / "CLAUDE.md"
-    with contextlib.suppress(OSError, UnicodeDecodeError):
-        if path.exists() and start.NOTE_SENTENCE in " ".join(path.read_text(encoding="utf-8").split()):
-            return [f"{path} already holds the standing sentence that makes helpers save what they read as research notes."]
-    return ["For helpers to save what they read as research notes, add this sentence to the project's CLAUDE.md "
-            f"yourself ({path}, as its own paragraph); this command never writes that file:",
-            f"  {start.NOTE_SENTENCE}"]
+def join_sentences(project: Path, state: dict) -> bool:
+    """The standing sentences join offers, as start does: `CLAUDE.md`, and `AGENTS.md` when OpenCode is in
+    place (our plugin committed, or wanted here) and the project has one. True when `state` changed."""
+    changed = start.offer_sentences(project, state)
+    main = hooks.worktrees(project)[0]
+    opencode = state.get("opencode_hooks") == "yes" or hooks.opencode_plugin_state(main) in ("current", "older")
+    if start.agents_offer_wanted(project, {"opencode_hooks": "yes" if opencode else state.get("opencode_hooks")}):
+        changed = start.offer_sentences(project, state, start.SENTENCES, "AGENTS.md", "_agents") or changed
+    return changed
 
 
 def cmd_join(args) -> int:
@@ -646,6 +669,12 @@ def cmd_join(args) -> int:
              "owner_key_id": keys.key_id(code["owner_public"])}
     if login is not None:
         state["github"] = login
+    for key, *_ in start.SENTENCES:   # answers kept across runs: this state is rebuilt each run
+        for kept in (key, key + "_agents"):
+            if saved and saved.get(kept):
+                state[kept] = saved[kept]
+    if saved and saved.get("opencode_hooks"):
+        state["opencode_hooks"] = saved["opencode_hooks"]
     if saved != state:
         write_json(home.join, state)
     say(f"Tell the owner this machine's key id: {group4(key_id)}")
@@ -672,9 +701,11 @@ def cmd_join(args) -> int:
         say(f"Started up for {helper} (process id {up}).")
     join_hooks(project, home.copy, person, mode)
     rows = start.hook_rows(project)
-
-    for line in [*say_back_words(project), *note_words(project)]:
-        say(line)
+    changed = join_opencode(project, home, state, person, mode, again)
+    changed = join_sentences(project, state) or changed
+    if changed:
+        write_json(home.join, state)
+    opencode_have, _total = start.opencode_count(project)
     have = sum(1 for r in rows if r["installed"])
     stop = f"{shlex.quote(str(JOIN_SCRIPT))} --stop --home {shlex.quote(str(home.root))}"
     say("")
@@ -684,6 +715,8 @@ def cmd_join(args) -> int:
     say(f"  Hooks:           {have} of {len(rows)} working folders of {project} covered now, in {mode} mode")
     for line in start.uncovered_lines(rows):
         say(line)
+    if opencode_have:
+        say(start.opencode_closing_line(state))
     say(f"  Logs:            {home.logs}")
     say(f"To stop it (from any folder): {stop}")
     return 0

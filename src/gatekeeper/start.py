@@ -944,13 +944,16 @@ def hook_rows(project: Path):
     return rows
 
 
-def shared_files(codex: bool = False) -> list[Path]:
-    return [hooks.LAUNCHER_PATH, hooks.SHARED_SETTINGS] + ([hooks.CODEX_SETTINGS] if codex else [])
+def shared_files(codex: bool = False, opencode: bool = False) -> list[Path]:
+    return ([hooks.LAUNCHER_PATH, hooks.SHARED_SETTINGS] + ([hooks.CODEX_SETTINGS] if codex else [])
+            + ([hooks.OPENCODE_PLUGIN_PATH] if opencode else []))
 
 
-def hooks_in_place(project: Path, copy_root: Path, person: str, mode: str, codex: bool = False) -> bool:
+def hooks_in_place(project: Path, copy_root: Path, person: str, mode: str, codex: bool = False,
+                   opencode: bool = False) -> bool:
     """The project's main working folder holds the shared files with our entries (the launcher as the code
-    writes it; the Codex file too when `codex`), and this clone's kit file names this copy, person and mode."""
+    writes it; the Codex file too when `codex`; the OpenCode plugin as the current copy when `opencode`), and
+    this clone's kit file names this copy, person and mode."""
     folders = hooks.worktrees(project)
     if not folders:
         return False
@@ -964,14 +967,18 @@ def hooks_in_place(project: Path, copy_root: Path, person: str, mode: str, codex
     if not hooks.shared_current(main, hooks.SHARED_SETTINGS, False, copy_root) or \
             (codex and not hooks.shared_current(main, hooks.CODEX_SETTINGS, True, copy_root)):
         return False   # every moment's group as the code writes it now, so a project gets a moment added since
+    if opencode and not hooks.opencode_plugin_current(main):
+        return False
+    if not hooks.excludes_present(main, hooks.opencode_state_excludes(main)):
+        return False   # a plugin that came by `git pull` after the last run: its state folder is still to be excluded
     kit = hooks.read_kit(main)
     return bool(kit and kit.get("RELATE_COPY") == str(Path(copy_root).resolve()) and kit.get("RELATE_PERSON") == person
                 and kit.get("RELATE_MODE") == mode)
 
 
-def shared_bytes(main: Path, codex: bool) -> dict:
+def shared_bytes(main: Path, codex: bool, opencode: bool = False) -> dict:
     out = {}
-    for rel in shared_files(codex):
+    for rel in shared_files(codex, opencode):
         try:
             out[rel] = (main / rel).read_bytes()
         except OSError:
@@ -992,22 +999,24 @@ def start_commit_why() -> str:
             "on older commits are told once those folders take the commit. Nothing is committed for you.")
 
 
-def install_hooks(project: Path, copy_root: Path, person: str, mode: str, codex: bool = False) -> list[Path]:
+def install_hooks(project: Path, copy_root: Path, person: str, mode: str, codex: bool = False,
+                  opencode: bool = False) -> list[Path]:
     """`hooks install --shared` on the project's main working folder. Returns the shared files it wrote or
     changed (relative names); a warning is passed on, the routine lines are summed up by the run."""
     folders = hooks.worktrees(project)
     main = folders[0] if folders else Path(project)
-    before = shared_bytes(main, codex)
+    before = shared_bytes(main, codex, opencode)
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = hooks.main(["install", str(main), "--copy", str(copy_root), "--person", person,
-                           "--mode", mode, "--shared", *(["--codex"] if codex else [])])
+                           "--mode", mode, "--shared", *(["--codex"] if codex else []),
+                           *(["--opencode"] if opencode else [])])
     if code != 0:
         raise StartError(f"the hooks were not installed: {err.getvalue().strip() or out.getvalue().strip()}")
     for line in out.getvalue().splitlines():   # a warning or a file left as it was is passed on
         if line.startswith("warning:") or ": left " in line:
             say(line)
-    after = shared_bytes(main, codex)
+    after = shared_bytes(main, codex, opencode)
     return [rel for rel in after if after[rel] != before[rel]]
 
 
@@ -1057,18 +1066,78 @@ def codex_hooks_wanted(project: Path, home: Home, state: dict, person: str, mode
     return state["codex_hooks"] == "yes"
 
 
+OPENCODE_PROGRAM = "opencode"
+OPENCODE_COMMAND = re.compile(r"(?:\A|[/\s])opencode(?:\.(?:js|mjs|cjs|ts))?(?:\s|\Z)")
+
+
+def opencode_found(project: Path) -> str | None:
+    """A short reason when OpenCode is found in the project, else None: our plugin already in a working
+    folder, a `.opencode` folder in one, or (only where an `opencode` program is found) an OpenCode process
+    working in one (best effort and read-only, as the helper check is)."""
+    folders = hooks.worktrees(project)
+    for f in folders:
+        if hooks.opencode_plugin_state(f) in ("current", "older"):
+            # stand-in words (picks page)
+            return f"the OpenCode plugin is already in {f}"
+    for f in folders:
+        if (f / hooks.OPENCODE_PLUGIN_PATH.parent.parent).is_dir():
+            # stand-in words (picks page)
+            return f"a .opencode folder in {f}"
+    if shutil.which(OPENCODE_PROGRAM) is None:   # no opencode program here: no process to look for, and no scan
+        return None
+    mine = {os.getpid(), os.getppid()}
+    for pid, name, cmd in processes_in(folders) or []:
+        if pid not in mine and looks_like_helper(cmd, name) and (
+                name == OPENCODE_PROGRAM or OPENCODE_COMMAND.search(cmd.split(" -", 1)[0])):
+            # stand-in words (picks page)
+            return f"an OpenCode process, id {pid}, is working in this project"
+    return None
+
+
+def opencode_hooks_wanted(project: Path, home: Home, state: dict, person: str, mode: str) -> bool:
+    """Whether the OpenCode plugin is wanted: the answer kept in `state["opencode_hooks"]` ("yes" or "no"),
+    asked once when OpenCode is found in the project. Without a terminal it asks nothing and keeps nothing,
+    and prints the command to do it by hand."""
+    if state.get("opencode_hooks"):
+        return state["opencode_hooks"] == "yes"
+    why = opencode_found(project)
+    if why is None:
+        return False
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        # stand-in words (picks page)
+        say(f"Not asked (no terminal): OpenCode was found in this project ({why}). To be asked, and to install the "
+            f"plugin for OpenCode too, run this again in a terminal: "
+            f"cd {shlex.quote(str(project))} && {command_line(home, '--person ' + shlex.quote(person))}")
+        return False
+    # stand-in words (picks page)
+    answer = ask(f"OpenCode was found in this project ({why}). Install the plugin for OpenCode too, so OpenCode "
+                 "helpers hear a signed change? (yes/no) ")
+    state["opencode_hooks"] = "yes" if answer.lower() in ("yes", "y") else "no"
+    write_json(home.state, state)
+    return state["opencode_hooks"] == "yes"
+
+
+def opencode_count(project: Path) -> tuple[int, int]:
+    """(working folders that have our OpenCode plugin, working folders) of the project."""
+    folders = hooks.worktrees(project)
+    return sum(1 for f in folders if hooks.opencode_status(f)["installed"]), len(folders)
+
+
 def hooks_step(project: Path, home: Home, state: dict, person: str, mode: str) -> list:
     """The run's hooks step: the shared hook files (Claude Code's, and Codex's when wanted) and this clone's
     kit file, installed where they are not in place. The rows are returned."""
     codex = codex_hooks_wanted(project, home, state, person, mode)
-    if not hooks_in_place(project, home.copy, person, mode, codex):
-        changed = install_hooks(project, home.copy, person, mode, codex)
+    opencode = opencode_hooks_wanted(project, home, state, person, mode)
+    if not hooks_in_place(project, home.copy, person, mode, codex, opencode):
+        changed = install_hooks(project, home.copy, person, mode, codex, opencode)
         rows = hook_rows(project)
         say(f"Installed the hooks: {sum(1 for r in rows if r['installed'])} of {len(rows)} working folder(s) covered.")
         for line in commit_note(hooks.worktrees(project)[0], changed):
             say(line)
         if codex:
             say(hooks.CODEX_APPROVE)
+        if opencode:
+            say(hooks.OPENCODE_NOTE.format(plugin=hooks.OPENCODE_PLUGIN_PATH))
     for line in hooks.statusline_sync(project, home.copy):  # whatever is in place: the switch `room` may have changed
         say(line)
     return hook_rows(project)
@@ -1161,6 +1230,13 @@ def offer_sentences(project: Path, state: dict, which=SENTENCES, filename: str =
     return True
 
 
+def agents_offer_wanted(project: Path, state: dict) -> bool:
+    """Whether the standing sentences are also offered in `AGENTS.md`: when Codex hooks are wanted (Codex reads
+    it), or when OpenCode is wanted and the project already has one. OpenCode reads `AGENTS.md` and, in a folder
+    without one, `CLAUDE.md` instead, so with none the `CLAUDE.md` offer covers it and none is made for it."""
+    return state.get("codex_hooks") == "yes" or (state.get("opencode_hooks") == "yes" and (project / "AGENTS.md").exists())
+
+
 def offer_say_back_sentence(project: Path, state: dict, filename: str = "CLAUDE.md",
                             key: str = "say_back_sentence") -> bool:
     """`offer_sentences` for the say-back and decide sentences without the note sentence (`key` is the
@@ -1215,6 +1291,13 @@ def uncovered_lines(rows) -> list[str]:
             + " (it gets the hooks once it takes the commit that has the shared files)"]
 
 
+def opencode_closing_line(state: dict) -> str:
+    have, total = opencode_count(Path(state["project"]))
+    # stand-in words (picks page)
+    return (f"  OpenCode plugin: {have} of {total} working folders; OpenCode loads it with no approval, "
+            "in a session started after the file is there")
+
+
 def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str | None = None) -> list[str]:
     copy_root = home.copy
     have = sum(1 for r in rows if r["installed"])
@@ -1240,6 +1323,7 @@ def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str
         *([f"  Codex hooks:     {sum(1 for r in rows if (r.get('codex') or {}).get('installed'))} of {len(rows)} "
            "working folders; Codex runs them only after the person approves them in /hooks"]
           if state.get("codex_hooks") == "yes" else []),
+        *([opencode_closing_line(state)] if state.get("opencode_hooks") == "yes" else []),
         f"  Logs:            {home.logs}",
         "",
         next_step_line(has_version(copy_root)),
@@ -1402,8 +1486,9 @@ def run(args) -> int:
         for kept in (key, key + "_agents"):
             if saved and saved.get(kept):
                 state[kept] = saved[kept]
-    if saved and saved.get("codex_hooks"):
-        state["codex_hooks"] = saved["codex_hooks"]
+    for kept in ("codex_hooks", "opencode_hooks"):
+        if saved and saved.get(kept):
+            state[kept] = saved[kept]
     if not copy_exists:
         make_copy(home, copy_name, pub_path)
     elif upgrade is not None:
@@ -1479,7 +1564,7 @@ def run(args) -> int:
     rows = hooks_step(project, home, state, person, mode)
 
     changed = offer_sentences(project, state)
-    if state.get("codex_hooks") == "yes":
+    if agents_offer_wanted(project, state):
         changed = offer_sentences(project, state, SENTENCES, "AGENTS.md", "_agents") or changed
     if changed:
         write_json(home.state, state)

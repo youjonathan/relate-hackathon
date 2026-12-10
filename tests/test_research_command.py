@@ -204,7 +204,7 @@ def test_a_down_gatekeeper_records_nothing_and_notes_nothing(world, ups, tmp_pat
     assert up.stop() == 0
     page = tmp_path / "t.txt"
     page.write_text(PAGE)
-    refused(note(world, "--title", "T", "--summary", "S", "--text-file", str(page)), "The gatekeeper is not running")
+    refused(note(world, "--title", "T", "--summary", "S", "--text-file", str(page)), "All-Nighter is not running")
     assert not (world.laptop / "pending.jsonl").exists() and not (world.laptop / "sources" / f"{SHA}.txt").exists()
 
 
@@ -214,7 +214,7 @@ def test_a_helper_slip_without_the_note_lines_is_refused_with_the_gatekeepers_re
             f"allow = [\n{lines}]\n").encode()
     install_slip(Copy.open(world.laptop), data, keys.sign(world.owner, data))
     ready(world, ups)
-    err = refused(note(world, "--title", "T", "--summary", "S", "--address", "a"), "the gatekeeper did not take the note")
+    err = refused(note(world, "--title", "T", "--summary", "S", "--address", "a"), "All-Nighter did not take the note")
     assert "ResearchNote" in err and notes(world) == []
 
 

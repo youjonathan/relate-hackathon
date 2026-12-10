@@ -1,0 +1,4 @@
+[
+ {"tool": "relateprobe_echo_back", "args": {"text": "hi"}},
+ {"text": "all done"}
+]

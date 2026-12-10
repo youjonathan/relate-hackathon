@@ -38,7 +38,7 @@ Every answer carries this list; the command shows it, and the Demo screen shows 
 
 - Edits to recorded files made on other laptops.
 - Working folders of the project that this laptop's git does not list (for example a worktree on another laptop).
-- Files no task recorded: no `claim`, OpenCode helpers (no hooks), and Bash edits that neither Claude Code reported nor git showed changed during a Codex helper's call.
+- Files no task recorded: no `claim`, OpenCode helpers on a laptop without the plugin, and Bash edits that neither Claude Code reported nor git showed changed during a Codex helper's call.
 - Code a part depends on that is not recorded under it.
 - A NEEDS link added through a helper's slip is never named as a change since the run (a need added by a change is). A helper's link does still count for "broken by a cut".
 - Whether the demo really still works.
