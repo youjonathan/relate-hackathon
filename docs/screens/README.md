@@ -12,8 +12,17 @@ Pictures of the app's screens, 1440 x 900, time zone UTC. `helpers.png` and `cha
 | `new-change.png` | New change, step 1 (`new.png` in the tool's output) | same run |
 | `notes-assistant-standin.png` | Notes with the team's chat in the paste box, before Send | `/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR --assistant` |
 | `new-suggested-standin.png` | New change from a suggestion, one row accepted | same `--assistant` run |
+| `pins-screen.png` | Pins: two open pins on the Clipboard screenshot, one with a helper's reply | `/opt/miniconda3/bin/python tools/pins-check/stills.py OUT_DIR` |
+| `pins-drop.png` | a pin dropped on the Paste button, the card open with "move this above the keyboard row" typed | same run |
+| `pins-picture.png` | the big pinned picture with its two marks (a point and a box) | same run |
+| `pins-drawn-copy.png` | the drawn copy a helper opens: the picture with every pin's mark numbered | same run |
+| `pins-reply.png` | one pin's row with the helper's reply thread | same run |
+| `pins-graph.png` | Graph, Keyboard row with its count of open pins | same run |
+| `pins-talk.png` | Talk, the Team line for each pin | same run |
 
 The Demo screen (`#/demo`, "Can we demo right now?") and New change's "This cut breaks" review are taken by the same tool (`demo.png`, `newchange-breaks.png`, `tools/screen-stills/README.md`); no picture of them is committed here yet.
+
+The `pins-*.png` pictures are taken with the switches `pins` and `talk` on, on the saved example with a small Clipboard screenshot drawn for the run (`tools/pins-check/README.md`); the page server allows one person, so both pins are Jonathan's.
 
 Both runs ended with "Page console errors: none." (`tools/screen-stills/README.md`).
 

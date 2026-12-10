@@ -172,7 +172,6 @@ def run(args):
             S.nap(1.2)
             img = box_of(page, "#pn-big .pl2-img")
             S.say("The big picture is at %s in a window %dx%d." % (img, S.WIDTH, S.HEIGHT))
-            page.screenshot(path=os.path.join(out, "debug-big.png"))
 
             def at(fx, fy):
                 return img["x"] + img["width"] * fx, img["y"] + img["height"] * fy
@@ -182,6 +181,7 @@ def run(args):
             page.mouse.click(x, y)
             S.wait_until(lambda: page.query_selector(".pn-card textarea") is not None, "the open card", 20, 0.2)
             page.fill(".pn-card textarea", WORDS_ONE)
+            page.select_option('.pn-card [data-pn-sel="helper"]', label=next(h["name"] for h in first["helpers"] if h["name"].startswith("emma-claude")))
             S.nap(0.5)
             shot(page, out, "pins-drop.png")
             S.say("Save buttons on the page: %s" % page.evaluate("() => [...document.querySelectorAll('[data-pn=save-pin]')].map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })"))
@@ -191,8 +191,8 @@ def run(args):
             S.nap(1.0)
 
             # pin 2: a box over the clips list
-            x0, y0 = at(0.03, 0.20)
-            x1, y1 = at(0.97, 0.62)
+            x0, y0 = at(0.40, 0.15)
+            x1, y1 = at(0.96, 0.52)
             page.mouse.move(x0, y0)
             page.mouse.down()
             page.mouse.move((x0 + x1) / 2, (y0 + y1) / 2, steps=6)
@@ -200,7 +200,6 @@ def run(args):
             page.mouse.up()
             S.wait_until(lambda: page.query_selector(".pn-card textarea") is not None, "the second open card", 20, 0.2)
             page.fill(".pn-card textarea", WORDS_TWO)
-            page.screenshot(path=os.path.join(out, "debug-box.png"))
             S.say("Save button for the box: %s" % box_of(page, '[data-pn="save-pin"]'))
             save(page, port, 2)
             S.wait_until(lambda: len(pins_of(port)["pins"]) >= 2, "the second pin to be recorded", 40, 0.3)
@@ -213,7 +212,8 @@ def run(args):
             p2 = next(p for p in mine if p["words"] == WORDS_TWO)
             step(float(p1["w"]) == 0 and float(p2["w"]) > 0, "pin 1 is a point and pin 2 is a box (w %s and %s); both are Jonathan's, the page server allows one person"
                  % (p1["w"], p2["w"]))
-            step(len(p1["to"]) >= 1 or len(p2["to"]) >= 1, "the pins are sent to %s" % [[t["name"] for t in p["to"]] for p in mine])
+            step(len(p1["to"]) == 1, "pin 1 is sent to the helper chosen on its card: %s (pin 2 to %s: no helper's task serves the part)"
+                 % ([t["name"] for t in p1["to"]], [t["name"] for t in p2["to"]]))
 
             # the drawn copy
             if p1.get("drawn_url"):
@@ -226,10 +226,10 @@ def run(args):
                 step(False, "the first pin has a drawn copy (drawn_url is empty: the browser's drawCopy did not make or upload one)")
 
             # a helper's reply
-            agent = (p1["to"] or p2["to"] or [{}])[0].get("agent") or (got["helpers"][0]["id"] if got.get("helpers") else None)
+            agent = (p1["to"] or [{}])[0].get("agent")
             rr = subprocess.run([os.path.join(REPO, ".venv/bin/python"), "-c",
-                                 "import sys; from gatekeeper import pins; print(pins.record_reply(sys.argv[1], pin=sys.argv[2], words=sys.argv[3], by=sys.argv[4], agent=sys.argv[4]))",
-                                 copy, p1["id"], REPLY, agent or ""],
+                                 "import sys; from gatekeeper import pins; print(pins.record_reply(sys.argv[1], pin=sys.argv[2], words=sys.argv[3], by=sys.argv[5], agent=sys.argv[4]))",
+                                 copy, p1["id"], REPLY, agent or "", p1["to"][0]["name"]],
                                 cwd=REPO, env=dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", TZ="UTC", HOME=iso_home, RELATE_SWITCHES_ON=ENV_ON),
                                 capture_output=True, text=True)
             step(rr.returncode == 0, "pins.record_reply for %s against the running up %s" % (agent, (rr.stdout + rr.stderr).strip()[-160:]))
