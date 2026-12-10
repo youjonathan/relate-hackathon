@@ -9,6 +9,7 @@ import pytest
 
 from gatekeeper import cli
 from gatekeeper.video import cmd, rules
+from test_video_check import no_real_claude  # noqa: F401  (autouse: no test here may start a real claude)
 
 # the four example names no new file may spell, held reversed
 BANNED = [w[::-1] for w in ("hctaM tfihS", "ayaM", "oehT", "aynirP")]
@@ -40,12 +41,23 @@ def test_starter_has_the_32_rules():
         assert r["scope"] in rules.SCOPES and r["source"] == "starter"
         assert r["on"] == (r["scope"] == "any team"), r["id"]
         assert r["words"] and r["why"] and len(r["why"]) < 140, r["id"]
-        assert 1 <= len(r["quotes"]) <= 3, r["id"]
-        assert all(q["said_by"] == "Jonathan" and re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d", q["at"]) for q in r["quotes"])
+        assert r["quotes"] == [] and r["pieces"] > 0, r["id"]     # plain words and a count only; the quotes stay in the vault
     checks = {r["id"]: r["check"] for r in data["rules"]}
     assert {checks[f"R{n}"] for n in (8, 12, 16, 19, 20, 22)} == {"code:voice", "code:length", "code:cuts", "code:repeat",
                                                                  "code:script", "code:hook"}
     assert checks["R16"] == "code:cuts" and checks["R2"] == "eye" and checks["R24"] == "eye"
+
+
+def test_pieces_are_optional_whole_numbers_and_survive_a_round_trip():
+    data = rules.starter()
+    assert rules.loads(rules.dumps(data))["rules"][0]["pieces"] == data["rules"][0]["pieces"] > 0
+    plain = {"names_to_flag": [], "team_next": 1, "rules": [{"id": "T1", "words": "w", "why": "y", "check": "eye", "on": True,
+                                                              "scope": "taste", "source": "team", "quotes": []}]}
+    assert rules.loads(rules.dumps(plain))["rules"][0]["pieces"] == 0
+    for bad in (-1, True, "3", 1.5):
+        broken = rules.dumps(plain).replace('source = "team"', f'source = "team"\npieces = {str(bad).lower() if isinstance(bad, bool) else (chr(34) + bad + chr(34) if isinstance(bad, str) else bad)}')
+        with pytest.raises(rules.RulesError, match="pieces must be a whole number"):
+            rules.loads(broken)
 
 
 def test_starter_holds_no_example_names_and_flags_placeholder_names():

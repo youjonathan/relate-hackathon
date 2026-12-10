@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Make `src/gatekeeper/video/starter_rules.toml` from the mined video feedback (docs/video.md).
 
-    python3 tools/video/make_starter.py RULES_JSON MINED_MD OUT_TOML
+    python3 tools/video/make_starter.py [--with-quotes] RULES_JSON MINED_MD OUT_TOML
+
+By default no quote, date or name is written: each rule carries `quotes = []` and `pieces`, the number of feedback pieces
+behind it (the quoted evidence stays in the vault). `--with-quotes` puts his words back in, from the vault page.
 
 RULES_JSON is `rules.json` and MINED_MD the "Relate Video Feedback Mined" page from the vault's Evidence folder
 (`merged pieces.json` is read from beside RULES_JSON). Standard library only, apart from the package's own writer.
@@ -100,6 +103,8 @@ def parse_md(md: str):
 
 
 def main(argv) -> int:
+    with_quotes = "--with-quotes" in argv
+    argv = [a for a in argv if a != "--with-quotes"]
     if len(argv) != 3:
         print(__doc__)
         return 2
@@ -125,10 +130,13 @@ def main(argv) -> int:
                     break
             if quotes:
                 break
-        if not quotes:
+        if not with_quotes:
+            quotes = []
+        elif not quotes:
             raise SystemExit(f"rule {n}: no quote left after dropping the names")
         out_rules.append({"id": f"R{n}", "words": title, "why": WHY[n], "check": check_for(n, md_checks[n]),
-                          "on": scope == "any team", "scope": scope, "source": "starter", "quotes": quotes})
+                          "on": scope == "any team", "scope": scope, "source": "starter", "quotes": quotes,
+                          "pieces": len(set(r["ids"]) | set(md_rules[n]["ids"]))})
     data = {"names_to_flag": NAMES_TO_FLAG, "team_next": 1, "rules": out_rules}
     text = rules_mod.dumps(data, header="# stand-in words (picks page): the rule words, reasons and names in this file\n"
                                         "# Made by tools/video/make_starter.py from the mined video feedback.")

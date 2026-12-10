@@ -124,9 +124,14 @@ def _rules(args) -> int:
 
 
 def format_note(n: dict, by_id: dict) -> str:
-    """`0:41  R14  the label leaves before it can be read  ("quote...")`."""
-    quotes = by_id.get(n["rule"], {}).get("quotes", [])
-    tail = f'  ("{quotes[0]["text"][:100]}")' if quotes else ""
+    """`0:41  R14  says  (rule: its words; from N pieces of feedback)`; a rule with quotes (a team's own) shows its first quote."""
+    rule = by_id.get(n["rule"])
+    tail = ""
+    if rule:
+        quotes = rule.get("quotes", [])
+        # stand-in words (picks page)
+        evidence = f'"{quotes[0]["text"][:100]}"' if quotes else (f"from {rule['pieces']} pieces of feedback" if rule.get("pieces") else "")
+        tail = f"  (rule: {rule['words']}" + (f"; {evidence}" if evidence else "") + ")" if rule.get("words") else ""
     return f"{codechecks.mmss(n['at'])}  {n['rule']}  {n['says']}{tail}"
 
 

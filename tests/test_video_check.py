@@ -510,7 +510,11 @@ def test_show_with_no_check_says_so(team, capsys):
 
 
 def test_format_note():
-    by_id = {"R14": {"quotes": [{"text": "leave it up long enough to read"}]}, "R2": {"quotes": []}}
+    by_id = {"R14": {"words": "Leave text up long enough to read", "pieces": 12, "quotes": []},
+             "T1": {"words": "No blank screens", "pieces": 0, "quotes": [{"text": "the screen is blank"}]},
+             "T2": {"words": "Plain", "quotes": []}}
     note = {"at": 41.0, "rule": "R14", "says": "the label leaves before it can be read"}
-    assert cmd.format_note(note, by_id) == '0:41  R14  the label leaves before it can be read  ("leave it up long enough to read")'
-    assert cmd.format_note({**note, "rule": "R2"}, by_id) == "0:41  R2  the label leaves before it can be read"
+    assert cmd.format_note(note, by_id) == "0:41  R14  the label leaves before it can be read  (rule: Leave text up long enough to read; from 12 pieces of feedback)"
+    assert cmd.format_note({**note, "rule": "T1"}, by_id).endswith('(rule: No blank screens; "the screen is blank")')
+    assert cmd.format_note({**note, "rule": "T2"}, by_id).endswith("(rule: Plain)")
+    assert cmd.format_note({**note, "rule": "R99"}, by_id) == "0:41  R99  the label leaves before it can be read"

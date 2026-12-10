@@ -19,7 +19,7 @@ SCOPES = ("any team", "taste")
 CHECKS = ("frames", "transcript", "timing", "eye")
 CODE_NAMES = ("length", "cuts", "repeat", "voice", "script", "hook")   # codechecks.py has one function for each
 HEADER = "# stand-in words (picks page): the rule words, the reasons and the names to flag in this file are stand-ins"
-_RULE_KEYS = {"id", "words", "why", "check", "on", "scope", "source", "quotes"}
+_RULE_KEYS = {"id", "words", "why", "check", "on", "scope", "source", "quotes", "pieces"}
 _QUOTE_KEYS = {"text", "said_by", "at"}
 _ID = re.compile(r"[RT][0-9]+")
 
@@ -88,6 +88,10 @@ def validate(data: dict, shown: str) -> dict:
         if r.get("scope") not in SCOPES:
             # stand-in words (picks page)
             raise RulesError(f"{where} has an unknown scope {r.get('scope')!r}")
+        pieces = r.get("pieces", 0)
+        if isinstance(pieces, bool) or not isinstance(pieces, int) or pieces < 0:
+            # stand-in words (picks page)
+            raise RulesError(f"{where}: pieces must be a whole number from 0")
         quotes = r.get("quotes", [])
         if not isinstance(quotes, list):
             # stand-in words (picks page)
@@ -103,6 +107,7 @@ def validate(data: dict, shown: str) -> dict:
                 if not isinstance(q.get(key, ""), str):
                     # stand-in words (picks page)
                     raise RulesError(f"{where}: a quote's {key} must be text")
+        r["pieces"] = pieces
         r["quotes"] = [{"text": q["text"], "said_by": q.get("said_by", ""), "at": q.get("at", "")} for q in quotes]
     return {"names_to_flag": list(names), "team_next": team_next, "rules": rules}
 
@@ -144,6 +149,8 @@ def dumps(data: dict, header: str = HEADER) -> str:
         out += ["", "[[rule]]", f"id = {_s(r['id'])}", f"words = {_s(r['words'])}", f"why = {_s(r['why'])}",
                 f"check = {_s(r['check'])}", f"on = {'true' if r['on'] else 'false'}", f"scope = {_s(r['scope'])}",
                 f"source = {_s(r['source'])}"]
+        if r.get("pieces"):
+            out.append(f"pieces = {int(r['pieces'])}")
         for q in r.get("quotes", []):
             out += ["", "[[rule.quotes]]", f"text = {_s(q['text'])}", f"said_by = {_s(q.get('said_by', ''))}",
                     f"at = {_s(q.get('at', ''))}"]
