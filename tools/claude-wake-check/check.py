@@ -544,7 +544,7 @@ def run_worktree_case(name: str, out_root: Path) -> dict:
             result["seconds_from_accepted_signature_to_request"] = round(req["t"] - sign_done, 2)
             body = json.loads((c.out / "standin" / "requests" / f"{req['n']:03d}.json").read_text())["body"]
             whole = json.dumps(body)
-            result["request_carries"] = {"version_2_sentence": "Volunteers sign up by text message" in whole,
+            result["request_carries"] = {"version_2_sentence": "You paste earlier copies from the keyboard" in whole,
                                          "WAKE_READ": sa.WAKE_READ in whole, "say_back_command": "say-back" in whole and V2 in whole}
         snap(c, ctrl, "03-after-sign")
         time.sleep(12 if woke else 3)
