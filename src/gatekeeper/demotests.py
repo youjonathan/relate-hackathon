@@ -15,9 +15,12 @@ import os
 import pwd
 import re
 import secrets
+import shutil
 import signal
+import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tomllib
@@ -248,10 +251,31 @@ def clean_output(raw: bytes, hide=()) -> str:
     return "\n".join(reversed(kept))
 
 
-def _environment(step_id: str, checkout) -> dict:
+STILL_MAX = 5 * 1024 * 1024   # bytes of a step's still (docs/pins.md: a picture is at most 5 MB)
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+def _environment(step_id: str, checkout, still=None) -> dict:
+    """What a test's command gets. `still` (a path in the run's own temporary folder) becomes `DEMO_TEST_STILL`: the
+    web step template saves a picture of the page there, which becomes the step's picture when the switch `pins` is on."""
     env = {k: os.environ[k] for k in ENV_ALLOWED if k in os.environ}
     env.update({"CI": "1", "RELATE_NO_BROWSER": "1", "DEMO_TEST_STEP": step_id, "DEMO_TEST_CHECKOUT": str(checkout)})
+    if still is not None:
+        env["DEMO_TEST_STILL"] = str(still)
     return env
+
+
+def _read_still(path: Path):
+    """The bytes of the still a test left at `path`, or None unless it is a plain PNG file of at most `STILL_MAX` bytes."""
+    try:
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > STILL_MAX:
+            return None
+        with open(path, "rb") as f:
+            data = f.read(STILL_MAX + 1)
+    except OSError:
+        return None
+    return data if len(data) <= STILL_MAX and data.startswith(PNG_MAGIC) else None
 
 
 def _stop_group(proc) -> None:
@@ -392,13 +416,25 @@ def run_test(test: Test, checkout, stop=None) -> dict:
 
 
 def _run_locked(test: Test, checkout, stop) -> dict:
+    still_dir = tempfile.mkdtemp(prefix="demo-test-still-")   # mode 0700; gone when the run is over, whatever happens
+    try:
+        result = _run_in(test, checkout, stop, Path(still_dir) / "still.png")
+        data = _read_still(Path(still_dir) / "still.png")
+    finally:
+        shutil.rmtree(still_dir, ignore_errors=True)
+    if data is not None:
+        result["still"] = data   # bytes: `record_still` stores them when the switch `pins` is on; never part of a record
+    return result
+
+
+def _run_in(test: Test, checkout, stop, still: Path) -> dict:
     commit, dirty = commit_of(checkout)
     hide = env_file_values(checkout)
     buf = bytearray()
     started = time.monotonic()
     proc = subprocess.Popen(["/bin/sh", "-c", test.run], cwd=str(checkout), stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
-                            env=_environment(test.step, checkout))
+                            env=_environment(test.step, checkout, still))
 
     def drain():
         fd = proc.stdout.fileno()
@@ -489,4 +525,23 @@ def record_result(copy_dir, step_id: str, result: dict) -> str:
                 and outcome.get("outcome") == "accepted"):
             why = (outcome or {}).get("reason") if isinstance(outcome, dict) else None
             raise DemoTestsError(f"All-Nighter did not take the result: {why or answer.get('error') or answer}")
+    record_still(copy_dir, step_id, result)
     return actions_[0]["item_id"]
+
+
+def record_still(copy_dir, step_id: str, result: dict, by: str = "demo test") -> str | None:
+    """With the switch `pins` on for the copy, store the still a test left (`result["still"]`, PNG bytes) and record it
+    as a Picture of the step (source `demo-step`); returns the Picture's id. Never raises and never changes the test's
+    result: with the switch off, no still, or any trouble, it does nothing and answers None."""
+    data = result.get("still") if isinstance(result, dict) else None
+    if not isinstance(data, bytes):
+        return None
+    try:
+        from . import pictures, pins, switches
+        if not switches.is_on("pins", copy_dir):
+            return None
+        stored = pictures.store_bytes(copy_dir, data)
+        return pins.record_picture(copy_dir, hash=stored["hash"], ext=stored["ext"], width=stored["width"],
+                                   height=stored["height"], source="demo-step", by=by, step=step_id)
+    except Exception:
+        return None
