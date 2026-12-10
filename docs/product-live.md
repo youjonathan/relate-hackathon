@@ -349,8 +349,11 @@ The frame is drawn by the kit with no tree. Inside its screen element is a layer
 `<iframe src=<url> sandbox="allow-scripts allow-forms allow-same-origin" referrerpolicy="no-referrer">`
 
 No top navigation, no popups, nothing injected into it. It is at `127.0.0.1:<port>` while the app is at
-`localhost:<page port>`: another origin, so no cookies or storage are shared. In a phone frame the page covers the whole
-screen element, status bar included.
+`localhost:<page port>`: another origin, so no cookies or storage are shared. In the phone, Android and tablet frames the page sits
+in the area a phone browser gives it, below the frame's drawn status bar (54px; 36px on the tablet) and above its home
+indicator (about 21px), so the title never runs under the camera island. It keeps its CSS size from the answer's `size`
+(393 x 852 for the phone), scaled to fit that area and letterboxed; the status bar and home indicator stay visible. In
+other frames the page fills the screen.
 
 #### The terminal
 
