@@ -7,11 +7,13 @@ Answers `--version`, `auth status` and `-p` runs. Behaviour comes from environme
   CLAUDE_STANDIN_LOG         a file; every call is appended as one JSON line: argv, the environment names and values
                              that matter, stdin, the working folder and the process id
   CLAUDE_STANDIN_ANSWER      a file holding the structured answer a `-p` run gives (JSON)
-  CLAUDE_STANDIN_KIND        "notes", "notes_edit" (the Notes writer's sections), "event", "talk" or "talknext": a good answer built from the run's own schema or
+  CLAUDE_STANDIN_KIND        "notes", "event", "talk" or "talknext" (a run of the Notes writer, whose message holds <notes> and <turns>,
+                             always gets the Notes sections of tests/talk_standin.py): a good answer built from the run's own schema or
                              stdin (talk and talknext by the rules of tests/talk_standin.py and talknext_standin.py),
                              when no file
   CLAUDE_STANDIN_FAIL        "not_signed_in", "limit", "garbage", "text_result", "exit1" or "hang" for a `-p` run
   CLAUDE_STANDIN_STATUS_SLEEP  seconds `auth status` waits before it answers
+  CLAUDE_STANDIN_NOTES_SLEEP seconds a `-p` run of the Notes writer (its message holds <notes> and <turns>) waits before it answers
   CLAUDE_STANDIN_RUN_SLEEP   seconds a `-p` run waits before it answers (a test that must see "writing")
 """
 
@@ -129,6 +131,9 @@ def main(argv):
     time.sleep(float(os.environ.get("CLAUDE_STANDIN_RUN_SLEEP", "0")))
     schema = json.loads(value_of(argv, "--json-schema") or "{}")
     kind = os.environ.get("CLAUDE_STANDIN_KIND", "")
+    if "<notes>" in stdin and "<turns>" in stdin:   # the Notes writer's request
+        kind = "notes_edit"
+        time.sleep(float(os.environ.get("CLAUDE_STANDIN_NOTES_SLEEP", "0")))
     path = os.environ.get("CLAUDE_STANDIN_ANSWER")
     if path:
         answer = json.loads(Path(path).read_text(encoding="utf-8"))
