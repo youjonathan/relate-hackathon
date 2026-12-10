@@ -138,7 +138,7 @@ def test_a_report_naming_no_files_is_not_a_fail(kitchen, capsys):
     assert only["passed"] is True and only["results"][1]["passed"] is None and record["merge"]
 
 
-def test_with_the_switch_off_a_failing_test_gives_todays_result(kitchen, capsys):
+def test_with_the_switch_off_a_failing_test_gives_todays_result(done_checks_off, kitchen, capsys):
     use_resume_wrapper(kitchen)
     add_list(kitchen, capsys)
     one_part_night(kitchen, PASS_LINES)
