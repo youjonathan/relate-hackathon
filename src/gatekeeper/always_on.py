@@ -786,6 +786,8 @@ class AlwaysOn:
         with self._sync_lock:
             self.take_in_notes()
         self.bind()
+        from . import teamrelease
+        teamrelease.write_marker(self.copy, self.helper, self.shared)   # the release this laptop runs, for the team to read
         switches.write_run(self.copy.root)  # the switches this run holds, where every hook of the copy reads them
         self._write_state_quietly()
         for target, name in ((self._accept_loop, "gatekeeper-accept"), (self._sync_loop, "gatekeeper-sync")):

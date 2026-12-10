@@ -35,10 +35,10 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from . import copy as copy_mod, githubadmit, githubkeys, hooks, keys, slips, start, switches, sync
+from . import copy as copy_mod, githubadmit, githubkeys, hooks, keys, release, slips, teamrelease, start, switches, sync
 from .cli import CliError, _ask_passphrase
 from .copy import Copy, CopyError
-from .invitecodes import (CODE_PREFIX, GIT_CODE_PREFIX, GITHUB_FIELDS, HELPER_SUFFIX, JOIN_SCRIPT, NAME_MAX, SMALL,  # noqa: F401
+from .invitecodes import (CODE_PREFIX, team_release_fields, install_script_line, own_release, GIT_CODE_PREFIX, GITHUB_FIELDS, HELPER_SUFFIX, JOIN_SCRIPT, NAME_MAX, SMALL,  # noqa: F401
                           JoinError, JoinHome, _checksum, check_name, github_problem, helper_slip_in,
                           invite_line, login_problem, make_code, names_in_use, now_utc, public_from_b64,
                           read_owner_state, read_small, request_id, request_problem, save_entry, script_line,
@@ -117,6 +117,16 @@ WORDS = {
     # stand-in words (picks page)
     "wrote_sentences": "Added {what} to {path}. Commit that file so helpers in other working folders see it; nothing is committed for you.",
 }
+
+WORDS.update({
+    # stand-in words (picks page)
+    "other_version": "Your team is on another version of All-Nighter than this laptop. Ask the owner to send a new invite. "
+                     "Nothing was made",
+    # stand-in words (picks page)
+    "team_release": "Your team is on {team}: Update",
+    # stand-in words (picks page)
+    "update_line": "To bring this laptop to it, run: {line}",
+})
 
 ANSWER_KEYS = ("opencode", "sentences", "sentences_agents")
 
@@ -426,7 +436,8 @@ def cmd_invite(args) -> int:
             entry.update(github=args.github, person=args.person)
             save_entry(home, name, entry)
     invite = entry["invite"]
-    code = make_code(copy.owner_public_key, kinds_sha, name, invite, git_url, saved.get("branch_prefix"))
+    code = make_code(copy.owner_public_key, kinds_sha, name, invite, git_url, saved.get("branch_prefix"),
+                     **team_release_fields(copy))
 
     if person_only:
         say(f"{name} is already admitted as a machine; its request now also asks to admit a person.")
@@ -905,17 +916,38 @@ def check_repo_sign_in(url: str, config=(), prefix: str = LEGACY_PREFIX) -> None
                     "`gh auth login`, then run the same join line again. Nothing was made")
 
 
+def release_gate(code: dict) -> int | None:
+    """When the code names the owner's release and this kit is at another, nothing is made: with `--events` one
+    `release` event (`team` and `have` are releases, `words` is what the app shows beside its Update button), else the
+    same words and the line that updates this kit; the answer is exit status 3. None when the kit is at the team's
+    release, the code names none, or this folder cannot be named (not a git checkout)."""
+    team = code.get("release")
+    have = own_release()
+    if team is None or have is None or team == have:
+        return None
+    words = WORDS["team_release"].format(team=release.words(team))
+    if EVENTS is not None:
+        event("release", team=team, have=have, words=words)
+    else:
+        say(words)
+        say(WORDS["update_line"].format(line=f"{install_script_line()} --release {team}"))
+        say("Nothing was made.")
+    return 3
+
+
 def cmd_join(args) -> int:
     start.check_wait_seconds(args.wait_seconds)
     answers = parse_answers(args.answer)
     code = parse_code(args.code)
+    stop = release_gate(code)
+    if stop is not None:
+        return stop
     if args.github is not None and not args.person:
         raise JoinError("--github needs --person NAME, the name the team will know you by (a name nobody on the "
                         "team has, such as noor); nothing was made")
     ours = hashlib.sha256(TEAM_KINDS.read_bytes()).hexdigest()
     if ours != code["kinds_sha256"]:
-        raise JoinError("This repo's kinds/team.toml is not the owner machine's: run the same commit as the owner's "
-                        "machine, then run this again. Nothing was made")
+        raise JoinError(WORDS["other_version"])
     git = code["transport"] == "git"
     no_project = args.no_project
     if not no_project and switches.is_on("join_paths") and not in_git_repo(Path.cwd()):
@@ -1012,6 +1044,7 @@ def cmd_join(args) -> int:
             f"(key id {group4(keys.key_id(code['owner_public']))}).")
     copy = Copy.open(home.copy)
     helper_b64 = start.carrier_public_b64(copy, helper)
+    teamrelease.write_marker(copy, helper, home.shared)   # this laptop's release, for the team to read
     github = None
     if login is not None:   # the person's own carrier key lives here, in this copy's `keys/`
         github = {"person": person, "person_key": start.carrier_public_b64(copy, person), "github": login}
@@ -1026,6 +1059,9 @@ def cmd_join(args) -> int:
              "helper": helper, "mode": mode, "home": str(home.root), "copy_dir": str(home.copy),
              "shared": str(home.shared), "invite": code["invite"],
              "owner_key_id": keys.key_id(code["owner_public"])}
+    owner_copy = code["owner_copy"] or (saved or {}).get("owner_copy")
+    if owner_copy:
+        state["owner_copy"] = owner_copy   # whose release marker says which release the team is on
     if login is not None:
         state["github"] = login
     if git:

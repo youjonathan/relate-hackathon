@@ -11,6 +11,13 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 TAG_RE = re.compile(r"v(\d+)\.(\d+)\.(\d+)\Z", re.ASCII)   # a release tag; use .match()
+COMMIT_RE = re.compile(r"[0-9a-f]{40}\Z", re.ASCII)   # a full commit id, the name of a development copy; use .match()
+
+
+def is_ref(ref) -> bool:
+    """Whether `ref` can be the name of a release: a release tag or a full commit id, nothing else. Only such a name is ever
+    passed to git or to an installer."""
+    return isinstance(ref, str) and bool(TAG_RE.match(ref) or COMMIT_RE.match(ref))
 
 
 def _git(kit: Path, *args: str) -> str | None:

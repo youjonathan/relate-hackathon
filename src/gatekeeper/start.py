@@ -31,7 +31,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import copy as copy_mod, githubadmit, githubkeys, hooks, invitecodes, keys, kindsupgrade, launcher, passkeys, slips
+from . import copy as copy_mod, githubadmit, githubkeys, hooks, invitecodes, keys, kindsupgrade, launcher, passkeys, slips, teamrelease
 from .cli import (CliError, _ask_passphrase, _make_owner_key,
                   _new_passphrase, default_key_path, new_key_example)
 from .copy import Copy, CopyError
@@ -2100,6 +2100,7 @@ def run(args) -> int:
         page_running = page_pid(home)   # stopped for the upgrade: started again below
     copy = Copy.open(home.copy)
     make_graph_once(copy)
+    teamrelease.write_marker(copy, helper, home.shared)   # this laptop's release, for the team to read
     origin = f"http://localhost:{port}"
     person_slip = person_slip_of(copy, person, origin)   # before anything starts or is saved: one for another address stops here
     if saved != state:

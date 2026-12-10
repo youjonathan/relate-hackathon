@@ -20,7 +20,7 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from . import copy as copy_mod, keys, slips, sshkeys
+from . import copy as copy_mod, keys, release as release_mod, slips, sshkeys
 from .copy import COPY_NAME, Copy
 from .name import PRODUCT_NAME
 from .schema import COPY_NAME_MAX
@@ -215,6 +215,7 @@ def parse_code(text: str) -> dict:
         raise JoinError("the code does not check out (a character is wrong or missing); copy it again from the "
                         "owner. Nothing was made")
     prefix, key, kinds_sha, name, invite = parts[:5]
+    invite, team_release, owner_copy = _split_release(invite)
     repo = branch_prefix = None
     if prefix == GIT_CODE_PREFIX:
         invite, colon, rest = invite.partition(":git:")
@@ -240,7 +241,40 @@ def parse_code(text: str) -> dict:
         raise bad
     return {"owner_public": owner, "owner_b64": keys.public_key_b64(owner), "kinds_sha256": kinds_sha,
             "copy": check_name(name), "invite": invite, "transport": "git" if repo else "folder", "repo": repo,
-            "prefix": branch_prefix if repo else None}
+            "prefix": branch_prefix if repo else None, "release": team_release, "owner_copy": owner_copy}
+
+
+def _split_release(invite_part: str) -> tuple[str, str | None, str | None]:
+    """`<rest>:rel:<release, base64url>:<owner copy>` as `(rest, release, owner copy)`; a part with no `:rel:` is
+    `(part, None, None)` (a code made before codes named the release). A release that is not a tag or a full commit id,
+    or an owner copy that is not a copy name, makes the code unreadable."""
+    rest, colon, tail = invite_part.partition(":rel:")
+    if not colon:
+        return invite_part, None, None
+    raw, _colon, owner = tail.partition(":")
+    try:
+        ref = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode("ascii")
+        if not release_mod.is_ref(ref):
+            raise ValueError(ref)
+        return rest, ref, check_name(owner)
+    except (binascii.Error, ValueError, UnicodeDecodeError, JoinError):
+        raise JoinError("that is not a join code; copy the whole line the owner's `join invite` printed "
+                        "(it starts rj1.). Nothing was made") from None
+
+
+def own_release() -> str | None:
+    """This kit's release name for an invite (`release.ref_of`), or None when the folder is not a git checkout."""
+    try:
+        return release_mod.ref_of()
+    except RuntimeError:
+        return None
+
+
+def team_release_fields(copy: Copy) -> dict:
+    """The `release` and `owner_copy` keyword arguments of `make_code` for an invite this owner copy makes: this kit's
+    release and this copy's name, or nothing when the kit cannot be named (a folder that is not a git checkout)."""
+    ref = own_release()
+    return {} if ref is None else {"release": ref, "owner_copy": copy.name}
 
 
 def script_line(home: Path | None = None) -> str:
@@ -261,6 +295,12 @@ def script_line(home: Path | None = None) -> str:
     return "~/" + shlex.quote(str(rel)) if str(rel) != "." else shlex.quote(str(JOIN_SCRIPT))
 
 
+def install_script_line(home: Path | None = None) -> str:
+    """The kit's `install.sh` as `script_line` shows `join` (`~/All-Nighter/install.sh`, else the full path)."""
+    line = script_line(home)
+    return line[:-5] + "install.sh'" if line.endswith("join'") else line[:-4] + "install.sh"
+
+
 def check_prefix(prefix) -> str:
     """The branch prefix itself (`relate/`, `all-nighter/records/`), or a StartError in one line."""
     if not isinstance(prefix, str) or not BRANCH_PREFIX.fullmatch(prefix):
@@ -269,22 +309,32 @@ def check_prefix(prefix) -> str:
 
 
 def make_code(owner_public: Ed25519PublicKey, kinds_sha256: str, copy_name: str, invite: str,
-              repo: str | None = None, prefix: str | None = None) -> str:
+              repo: str | None = None, prefix: str | None = None, release: str | None = None,
+              owner_copy: str | None = None) -> str:
     """`rj1.<owner public key, base64url>.<sha256 of kinds.toml>.<new copy name>.<invite id>.<check>`:
     plain text, nothing secret. The last four characters catch a mistyped or cut code. With `repo` (git mode)
     the code is `rj2.` and the invite part reads `<invite id>:git:<repo address, base64url>`: the same six
     parts, so a reader that knows only rj1 refuses it by its version, in plain words. A `prefix` other than
     `relate/` (the branch prefix of the team's records, `all-nighter/records/` for a new team) follows the address
-    as `:<prefix, base64url>`; without it the code means `relate/`."""
+    as `:<prefix, base64url>`; without it the code means `relate/`. With `release` (the owner's kit's `release.ref_of`:
+    a tag or a full commit id) and `owner_copy` (the owner's copy name) the invite part ends `:rel:<release,
+    base64url>:<owner copy>`, so the joining kit can bring itself to the team's release; a code without them still
+    reads."""
     raw = keys._raw(owner_public)
     key = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    if release is not None:
+        if not release_mod.is_ref(release) or owner_copy is None:
+            raise StartError("a release in a code is a release tag or a full commit id, and comes with the owner's copy name")
+        tail = ":rel:" + base64.urlsafe_b64encode(release.encode("ascii")).decode("ascii").rstrip("=") + ":" + check_name(owner_copy)
+    else:
+        tail = ""
     if repo is None:
-        body = ".".join([CODE_PREFIX, key, kinds_sha256, copy_name, invite])
+        body = ".".join([CODE_PREFIX, key, kinds_sha256, copy_name, invite + tail])
     else:
         where = base64.urlsafe_b64encode(repo.encode("utf-8")).decode("ascii").rstrip("=")
         if prefix is not None and prefix != LEGACY_PREFIX:
             where += ":" + base64.urlsafe_b64encode(check_prefix(prefix).encode("ascii")).decode("ascii").rstrip("=")
-        body = ".".join([GIT_CODE_PREFIX, key, kinds_sha256, copy_name, f"{invite}:git:{where}"])
+        body = ".".join([GIT_CODE_PREFIX, key, kinds_sha256, copy_name, f"{invite}:git:{where}{tail}"])
     return f"{body}.{_checksum(body)}"
 
 
@@ -448,7 +498,8 @@ def person_problem(data: dict, expected_person: str | None, home: JoinHome, name
 def install_line(code: str, name: str, entry: dict) -> str:
     """The one line that installs the kit and the app on the other machine and joins with the code (the same
     ` --github LOGIN --person NAME` as `invite_line`)."""
-    line = f"curl -fsSL {INSTALL_URL} | bash -s -- --join {code}"
+    team = parse_code(code)["release"]
+    line = f"curl -fsSL {INSTALL_URL} | bash -s -- " + (f"--release {team} " if team else "") + f"--join {code}"
     if entry.get("github"):
         line += f" --github {entry['github']} --person {entry.get('person') or name}"
     return line
@@ -505,9 +556,16 @@ def _install_tokens(text: str) -> list[str] | None:
         before, after = shlex.split(left), shlex.split(right)
     except ValueError:
         return None
-    if before != ["curl", "-fsSL", INSTALL_URL] or after[:4] != ["bash", "-s", "--", "--join"]:
+    if before != ["curl", "-fsSL", INSTALL_URL] or after[:3] != ["bash", "-s", "--"]:
         return None
-    return ["--join", *after[4:]]
+    after = after[3:]
+    if after[:1] == ["--release"]:   # the release the line installs: the code names it too, which is what is used
+        if len(after) < 2 or not release_mod.is_ref(after[1]):
+            return None
+        after = after[2:]
+    if after[:1] != ["--join"]:
+        return None
+    return after
 
 
 def parse_join_line(text: str) -> dict:
