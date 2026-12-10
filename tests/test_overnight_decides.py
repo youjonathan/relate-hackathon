@@ -271,7 +271,7 @@ def test_codex_on_needs_codex_found_and_helpers_never_pass_the_laptops_own(talki
 def test_a_bad_change_is_noted_and_skipped_and_an_old_one_is_not_applied(talking):
     night = talking
     night.look(row(1, "until", stamp(timedelta(hours=40))))
-    assert any("was not applied: " in n and "more than 24 hours after the run started" in n for n in night.data["notes"])
+    assert any("was not applied: " in n and "more than 24 hours away" in n for n in night.data["notes"])
     until = night.settings["until"]
     night.look(row(2, "until", stamp(timedelta(hours=1)), at=stamp(-timedelta(hours=1))))   # made before the run started
     assert night.settings["until"] == until
@@ -293,3 +293,64 @@ def test_nothing_is_applied_with_the_switch_off(talking, monkeypatch):
     night = talking
     night.look(row(1, "keep", "30"))
     assert night.settings["cap"]["keep"] == 10
+
+
+def test_a_stop_time_up_to_a_day_from_now_is_applied_even_when_the_run_began_more_than_a_day_before(talking):
+    night = talking
+    night.data["started_at"] = stamp(-timedelta(hours=10))
+    later = stamp(timedelta(hours=20))   # 30 hours after the run began, 20 from now
+    night.look(row(1, "until", later, at=stamp(timedelta(seconds=2))))
+    assert night.settings["until"] == later
+
+
+def test_a_change_made_after_the_choice_read_the_changes_is_applied_and_one_before_it_is_not(talking):
+    night = talking
+    night.data["started_at"] = stamp(timedelta(minutes=-5))
+    night.settings["changes_read_at"] = stamp(timedelta(minutes=-1))
+    night.look(row(1, "keep", "20", at=stamp(timedelta(minutes=-2))))   # the choice had already read it
+    assert night.settings["cap"]["keep"] == 10
+    night.look(row(2, "keep", "30", at=stamp(timedelta(seconds=-30))))   # after the read, before the run was made
+    assert night.settings["cap"]["keep"] == 30
+
+
+def test_two_threads_saving_the_run_do_not_collide(talking):
+    import threading
+    night, failed = talking, []
+
+    def hammer(n):
+        try:
+            for i in range(150):
+                night.settings[f"k{n}"] = i
+                night.note(f"line {n} {i}")
+        except Exception as problem:
+            failed.append(problem)
+
+    threads = [threading.Thread(target=hammer, args=(n,)) for n in (1, 2)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert not failed, failed
+    assert layout.read_json(night.run.run_json)["notes"]
+
+
+def test_a_stream_reading_stops_counting_once_its_window_has_reset(tmp_path, monkeypatch, quiet_finish):
+    run, helpers = room_night(tmp_path, monkeypatch, {"claude": 80, "codex": 80})
+    try:
+        gone = (datetime.now(timezone.utc) + timedelta(seconds=-30)).timestamp()
+        event = {"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "rateLimitType": "five_hour",
+                                                                   "utilization": 0.95, "resetsAt": gone}}
+        with open(run.helper(1).stream, "a") as handle:
+            handle.write(f"{stamp(timedelta(seconds=-60))}\t{json.dumps(event)}\n")
+        night = runner.Night(run)
+        check = night.usage_check(runner._records(run), datetime.now(timezone.utc))
+        assert check["tools"]["claude"]["left"] == 80 and not check["tools"]["claude"]["at_line"]
+    finally:
+        for h in helpers:
+            reap(h["pid"])
+
+
+def test_a_reading_with_no_reset_time_expires_after_an_hour():
+    old = {"at": stamp(-timedelta(minutes=90)), "window": "unknown", "percent": 100.0, "status": "rejected", "resets_at": None}
+    fresh = dict(old, at=stamp(-timedelta(minutes=5)))
+    now = datetime.now(timezone.utc)
+    assert usage.stream_left([old], now) is None
+    assert usage.stream_left([fresh], now) == 0

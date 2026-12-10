@@ -536,6 +536,7 @@ def cmd_start(args) -> int:
         shown = dict(choice, test=settings["test"], helpers=helpers, codex=want_codex)   # the line says what runs, flags included
         said = choose.line(shown, datetime.now(timezone.utc), parts=[p["title"] for p in picked] or None)
         settings["decided"] = True
+        settings["changes_read_at"] = _stamp(now_utc)
         settings["choice"] = {"why": dict(choice.get("why") or {}), "line": said}
     if laptop_on:
         settings["laptop_slots"] = True   # the run keeps to this laptop's limits (`slots`), read again at each look
@@ -709,6 +710,7 @@ class Night:
         self.handout_said: set[str] = set()   # the hand-out problems already logged (each is said once)
         self.load_said = False          # the load is over the line and the log said so (said again only after it came down)
         self.at_line: set[str] = set()   # the tools at their usage line (the room cap): none of their helpers start
+        self.data_lock = threading.RLock()      # every change to the run's data and every save of run.json
         self.room_lock = threading.Lock()
         self.room_cache: dict | None = None     # {tool: left or None} as last read from this laptop's own files
         self.room_at = 0.0                      # monotonic time of that reading
@@ -725,12 +727,14 @@ class Night:
     # -- run.json
 
     def save(self) -> None:
-        write_json(self.run.run_json, self.data)
+        with self.data_lock:   # the main thread and the changes thread both save: one at a time, so the file is whole
+            write_json(self.run.run_json, self.data)
 
     def note(self, line: str) -> None:
-        if line not in self.data["notes"]:
-            self.data["notes"].append(line)
-            self.save()
+        with self.data_lock:
+            if line not in self.data["notes"]:
+                self.data["notes"].append(line)
+                self.save()
         self.say(line)
 
     # -- what is true tonight
@@ -823,14 +827,15 @@ class Night:
                     self.changes_said.add(line)
                     self.say(line)
                 return
-            started = parse_utc(self.data["started_at"])
+            read_at = self.settings.get("changes_read_at")   # when the decided start read the changes: what it read is in its choice
+            cutoff = parse_utc(read_at) if read_at else parse_utc(self.data["started_at"])
             done = self.data.setdefault("applied_changes", [])
             for row in sorted(mine.values(), key=lambda r: (r["at"], r["id"])):
                 try:
                     made = parse_utc(row["at"])
                 except (ValueError, TypeError):
                     continue
-                if row["id"] in done or made <= started:
+                if row["id"] in done or (made < cutoff if read_at else made <= cutoff):
                     continue
                 done.append(row["id"])   # applied or refused, each row is looked at once
                 by = row.get("by") or "a person"
@@ -846,11 +851,15 @@ class Night:
     def apply_change(self, row: dict, now: datetime) -> str:
         """Applies one RunChange row to the run's settings and saves run.json; returns what changed, in a plain clause.
         Raises OvernightError with one plain clause when the row fails its checks (nothing is changed then)."""
+        with self.data_lock:
+            return self._apply_change(row, now)
+
+    def _apply_change(self, row: dict, now: datetime) -> str:
         setting, value = row["setting"], row["value"]
         if setting == "until":
             when = parse_utc(value)
-            if when - parse_utc(self.data["started_at"]) > timedelta(hours=MAX_HOURS):
-                raise OvernightError(f"{_local_clock(when, now)} is more than {MAX_HOURS} hours after the run started")
+            if when - now > timedelta(hours=MAX_HOURS):
+                raise OvernightError(f"{_local_clock(when, now)} is more than {MAX_HOURS} hours away")
             self.settings["until"] = _stamp(when)
             what = (f"it now stops at {_local_clock(when, now)}" if when > now
                     else f"{_local_clock(when, now)} has already passed, so it stops now")

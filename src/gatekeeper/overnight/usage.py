@@ -343,11 +343,25 @@ def room_lefts(copy_root, project, environ, now) -> dict:
     return {r["tool"]: r["left"] for r in found}
 
 
-def stream_left(claude: list[dict]) -> int | None:
-    """100 minus the highest percent among the newest reading of each window in the Claude helpers' streams, or None
-    when no stream gave a percent."""
+STALE_MINUTES = 60   # a reading with no reset time is not believed longer than this
+
+
+def _current(reading: dict, now: datetime) -> bool:
+    """Whether a stream reading still holds at `now`: not once its window has reset; one with no reset time is believed
+    for `STALE_MINUTES` after the line that gave it."""
+    resets = time_of(reading.get("resets_at"))
+    if resets is not None:
+        return resets > now
+    said = time_of(reading.get("at"))
+    return said is None or (now - said).total_seconds() < STALE_MINUTES * 60
+
+
+def stream_left(claude: list[dict], now: datetime | None = None) -> int | None:
+    """100 minus the highest percent among the newest reading of each window in the Claude helpers' streams that still
+    holds (`_current`), or None when no stream gave one."""
+    now = now or datetime.now(timezone.utc)
     newest: dict[str, dict] = {}
-    for reading in sorted((r for r in claude if r["percent"] is not None), key=lambda r: r["at"]):
+    for reading in sorted((r for r in claude if r["percent"] is not None and _current(r, now)), key=lambda r: r["at"]):
         newest[reading["window"]] = reading
     if not newest:
         return None
@@ -446,7 +460,7 @@ def _check(run: RunPaths, settings: dict, records: list[dict], now: datetime, wr
         keep, allowed = cap.get("keep", 10), cap.get("hours", 6.0)
         per = {}
         for tool in names:
-            lefts = [r for r in [(room or {}).get(tool), stream_left(claude) if tool == "claude" else None] if r is not None]
+            lefts = [r for r in [(room or {}).get(tool), stream_left(claude, now) if tool == "claude" else None] if r is not None]
             own = [r for r in _to_exit_notes(run, records) if (r.get("program") or "claude") == tool]
             per[tool] = tool_line(tool, min(lefts) if lefts else None, helper_hours(own, now), keep, allowed)
         over = bool(per) and all(p["at_line"] for p in per.values())
