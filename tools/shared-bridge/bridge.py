@@ -158,6 +158,11 @@ def parse_args(argv):
     p.add_argument("--push-marker", metavar="PATH",
                    help="git mode: a file outside the shared folder that `up` writes after a person's change is shared; "
                         "when it is there, the next round pushes at once, whatever the wait, and removes it")
+    p.add_argument("--idle-every", type=float, default=IDLE_EVERY, metavar="SECONDS",
+                   help="git mode: seconds between looks at the remote while the team is idle (default 30; --every is the wait "
+                        "while it is active, default 5)")
+    p.add_argument("--active-window", type=float, default=ACTIVE_WINDOW, metavar="SECONDS",
+                   help="git mode: the team is active for this many seconds after a record was sent or received (default 600)")
     p.add_argument("--push-pace", type=float, default=PUSH_PACE, metavar="SECONDS",
                    help="git mode, for tests: seconds per laptop between two pushes of this laptop's branch (default 10; "
                         "a team of N laptops waits this times N)")
@@ -187,6 +192,9 @@ def parse_args(argv):
             p.error("--home-id must be 8 to 64 letters, digits, hyphens or underscores")
         if a.visibility_every <= 0:
             p.error("--visibility-every must be above 0")
+        if a.idle_every <= 0 or a.active_window < 0:
+            # stand-in words (picks page)
+            p.error("--idle-every must be above 0 and --active-window 0 or more")
         if a.push_pace < 0:
             # stand-in words (picks page)
             p.error("--push-pace must be 0 or more")
@@ -197,10 +205,10 @@ def parse_args(argv):
                 # stand-in words (picks page)
                 p.error("--push-marker must be outside the shared folder (a marker in it would travel)")
     elif (a.git_store or a.home_id or a.owner_pub or a.python or a.git_config or a.git_config_file or a.publish_file or a.github_repo
-          or a.push_marker or a.push_pace != PUSH_PACE):
+          or a.push_marker or a.push_pace != PUSH_PACE or a.idle_every != IDLE_EVERY or a.active_window != ACTIVE_WINDOW):
         # stand-in words (picks page)
         p.error("--git-store, --home-id, --owner-pub, --python, --git-config, --git-config-file, --publish-file, --github-repo, "
-                "--push-marker and --push-pace go only with a git: REMOTE_SHARED")
+                "--push-marker, --push-pace, --idle-every and --active-window go only with a git: REMOTE_SHARED")
     if a.git_config_file:
         try:
             st = os.stat(a.git_config_file)
@@ -383,6 +391,9 @@ MAX_SIG = 1024
 MAX_SLIP_PAIRS = 200  # slip pairs read from one branch
 MAX_INVITE = HASH_LIMIT  # an invites/ file over this is not carried (the folder bridge does not compare one either)
 MAX_INVITES = 400  # invite files read from one branch, and carried from the local folder
+IDLE_EVERY = 30.0  # git mode: seconds between looks at the remote when no record was sent or received for ACTIVE_WINDOW
+ACTIVE_WINDOW = 600.0  # git mode: the team is active for this many seconds after a record was sent or received (10 minutes)
+MARKER_POLL = 0.25  # git mode: how often the wait between rounds looks for a new push marker
 PUSH_PACE = 10.0  # seconds a laptop waits between its pushes, times the number of laptops (GitHub recommends at most 6 pushes a minute)
 MAX_BRANCHES = 64  # other copies' branches read in one round (copies named in installed slips first)
 MAX_FETCHES = 16  # branches fetched in one round (the rest wait for the next round)
@@ -563,6 +574,9 @@ class GitBridge:
         self.fetched = False
         self.pace = args.push_pace
         self.marker = args.push_marker
+        self.now = time.monotonic  # tests replace it
+        self.last_active = self.now()  # a record sent or received (a start counts): the team is active for --active-window after it
+        self.marker_woke = None  # the marker the wait last woke for (one that stays, as the remote is down, wakes nothing again)
         self.last_push = {}  # copy -> time.monotonic() when its last push ended (kept in memory only: a new bridge pushes at once)
         self.paced = 0  # pushes held back by the wait in this round
         self.tried = False  # a push of our own was tried in this round
@@ -1346,6 +1360,26 @@ class GitBridge:
             return None
         return (st.st_mtime_ns, st.st_size, st.st_ino) if stat.S_ISREG(st.st_mode) else None
 
+    def next_wait(self):
+        """Seconds to wait before the next look at the remote: --every (5) while the team is active, --idle-every (30) when not."""
+        if self.now() - self.last_active < self.args.active_window:
+            return self.args.every
+        return max(self.args.idle_every, self.args.every)
+
+    def wait_next(self):
+        """Wait out `next_wait()`, but end the wait the moment `up` leaves a new push marker (a signed change is waiting to go)."""
+        end = self.now() + self.next_wait()
+        while not self.stop.is_set():
+            left = end - self.now()
+            if left <= 0:
+                return
+            seen = self.marker_seen()
+            if seen is not None and seen != self.marker_woke:
+                self.marker_woke = seen
+                self.last_active = self.now()
+                return
+            self.stop.wait(min(MARKER_POLL, left))
+
     def paced_out(self, copy, urgent):
         """True when this copy's last push was less than pace x laptops ago (a person's change, `urgent`, never waits)."""
         if urgent or copy not in self.last_push:
@@ -1532,6 +1566,8 @@ class GitBridge:
             phase(first, [([n for n in need if n in inuse], False)])
             phase(others, [([n for n in need if n not in inuse and n not in self.backoff], False),
                            ([n for n in need if n not in inuse and n in self.backoff], True)])  # ones that failed before: one at a time, last
+            if taken or pushed or marked is not None:
+                self.last_active = self.now()
             secs = round(time.time() - t0, 3)
             self.log.line(event="round", pulled=taken, pushed=pushed, paced=self.paced, fetched=self.fetched, seconds=secs)
             self.state["last_round_seconds"], self.state["skipped_last_round"] = secs, dict(self.skipped)
@@ -1568,7 +1604,10 @@ def main(argv=None):
         return 1
     while not bridge.stop.is_set():
         bridge.round()
-        bridge.stop.wait(args.every)
+        if args.git:
+            bridge.wait_next()
+        else:
+            bridge.stop.wait(args.every)
     return 0
 
 

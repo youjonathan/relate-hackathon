@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from .client import MAX_LINE, PENDING_LOCK_NAME, socket_address
 from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
 
 IDLE_SECONDS = 300  # a connection that sends nothing for this long is closed
+INBOUND_POLL = 0.5  # seconds between looks at what other copies put in the shared folder while waiting for the next round
 STOP_WAIT = 30.0  # how long a stop waits for the requests in hand
 WORKING_NAME = "pending.working.jsonl"
 PROGRESS_NAME = "pending.working.progress"
@@ -287,8 +289,37 @@ class AlwaysOn:
                 print(f"warning: sync did not finish ({type(e).__name__}: {e})",
                       file=sys.stderr, flush=True)
                 self._write_state_quietly()
-            self.sync_now.wait(self.every)
+            self._wait_for_round()
             self.sync_now.clear()
+
+    def _inbound_signature(self) -> tuple:
+        """What other copies have put in the shared folder (their .jsonl files and the slips, joins and invites folders), by size
+        and time; one stat each, so it is cheap to look at twice a second."""
+        out = []
+        try:
+            for p in self.shared.glob("*.jsonl"):
+                if p.name != f"{self.copy.name}.jsonl":
+                    st = p.stat()
+                    out.append((p.name, st.st_size, st.st_mtime_ns))
+            for d in ("slips", "joins", "invites"):
+                st = (self.shared / d).stat()
+                out.append((d, st.st_size, st.st_mtime_ns))
+        except OSError:
+            pass
+        return tuple(sorted(out))
+
+    def _wait_for_round(self) -> None:
+        """Wait `every` seconds for the next round, but start it at once when a change is asked for (`sync_now`) or another copy's
+        records arrive in the shared folder (the git-mode bridge just fetched them), so a teammate's change is heard in under a second."""
+        seen = self._inbound_signature()
+        end = time.monotonic() + self.every
+        while not self.stop_event.is_set():
+            left = end - time.monotonic()
+            if left <= 0 or self.sync_now.wait(min(INBOUND_POLL, left)):
+                return
+            now_seen = self._inbound_signature()
+            if now_seen != seen:
+                return
 
     def _leave_push_marker(self) -> None:
         """Tell the git-mode bridge a person's change is in the shared folder now (nothing without `--push-marker`)."""
