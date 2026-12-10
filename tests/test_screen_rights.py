@@ -121,7 +121,7 @@ def test_a_press_makes_the_draft_then_confirms_it_through_sign_draft_and_reads_t
     assert out["fetched"].count("/api/rights") == 2   # the read, then the read again after the confirm
     by = dict(rows(out["screen"]))
     assert [b[3] for b in buttons(by["taste"]) if b[1] == "true"] == ["ai"]
-    assert "signed by jonathan" in text(out["screen"])
+    assert "confirmed by jonathan" in text(out["screen"])
 
 
 def test_until_it_is_confirmed_the_switch_shows_the_value_in_force(stub):
@@ -153,8 +153,8 @@ def test_a_draft_that_is_not_the_one_asked_for_is_not_confirmed(stub):
 def test_the_source_line_says_starter_or_signed_and_by_whom(stub):
     assert "starter" in text(run(stub)["screen"])
     signed = text(run(stub, rights_answer("signed", "jonathan"))["screen"])
-    assert "signed by jonathan." in signed and "starter" not in signed
-    assert "A signed record is in force." in text(run(stub, rights_answer("signed"))["screen"])
+    assert "confirmed by jonathan." in signed and "starter" not in signed
+    assert "A confirmed record is in force." in text(run(stub, rights_answer("signed"))["screen"])
 
 
 def test_the_four_action_classes_are_shown_read_only_below_the_lines_with_their_who(stub):
