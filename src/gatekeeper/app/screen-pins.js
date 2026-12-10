@@ -325,9 +325,9 @@
     if (add && S.mark) {
       h += '<div class="pn-card">' +
         '<textarea class="pn-in pn-ta" data-field="words" placeholder="' + esc(W.cardPh) + '" aria-label="' + esc(W.cardPh) + '" maxlength="500" rows="3"></textarea>' +
-        '<label class="pn-fl s12 t3">' + esc(W.cardPart) + '<select class="pn-sel" data-pn-sel="card-part" aria-label="' + esc(W.cardPart) + '">' +
+        '<label class="pn-fl s12 t2">' + esc(W.cardPart) + '<select class="pn-sel" data-pn-sel="card-part" aria-label="' + esc(W.cardPart) + '">' +
         pickOptions(cardPart(pic)) + '</select></label>' +
-        '<label class="pn-fl s12 t3">' + esc(W.helperLabel) + '<select class="pn-sel" data-pn-sel="helper" aria-label="' + esc(W.helperLabel) + '">' +
+        '<label class="pn-fl s12 t2">' + esc(W.helperLabel) + '<select class="pn-sel" data-pn-sel="helper" aria-label="' + esc(W.helperLabel) + '">' +
         options(list(S.ans.helpers).map(function (x) { return { id: x.id, title: x.name }; }), S.vals.helper || '', W.helperNone) + '</select></label>' +
         '<div class="pn-acts">' + btn(S.saving ? W.saving : W.save, 'data-pn="save-pin"' + (S.saving ? ' disabled' : ''), 'pri') +
         btn(W.cancel, 'data-pn="cancel-mark"' + (S.saving ? ' disabled' : '')) + '<span class="s12 t3">' + esc(W.cardHint) + '</span></div>' +
