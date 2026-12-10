@@ -278,6 +278,10 @@ def run(args):
             pic.check(r["inputs"] == 0 and r["rules"] == 0, "no settings field and no settings form in the crew panel (%d fields, %d forms)" % (r["inputs"], r["rules"]))
             pic.check(not re.search(r"Minutes|Usage cap|Rounds", r["cpText"]), "the panel has no 'Minutes', 'Usage cap' or 'Rounds' field label")
             pic.check(bool(r["chosen"]) and r["chosen"].startswith("It stops") and r["chosenAfterButton"], "the chosen line stands under the button (%r)" % (r["chosen"],))
+            page.evaluate("() => document.querySelector('.rs-chosen').scrollIntoView({block: 'center'})")   # the crew panel is below the judgment cards
+            S.nap(0.8)
+            vis = js(page, "() => { const r = document.querySelector('.rs-chosen').getBoundingClientRect(), b = document.querySelector('[data-rs=crew-ask]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && b.top >= 0 && b.bottom <= innerHeight; }")
+            pic.check(vis, "the button and the line are in view in the picture")
             shoot(page, out, "research-no-form")
             pic.end("Research with one button and the line saying what the run is given")
             context.close()
