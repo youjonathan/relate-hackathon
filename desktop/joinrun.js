@@ -2,12 +2,15 @@
 // Runs the repo's `join` for the app and keeps its state (desktop/README.md, "Joining in the app").
 // joinArgs(opts) -> string[]: the arguments after the python program, starting ['-u', '-m', 'gatekeeper.join', code, '--events'],
 //   then '--no-project' when opts.project is null, '--home', opts.home when given, '--github', g when opts.github, '--person', p when opts.person,
-//   '--request-only' when opts.requestOnly, '--wait-seconds', String(n) when opts.waitSeconds.
-//   opts: { code, github = null, person = null, project = null (absolute folder), home = null (absolute), requestOnly = false, waitSeconds = null }
+//   '--request-only' when opts.requestOnly, '--wait-seconds', String(n) when opts.waitSeconds,
+//   then '--answer', 'opencode=yes|no' and '--answer', 'sentences=yes|no' for each answer given (in that order).
+//   opts: { code, github = null, person = null, project = null (absolute folder), home = null (absolute), requestOnly = false, waitSeconds = null,
+//           answers = null ({ opencode?: 'yes'|'no', sentences?: 'yes'|'no' }) }
 // createJoinRunner({ spawn, python, repo, env, onChange }) -> { start(opts) -> Promise<void>, stop() -> Promise<void>, state() }
 //   state(): { phase: 'idle'|'starting'|'waiting'|'requested'|'ready'|'failed'|'stopped', keyId, grouped, copy, home, shared,
 //              admitted (true once the owner's slips are installed; `up` may still be starting), copyDir, upPid,
-//              lines (the last 50 "say" texts), error, stoppedWaiting, pid }
+//              lines (the last 50 "say" texts), error, stoppedWaiting, pid,
+//              offers (up to 4 `offer` events, each {kind, text, why | file + sentences}: what `join` did not ask for lack of a terminal) }
 // The child's stdout is one JSON object per line (`join --events`); every value is kept as text and nothing is evaluated.
 const os = require('node:os');
 const path = require('node:path');
@@ -15,6 +18,10 @@ const path = require('node:path');
 const MAX_LINES = 50;
 const MAX_LINE_CHARS = 500;
 const KILL_AFTER_MS = 5000;
+const MAX_OFFERS = 4;
+const MAX_OFFER_CHARS = 2000;
+const MAX_OFFER_SENTENCES = 20;
+const ANSWER_KINDS = ['opencode', 'sentences'];
 
 function joinArgs(opts) {
   const o = opts || {};
@@ -25,14 +32,27 @@ function joinArgs(opts) {
   if (o.person) args.push('--person', o.person);
   if (o.requestOnly) args.push('--request-only');
   if (o.waitSeconds !== null && o.waitSeconds !== undefined) args.push('--wait-seconds', String(o.waitSeconds));
+  for (const k of ANSWER_KINDS) {
+    const v = o.answers ? o.answers[k] : null;
+    if (v === 'yes' || v === 'no') args.push('--answer', `${k}=${v}`);
+  }
   return args;
 }
 
 function text(v) { return v === null || v === undefined ? null : String(v); }
 
+const cut = (v) => (v === null || v === undefined ? null : String(v).slice(0, MAX_OFFER_CHARS));
+function offerFrom(ev) {
+  const o = { kind: cut(ev.kind) ?? '', text: cut(ev.text) ?? '' };
+  if (ev.why !== undefined && ev.why !== null) o.why = cut(ev.why);
+  if (ev.file !== undefined && ev.file !== null) o.file = cut(ev.file);
+  if (Array.isArray(ev.sentences)) o.sentences = ev.sentences.slice(0, MAX_OFFER_SENTENCES).map((x) => cut(x) ?? '');
+  return o;
+}
+
 function freshState() {
   return { phase: 'idle', keyId: null, grouped: null, copy: null, home: null, shared: null, admitted: false,
-    copyDir: null, upPid: null, lines: [], error: null, stoppedWaiting: false, pid: null };
+    copyDir: null, upPid: null, lines: [], error: null, stoppedWaiting: false, pid: null, offers: [] };
 }
 
 function createJoinRunner(deps) {
@@ -61,6 +81,7 @@ function createJoinRunner(deps) {
         st.keyId = text(ev.key_id); st.grouped = text(ev.grouped); st.copy = text(ev.copy);
         st.home = text(ev.home); st.shared = text(ev.shared); st.phase = 'waiting';
         break;
+      case 'offer': if (st.offers.length < MAX_OFFERS) st.offers.push(offerFrom(ev)); break;
       case 'waiting': st.phase = 'waiting'; break;
       case 'requested': st.phase = 'requested'; break;
       case 'admitted': st.admitted = true; break;
@@ -144,7 +165,7 @@ function createJoinRunner(deps) {
     return wait.then(() => clearTimeout(timer));
   }
 
-  function state() { return { ...st, lines: [...st.lines] }; }
+  function state() { return { ...st, lines: [...st.lines], offers: st.offers.map((o) => ({ ...o, ...(o.sentences ? { sentences: [...o.sentences] } : {}) })) }; }
 
   return { start, stop, state };
 }

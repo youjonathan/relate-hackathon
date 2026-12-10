@@ -146,14 +146,23 @@ const JOIN_WORDS = {
 
 const JOIN_LINE_MAX = 4096;
 const JOIN_WAIT_SECONDS = 1200;
-const JOIN_STATE_KEYS = ['way', 'code', 'github', 'person', 'project', 'home', 'copy', 'file', 'confirmed', 'finished', 'refused'];
+const JOIN_STATE_KEYS = ['way', 'code', 'github', 'person', 'project', 'home', 'copy', 'file', 'confirmed', 'finished', 'answers', 'refused'];
 const REFUSED_MAX = 200;
+
+// The yes/no answers to what `join` offered in a project (`join --answer`): only these two keys, only "yes" or "no", at least one; else null.
+const ANSWER_KEYS = ['opencode', 'sentences'];
+function checkedAnswers(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const keys = Object.keys(v);
+  if (!keys.length || !keys.every((k) => ANSWER_KEYS.includes(k) && (v[k] === 'yes' || v[k] === 'no'))) return null;
+  return Object.fromEntries(ANSWER_KEYS.filter((k) => k in v).map((k) => [k, v[k]]));
+}
 
 const str = (v, max) => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : null);
 
 // The shape of join-state.json (no secret is ever in it): a missing or damaged file is the empty state.
 function emptyJoinState(refused = []) {
-  return { way: null, code: null, github: null, person: null, project: null, home: null, copy: null, file: null, confirmed: false, finished: true, refused };
+  return { way: null, code: null, github: null, person: null, project: null, home: null, copy: null, file: null, confirmed: false, finished: true, answers: null, refused };
 }
 function normalizeJoinState(raw) {
   const out = emptyJoinState();
@@ -167,6 +176,7 @@ function normalizeJoinState(raw) {
   for (const k of ['project', 'home', 'file']) out[k] = str(raw[k], 4096);
   out.confirmed = raw.confirmed === true;
   out.finished = raw.finished === true;
+  out.answers = checkedAnswers(raw.answers);
   return out;
 }
 // What launch does with a kept join: 'none' (nothing to bring back), 'wait' (Way 1, or Way 2 once confirmed: run it again in
@@ -179,8 +189,10 @@ function resumeDecision(js) {
 // The runner's options for a kept join. Way 2 is request-only until the person has pressed "It matches".
 function joinRunOptions(js) {
   return { code: js.code, github: js.github, person: js.person, project: js.way === 2 ? null : js.project || null, home: null,
-    requestOnly: js.way === 2 && !js.confirmed, waitSeconds: JOIN_WAIT_SECONDS };
+    requestOnly: js.way === 2 && !js.confirmed, waitSeconds: JOIN_WAIT_SECONDS, ...(js.answers ? { answers: js.answers } : {}) };
 }
+// True while a join has reached Ready with offers (from `join --events`) the person has not answered: the join page stays and shows them.
+function offersPending(offers, js) { return Array.isArray(offers) && offers.length > 0 && Boolean(js) && !js.answers; }
 // A new join's state (a Way 1 line, or a Way 2 invite file's basename in `file`).
 function newJoinState(way, fields, refused) {
   return normalizeJoinState({ way, ...fields, confirmed: false, finished: false, refused });
@@ -222,6 +234,7 @@ function pickInvite(found, refused) {
 const joinCheck = {
   line: (v) => typeof v === 'string' && v.length > 0 && v.length <= JOIN_LINE_MAX && !v.includes('\0'),
   folder: (v) => v === null || (typeof v === 'string' && v.length > 0 && v.length <= 4096 && path.isAbsolute(v) && !v.includes('\0')),
+  answers: (v) => checkedAnswers(v),
   fileName: (v) => typeof v === 'string' && /^[A-Za-z0-9._-]{1,300}$/.test(v) && v !== '.' && v !== '..',
 };
 
@@ -241,5 +254,5 @@ function selfTestJoinLine(env, isPackaged) {
   return env.RELATE_DESKTOP_SELFTEST && !isPackaged && joinCheck.line(env.RELATE_DESKTOP_SELFTEST_JOIN_LINE || '') ? env.RELATE_DESKTOP_SELFTEST_JOIN_LINE : null;
 }
 
-module.exports = { JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
+module.exports = { JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, productNameFrom };

@@ -10,6 +10,9 @@
   button.main { background: #0b5fd9; border-color: #0b5fd9; color: #fff; }
   .small { font-size: 13px; color: #666; overflow-wrap: anywhere; }
   #lines { white-space: pre-wrap; font-size: 12px; color: #666; }
+  .offer { margin: 1em 0; padding: 0.8em 1em; border: 1px solid #bbb; border-radius: 8px; }
+  .offer .sent { font-size: 13px; color: #666; margin: 0.3em 0 0.3em 1.2em; overflow-wrap: anywhere; }
+  .offer button.chosen { background: #0b5fd9; border-color: #0b5fd9; color: #fff; }
   #step { font-weight: 600; }
   [hidden] { display: none !important; }
   @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } .small, #lines { color: #aaa; } }
@@ -22,9 +25,11 @@
 </div>
 <p id="step">One moment&hellip;</p>
 <p id="note" hidden></p>
+<div id="offers" hidden></div>
 <p>
   <button id="match" class="main" hidden></button>
   <button id="nomatch" hidden></button>
+  <button id="done" class="main" hidden></button>
   <button id="again" class="main" hidden></button>
   <button id="back" hidden></button>
 </p>
@@ -61,9 +66,46 @@
     waitAgain: 'Wait again',
     // stand-in words (picks page)
     back: 'Back',
+    // stand-in words (picks page)
+    offersHead: 'One more thing before your team page opens.',
+    // stand-in words (picks page)
+    yes: 'Yes',
+    // stand-in words (picks page)
+    no: 'No',
+    // stand-in words (picks page)
+    done: 'Done',
   };
   const show = (id, on) => { $(id).hidden = !on; };
   const text = (id, t) => { $(id).textContent = t || ''; show(id, Boolean(t)); };
+  // The offers step: a join in a project that ended in `ready` with offers waits for a Yes or No on each; "Done" runs the join again with them.
+  const choices = {};
+  let shownOffers = '';
+  const elem = (tag, id, cls, t) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (t) e.textContent = t; return e; };
+  function drawOffers(offers) {
+    const box = $('offers');
+    box.textContent = '';
+    box.append(elem('p', 'offershead', '', WORDS.offersHead));
+    for (const o of offers) {
+      const kind = String(o.kind);
+      const card = elem('div', 'offer-' + kind, 'offer');
+      card.append(elem('p', null, '', String(o.text)));
+      if (o.why) card.append(elem('p', null, 'small', String(o.why)));
+      if (o.file) card.append(elem('p', null, 'small', String(o.file)));
+      if (Array.isArray(o.sentences)) for (const x of o.sentences) card.append(elem('p', null, 'sent', String(x)));
+      for (const [v, label] of [['yes', WORDS.yes], ['no', WORDS.no]]) {
+        const b = elem('button', `offer-${kind}-${v}`, choices[kind] === v ? 'chosen' : '', label);
+        b.onclick = () => { choices[kind] = v; shownOffers = ''; paintOffers(offers); };
+        card.append(b);
+      }
+      box.append(card);
+    }
+  }
+  function paintOffers(offers) {
+    const key = JSON.stringify([offers, choices]);
+    if (key !== shownOffers) { shownOffers = key; drawOffers(offers); }
+    const all = offers.every((o) => choices[String(o.kind)] === 'yes' || choices[String(o.kind)] === 'no');
+    $('done').textContent = WORDS.done; show('done', all);
+  }
   function stepLine(s) {
     if (s.phase === 'failed') return s.error || WORDS.failed;
     if (s.phase === 'stopped') return WORDS.stopped;
@@ -76,6 +118,10 @@
   function paint(s) {
     if (!s || typeof s !== 'object') return;
     const noted = Boolean(s.notice);
+    const offers = !noted && s.phase === 'ready' && Array.isArray(s.offers) ? s.offers.filter((o) => o && (o.kind === 'opencode' || o.kind === 'sentences')) : [];
+    const offering = offers.length > 0;
+    show('offers', offering);
+    if (offering) paintOffers(offers); else show('done', false);
     const hasKey = Boolean(s.grouped) && !noted;
     show('keyblock', hasKey);
     if (hasKey) {
@@ -84,8 +130,8 @@
       text('own', s.ownFingerprint ? WORDS.ownKey + s.ownFingerprint : '');
     }
     text('note', noted ? s.notice : '');
-    $('step').textContent = noted ? '' : stepLine(s);
-    show('step', !noted);
+    $('step').textContent = noted || offering ? '' : stepLine(s);
+    show('step', !noted && !offering);
     const choosing = !noted && s.way === 2 && !s.confirmed && s.phase === 'requested';
     $('match').textContent = WORDS.matches; show('match', choosing);
     $('nomatch').textContent = WORDS.noMatch; show('nomatch', choosing);
@@ -98,6 +144,7 @@
   const press = (fn) => async () => { try { await fn(); } catch (e) {} try { paint(await api.joinState()); } catch (e) {} };
   $('match').onclick = press(() => api.joinMatch());
   $('nomatch').onclick = press(() => api.joinNoMatch());
+  $('done').onclick = press(() => api.joinAnswers({ ...choices }));
   $('again').onclick = press(() => api.joinWaitAgain());
   $('back').onclick = () => api.joinBack();
   tick();

@@ -1,6 +1,6 @@
 'use strict';
 // A stand-in for `python -m gatekeeper.join --events`: prints a scripted event sequence chosen by RELATE_STANDIN_JOIN
-// (ready | request | fail | slow | garbage | split) and appends its arguments and working folder as one JSON line to
+// (ready | request | fail | slow | garbage | split | offer) and appends its arguments and working folder as one JSON line to
 // RELATE_STANDIN_JOIN_LOG when that is set. `slow` waits for SIGINT and exits 130 on it.
 const fs = require('node:fs');
 
@@ -16,6 +16,15 @@ const keyId = { event: 'key_id', key_id: 'abcd1234efgh5678', grouped: 'abcd 1234
 if (mode === 'ready') {
   out({ event: 'say', text: 'Made the copy.' }); out(keyId); out({ event: 'waiting' }); out({ event: 'admitted' });
   out({ event: 'ready', copy_dir: '/h/no-project/copy', up_pid: 4242, project: null });
+} else if (mode === 'offer') {
+  // a join in a project: with no --answer it offers the plugin and the standing sentences before `ready`; with --answer it just goes ready
+  out(keyId); out({ event: 'waiting' }); out({ event: 'admitted' });
+  if (!process.argv.includes('--answer')) {
+    out({ event: 'offer', kind: 'opencode', text: 'Add the OpenCode plugin to this project?', why: 'OpenCode was found on this laptop.' });
+    out({ event: 'offer', kind: 'sentences', text: 'Add these sentences to /p/clipboard/CLAUDE.md?', file: '/p/clipboard/CLAUDE.md',
+      sentences: ['Ask the person before you change a shared file.', 'Say what you did in one line.'] });
+  }
+  out({ event: 'ready', copy_dir: '/h/clipboard/copy', up_pid: 4242, project: '/p/clipboard' });
 } else if (mode === 'request') {
   out(keyId); out({ event: 'requested' });
 } else if (mode === 'fail') {

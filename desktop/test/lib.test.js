@@ -109,7 +109,7 @@ test('join-state.json: the shape, and a missing or damaged file is the empty, fi
   const kept = lib.normalizeJoinState({ way: 2, code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', project: null, home: '/h/no-project', copy: 'clipboard',
     file: 'jonathan-gh.x.json', confirmed: true, finished: false, refused: ['a.json', 7, 'a.json', '', 'b.json'], extra: 'dropped', token: 'dropped' });
   assert.deepEqual(kept, { way: 2, code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', project: null, home: '/h/no-project', copy: 'clipboard',
-    file: 'jonathan-gh.x.json', confirmed: true, finished: false, refused: ['a.json', 'b.json'] });
+    file: 'jonathan-gh.x.json', confirmed: true, finished: false, answers: null, refused: ['a.json', 'b.json'] });
   assert.equal(lib.normalizeJoinState({ way: 1, code: 'c', confirmed: 'yes', finished: 1 }).confirmed, false);   // only a real true counts
   assert.equal(lib.normalizeJoinState({ refused: ['k.json'] }).refused[0], 'k.json');                           // refused survives a cleared join
   assert.equal(lib.normalizeJoinState({ refused: Array.from({ length: 500 }, (_, i) => `f${i}.json`) }).refused.length, 200);
@@ -200,4 +200,23 @@ test('node is found on a PATH string by an injected file test; relative entries 
   assert.equal(lib.findOnPath('node', '/usr/bin:/opt/bin', (f) => have.has(f)), '/opt/bin/node');
   assert.equal(lib.findOnPath('node', '/usr/bin:bin:', (f) => have.has(f)), null);
   assert.equal(lib.findOnPath('node', undefined, () => true), null);
+});
+
+// Y2-2: the answers kept in join-state.json and sent to `join --answer`
+test('join-state.json keeps answers only as {opencode?, sentences?} of "yes" or "no"; the runner gets them; offers are pending until answered', () => {
+  const base = { way: 1, code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', project: '/p/clipboard', finished: false };
+  assert.deepEqual(lib.normalizeJoinState({ ...base, answers: { sentences: 'no', opencode: 'yes' } }).answers, { opencode: 'yes', sentences: 'no' });
+  for (const bad of [{ opencode: 'maybe' }, { opencode: 'yes', extra: 'yes' }, { other: 'yes' }, {}, [], 'yes', 7, null, { opencode: true }]) assert.equal(lib.normalizeJoinState({ ...base, answers: bad }).answers, null, JSON.stringify(bad));
+  assert.equal(lib.emptyJoinState().answers, null);
+  assert.deepEqual(lib.joinCheck.answers({ opencode: 'yes' }), { opencode: 'yes' });
+  for (const bad of [{ opencode: 'maybe' }, { sentences: 'yes', x: 'no' }, {}, [], null, 'yes', undefined]) assert.equal(lib.joinCheck.answers(bad), null, JSON.stringify(bad));
+  const w1 = lib.newJoinState(1, base, []);
+  assert.equal('answers' in lib.joinRunOptions(w1), false);                    // no answers: the options are as before
+  assert.deepEqual(lib.joinRunOptions({ ...w1, answers: { opencode: 'no' } }).answers, { opencode: 'no' });
+  const offers = [{ kind: 'opencode', text: 't' }];
+  assert.equal(lib.offersPending(offers, w1), true);
+  assert.equal(lib.offersPending(offers, { ...w1, answers: { opencode: 'yes' } }), false);
+  assert.equal(lib.offersPending([], w1), false);
+  assert.equal(lib.offersPending(undefined, w1), false);
+  assert.equal(lib.resumeDecision({ ...w1, answers: { opencode: 'yes' } }), 'wait');   // a relaunch mid-way runs the join again, with the answers
 });

@@ -193,3 +193,54 @@ test('runner: a spawn that throws rejects and leaves phase failed', async () => 
   assert.equal(runner.state().phase, 'failed');
   await assert.rejects(runner.start({}), /No join code/);
 });
+
+// Y2-1: the answers `join --answer` takes, and the offers the runner keeps
+test('joinArgs: answers come last, opencode then sentences, only yes or no', () => {
+  const base = ['-u', '-m', 'gatekeeper.join', 'rj1.x', '--events'];
+  assert.deepEqual(joinArgs({ code: 'rj1.x', project: '/p/team', answers: { sentences: 'no', opencode: 'yes' } }), [...base, '--answer', 'opencode=yes', '--answer', 'sentences=no']);
+  assert.deepEqual(joinArgs({ code: 'rj1.x', project: '/p/team', answers: { sentences: 'yes' } }), [...base, '--answer', 'sentences=yes']);
+  assert.deepEqual(joinArgs({ code: 'rj1.x', project: '/p/team', github: 'emma-g', person: 'emma-claude', waitSeconds: 1200, answers: { opencode: 'no' } }),
+    [...base, '--github', 'emma-g', '--person', 'emma-claude', '--wait-seconds', '1200', '--answer', 'opencode=no']);
+  assert.deepEqual(joinArgs({ code: 'rj1.x', project: '/p/team', answers: { opencode: 'maybe', sentences: '--x', other: 'yes' } }), base);   // nothing but yes or no, nothing but the two keys
+  assert.deepEqual(joinArgs({ code: 'rj1.x', project: '/p/team', answers: null }), base);
+});
+
+test('runner: offers from `offer` events are kept as text, before ready, and the rerun with answers has none', async () => {
+  const h = harness('offer');
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'joinrun-project-'));
+  await h.runner.start({ code: 'rj1.x', project });
+  const s = await h.settled(['ready']);
+  await h.exited();
+  assert.equal(s.phase, 'ready');
+  assert.equal(s.offers.length, 2);
+  assert.deepEqual(s.offers[0], { kind: 'opencode', text: 'Add the OpenCode plugin to this project?', why: 'OpenCode was found on this laptop.' });
+  assert.equal(s.offers[1].kind, 'sentences');
+  assert.equal(s.offers[1].file, '/p/clipboard/CLAUDE.md');
+  assert.deepEqual(s.offers[1].sentences, ['Ask the person before you change a shared file.', 'Say what you did in one line.']);
+  s.offers[0].text = 'changed';                                            // a copy: the runner's own list is not touched
+  assert.equal(h.runner.state().offers[0].text, 'Add the OpenCode plugin to this project?');
+  await h.runner.start({ code: 'rj1.x', project, answers: { opencode: 'yes', sentences: 'no' } });
+  const again = await h.settled(['ready']);
+  await h.exited();
+  assert.equal(again.phase, 'ready');
+  assert.deepEqual(again.offers, []);
+  assert.deepEqual(logged(h).at(-1).argv.slice(-4), ['--answer', 'opencode=yes', '--answer', 'sentences=no']);
+});
+
+test('runner: at most 4 offers, strings cut to 2000 characters, values kept as text', () => {
+  const lines = [];
+  const events = [];
+  for (let i = 0; i < 6; i += 1) events.push({ event: 'offer', kind: `k${i}`, text: 'x'.repeat(5000), why: { not: 'text' }, sentences: ['<img src=x onerror=alert(1)>', 7, 'y'.repeat(5000)] });
+  const stream = new (require('node:stream').PassThrough)();
+  const fake = { pid: 1, stdout: stream, on() {} };
+  const r = createJoinRunner({ spawn: () => fake, python: '/r/py', repo: REPO, env: {}, onChange() {} });
+  r.start({ code: 'rj1.x' });
+  for (const e of events) lines.push(JSON.stringify(e));
+  stream.write(lines.join('\n') + '\n');
+  const o = r.state().offers;
+  assert.equal(o.length, 4);
+  assert.equal(o[0].text.length, 2000);
+  assert.equal(o[0].why, '[object Object]');
+  assert.deepEqual(o[0].sentences.slice(0, 2), ['<img src=x onerror=alert(1)>', '7']);
+  assert.equal(o[0].sentences[2].length, 2000);
+});

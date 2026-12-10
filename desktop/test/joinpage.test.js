@@ -305,3 +305,68 @@ test('join page: only the last few lines show', async () => {
   const page = await joinPage({ ...STATE, lines: ['1', '2', '3', '4', '5', '6', '7'] });
   assert.equal(page.els.lines.textContent, '3\n4\n5\n6\n7');
 });
+
+// Y2-3: the offers step on the join page
+const OFFERS = [
+  { kind: 'opencode', text: 'Add the OpenCode plugin to this project?', why: 'OpenCode was found on this laptop.' },
+  { kind: 'sentences', text: 'Add these sentences to /p/clipboard/CLAUDE.md?', file: '/p/clipboard/CLAUDE.md', sentences: ['Ask the person before you change a shared file.', 'Say what you did in one line.'] },
+];
+const READY = { ...STATE, phase: 'ready', admitted: true, project: '/p/clipboard', offers: OFFERS };
+const find = (el, id) => { if (!el || typeof el === 'string') return null; if (el.id === id) return el; for (const c of el.children) { const f = find(c, id); if (f) return f; } return null; };
+const allText = (el) => (typeof el === 'string' ? el : el.textContent);
+
+test('join page: a ready join with offers shows each offer with Yes and No, not the team page line; Done only once each has an answer', async () => {
+  const page = await joinPage(READY);
+  await page.advance(600);
+  assert.equal(page.els.offers.hidden, false);
+  assert.equal(page.els.step.hidden, true);                  // no "Opening your team page…"
+  assert.doesNotMatch(page.els.offers.textContent, /Opening your team page/);
+  const text = page.els.offers.textContent;
+  for (const t of ['Add the OpenCode plugin to this project?', 'OpenCode was found on this laptop.', 'Add these sentences to /p/clipboard/CLAUDE.md?', 'Ask the person before you change a shared file.', 'Say what you did in one line.']) assert.ok(text.includes(t), t);
+  for (const id of ['offer-opencode-yes', 'offer-opencode-no', 'offer-sentences-yes', 'offer-sentences-no']) assert.ok(find(page.els.offers, id), id);
+  assert.equal(find(page.els.offers, 'offer-opencode-yes').textContent, 'Yes');
+  assert.equal(find(page.els.offers, 'offer-opencode-no').textContent, 'No');
+  assert.equal(page.els.done.hidden, true);
+  find(page.els.offers, 'offer-opencode-yes').onclick(); await page.advance(600);
+  assert.equal(page.els.done.hidden, true);                  // one still unanswered
+  find(page.els.offers, 'offer-sentences-no').onclick(); await page.advance(600);
+  assert.equal(page.els.done.hidden, false);
+  assert.equal(page.els.done.textContent, 'Done');
+  assert.equal(page.called('joinAnswers').length, 0);        // nothing sent before Done
+});
+
+test('join page: Done sends exactly the answers given, and the page then follows the rerun to its own ready', async () => {
+  const page = await joinPage(READY, { joinAnswers: async () => ({ ok: true }) });
+  await page.advance(600);
+  find(page.els.offers, 'offer-opencode-yes').onclick();
+  find(page.els.offers, 'offer-sentences-no').onclick();
+  find(page.els.offers, 'offer-opencode-no').onclick();      // a changed mind: the last press counts
+  await page.advance(600);
+  await page.els.done.onclick(); await page.settle();
+  assert.equal(JSON.stringify(page.called('joinAnswers')), JSON.stringify([['joinAnswers', { opencode: 'no', sentences: 'no' }]]));
+  await page.next({ phase: 'waiting', admitted: false, offers: [] });      // the rerun is running: no offers, the waiting line
+  assert.equal(page.els.offers.hidden, true);
+  assert.equal(page.els.done.hidden, true);
+  assert.match(page.els.step.textContent, /Waiting for the owner/);
+  await page.next({ phase: 'ready', offers: [] });                          // its ready with no offers: today's line (main opens the team page)
+  assert.equal(page.els.offers.hidden, true);
+  assert.equal(page.els.step.textContent, 'Done. Opening your team page…');
+});
+
+test('join page: with no offers a ready join shows today’s line and no offers block', async () => {
+  const page = await joinPage({ ...STATE, phase: 'ready', admitted: true, offers: [] });
+  assert.equal(page.els.offers.hidden, true);
+  assert.equal(page.els.done.hidden, true);
+  assert.equal(page.els.step.textContent, 'Done. Opening your team page…');
+  const none = await joinPage({ ...STATE, phase: 'ready' });                 // an older state with no offers field at all
+  assert.equal(none.els.offers.hidden, true);
+});
+
+test('join page: offer values are set as text, never as markup, and an unknown kind is not shown', async () => {
+  const bad = '<img src=x onerror=alert(1)>';
+  const page = await joinPage({ ...READY, offers: [{ kind: 'opencode', text: bad, why: bad }, { kind: 'sentences', text: bad, file: bad, sentences: [bad] }, { kind: '__proto__', text: 'nope' }] });
+  await page.advance(600);
+  assert.ok(page.els.offers.textContent.includes(bad));
+  assert.ok(!page.els.offers.textContent.includes('nope'));
+  assert.equal(page.els.offers.textContent.split(bad).length - 1, 5);
+});

@@ -55,6 +55,7 @@ if (location.protocol === 'file:') {
     joinState: () => ipcRenderer.invoke('relate:join-state'),
     joinMatch: () => ipcRenderer.invoke('relate:join-match'),
     joinNoMatch: () => ipcRenderer.invoke('relate:join-nomatch'),
+    joinAnswers: (answers) => ipcRenderer.invoke('relate:join-answers', answers),
     joinWaitAgain: () => ipcRenderer.invoke('relate:join-wait-again'),
     joinBack: () => ipcRenderer.invoke('relate:join-back'),
     joinTestLine: () => ipcRenderer.invoke('relate:join-test-line'),
