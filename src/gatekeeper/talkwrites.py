@@ -355,7 +355,7 @@ class TalkWrites:
             offers.update(agents=sorted(ctx["agents"]))
         if not first:
             offers.update(questions=talk.questions_allowed(research._kinds_in_force(self.root), self.root),
-                          idea=self._idea_id())
+                          idea=self._idea_id(), calls=talk.team_calls(self.data))
         offers = offers or None
         raw, facts, looked = talk.ask_looking_back(asked, facts, state, first, offers, lookback)
         checked = talk.validate_answer(raw, facts, state, asked, first, offers, looked)

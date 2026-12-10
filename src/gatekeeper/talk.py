@@ -49,22 +49,67 @@ class TalkError(Exception):
     """One plain line for the person; never holds a key or a header."""
 
 
-TEAM_CALLS = TALK["team_calls"]   # [{"id", "words"}]: what is the team's, the only list there is
 ASK_TITLE_MAX, ASK_OPTIONS_MIN, ASK_OPTIONS_MAX, ASK_OPTION_MAX = 120, 2, 6, 80
 QUESTION_KINDS = ("Question", "Option")
 QUESTION_LINKS = (("ASKS", "Version", "Question"), ("ASKED_UNDER", "Question", "Choice"),
                   ("OPTION_OF", "Option", "Question"), ("OFFERS_OPTION", "Version", "Option"))
 
 
-def team_call_label(call_id: str) -> str:
-    """A team call's label: its words up to the first colon (or all of them). "" for an id not on the list."""
-    words = next((c["words"] for c in TEAM_CALLS if c["id"] == call_id), "")
-    return words.split(":", 1)[0].strip()
+# What each action class keeps for a person, for Talk's list of the team's calls (the record holds no words for
+# a class: `docs/rights.md`, the class table).
+CLASS_WORDS = {   # stand-in words (picks page)
+    "publish": "Publishing: a push to a public place, making something public, a release, a package, a deploy",
+    "send": "Sending: a post to a chat, mail, or a comment on someone else's repo",
+    "spend": "Spending: creating something that costs money, or a new account",
+    "delete": "Deleting: removing files outside the working folder, a force push, deleting a branch or a repo",
+}
 
 
-def system_text() -> str:
+def calls_from(rights: dict | None) -> list[dict]:
+    """The team's calls for one answer, from the Rights in force (`rights.in_force`; the starter's when None):
+    `[{"id", "words"}]`, one for each line whose `who` is not `ai` (`id` the line's key, the starter's order first)
+    and one for each action class whose `who` is not `ai` (`id` is `class:<key>`, `words` from `CLASS_WORDS`)."""
+    from . import rights as _rights
+    force = rights if rights and rights.get("lines") else _rights.starter_in_force()
+    starter = _rights.starter_in_force()
+    lines = force["lines"]
+    keys = [k for k in starter["lines"] if k in lines] + [k for k in lines if k not in starter["lines"]]
+    out = [{"id": k, "words": lines[k]["words"]} for k in keys if lines[k].get("who") != "ai"]
+    classes = force.get("classes") or {}
+    keys = [k for k in starter["classes"] if k in classes] + [k for k in classes if k not in starter["classes"]]
+    out += [{"id": f"class:{k}", "words": CLASS_WORDS[k]} for k in keys
+            if k in CLASS_WORDS and classes[k].get("who") != "ai"]
+    return out
+
+
+def team_calls(data) -> list[dict]:
+    """`calls_from` the Rights in force in the copy `data` (a `PageData`) reads; the starter's when it cannot be read."""
+    from . import rights as _rights
+    try:
+        return calls_from(data._read(lambda: _rights.in_force(data.conn)))
+    except Exception:
+        return calls_from(None)
+
+
+def _calls_of(offers) -> list[dict]:
+    """The list `offers["calls"]` carries, else the starter's."""
+    given = (offers or {}).get("calls")
+    return given if given is not None else calls_from(None)
+
+
+def team_call_label(call_id: str, calls: list[dict] | None = None) -> str:
+    """A team call's label: its words up to the first colon, else up to the end of the first sentence, else all of
+    them. "" for an id not on the list."""
+    words = next((c["words"] for c in (calls if calls is not None else calls_from(None)) if c["id"] == call_id), "")
+    if ":" in words:
+        return words.split(":", 1)[0].strip()
+    return words.split(".", 1)[0].strip()
+
+
+def system_text(calls: list[dict] | None = None) -> str:
     """The contract's system prompt with `{{team_calls}}` filled from the list, one line for each entry."""
-    return TALK["system"].replace("{{team_calls}}", "\n".join(f"- {c['words']}" for c in TEAM_CALLS))
+    calls = calls if calls is not None else calls_from(None)
+    return TALK["system"].replace("{{team_calls}}", "\n".join(f"- {c['id']}: {c['words']}" for c in calls))
 
 
 def questions_allowed(kinds, copy_dir=None) -> bool:
@@ -467,7 +512,7 @@ def schema_for(facts_: list[dict], state, first=None, offers=None) -> dict:
     if not first:
         under = [p["id"] for p in (state or {}).get("parts", [])]
         props["team_call"] = {"type": "object", "properties": {
-            "is": {"type": "boolean"}, "class": {"type": "string", "enum": [*(c["id"] for c in TEAM_CALLS), ""]},
+            "is": {"type": "boolean"}, "class": {"type": "string", "enum": [*(c["id"] for c in _calls_of(offers)), ""]},
             "ask": {"type": "object", "properties": {
                 "wants": {"type": "boolean"}, "title": {"type": "string"},
                 "options": {"type": "array", "items": {"type": "string"}},
@@ -499,7 +544,7 @@ def body(asked: str, facts_: list[dict], state, first=None, offers=None) -> dict
     """The request to Anthropic: the contract's model, prompt and limits, the facts, the product state
     (when there is one) and the question, and a schema built for these facts."""
     c = assistant.CONTRACT
-    return {"model": c["model"], "max_tokens": TALK["max_tokens"], "system": system_text(),
+    return {"model": c["model"], "max_tokens": TALK["max_tokens"], "system": system_text(_calls_of(offers)),
             "messages": [{"role": "user", "content": user_message(asked, facts_, state, first)}],
             "output_config": {"format": {"type": "json_schema", "schema": schema_for(facts_, state, first, offers)}}}
 
@@ -697,9 +742,9 @@ def _team_call(raw, offers, state):
     if not isinstance(raw, dict) or set(raw) != {"is", "class", "ask"} or raw["is"] is not True:
         return None
     cls = raw["class"]
-    if not isinstance(cls, str) or cls not in {c["id"] for c in TEAM_CALLS}:
+    if not isinstance(cls, str) or cls not in {c["id"] for c in _calls_of(offers)}:
         return None
-    return {"class": cls, "label": team_call_label(cls), "ask": _ask(raw["ask"], offers, state)}
+    return {"class": cls, "label": team_call_label(cls, _calls_of(offers)), "ask": _ask(raw["ask"], offers, state)}
 
 
 def _ask(raw, offers, state):
