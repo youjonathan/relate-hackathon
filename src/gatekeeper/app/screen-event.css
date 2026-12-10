@@ -116,3 +116,8 @@ body.td-open .ev-row2{flex-direction:column;overflow-y:auto}
 body.td-open .ev-row2>.ev-wrap{flex:none;overflow:visible}
 body.td-open .ev-side{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:28px 49px 32px;overflow:visible}
 .ev-sq{display:inline-block;vertical-align:middle;border-radius:2px;margin-right:4px}   /* the mark for a step whose test failed: square, so not the round dot of a cut */
+/* the crew's check and each person's answer beside a scoring line */
+.ev-beside{margin-top:6px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.ev-ck,.ev-pa{overflow-wrap:anywhere;text-wrap:pretty;color:var(--text2)}
+.ev-pc{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:baseline}
+.ev-pw{font-weight:700}

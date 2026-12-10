@@ -1,0 +1,91 @@
+"""Scoring answers in Talk's waiting things (docs/judgment.md, "Where a person answers"): a judgment or mixed line is one
+waiting item for each person who has no answer of their own newer than its evidence, carrying the line, the crew's
+check and the person's own answer; answering writes the same signed Judgment through the same route as before
+(`POST /api/judgments/drafts`), and the research read lists each person's answer on the line. Software passkeys here
+(`passkeys.SoftwarePasskey`): the tests show the checks work, not that a real passkey protects anyone."""
+
+import json
+
+import pytest
+
+from gatekeeper import queuestate
+from gatekeeper.pagedata import PageData
+from test_always_on import items_of, wait_for, ups  # noqa: F401  (ups is a fixture)
+from test_app_writes import world as app_world  # noqa: F401  (a fixture)
+from test_changes import L
+from test_event_routes import EventApp, page_for
+from test_queue_reads import ask, world  # noqa: F401  (world is a fixture)
+from test_scorecard_reads import FN, N, USE, judge, scorecard, start, tick
+
+
+def wait_items(world, person):
+    return [i for i in ask(world, person)["items"] if i["kind"] == "judgment"]
+
+
+def test_a_waiting_item_carries_its_line_the_crews_check_and_the_persons_own_answer(world):
+    gk = start(world)
+    [use] = [i for i in wait_items(world, "jonathan") if i["line"]["id"] == USE]
+    assert use["opens"] == "#/event/ask/" + USE
+    line = use["line"]
+    assert (line["name"], line["kind"], line["waiting"], line["judgment"], line["answers"]) == ("Usefulness", "judgment", True, None, [])
+    assert set(line) == {"id", "name", "points", "words", "kind", "question", "card", "evidence", "check", "facts", "judgment", "answers", "waiting"}
+
+
+def test_a_line_one_person_answered_still_waits_for_another_and_shows_the_first_answer(world):
+    gk = start(world)
+    judge(world, gk, "judgment-laptop-j1", USE, evidence=[])   # jonathan's own answer
+    assert not [i for i in wait_items(world, "jonathan") if i["line"]["id"] == USE]
+    [emma] = [i for i in wait_items(world, "emma") if i["line"]["id"] == USE]
+    [theirs] = emma["line"]["answers"]
+    assert theirs["by"] == "jonathan" and theirs["answer"] == "yes" and emma["line"]["judgment"] is None   # nothing of emma's own to replace
+    tick()
+    from test_scorecard_reads import note
+    note(gk, "late", "agent-laptop-matthew", "A new finding", concerns=[USE])
+    [again] = [i for i in wait_items(world, "jonathan") if i["line"]["id"] == USE]   # new evidence asks the person again
+    assert again["line"]["judgment"]["id"] == "judgment-laptop-j1"   # and their old answer is the one a new answer replaces
+
+
+def test_the_research_read_lists_each_persons_answer_on_a_judgment_line_and_none_on_a_checkable_one(world):
+    gk = start(world)
+    judge(world, gk, "judgment-laptop-j1", USE, evidence=[])
+    sc, _ = scorecard(world)
+    lines = {l["id"]: l for l in sc["lines"]}
+    assert [(a["id"], a["by"], a["answer"]) for a in lines[USE]["answers"]] == [("judgment-laptop-j1", "jonathan", "yes")]
+    assert lines[FN]["answers"] == []
+
+
+def test_with_no_person_the_lines_own_waiting_decides():
+    sc = {"lines": [{"id": "l1", "name": "A", "kind": "judgment", "waiting": True, "answers": [{"by": "jonathan", "at": "9", "id": "j"}]},
+                    {"id": "l2", "name": "B", "kind": "judgment", "waiting": False}]}
+    ids = [i["line"]["id"] for i in queuestate._judgment_items({"scorecard": sc, "notes": []})]
+    assert ids == ["l1"]
+    assert queuestate._judgment_items({"scorecard": sc, "notes": []}, "jonathan") == []   # jonathan's answer is newer than no evidence
+
+
+@pytest.fixture
+def app(app_world, ups):  # noqa: F811
+    up = ups(app_world.laptop, app_world.shared, L, every="30").ready()
+    page = page_for(app_world)
+    try:
+        yield EventApp(app_world, up, page)
+    finally:
+        page.stop()
+
+
+def test_answering_a_waiting_item_writes_the_same_signed_judgment_by_the_same_route(app):
+    app.signed_event()
+    status, q = app.page.get("/api/queue")
+    assert status == 200
+    waiting = [i for i in q["items"] if i["kind"] == "judgment"]
+    assert waiting and all(i["line"]["answers"] == [] for i in waiting)
+    line = waiting[0]["line"]["id"]
+    got, draft = app.page.post("/api/judgments/drafts", {"line": line, "answer": "unsure", "words": "Not sure yet.", "evidence": []})
+    assert got == 201 and json.loads(draft["statement"])["line"] == line
+    app.confirm(draft["id"])
+    status, out = app.sign(draft["id"])
+    assert status == 200 and out["outcome"] == "accepted", out
+    status, q = app.page.get("/api/queue")
+    assert line not in [i["line"]["id"] for i in q["items"] if i["kind"] == "judgment"]   # answered: it leaves this person's list
+    status, r = app.page.get("/api/research")
+    [mine] = [l for l in r["scorecard"]["lines"] if l["id"] == line]
+    assert [(a["answer"], a["words"]) for a in mine["answers"]] == [("unsure", "Not sure yet.")]
