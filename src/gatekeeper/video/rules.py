@@ -196,6 +196,13 @@ def _clean(value, what: str) -> str:
     return text
 
 
+def _quote(q) -> dict:
+    """A quote given as text (said by the team) or as `{text, said_by, at}`."""
+    if isinstance(q, dict):
+        return {"text": _clean(q.get("text", ""), "quote"), "said_by": str(q.get("said_by", "")), "at": str(q.get("at", ""))}
+    return {"text": _clean(q, "quote"), "said_by": "team", "at": ""}
+
+
 def add(project, words, why, check, scope="any team", source="team", quotes=None) -> str:
     """A new team rule, on; returns its id (`T<n>`, a number is never used twice)."""
     path = rules_path(project)
@@ -210,7 +217,7 @@ def add(project, words, why, check, scope="any team", source="team", quotes=None
     data["team_next"] += 1
     data["rules"].append({"id": rid, "words": _clean(words, "words"), "why": _clean(why, "why"), "check": check,
                           "on": True, "scope": scope, "source": _clean(source, "source"),
-                          "quotes": [{"text": _clean(q, "quote"), "said_by": "team", "at": ""} for q in quotes or []]})
+                          "quotes": [_quote(q) for q in quotes or []]})
     save(path, data)
     return rid
 

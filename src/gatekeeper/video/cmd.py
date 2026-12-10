@@ -1,4 +1,4 @@
-"""The command `python -m gatekeeper video` (docs/video.md): `rules`, `check` and `show`, behind the switch `video`.
+"""The command `python -m gatekeeper video` (docs/video.md): `rules`, `check`, `show`, `note` and `keep`, behind the switch `video`.
 
 It is split from `check` and `rules` the way `demotestscmd` is split from `demotests`: this file reads the project's
 checkout and the copy, and prints.
@@ -8,7 +8,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import check, codechecks, media, rules as rules_mod
+from . import check, codechecks, helpers as helpers_mod, media, rules as rules_mod
 
 SWITCH = "video"
 
@@ -47,6 +47,30 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("--limit-seconds", metavar="N", type=float, help="the length limit, instead of the event's")
     c.add_argument("--product", metavar="NAME", help="the product's name for the hook check (default: the copy's idea title)")
     c.add_argument("--no-helpers", action="store_true", help="measure only; ask no helper")
+    c.add_argument("--claude", metavar="CMD", default="claude", help="the claude command the helpers run (default: claude)")
+    c.add_argument("--minutes", metavar="N", type=float, default=helpers_mod.DEFAULT_MINUTES,
+                   help="the helpers' time box in minutes (default: 10)")
+    c.add_argument("--cap-usd", metavar="X", type=float, default=helpers_mod.DEFAULT_CAP_USD,
+                   help="the most the helpers may cost, in dollars of Claude Code's own report (default: 3)")
+    n = sub.add_parser("note", help="add a note on the cut and ask a helper whether it is a rule")
+    n.add_argument("dir", metavar="DIR", help="the copy folder")
+    n.add_argument("words", metavar="WORDS", help="the note, in one line")
+    n.add_argument("--at", metavar="M:SS", required=True, help="where in the video the note is")
+    n.add_argument("--check", metavar="ID", help="the check the note is on")
+    n.add_argument("--person", metavar="NAME", help="who wrote the note (default: the person this copy runs for)")
+    n.add_argument("--project", metavar="FOLDER", help="the project checkout (default: the current folder's git top folder)")
+    n.add_argument("--no-helper", action="store_true", help="save the note only; ask no helper")
+    n.add_argument("--claude", metavar="CMD", default="claude", help="the claude command the helper runs (default: claude)")
+    n.add_argument("--minutes", metavar="N", type=float, default=helpers_mod.DEFAULT_MINUTES, help="the helper's time box in minutes")
+    n.add_argument("--cap-usd", metavar="X", type=float, default=helpers_mod.DEFAULT_CAP_USD, help="the most the helper may cost, in dollars")
+    k = sub.add_parser("keep", help="answer a helper's proposal: keep a note as a rule, or not")
+    k.add_argument("dir", metavar="DIR", help="the copy folder")
+    k.add_argument("--note", metavar="ID", required=True, help="the note, such as N1")
+    ans = k.add_mutually_exclusive_group(required=True)
+    ans.add_argument("--yes", action="store_true", help="add the rule")
+    ans.add_argument("--no", action="store_true", help="do not add a rule")
+    k.add_argument("--words", metavar="WORDS", help="the rule's words, instead of the helper's")
+    k.add_argument("--project", metavar="FOLDER", help="the project checkout (default: the current folder's git top folder)")
     s = sub.add_parser("show", help="print the notes of a check")
     s.add_argument("dir", metavar="DIR", help="the copy folder")
     s.add_argument("--check", metavar="ID", help="the check (default: the newest)")
@@ -118,16 +142,60 @@ def print_report(report: dict, data: dict) -> None:
     for rid, why in report.get("skipped", {}).items():
         # stand-in words (picks page)
         print(f"not checked, {rid}: {why}")
+    h = report["helpers"]
+    ran = f" ({h['calls']} calls, cost ${h['cost']:.2f})" if h.get("calls") else ""
     # stand-in words (picks page)
-    print(f"{len(report['notes'])} notes; helpers: {report['helpers']['state']}; dropped {report['dropped']}; "
+    print(f"{len(report['notes'])} notes; helpers: {h['state']}{ran}; dropped {report['dropped']}; "
           f"check {report['id']}")
 
 
 def _check(args) -> int:
     checkout = _checkout(args)
     report = check.run_check(args.dir, checkout, file=args.file, url=args.url, transcript=args.transcript,
-                             limit_seconds=args.limit_seconds, product=args.product, helpers=not args.no_helpers)
+                             limit_seconds=args.limit_seconds, product=args.product, helpers=not args.no_helpers,
+                             claude=args.claude, minutes=args.minutes, cap_usd=args.cap_usd)
     print_report(report, rules_mod.load_or_starter(checkout))
+    return 0
+
+
+def _note(args) -> int:
+    from .. import crew
+    from ..copy import CopyError
+    checkout = _checkout(args)
+    copy = Path(args.dir)
+    at = helpers_mod.parse_at(args.at)
+    if args.check:
+        check.report_of(copy, args.check)
+    try:
+        by = crew.person_of(copy, args.person)
+    except (crew.CrewError, CopyError):
+        by = "team"
+    if not args.no_helper:
+        helpers_mod.preflight(args.claude)
+    note = helpers_mod.add_note(checkout, at, args.words, by, args.check)
+    # stand-in words (picks page)
+    print(f"added note {note['id']} at {codechecks.mmss(at)}")
+    if args.no_helper:
+        return 0
+    proposal = helpers_mod.propose(copy, checkout, note, claude=args.claude, minutes=args.minutes, cap_usd=args.cap_usd)
+    if proposal is None:
+        # stand-in words (picks page)
+        print(f"no proposal: the helper gave no usable answer; keep it as a rule with video keep DIR --note {note['id']} --yes --words \"...\"")
+    elif proposal["keep"]:
+        # stand-in words (picks page)
+        print(f"proposed rule ({proposal['check']}): {proposal['words']}")
+        print(f"why: {proposal['why']}")
+        print(f"keep it with video keep DIR --note {note['id']} --yes, or leave it with --no")
+    else:
+        # stand-in words (picks page)
+        print(f"the helper says this is a one-off fix, not a rule (video keep DIR --note {note['id']} --no)")
+    return 0
+
+
+def _keep(args) -> int:
+    rid = helpers_mod.keep(_checkout(args), args.note, args.yes, args.words)
+    # stand-in words (picks page)
+    print(f"added {rid} from note {args.note}" if rid else f"note {args.note} is not kept as a rule")
     return 0
 
 
@@ -159,8 +227,9 @@ def main(argv=None) -> int:
     args = _parser().parse_args(argv)
     args.dir = str(check.copy_of(args.dir))
     try:
-        return {"rules": _rules, "check": _check, "show": _show}[args.sub](args)
-    except (VideoError, rules_mod.RulesError, check.CheckError, media.MediaError) as e:
+        return {"rules": _rules, "check": _check, "show": _show, "note": _note,
+                                "keep": _keep}[args.sub](args)
+    except (VideoError, rules_mod.RulesError, check.CheckError, media.MediaError, helpers_mod.HelperError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     except OSError as e:

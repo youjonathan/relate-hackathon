@@ -1,7 +1,7 @@
 """A check run on one video (docs/video.md): fetch it, sample frames, run the code checks, write `report.json`.
 
 The run's folder is `crew.home_of(copy)/video/checks/<id>/`: the video (`input.<ext>`), `frames/`, `report.json`.
-Helpers judge the other rules in piece 2 (`judge_with_helpers`); here they are not run and the report says so.
+Helpers judge the other rules (`helpers.judge`) unless the check is run with `--no-helpers`; then the report says "not run".
 """
 
 import hashlib
@@ -271,17 +271,17 @@ def fetch(folder: Path, file=None, url=None) -> Path:
     return target
 
 
-def judge_with_helpers(run: dict) -> list[dict]:
-    """The notes helpers add on the rules a program cannot measure (piece 2 fills this in); none for now."""
-    return []
-
-
 def run_check(copy, project, file=None, url=None, transcript=None, limit_seconds=None, product=None,
-              helpers=True) -> dict:
-    """One check; returns the report (also written as `report.json`). `CheckError` or `MediaError` say in one line what failed."""
+              helpers=True, claude="claude", minutes=None, cap_usd=None) -> dict:
+    """One check; returns the report (also written as `report.json`). `CheckError`, `MediaError` or `HelperError` say in
+    one line what failed. With `helpers` the rules a program cannot measure are judged by helpers (`helpers.py`); that
+    needs `claude`, and a missing or logged-out one is refused before anything is fetched."""
+    from . import helpers as helpers_mod
     copy = copy_of(copy)
     media.tool("ffmpeg")
     media.tool("ffprobe")
+    if helpers:
+        helpers_mod.preflight(claude)
     data = rules_mod.load_or_starter(project)
     segments = read_transcript(transcript) if transcript else None
     rid = new_id()
@@ -308,7 +308,12 @@ def run_check(copy, project, file=None, url=None, transcript=None, limit_seconds
                   "notes": notes, "for_a_person": [r["id"] for r in on if r["check"] == "eye"],
                   "skipped": skipped, "helpers": {"state": "not run"}, "dropped": 0}
         if helpers:
-            report["notes"] = sorted(notes + judge_with_helpers(report), key=lambda n: (n["at"], n["rule"]))
+            found = helpers_mod.judge(folder, path, data["rules"], info["seconds"], cuts, frames, segments, claude=claude,
+                                      minutes=minutes if minutes is not None else helpers_mod.DEFAULT_MINUTES,
+                                      cap_usd=cap_usd if cap_usd is not None else helpers_mod.DEFAULT_CAP_USD)
+            report["notes"] = sorted(notes + found["notes"], key=lambda n: (n["at"], n["rule"]))
+            report["skipped"].update(found["skipped"])
+            report["helpers"], report["dropped"] = found["helpers"], found["dropped"]
         (folder / "report.json").write_text(json.dumps(report, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
         return report
     except BaseException:
