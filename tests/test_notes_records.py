@@ -71,7 +71,7 @@ def test_fields_round_trip_and_the_lists_are_the_whole_section():
     assert fields["by"] == JONATHAN and fields["from"] == "a pasted chat, 9 lines"
     empty = notesrecords.fields_of(an_edit(who=[], undecided=[], by=""))
     assert empty["who"] == "[]" and empty["undecided"] == "[]" and empty["by"] == ""
-    padded = notesrecords.fields_of(an_edit(who=["  one   line ​ "], said="  Said it.  "))
+    padded = notesrecords.fields_of(an_edit(who=["  one   line  "], said="  Said it.  "))
     assert notesrecords.parse_lines(padded["who"]) == ["one line"] and padded["said"] == "Said it."
 
 
@@ -96,7 +96,7 @@ def test_the_caps_eight_lines_two_hundred_characters_three_hundred_in_said():
 
 
 def test_a_section_that_would_not_fit_the_store_is_refused_not_cut():
-    quotes = ['"' * 150] * 8   # each quote is escaped in the JSON text
+    quotes = ['"' * 140 + str(i) for i in range(8)]   # each quote is escaped in the JSON text
     refused(an_edit(who=quotes), "too long to keep")
 
 

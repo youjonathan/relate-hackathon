@@ -78,6 +78,9 @@ With the switch `demo_tests` on, the event's answer carries a `tests` part (`doc
 
 **Where they sit and what is cut.** They come after the plan's own lines and before the earlier turns. They take only the room that is left under `facts_max` once the earlier turns' lines are kept, so they never push out a plan line or an earlier turn; with too little room the `tests` line and the step lines are kept before the reasons to test again. With no `tests` part (the switch off) there are no such lines and `facts` is what it was.
 
+## Talk and Notes
+Talk is where a team chat is pasted. A Team turn that a person asked on this laptop also feeds the Notes page: once the turn is recorded, the page server queues one Notes write, and the assistant writes the "Who it is for" and "Not decided yet" sections again from the turns since its last write (`docs/notes.md`). A You turn, a turn asked on another laptop and a turn that failed never queue one. Talk's answer, its facts and what it shows are the same with or without Notes; the switch `notes_writer` turns the Notes write off alone.
+
 ## Drafted changes and first plans
 An answer can set `wants_change`: the program saves the drafted change as a Notes suggestion with `kind` `talk`, which New change opens at `#/new/suggested/<id>`. With no plan yet, an answer that names what the team is building drafts a first plan, opened at `#/new/plan/<id>`. An open question the agent drafts ("Ask the team") or an option picked from a queue item is a question draft, opened at `#/new/question/<draft id>`. Each waits there until a person reads it and confirms it, with a passkey or one click, like any other change (`docs/changes.md`). New change sends the turn's id as `talk_turn` with the draft, so the confirmed change is tied back to the turn (`LED_TO`).
 
