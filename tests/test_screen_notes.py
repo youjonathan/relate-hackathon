@@ -131,7 +131,7 @@ def test_the_panel_says_the_assistant_is_not_connected_and_has_one_button():
     s = run(answers_after())["screen"]
     panel = s[s.index('<aside class="asst">'):]
     assert re.search(r'<div class="asst-h">.*Assistant</div>', panel)
-    assert "The assistant is not connected yet. It uses Claude Code on this laptop: open Terminal, run claude once and sign in." in panel
+    assert "The assistant needs Claude Code on this laptop. Open Terminal, run claude once and sign in." in panel
     assert "Nothing here reads what you paste or writes Notes for you until then." in panel
     assert "To change the product, write the change yourself." in panel
     assert re.search(r'<span class="btn sm" data-go="#/new">.*New change<kbd>C</kbd></span>', panel)
@@ -178,7 +178,7 @@ def test_no_call_to_a_language_model_and_no_fetch_but_the_page_servers():
         a.strip().startswith("'/api/") for a in re.findall(r"App\.(?:get|post|watch)\(\s*([^),]*)", src))
     assert "OpenAI" not in src
     # the one place the file names the model's maker is the notice shown before anything is sent
-    assert src.count("Anthropic") == 1 and "What you paste is sent to Anthropic" in src
+    assert src.count("Anthropic") == 1 and "What you paste goes to Anthropic" in src
 
 
 def test_no_errors():

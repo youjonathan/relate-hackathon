@@ -226,7 +226,7 @@ def test_a_turn_kept_on_this_laptop_only_says_so_with_its_reason():
 def test_the_box_has_its_words_and_the_line_says_where_what_you_ask_goes():
     s = go(talk(turn()))["screen"]
     assert 'placeholder="Ask about the plan, or ask for a change"' in s and 'maxlength="20000"' in s
-    assert "What you ask, and the plan’s lines (names of people and helpers included), go to Anthropic’s Claude through this laptop’s own Claude Code (or the key this page was started with)." in text(s)
+    assert "What you ask and the plan’s lines, names included, go to Anthropic’s Claude through this laptop’s Claude Code or the key this page was started with." in text(s)
 
 
 def test_ask_posts_the_trimmed_words_to_api_talk_and_reads_the_conversation_again():
@@ -263,7 +263,7 @@ def refused(tmp_path, status, body):
 def test_a_refusal_is_shown_in_plain_words(tmp_path):
     assert "The question is empty." in refused(tmp_path, 422, {"ok": False, "reason": "The question is empty."})
     assert "That cannot be asked. It must have words, and be at most 20000 characters." in refused(tmp_path, 422, {})
-    assert "Talk is not connected: Claude Code on this laptop is not signed in, or no person is set." in refused(tmp_path, 503, {})
+    assert "Talk needs Claude Code on this laptop. Open Terminal, run claude once and sign in, then ask again." in refused(tmp_path, 503, {})
     assert "no assistant is connected: this page server has no ANTHROPIC_API_KEY" in refused(
         tmp_path, 503, {"reason": "no assistant is connected: this page server has no ANTHROPIC_API_KEY"})
     assert "Three questions are being answered already." in refused(tmp_path, 429, {})
@@ -272,13 +272,13 @@ def test_a_refusal_is_shown_in_plain_words(tmp_path):
 
 def test_a_page_server_answering_source_claude_shows_talk_connected():
     s = go(talk(turn(), source="claude"))["screen"]
-    assert 'data-tk="ask"' in s and "<textarea" in s and "Talk is not connected yet." not in text(s)
+    assert 'data-tk="ask"' in s and "<textarea" in s and "Talk needs Claude Code on this laptop." not in text(s)
     assert "through this laptop’s own Claude Code" in text(s)
 
 
 def test_no_key_shows_the_not_connected_panel_and_no_box():
     s = go(talk(turn(), source="none"))["screen"]
-    assert "Talk is not connected yet. It uses Claude Code on this laptop: open Terminal, run claude once and sign in." in text(s) and "ANTHROPIC_API_KEY" not in s
+    assert "Talk needs Claude Code on this laptop. Open Terminal, run claude once and sign in. You can still read the chat." in text(s) and "ANTHROPIC_API_KEY" not in s
     assert "<textarea" not in s and 'data-tk="ask"' not in s
     assert "Who has not heard the change?" in s   # the team's questions can still be read
 
@@ -322,7 +322,7 @@ def test_a_notes_suggestions_heading_is_unchanged():
 FIRST = "suggestion-20261206-ab12cd34"
 QUIET_FIRST = ("Tell it what you are building, in your own words or by pasting your team’s chat, and it drafts your first plan. "
                "A person confirms it in New change.")
-HINT_FIRST = "What are you building? Your own words, or your team’s chat pasted"
+HINT_FIRST = "Say what you’re building, or paste a chat"
 
 
 def test_with_a_plan_or_an_older_server_the_words_are_the_ordinary_ones():
@@ -682,8 +682,8 @@ def test_a_turn_that_held_nothing_back_or_an_older_server_shows_no_such_line():
     assert HELD not in text(go(talk(turn()))["screen"])
 
 
-CHANGED_LINE = "This rested on “Part in the plan now: Background saver. Weeks.”, which has changed. Now: “Part in the plan now: Background saver. Months.”."
-GONE_LINE = "This rested on “Part in the plan now: Background saver. Weeks.”, which is no longer in the plan."
+CHANGED_LINE = "Out of date: this rested on “Part in the plan now: Background saver. Weeks.”, which now reads “Part in the plan now: Background saver. Months.”."
+GONE_LINE = "Out of date: this rested on “Part in the plan now: Background saver. Weeks.”, which is no longer in the plan."
 
 
 def test_a_turn_whose_line_changed_or_went_shows_one_quiet_line_for_each_in_fixed_words():
@@ -691,7 +691,7 @@ def test_a_turn_whose_line_changed_or_went_shows_one_quiet_line_for_each_in_fixe
             {"was": "Part in the plan now: Background saver. Weeks.", "now": ""}]
     s = text(go(talk(turn(changed=both)))["screen"])
     assert s.count(CHANGED_LINE) == 1 and s.count(GONE_LINE) == 1
-    assert "which has changed. Now: “Part in the plan now: Background saver. Months.”" in s
+    assert "which now reads “Part in the plan now: Background saver. Months.”" in s
 
 
 def test_a_turn_with_nothing_changed_or_from_an_older_server_shows_no_such_line():

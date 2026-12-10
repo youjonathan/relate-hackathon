@@ -54,9 +54,8 @@ def test_the_sample_is_in_the_contracts_format(story):
         assert q["label"] and q["text"]
 
 
-def test_the_dock_box_words_held_in_try_js_are_the_docks(story):
-    dock = re.search(r"var HINT = '([^']+)';", DOCK.read_text(encoding="utf-8")).group(1)
-    assert f"const HINT = '{dock}';" in TRY_JS.read_text(encoding="utf-8")
+def test_try_js_holds_no_line_of_its_own_back(story):
+    assert story["held"] == [] and "const HINT" not in TRY_JS.read_text(encoding="utf-8")
 
 
 @pytest.fixture(scope="module")
