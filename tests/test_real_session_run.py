@@ -1066,8 +1066,8 @@ def test_switch_names_drop_repeats_and_keep_order(monkeypatch, tmp_path):
 
 
 def test_the_plan_line_says_which_switches_are_on_and_which_are_on_in_the_file(tmp_path):
-    out = run_py(*base_args(tmp_path), "--dry", "--switches", "queue,built,queue")
-    assert "Switches turned on for this run, on both machines: queue, built\n" in out.stdout
+    out = run_py(*base_args(tmp_path), "--dry", "--switches", "room,built,room")
+    assert "Switches turned on for this run, on both machines: room, built\n" in out.stdout
     out = run_py(*base_args(tmp_path), "--dry")
     assert "Switches: none turned on by the run (on in the file itself: research, decided, wake, talk, demo_tests, invite, invite_talk, talk_answers, github_keep, overnight, runner_next, join_paths, team_calls, laptop_slots)\n" in out.stdout
     assert nothing_made(tmp_path)
@@ -1075,10 +1075,10 @@ def test_the_plan_line_says_which_switches_are_on_and_which_are_on_in_the_file(t
 
 def test_both_machines_carry_the_switches_in_a_local_env_and_an_ssh_line(tmp_path, monkeypatch):
     monkeypatch.setenv("RELATE_SWITCHES_ON", "inherited")
-    args = runner.build_parser().parse_args([*map(str, base_args(tmp_path)), "--switches", "queue,built"])
+    args = runner.build_parser().parse_args([*map(str, base_args(tmp_path)), "--switches", "room,built"])
     r = runner.Runner(args)
-    assert r.mac.switches == r.other.switches == ("queue", "built")
-    assert machines.merged_env(r.other.py_env())["RELATE_SWITCHES_ON"] == "queue,built"
+    assert r.mac.switches == r.other.switches == ("room", "built")
+    assert machines.merged_env(r.other.py_env())["RELATE_SWITCHES_ON"] == "room,built"
     ssh = machines.SshMachine("other", "me@h", tmp_path / "root", "run-a")
     ssh.switches = ("wake",)
     assert "RELATE_SWITCHES_ON=wake" in machines.SshMachine.command(["x"], env=ssh.py_env())
@@ -1114,17 +1114,17 @@ def test_person_mode_import_sets_or_pops_the_name_in_os_environ(tmp_path, monkey
     r = runner.Runner(runner.build_parser().parse_args([*map(str, base_args(tmp_path, "person"))]))
     r.import_gatekeeper()
     assert "RELATE_SWITCHES_ON" not in os.environ
-    r = runner.Runner(runner.build_parser().parse_args([*map(str, base_args(tmp_path, "person")), "--switches", "queue"]))
+    r = runner.Runner(runner.build_parser().parse_args([*map(str, base_args(tmp_path, "person")), "--switches", "room"]))
     r.import_gatekeeper()
-    assert os.environ["RELATE_SWITCHES_ON"] == "queue"
+    assert os.environ["RELATE_SWITCHES_ON"] == "room"
     seen = {}
     monkeypatch.setattr(runner.subprocess, "Popen", lambda argv, cwd, env: seen.update(env=env) or type("P", (), {})())
     r.attached(["x"], tmp_path)
-    assert seen["env"]["RELATE_SWITCHES_ON"] == "queue" and "RELATE_NO_BROWSER" not in seen["env"]
+    assert seen["env"]["RELATE_SWITCHES_ON"] == "room" and "RELATE_NO_BROWSER" not in seen["env"]
 
 
 def test_the_switches_are_written_into_run_json(tmp_path):
-    for given, want in (("queue,built", ["queue", "built"]), ("", [])):
+    for given, want in (("room,built", ["room", "built"]), ("", [])):
         out = tmp_path / ("a" if given else "b")
         r = runner.Runner(runner.build_parser().parse_args([str(out / "run"), "--mode", "tell", "--signer", "stand-in", "--other",
                                                             f"local:{out / 'other'}", *(["--switches", given] if given else [])]))
@@ -1317,7 +1317,7 @@ def test_the_extras_need_their_switch_in_switches_json_and_their_command_in_hook
 def test_extras_names_drop_repeats_keep_order_and_name_their_switches(monkeypatch):
     monkeypatch.setattr(runner, "extra_problem", lambda name: None)
     assert runner.parse_extras("open-question,ask-team,open-question") == ["open-question", "ask-team"]
-    assert runner.extras_switches(["open-question", "ask-team"], ["queue", "talk"]) == ["questions", "talk", "queue"]
+    assert runner.extras_switches(["open-question", "ask-team"], ["room", "talk"]) == ["questions", "talk", "room"]
 
 
 def test_without_extras_the_question_list_and_counts_are_exactly_todays():
@@ -1346,10 +1346,10 @@ def test_the_dry_run_with_extras_says_what_they_add_and_without_them_says_nothin
     monkeypatch.setattr(runner, "extra_problem", lambda name: None)
     runner.CONSOLE.reset()
     assert runner.main([str(tmp_path / "run"), "--mode", "tell", "--signer", "person", "--other", f"local:{tmp_path / 'other'}",
-                        "--extras", "ask-team", "--switches", "queue", "--dry"]) == 0
+                        "--extras", "ask-team", "--switches", "room", "--dry"]) == 0
     text = capsys.readouterr().out
-    assert "Extras, after the last scored step: ask-team." in text and "with talk, queue turned on" in text
-    assert "Mac: H1, H2, H5;" in text and "fifth helper, H5" in text and runner.RELOAD_LINE in text and "RELATE_SWITCHES_ON=talk,queue" in text
+    assert "Extras, after the last scored step: ask-team." in text and "with talk, room turned on" in text
+    assert "Mac: H1, H2, H5;" in text and "fifth helper, H5" in text and runner.RELOAD_LINE in text and "RELATE_SWITCHES_ON=talk,room" in text
     assert "1 answer typed in Talk" in text and nothing_made(tmp_path)
     runner.CONSOLE.reset()
     assert runner.main([str(tmp_path / "run"), "--mode", "tell", "--signer", "person", "--other", f"local:{tmp_path / 'other'}", "--dry"]) == 0
@@ -1373,8 +1373,8 @@ def test_the_restart_environment_turns_the_extras_switches_on_and_puts_everythin
     r = extras_runner(tmp_path, monkeypatch, "--extras", "ask-team")
     monkeypatch.setenv("RELATE_NO_BROWSER", "1")
     monkeypatch.delenv(runner.SWITCHES_ENV, raising=False)
-    with r.restart_env(["talk", "queue"]):
-        assert os.environ[runner.SWITCHES_ENV] == "talk,queue" and os.environ["RELATE_NO_BROWSER"] == "1"   # stand-in: no browser
+    with r.restart_env(["talk", "room"]):
+        assert os.environ[runner.SWITCHES_ENV] == "talk,room" and os.environ["RELATE_NO_BROWSER"] == "1"   # stand-in: no browser
     assert runner.SWITCHES_ENV not in os.environ and os.environ["RELATE_NO_BROWSER"] == "1"
     r.args.signer = "person"
     with r.restart_env(["talk"]):

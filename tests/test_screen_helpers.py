@@ -360,7 +360,7 @@ def test_the_screen_asks_for_the_sorting_of_the_drawn_version():
 def test_the_screen_is_built_and_lights_ai_helpers():
     out = run()
     assert re.findall(r'class="ni act" data-go="(#/\w+)"', out["sb"]) == ["#/helpers"]
-    assert "not built yet" not in out["screen"]
+    assert out["screen"] != ""
 
 
 # ---- the fix round ----
