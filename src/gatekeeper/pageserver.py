@@ -17,11 +17,12 @@ import json
 import os
 import signal
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import agentroutes, assistant, claudecode, drawingroutes, pinroutes, pins, queuestate, slips
+from . import agentroutes, assistant, claudecode, drawingroutes, pinroutes, pins, productsketch, queuestate, slips
 from . import switches as switch_file
 from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
@@ -631,6 +632,44 @@ class Handler(BaseHTTPRequestHandler):
         raise AttributeError(name)
 
 
+class DrawingWatch:
+    """While the product drawn switch is on and the page has a person, looks every `EVERY` seconds for a version that person
+    signed and has no drawing, and asks `productsketch.maybe_start` to draw it. It reads through a `PageData` of its own, as the
+    talk box's heads-up does; `stop` ends the thread and closes it."""
+
+    EVERY = 20
+
+    def __init__(self, copy_dir, person):
+        self.copy = copy_dir
+        self.person = person
+        self._stop = threading.Event()
+        self._data = None
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="product drawing watch")
+
+    def start(self) -> None:
+        if self.person is not None:
+            self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join(timeout=30)
+        data, self._data = self._data, None
+        if data is not None:
+            data.close()
+
+    def _loop(self) -> None:
+        while not self._stop.wait(self.EVERY):
+            if not product_drawn_on(self.copy):
+                continue
+            try:
+                if self._data is None:
+                    self._data = PageData(self.copy)
+                productsketch.maybe_start(self.copy, self._data, self.person, claudecode.enabled())
+            except Exception as e:   # the next look tries again
+                log(f"product drawing watch: {type(e).__name__}")
+
+
 class PageServer(HTTPServer):
     """The page server; closing it also stops the talk box's background heads-up check."""
 
@@ -641,6 +680,9 @@ class PageServer(HTTPServer):
         answers = getattr(self, "answers", None)
         if answers is not None:
             answers.stop()
+        watch = getattr(self, "drawing_watch", None)
+        if watch is not None:
+            watch.stop()
         super().server_close()
 
 
@@ -673,6 +715,8 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
     server.headsup.start()
     server.answers = TalkAnswers(copy_dir, person, lambda: answers_on(copy_dir), log)   # answers a helper's question from the plan, in a thread of its own
     server.answers.start()
+    server.drawing_watch = DrawingWatch(copy_dir, person)   # draws each version this person signs, while the switch is on
+    server.drawing_watch.start()
     return server
 
 

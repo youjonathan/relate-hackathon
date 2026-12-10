@@ -175,11 +175,38 @@ picture is a pins `Picture` (`<copy>/pictures/`, `docs/pins.md`); its `ProductDr
 
 ## Who draws, and when
 
-When a version is signed, only the laptop of the person who signed it starts one background drawing for that version, and
-only when the assistant has a key or Claude Code (the same path as Notes and Talk), never the relay. The assistant returns
-the tree and the frame it picked (`pick_frame`). The tree is checked (`validate_tree`), stored (`store_tree`) and recorded
-(`record_drawing`, `by` the person who signed). A refused answer is not kept; `sketch.state` reads `refused` and the screen
-shows the plain fallback.
+`src/gatekeeper/productsketch.py`. The page server looks every 20 seconds (`pageserver.DrawingWatch`, only with the switch on
+and a `--person`, reading through a `PageData` of its own) and on each read of the drawing route calls
+`maybe_start(copy, data, person, claude_code)`. It looks at the newest current version signed by `person` (the signer as
+recorded, compared without regard to capitals). It starts one background run when that version has no `ProductDrawing`, has no
+run state and the assistant has a key or `claude_code` is true; it never uses the relay, and a laptop whose person did not sign
+the version does nothing.
+
+A run's state is the file `<copy>/drawings/runs/<version>.json` (`running`, `refused` or `done`, written atomically; with its
+reason when refused). A running or finished run is never started again, and a refused one is not tried again. A `running`
+older than 10 minutes with no run alive in this process reads `refused`. `status(copy, version_id)` is `{"state":
+"none|running|refused|done"}`.
+
+`pick_frame(statement, parts)` is words alone, no model: `phone` for a phone, iPhone, Android or mobile app, `browser` for a
+website or web app, `desktop` for a Mac, Windows or desktop app, `terminal` for a command-line tool, else `diagram`. The
+statement is read first, the parts' titles and descriptions only when it says nothing.
+
+The request is the `product_drawing` entry of `assistant_contract.json` (the model is named only at the top of that file): the
+system prompt explains the kit, its caps and `FRAME_BLOCKS` and asks for a clean, real-looking interface of the product, one
+block for each live main part tagged with its id; the user message holds the version's statement, its live parts as JSON and
+the suggested frame. The answer's shape is `{"frame", "tree"}`, the frame one of `ALL_FRAMES` and the tree four levels of
+blocks with every key present (an empty `part`, `text`, `items` or `children` is left out when read). It goes through the same
+`assistant._anthropic_answer` as Notes and Talk (a key, else Claude Code).
+
+When an earlier version it replaced has a drawn `ProductDrawing`, the request also carries that tree and the main parts that
+changed, are new or were dropped (compared by title and description, with those of the parts inside); the model is asked to
+redraw only those. In code, when the answer's frame is the earlier one's, the block of each main part that did not change is
+put back from the earlier tree wherever the new tree carries it.
+
+The tree is checked (`validate_tree`, against the version's live main parts and the frame), stored (`store_tree`) and recorded
+(`record_drawing`, `source` `drawn`, `ext` `json`, `regions` the sorted part ids the tree tagged, `by` the signer). An answer
+that is not exactly `{"frame", "tree"}`, names a frame outside `ALL_FRAMES` or fails any check is refused whole, nothing is
+stored or recorded, `sketch.state` reads `refused` and the screen shows the plain fallback.
 
 ## The two writes
 
