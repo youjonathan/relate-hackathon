@@ -387,7 +387,7 @@ def test_a_request_whose_person_key_was_swapped_shows_another_id_and_is_refused_
     jn = world.gjoin(code, "--wait-seconds", "30")
     jn.expect("Tell the owner this machine's key id: ")
     printed = jn.seen.split("Tell the owner this machine's key id: ")[1].split("\n")[0].strip()
-    assert "covers the machine's key" in jn.flat()
+    jn.expect("covers the machine's key")   # the next line: wait for it, the key id line alone may have arrived
     world.carry()
     # something that writes the shared folder swaps the person's key (and states the id its fields give)
     path = world.request_path()

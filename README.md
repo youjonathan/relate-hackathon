@@ -4,7 +4,7 @@ All-Nighter is a hackathon setup for people who work with AI agents. The agents 
 
 Iterating has a catch: agents keep working on the old plan. When I counted my own last month, 21 of my 71 changes of plan landed while an agent was already working on that exact thing.
 
-With All-Nighter, each change you make reaches every agent on every laptop at its next step, with what it means for that agent's own task, and you can see which ones haven't caught up. Calls that need a person, like whether the idea is actually useful, come back to you. When you go to sleep, the agents keep going (being built now).
+With All-Nighter, each change you make reaches every agent on every laptop at its next step, with what it means for that agent's own task, and you can see which ones haven't caught up. Calls that need a person, like whether the idea is actually useful, come back to you. When you go to sleep, the agents keep going ([docs/overnight.md](docs/overnight.md)).
 
 The plan lives in Relate, the embedded graph database, on every laptop, with nothing to host. Each change is linked to the parts it drops, the work on those parts, the agents doing that work, and when each one heard.
 

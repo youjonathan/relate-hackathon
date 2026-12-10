@@ -134,6 +134,66 @@ def demo_tests_off(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture
+def overnight_off(monkeypatch, tmp_path_factory):
+    """The `overnight` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "overnight")
+
+
+def needs_overnight_on(module_name: str) -> bool:
+    """The All-Nighter's own test modules (every one but `test_overnight_switch`, which sets the switch itself) work with the
+    `overnight` switch on, whatever the shipped file says."""
+    return (module_name.startswith("test_overnight_") and module_name != "test_overnight_switch") \
+        or module_name in ("test_agentroutes", "test_screen_agents")
+
+
+@pytest.fixture(autouse=True)
+def all_nighter_tests_have_the_switch_on(request, monkeypatch):
+    """In an All-Nighter test module `overnight` is added to `RELATE_SWITCHES_ON` in this process and in
+    `test_always_on.ENV` (for the programs a test starts), so the tests pass whether the shipped file says false or true."""
+    if not needs_overnight_on(request.module.__name__.rsplit(".", 1)[-1]):
+        return
+    from test_always_on import ENV
+    for env in (ENV, os.environ):
+        names = [n for n in env.get("RELATE_SWITCHES_ON", "").split(",") if n.strip()]
+        monkeypatch.setitem(env, "RELATE_SWITCHES_ON", ",".join(names + ["overnight"]))
+
+
+def reads_the_real_keychain_item(module_name: str) -> bool:
+    """The All-Nighter's test modules never read the real Keychain item: `tests/test_overnight_*.py` and `tests/test_agentroutes.py`."""
+    return module_name.startswith("test_overnight_") or module_name == "test_agentroutes"
+
+
+def never_asked_for_the_default(asked: list) -> None:
+    from gatekeeper.overnight import safety
+    assert safety.claude_token.SERVICE not in asked, "a test read the real Keychain item (the default service)"
+
+
+@pytest.fixture(autouse=True)
+def all_nighter_tests_never_read_the_real_keychain(request, monkeypatch):
+    """In an All-Nighter test module the stored-token service is a made-up name that holds nothing, and a read
+    of the real default service fails the test that made it. Other modules are left as they are."""
+    if not reads_the_real_keychain_item(request.module.__name__.rsplit(".", 1)[-1]):
+        yield None
+        return
+    from gatekeeper.overnight import safety
+    claude_token = safety.claude_token
+    monkeypatch.setenv(claude_token.SERVICE_ENV, "relate-all-nighter-test-holds-nothing")
+    monkeypatch.setattr(safety, "_token", safety._UNSET)
+    asked, real_name = [], claude_token.service_name
+
+    def guarded_service_name(service=None):
+        found = real_name(service)
+        asked.append(found)
+        if found == claude_token.SERVICE:  # raised here, before `security find-generic-password` can run
+            raise AssertionError("a test is about to read the real Keychain item (the default service)")
+        return found
+
+    monkeypatch.setattr(claude_token, "service_name", guarded_service_name)
+    yield asked  # the guard's own test reads and clears it
+    never_asked_for_the_default(asked)
+
+
+@pytest.fixture
 def wake_off(monkeypatch, tmp_path_factory):
     """The `wake` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
     _switches_off(monkeypatch, tmp_path_factory, "wake")
