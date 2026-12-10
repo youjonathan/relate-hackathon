@@ -19,6 +19,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import shutil
 import statistics
 import subprocess
@@ -154,22 +155,27 @@ def statement(i):
 
 
 def watch(copy_dir, count, timeout):
-    """On the other laptop: print one line `i seconds-since-epoch` as each change's token shows in the copy's change log."""
+    """On the other laptop: print `i seconds-since-epoch` as each change's token shows in the copy's change log as a received record."""
     log = Path(copy_dir) / "changes.jsonl"
-    seen = set(range(0))
+    seen = set()
     end = time.time() + timeout
     while time.time() < end and len(seen) < count + 1:
         try:
-            text = log.read_text()
+            lines = log.read_text().splitlines()
         except OSError:
-            text = ""
-        for i in range(count + 1):
-            if i not in seen and f'"kind": "received"' in text and token(i) in text:
-                for line in text.splitlines():
-                    if token(i) in line and '"received"' in line:
-                        seen.add(i)
-                        print(f"{i} {time.time():.6f}", flush=True)
-                        break
+            lines = []
+        now = time.time()
+        for line in lines:
+            if '"received"' not in line or "speed-change-" not in line:
+                continue
+            try:
+                kind = json.loads(line).get("kind")
+            except ValueError:
+                continue
+            for i in range(count + 1):
+                if kind == "received" and i not in seen and token(i) + " " in line:
+                    seen.add(i)
+                    print(f"{i} {now:.6f}", flush=True)
         time.sleep(0.05)
     return 0 if len(seen) >= count + 1 else 1
 
@@ -207,6 +213,7 @@ def main(argv=None):
         ap.error("--remote and --other are needed, and --changes at least 1")
     if a.remote.startswith("-") or re.search(r"[\s\x00-\x1f]", a.remote):
         ap.error("--remote is an address with no spaces and no leading dash")
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))   # a stop still removes what was made
     other = Side(a.other, Path(a.other_checkout) if a.other_checkout else THIS)
     mine = Side(f"local:{tempfile.mkdtemp(prefix='records-speed-')}", THIS)
     work = Path(tempfile.mkdtemp(prefix="records-speed-team-"))
