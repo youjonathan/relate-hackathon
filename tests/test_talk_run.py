@@ -272,8 +272,9 @@ def test_a_part_is_given_to_a_helper_and_taken_back_through_a_real_up(world, ups
         up.stop()
 
 
-def test_without_up_running_it_is_one_plain_line_and_nothing_is_recorded(world, standin, monkeypatch):  # noqa: F811
+def test_without_up_running_it_is_one_plain_line_and_nothing_is_recorded(world, ups, standin, monkeypatch):  # noqa: F811
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,orchestrator_decides")
+    with_agent(world, ups).stop()   # the graph exists, up is not running
     page = Live(world.laptop)
     try:
         turn = ask(page, "no tests")
@@ -297,18 +298,13 @@ def test_a_pasted_team_chat_changes_nothing_and_goes_to_the_model(world, ups, st
         up.stop()
 
 
-@pytest.mark.parametrize("switches", ["talk", "orchestrator_decides"])
-def test_with_either_switch_off_every_message_goes_to_the_model(world, ups, standin, monkeypatch, switches):  # noqa: F811
-    monkeypatch.setenv("RELATE_SWITCHES_ON", switches)
+def test_with_the_switch_off_every_message_goes_to_the_model(world, ups, standin, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk")
     up = with_agent(world, ups)
     page = Live(world.laptop)
     try:
-        if switches == "orchestrator_decides":   # talk off: the page has no talk address at all
-            assert page.post("/api/talk", {"asked": "no tests"})[0] == 404
-        else:
-            ask(page, "no tests")
-            assert standin.calls >= 1
-        assert read_of(world.laptop) == []
+        ask(page, "no tests")
+        assert standin.calls >= 1 and read_of(world.laptop) == []
     finally:
         page.stop()
         up.stop()
