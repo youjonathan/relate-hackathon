@@ -272,8 +272,8 @@ class AppWrites:
         st = draft.statement
         if not isinstance(st, rights.AskAnswerStatement):
             raise WriteError(404, "there is no such draft")
-        rows = self.data._read(lambda: sorting.run(
-            self.data.conn, "MATCH (k:Ask {id: $i}) RETURN k.action AS action, k.match AS match, k.what AS what", {"i": st.ask}))
+        rows = self._rights_read(lambda conn: sorting.run(
+            conn, "MATCH (k:Ask {id: $i}) RETURN k.action AS action, k.match AS match, k.what AS what", {"i": st.ask}))
         ask = rows[0] if rows else {}
         sentence = ASK_SENTENCE[st.answer].format(what=ask.get("what") or st.ask, action=ask.get("action") or "",
                                                   match=ask.get("match") or "")
@@ -640,8 +640,8 @@ class AppWrites:
         """An `ask answer` draft whose Ask was answered since (or is not in the record) is not signed: 404, as the draft route says."""
         st = getattr(draft, "statement", None)
         if isinstance(st, rights.AskAnswerStatement):
-            rows = self.data._read(lambda: sorting.run(
-                self.data.conn, "MATCH (k:Ask {id: $i}) WHERE NOT EXISTS { MATCH (:AskAnswer)-[:ANSWERS]->(k) } RETURN k.id AS id", {"i": st.ask}))
+            rows = self._rights_read(lambda conn: sorting.run(
+                conn, "MATCH (k:Ask {id: $i}) WHERE NOT EXISTS { MATCH (:AskAnswer)-[:ANSWERS]->(k) } RETURN k.id AS id", {"i": st.ask}))
             if not rows:
                 raise WriteError(404, ASK_GONE)
 
@@ -1229,7 +1229,11 @@ class AppWrites:
         ask, answer, words = _text(body, "ask"), _text(body, "answer"), _text(body, "words", "")
         if answer not in rights.ANSWER_VALUES:
             raise WriteError(422, ASK_BAD_ANSWER)
-        if not any(k["id"] == ask for k in queuestate.waiting_asks(self.data)):
+        try:
+            waiting = queuestate.waiting_asks(self.data)
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        if not any(k["id"] == ask for k in waiting):
             raise WriteError(404, ASK_GONE)
         copy_name = self.copy.name
         try:

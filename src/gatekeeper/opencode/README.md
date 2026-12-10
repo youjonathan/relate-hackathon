@@ -14,7 +14,7 @@ OpenCode (npm `@opencode/cli`, "V2") is a coding agent. `relate.ts` is a plugin 
 | Submitted prompt | `session.hook("prompt")` | `UserPromptSubmit` |
 | Before a tool call | `tool.hook("execute.before")` | `PreToolUse` |
 | After a tool call | `tool.hook("execute.after")`, only when `status` is `completed` | `PostToolUse` |
-| Idle | `session.hook("experimental.idle")` | `Stop` |
+| Idle | `session.hook("experimental.idle")` | `Stop` (a task child's `Stop` also records the end of that inner helper: `Ended` and `ENDED`, no `Session`; it is still answered with nothing) |
 | Session end | event `session.deleted`, and the plugin's cleanup (the server unloads it) for every session it saw | `SessionEnd` |
 
 A hook never throws except the deliberate refusal. A kit file is read at every call (`relate-kit.env` in the git common folder, `RELATE_PY`, `RELATE_SRC`, `RELATE_PROGRAM`, `RELATE_COPY`, `RELATE_MODE`, `RELATE_PERSON`); no kit, or a kit whose python or `src` is missing: nothing is run. The hook program runs as `<RELATE_PY> -m gatekeeper.hooks run --copy DIR --mode MODE --person NAME --program opencode`, working folder = the project directory, env `PYTHONPATH`, `DO_NOT_TRACK=1`, `RELATE_KIT_FILE`, `RELATE_PROGRAM` when set, the JSON on stdin, 30 seconds (3 for `SessionEnd`); a failed, silent or slow run lets the work through.

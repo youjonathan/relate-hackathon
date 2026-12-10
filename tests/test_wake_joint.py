@@ -241,7 +241,7 @@ def test_install_replaces_an_unguarded_waiting_entry_and_uninstall_removes_the_g
     again = json.loads(path.read_text())
     waits = [h for e in again["hooks"].values() for g in e for h in g["hooks"] if hooks.is_wait(h)]
     assert len(waits) == 2 and all("--help" in h["command"] for h in waits)
-    assert hooks.uninstall_one(folder).endswith("removed 8 hook entries")
+    assert hooks.uninstall_one(folder).endswith("removed 9 hook entries")
     assert "gatekeeper.hooks" not in path.read_text()
 
 
@@ -426,7 +426,7 @@ def test_the_stale_kinds_fix_the_wake_reads_the_kinds_in_force_not_the_ones_up_s
 
 # ---- round 4: the switches off change nothing, one reader, hooks that outlive nothing ---------------------
 
-MAIN_EVENTS = {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "SessionEnd"}  # what is installed for Claude Code with every switch off (main's, and the end)
+MAIN_EVENTS = {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "SessionEnd", "SubagentStop"}  # what is installed for Claude Code with every switch off (main's, and the end)
 
 
 def installed_events(path) -> dict:
@@ -442,14 +442,14 @@ def test_with_the_switches_off_the_installed_events_are_main_s_and_switch_on_add
     subprocess.run(["git", "init", "-q", str(folder)], check=True)
     hooks.install_one(folder, world.laptop, JONATHAN, "tell")
     assert installed_events(folder / hooks.SETTINGS) == {e: 0 for e in MAIN_EVENTS}  # no `Stop`, no waiting entry; the end is there
-    assert hooks.uninstall_one(folder).endswith("removed 5 hook entries")
+    assert hooks.uninstall_one(folder).endswith("removed 6 hook entries")
     assert [e for e, _ in hooks.shared_groups(False)] == list(e for e in hooks.EVENTS if e in MAIN_EVENTS)
     assert all(len(g["hooks"]) == 1 for _, g in hooks.shared_groups(False))
     assert "Stop" in [e for e, _ in hooks.shared_groups(True)] and "SessionEnd" in [e for e, _ in hooks.shared_groups(True)]  # Codex: `Stop` and the end
     monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
     hooks.install_one(folder, world.laptop, JONATHAN, "tell")
     assert installed_events(folder / hooks.SETTINGS) == {"SessionStart": 1, "UserPromptSubmit": 0, "PreToolUse": 0, "PostToolUse": 0,
-                                                         "Stop": 1, "SessionEnd": 0}
+                                                         "Stop": 1, "SessionEnd": 0, "SubagentStop": 0}
 
 
 def test_the_sayback_ask_alone_adds_a_stop_entry_and_no_waiter(world, monkeypatch, tmp_path, wake_off):
@@ -474,7 +474,7 @@ def test_a_change_of_the_switch_puts_the_entries_in_and_takes_them_out_through_t
     monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
     assert not hooks.shared_current(repo, hooks.SHARED_SETTINGS, False, world.laptop)  # `start` and `join` see the files are not this run's
     hooks.install_shared(repo, world.laptop, JONATHAN, "tell", False)  # what `start` runs
-    assert installed_events(shared) == {"SessionStart": 1, "UserPromptSubmit": 0, "PreToolUse": 0, "PostToolUse": 0, "Stop": 1, "SessionEnd": 0}
+    assert installed_events(shared) == {"SessionStart": 1, "UserPromptSubmit": 0, "PreToolUse": 0, "PostToolUse": 0, "Stop": 1, "SessionEnd": 0, "SubagentStop": 0}
     assert hooks.shared_current(repo, hooks.SHARED_SETTINGS, False, world.laptop)
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     hooks.install_shared(repo, world.laptop, JONATHAN, "tell", False)

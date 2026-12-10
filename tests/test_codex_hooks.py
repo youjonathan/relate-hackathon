@@ -421,7 +421,7 @@ def test_status_lists_codex_per_folder_and_uninstall_removes_ours_from_both_file
     assert "Codex: 2 of 2 working folders have the hooks" in status.stdout
     assert "\n2 of 2 working folders have the hooks" in "\n" + status.stdout and "(stop mode" in status.stdout
     row = hooks.status_of(repo)
-    assert row["installed"] and row["mode"] == "stop" and row["entries"] == 6  # one run entry for each of the six moments
+    assert row["installed"] and row["mode"] == "stop" and row["entries"] == 7  # one run entry for each of the seven moments (Claude Code's file has `SubagentStop`; Codex's six do not)
     assert row["codex"] == {"installed": True, "mode": "stop", "copy": str(world.laptop.resolve()), "person": JONATHAN, "entries": 6}
     gone = cli("uninstall", str(repo), cwd=repo)
     assert gone.returncode == 0, gone.stderr
