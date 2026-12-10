@@ -1,1 +1,18 @@
-/* The live frame on the Product screen (docs/product-live.md): the team's running product inside the drawn frame. Filled in by the screen's piece. */
+/* The live frame on the Product screen (docs/product-live-screen.md): the team's running product inside the drawn frame.
+   Class names start with pl-; the boxes, the not-placed list and the buttons are the screen's own (pd-*, btn). */
+.pl-live{position:relative;width:100%;height:100%;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;gap:20px}
+.pl-frame{flex:1;min-width:0;height:100%;display:flex;align-items:center;justify-content:center}
+.pl-live>.pd-np{flex:none}
+/* the page's own CSS size, scaled with a transform to fill the frame's screen (letterboxed when the shapes differ) */
+.pl-page{position:absolute;z-index:2;left:0;top:0;transform-origin:0 0;background:#fff;overflow:hidden}
+.pl-iframe,.pl-img{display:block;width:100%;height:100%;border:0;background:#fff}
+.pl-img{object-fit:fill}
+/* the boxes lie over the page as it is on screen (placed in px by the script); a click outside a box goes through to the page */
+.pl-over{z-index:3}
+.pl-box-by{border-style:dashed}
+.pl-btag-by{background:var(--panel);color:var(--text2);border:1px solid var(--line2)}
+.pl-why{opacity:.8}
+/* the terminal in the kit's terminal frame */
+.pl-term{flex:1;min-width:0;min-height:0;overflow:hidden;background:#0e1013}
+.pl-term .xterm{height:100%;padding:0}
+.pl-term .xterm-viewport{background:#0e1013 !important}
