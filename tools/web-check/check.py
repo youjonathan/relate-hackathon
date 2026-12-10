@@ -347,7 +347,9 @@ def try_checks(browser, base, out):
             line = page.locator('[data-tc-conv] .tc-sum', has_text="rafted").last
             if line.get_attribute("aria-expanded") != "true":
                 line.click()
-            page.locator('[data-tc-conv] .tc-col:has(.tc-sum:has-text("rafted")) .tc-step').last.click()
+            row = page.locator('[data-tc-conv] .tc-col:has(.tc-sum:has-text("rafted")) .tc-step').last
+            if row.get_attribute("aria-expanded") != "true":   # a line or row opened in an earlier run stays open while the page lives
+                row.click()
             page.click('a.tc-link[href*="#/new/"]')
             page.wait_for_selector("#tr-card", timeout=10000)
             text = page.inner_text("#tr-card")
