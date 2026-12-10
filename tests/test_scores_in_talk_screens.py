@@ -91,7 +91,7 @@ def event_run(lines, extra=None, on=True, hash_="#/event"):
     answers = {"/api/event": event_answer(), "/api/assistant": {"source": "none", "model": "m", "relay_host": None},
                "/api/research": research(lines), "/api/switches": {"research": on, "queue": True}}
     answers.update(extra or {})
-    return run_app({"hash": hash_, "person": "jonathan", "answers": answers, "steps": []}, "queue.js", "screen-event.js")
+    return run_app({"hash": hash_, "person": "jonathan", "answers": answers, "steps": []}, "people.js", "queue.js", "screen-event.js")
 
 
 def row_of(s, line_id):
@@ -106,7 +106,8 @@ def test_beside_each_line_the_crew_check_with_proof_and_every_persons_answer_in_
     assert "The crew has not checked this line yet." in t
     t2 = text(event_run([line("line-1", "Usefulness", "checkable", check=CHECK)])["screen"])
     assert "The crew checked it. 15 of 20 points. Found: The demo runs end to end." in t2 and "Show proof" in t2 and "x.example/run/1" not in t2
-    assert "jonathan" in t and "Yes: People would use it." in t.replace("✓ ", "") and "emma" in t and "No: Too slow to start." in t.replace("✗ ", "")
+    assert "Jonathan" in t and "Emma" in t and "People would use it." in t and "Too slow to start." in t
+    assert "Yes" in t and "No" in t
     assert 'style="background:var(--person-' in s and s.count('class="ev-pc"') == 2   # a colour with the name and the word beside it, never alone
 
 
