@@ -1,0 +1,4 @@
+Made up for the saved example; not a real page.
+Apple's keyboard guide, as the example team's crew read it
+A custom keyboard stays the chosen keyboard until the person switches back with the globe key, so pasting several
+copies in a row costs the two taps (to reach it, and to get back) only once.
