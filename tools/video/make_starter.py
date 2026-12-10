@@ -5,7 +5,7 @@
 
 RULES_JSON is `rules.json` and MINED_MD the "Relate Video Feedback Mined" page from the vault's Evidence folder
 (`merged pieces.json` is read from beside RULES_JSON). Standard library only, apart from the package's own writer.
-A quote that holds one of four example names is dropped; those names are held reversed so no file spells them.
+A quote that holds one of four example names is dropped; quotes from outside "In his words" are used only when a rule has none left; those names are held reversed so no file spells them.
 """
 
 import json
@@ -113,12 +113,17 @@ def main(argv) -> int:
         title = md_rules[n]["title"]
         scope = "any team" if r["scope"].startswith("any team") else "taste"
         quotes = []
-        for fid in md_rules[n]["ids"] + [i for i in r["ids"] if i not in md_rules[n]["ids"]]:
-            p = pieces.get(fid)
-            if not p or banned(p["quote"]) or p.get("kind") != "quote" and len(quotes) >= 1:
-                continue
-            quotes.append({"text": p["quote"], "said_by": "Jonathan", "at": re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d", p["when"]).group(0)})
-            if len(quotes) == MAX_QUOTES:
+        # his words under the rule first; the rule's other pieces only when none of those is left after the name filter
+        for ids in (md_rules[n]["ids"], [i for i in r["ids"] if i not in md_rules[n]["ids"]]):
+            for fid in ids:
+                p = pieces.get(fid)
+                if not p or banned(p["quote"]) or p.get("kind") != "quote" and len(quotes) >= 1:
+                    continue
+                quotes.append({"text": p["quote"], "said_by": "Jonathan",
+                               "at": re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d", p["when"]).group(0)})
+                if len(quotes) == MAX_QUOTES:
+                    break
+            if quotes:
                 break
         if not quotes:
             raise SystemExit(f"rule {n}: no quote left after dropping the names")

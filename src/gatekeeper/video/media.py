@@ -127,6 +127,11 @@ def brightness(pixels: bytes) -> float:
     return sum(pixels) / len(pixels)
 
 
+def difference(a: bytes, b: bytes) -> float:
+    """Mean absolute difference of two gray pictures, 0 to 255."""
+    return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+
+
 def ahash(pixels: bytes) -> int:
     """The average hash: one bit for each pixel brighter than the mean."""
     mean = brightness(pixels)

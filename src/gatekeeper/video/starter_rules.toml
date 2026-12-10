@@ -311,11 +311,6 @@ text = "Also I realized we don't need to have one single project for every momen
 said_by = "Jonathan"
 at = "2026-12-09 10:18"
 
-[[rule.quotes]]
-text = "Can we change the teammates names too"
-said_by = "Jonathan"
-at = "2026-12-09 12:04"
-
 [[rule]]
 id = "R14"
 words = "Pacing: leave text up long enough to read, start slow then speed up hard, and don't let finished things linger"
@@ -695,11 +690,6 @@ text = "I think the sketch fits the style. It could do with significantly more p
 said_by = "Jonathan"
 at = "2026-12-06 03:26"
 
-[[rule.quotes]]
-text = "Can you draw the picture of every laptop around the plan so I can look at it? I fear it won't fit the demo video's vibe, but we can try to fit it into the same style."
-said_by = "Jonathan"
-at = "2026-12-06 02:57"
-
 [[rule]]
 id = "R30"
 words = "The app screens filmed must be finished and polished before they are filmed"
@@ -719,11 +709,6 @@ text = "Another thing is though I still have to polish the interfaces and stuff 
 said_by = "Jonathan"
 at = "2026-12-08 16:00"
 
-[[rule.quotes]]
-text = "Shouldn't we decide these once we've finalized the design of the actual app? Or is this fine to do now and just update later?"
-said_by = "Jonathan"
-at = "2026-12-05 13:37"
-
 [[rule]]
 id = "R31"
 words = "Once it looks good, fix only what shows; light reviews"
@@ -737,16 +722,6 @@ source = "starter"
 text = "I don't think the review needs to be so robust though? It already looks good enough that small things are just dtm"
 said_by = "Jonathan"
 at = "2026-12-08 12:58"
-
-[[rule.quotes]]
-text = "I feel like the reader's comments are not the best. But I think the feedback is good for me to think and iterate myself. Mainly like. Wdym filler. Does it think the Framer video was all filler too? Like bruh."
-said_by = "Jonathan"
-at = "2026-12-08 05:29"
-
-[[rule.quotes]]
-text = "Because the opening is basically done I think, but we still have the remaining screens and stuff to render for the script"
-said_by = "Jonathan"
-at = "2026-12-08 16:00"
 
 [[rule]]
 id = "R32"

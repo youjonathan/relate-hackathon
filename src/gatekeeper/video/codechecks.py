@@ -13,8 +13,12 @@ from . import media
 # Each threshold has one line saying why it is the number it is.
 BRIGHTNESS_JUMP = 60      # of 255: a flash from black to white is about 255, a normal cut changes far less
 HOLD_SECONDS = 0.3             # a picture that does not move for longer than this just before a cut reads as a pause
+HOLD_STEP = 0.2                # how far back from a held picture each look goes to find where it started to stand still
+HOLD_LOOK_BACK = 4.0           # a shot that stood still this long (or since it began) was a still shot, not a freeze
+STILL_DIFF = 2.0               # of 255: pictures whose mean difference is at most this are the same picture (video noise is under 1)
 CUT_BEFORE = 0.05              # the frame just before a cut is one frame (at 30 fps, 1.5 frames) earlier
-CUT_AFTER = 0.03               # the frame just after a cut is one frame later
+CUT_AFTER = (0.03, 0.1)        # frames just after a cut: where a flash is still on (one frame, or a few frames, later)
+FLASH_BACK = 0.4               # a flash has gone by here: the frame this long after the cut is back to the shot's own brightness
 REPEAT_DISTANCE = 4            # of 64 hash bits: pictures this close are the same screen shown again
 MIN_SHOT_SECONDS = 0.3         # a shot shorter than this is a flash, not a screen anyone looks at
 FLAT_RANGE = 8                 # of 255: a picture flatter than this has no shape to compare
@@ -74,21 +78,54 @@ def length(ctx: Context):
     return []
 
 
+def _flash(ctx: Context, c: float):
+    """True or False for a brightness spike at the cut `c` that comes back: the frame just before the cut and the one
+    `FLASH_BACK` later are close in brightness, and a frame in between differs from both by more than the jump.
+    A plain dark-to-light cut stays light, so it is no flash."""
+    back = min(c + FLASH_BACK, ctx.info["seconds"] - 0.1)
+    if back <= c + max(CUT_AFTER):
+        return None
+    before = media.brightness(media.gray(ctx.path, c - CUT_BEFORE))
+    after = media.brightness(media.gray(ctx.path, back))
+    if abs(after - before) > BRIGHTNESS_JUMP:
+        return None
+    for dt in CUT_AFTER:
+        mid = media.brightness(media.gray(ctx.path, c + dt))
+        if abs(mid - before) > BRIGHTNESS_JUMP and abs(mid - after) > BRIGHTNESS_JUMP:
+            return mid > before
+    return None
+
+
+def _still(ctx: Context, a: float, b: float) -> bool:
+    return media.difference(media.gray(ctx.path, a), media.gray(ctx.path, b)) <= STILL_DIFF
+
+
+def _froze(ctx: Context, c: float, shot_start: float) -> bool:
+    """True when the shot was moving and then stood still for more than `HOLD_SECONDS` right up to the cut `c`; a shot
+    that never moved (still since it began, or for `HOLD_LOOK_BACK`) is a still shot, not a freeze."""
+    end = c - CUT_BEFORE
+    if end - HOLD_SECONDS - 0.1 < shot_start or not (_still(ctx, end, end - HOLD_SECONDS / 2)
+                                                     and _still(ctx, end, end - HOLD_SECONDS - 0.1)):
+        return False
+    t = end - HOLD_SECONDS - 0.1 - HOLD_STEP
+    while t >= shot_start + 0.05 and end - t <= HOLD_LOOK_BACK:
+        if not _still(ctx, end, t):
+            return True
+        t -= HOLD_STEP
+    return False
+
+
 def cuts(ctx: Context):
     notes = []
+    starts = [0.0] + [c for c in ctx.cuts if c > 0]
     for c in ctx.cuts:
-        before = media.gray(ctx.path, c - CUT_BEFORE)
-        after = media.gray(ctx.path, c + CUT_AFTER)
-        jump = abs(media.brightness(after) - media.brightness(before))
-        if jump > BRIGHTNESS_JUMP:
+        brighter = _flash(ctx, c)
+        if brighter is not None:
             # stand-in words (picks page)
-            notes.append((c, f"the picture flashes {'brighter' if media.brightness(after) > media.brightness(before) else 'darker'} at the cut"))
-        probes = [c - CUT_BEFORE - HOLD_SECONDS / 2, c - CUT_BEFORE - HOLD_SECONDS - 0.1]
-        if probes[-1] >= 0:
-            ref = media.ahash(before)
-            if all(media.distance(ref, media.ahash(media.gray(ctx.path, t))) == 0 for t in probes):
-                # stand-in words (picks page)
-                notes.append((c, f"the picture stands still for more than {HOLD_SECONDS} seconds before the cut"))
+            notes.append((c, f"the picture flashes {'brighter' if brighter else 'darker'} at the cut"))
+        if _froze(ctx, c, max(s for s in starts if s < c) if c > 0 else 0.0):
+            # stand-in words (picks page)
+            notes.append((c, f"the picture stands still for more than {HOLD_SECONDS} seconds before the cut"))
     return notes
 
 
@@ -127,12 +164,24 @@ def voice(ctx: Context):
 
 
 def sentences(segments: list) -> list[tuple[float, str]]:
-    """`[(time, sentence)]` from the transcript's segments; a sentence of an untimed segment is at 0."""
-    out = []
+    """`[(time, sentence)]` from the transcript's segments: all their text is joined first and then split into
+    sentences, so a sentence that runs over several subtitle cues or wrapped lines is one; each sentence is at the
+    start of the segment where it begins (an untimed segment is at 0)."""
+    text, starts = "", []
     for seg in segments:
-        for s in re.split(r"(?<=[.!?])\s+", seg["text"].strip()):
-            if s.strip():
-                out.append((seg["start"] or 0.0, s.strip()))
+        words = seg["text"].strip()
+        if not words:
+            continue
+        if text:
+            text += " "
+        starts.append((len(text), seg["start"] or 0.0))
+        text += words
+    out = []
+    for m in re.finditer(r"\S.*?(?:[.!?]+(?=\s|$)|$)", text, re.DOTALL):
+        sentence = m.group(0).strip()
+        if sentence:
+            at = [t for offset, t in starts if offset <= m.start()][-1]
+            out.append((at, sentence))
     return out
 
 

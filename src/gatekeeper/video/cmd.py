@@ -17,6 +17,7 @@ class VideoError(Exception):
     """One plain line."""
 
 
+# stand-in words (picks page): every help text and argument description below
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="gatekeeper video", description="the demo video: its rules and the check")
     sub = p.add_subparsers(dest="sub", required=True)
@@ -122,18 +123,11 @@ def print_report(report: dict, data: dict) -> None:
           f"check {report['id']}")
 
 
-def _rules_for_show(args) -> dict:
-    try:
-        return rules_mod.load(rules_mod.rules_path(_checkout(args)))
-    except rules_mod.RulesError:
-        return rules_mod.starter()
-
-
 def _check(args) -> int:
     checkout = _checkout(args)
     report = check.run_check(args.dir, checkout, file=args.file, url=args.url, transcript=args.transcript,
                              limit_seconds=args.limit_seconds, product=args.product, helpers=not args.no_helpers)
-    print_report(report, rules_mod.load(rules_mod.rules_path(checkout)))
+    print_report(report, rules_mod.load_or_starter(checkout))
     return 0
 
 
@@ -142,19 +136,28 @@ def _show(args) -> int:
     if report is None:
         # stand-in words (picks page)
         raise VideoError("no check has been run for this copy yet (video check DIR --file PATH)")
-    print_report(report, _rules_for_show(args))
+    print_report(report, rules_mod.load_or_starter(_checkout(args)))
     return 0
 
 
+def _dir_in(argv: list[str]):
+    """The copy folder named after the sub-command, found before the arguments are parsed (None when there is none)."""
+    return argv[1] if len(argv) > 1 and not argv[1].startswith("-") else None
+
+
 def main(argv=None) -> int:
-    """`python -m gatekeeper video ...` (docs/video.md). 0 when the sub-command worked; 1 with one `error:` line."""
-    args = _parser().parse_args(argv)
+    """`python -m gatekeeper video ...` (docs/video.md). 0 when the sub-command worked; 1 with one `error:` line.
+    The switch is read first: with it off every argument list, `--help` included, gets the one-line refusal."""
+    argv = list(sys.argv[1:] if argv is None else argv)
     from .. import switches
-    if not switches.is_on(SWITCH, Path(args.dir)):
+    where = _dir_in(argv)
+    if not switches.is_on(SWITCH, check.copy_of(where) if where else None):
         # stand-in words (picks page)
         print(f"error: the demo video is switched off here (the switch {SWITCH} in src/gatekeeper/app/switches.json)",
               file=sys.stderr)
         return 1
+    args = _parser().parse_args(argv)
+    args.dir = str(check.copy_of(args.dir))
     try:
         return {"rules": _rules, "check": _check, "show": _show}[args.sub](args)
     except (VideoError, rules_mod.RulesError, check.CheckError, media.MediaError) as e:

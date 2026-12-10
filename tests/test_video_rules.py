@@ -192,7 +192,8 @@ def test_the_command_does_every_sub_command(project, tmp_path, on, capsys):
 def test_with_the_switch_off_every_sub_command_refuses(project, tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     copy = str(tmp_path / "home" / "copy")
-    for argv in (["rules", copy, "--init"], ["rules", copy], ["check", copy, "--file", "x.mp4"], ["show", copy]):
+    for argv in (["rules", copy, "--init"], ["rules", copy], ["check", copy, "--file", "x.mp4"], ["show", copy],
+                 ["--help"], ["rules", "--help"], [], ["nonsense", "--bogus"]):
         assert cli.main(["video", *argv, "--project", str(project)]) == 1
         err = capsys.readouterr().err
         assert err == "error: the demo video is switched off here (the switch video in src/gatekeeper/app/switches.json)\n"

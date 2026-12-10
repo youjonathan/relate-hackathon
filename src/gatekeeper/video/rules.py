@@ -162,6 +162,14 @@ def starter() -> dict:
     return load(STARTER)
 
 
+def load_or_starter(project) -> dict:
+    """The project's own `demo-video/rules.toml`, or the built-in starter list when there is none (or no project);
+    a file that is there but bad is still refused."""
+    if project is not None and rules_path(project).exists():
+        return load(rules_path(project))
+    return starter()
+
+
 def init(project) -> Path:
     target = rules_path(project)
     if target.exists():

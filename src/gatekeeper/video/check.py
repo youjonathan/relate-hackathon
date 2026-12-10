@@ -5,11 +5,15 @@ Helpers judge the other rules in piece 2 (`judge_with_helpers`); here they are n
 """
 
 import hashlib
+import http.client
+import ipaddress
 import json
 import os
 import re
 import secrets
 import shutil
+import socket
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,20 +24,28 @@ from . import codechecks, media, rules as rules_mod
 
 MAX_DOWNLOAD = 500 * 1024 * 1024    # a linked video is refused above this many bytes
 DOWNLOAD_TIMEOUT = 30               # seconds without an answer from the address
+DOWNLOAD_DEADLINE = 120             # seconds for the whole download, however slowly the address keeps answering
+ALLOW_LOCAL_ADDRESSES = False       # tests turn this on to serve a video from this machine; never set otherwise
 PAGE_HOSTS = ("youtube.com", "youtu.be", "vimeo.com")   # addresses of a page, not of a video file
 YT_DLP_TIMEOUT = 900
 _UNIT = {"minute": 60, "minutes": 60, "min": 60, "mins": 60, "second": 1, "seconds": 1, "sec": 1, "secs": 1}
 _NUM = r"([0-9]+(?:\.[0-9]+)?)"
 _UNITS = r"(minutes?|mins?|seconds?|secs?)"
+_GAP = r"\s*-?\s*"                   # a hyphen may sit between a number and its unit ("3-minute max")
 
 
 class CheckError(Exception):
     """One plain line."""
 
 
+def copy_of(copy) -> Path:
+    """The copy folder as an absolute path, so `.` inside a copy still has its team home beside it, as in `crew.py`."""
+    return Path(copy).resolve()
+
+
 def home(copy) -> Path:
     from .. import crew
-    return crew.home_of(Path(copy))
+    return crew.home_of(copy_of(copy))
 
 
 def checks_dir(copy) -> Path:
@@ -48,15 +60,18 @@ def parse_limit(words: str):
     if m:
         k = _UNIT[m.group(3)]
         return float(m.group(1)) * k, float(m.group(2)) * k
-    m = re.search(r"(under|less than|at most|no more than|up to|within|maximum of|max)\s+" + _NUM + r"\s*" + _UNITS, text)
+    m = re.search(r"(under|less than|at most|no more than|up to|within|maximum of|max)\s+" + _NUM + _GAP + _UNITS, text)
     if m:
         return None, float(m.group(2)) * _UNIT[m.group(3)]
-    m = re.search(r"(over|more than|at least|minimum of|min)\s+" + _NUM + r"\s*" + _UNITS, text)
+    m = re.search(r"(over|more than|at least|minimum of|min)\s+" + _NUM + _GAP + _UNITS, text)
     if m:
         return float(m.group(2)) * _UNIT[m.group(3)], None
-    m = re.search(_NUM + r"\s*" + _UNITS, text)
+    m = re.search(_NUM + _GAP + _UNITS, text)
     if m:
         return None, float(m.group(1)) * _UNIT[m.group(2)]
+    m = re.search(r"\b([0-9]{1,2}):([0-5][0-9])\b(?!\s*[ap]\.?m)", text)   # "a 2:30 video"; not a clock time such as 6:00pm
+    if m:
+        return None, int(m.group(1)) * 60.0 + int(m.group(2))
     return None
 
 
@@ -64,7 +79,7 @@ def limit_from_items(items: list[dict]):
     """The first required item whose words mention a video and give a length, as `parse_limit` gives it."""
     for it in items:
         words = it.get("words", "")
-        if re.search(r"\bvideo\b", words, re.IGNORECASE):
+        if re.search(r"\bvideos?\b", words, re.IGNORECASE):
             found = parse_limit(words)
             if found:
                 return found
@@ -78,7 +93,7 @@ def _read_copy(copy):
     conn = cli._open_read_only(Copy.open(copy))
     try:
         reader = demostate.Reader(conn)
-        current = demo.pick_current(reader(event.CURRENT_EVENTS))
+        current = demo.pick_current(reader(event.CURRENT_EVENTS))   # no signed event: no rows, so no limit
         limit = limit_from_items(eventstate.read_event(reader, current)["items"]) if current else None
         ideas = reader(demostate.IDEAS)
         return limit, (ideas[0]["title"] if len(ideas) == 1 else None)
@@ -87,9 +102,13 @@ def _read_copy(copy):
 
 
 def read_copy(copy):
+    """`(limit, idea title)`; each None when the folder is no copy or the graph is in use (`CliError`, `CopyError`) or
+    holds no signed event or no single idea. Any other error is a bug and is not hidden."""
+    from ..cli import CliError
+    from ..copy import CopyError
     try:
         return _read_copy(copy)
-    except Exception:   # a copy with no event or no idea, or a graph in use, only means no limit and no name here
+    except (CliError, CopyError, OSError):
         return None, None
 
 
@@ -136,18 +155,54 @@ def sha256(path) -> str:
     return h.hexdigest()
 
 
-def download(url: str, target: Path) -> Path:
-    """The video at an `http(s)` address, at most `MAX_DOWNLOAD` bytes; a page address needs `yt-dlp`."""
+def _refuse_address(host: str, port) -> None:
+    """Refuse a host that resolves to this machine or a private or link-local network: the page route will take links
+    from the team's browser, and a link must not reach what only this machine can see."""
+    if ALLOW_LOCAL_ADDRESSES:
+        return
+    try:
+        found = {a[4][0] for a in socket.getaddrinfo(host, port or None, type=socket.SOCK_STREAM)}
+    except (OSError, UnicodeError):
+        return      # an address that does not resolve fails in the download itself, in one plain line
+    for text in found:
+        ip = ipaddress.ip_address(text.split("%")[0])
+        if (ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_unspecified or ip.is_multicast
+                or ip.is_reserved):
+            # stand-in words (picks page)
+            raise CheckError("that link points at this machine or a private network: not downloaded")
+
+
+def _check_link(url: str) -> urllib.parse.SplitResult:
     parts = urllib.parse.urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.netloc:
         # stand-in words (picks page)
         raise CheckError("the link must be an http or https address")
+    _refuse_address(parts.hostname or "", parts.port)
+    return parts
+
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to an http or https address that is not on this machine or a private network."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urljoin(req.full_url, newurl)
+        if urllib.parse.urlsplit(target).scheme not in ("http", "https"):
+            # stand-in words (picks page)
+            raise CheckError("the link sends you on to an address that is not http or https: not followed")
+        _check_link(target)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def download(url: str, target: Path) -> Path:
+    """The video at an `http(s)` address, at most `MAX_DOWNLOAD` bytes and `DOWNLOAD_DEADLINE` seconds; a page address needs `yt-dlp`."""
+    parts = _check_link(url)
     host = (parts.hostname or "").lower()
     if any(host == h or host.endswith("." + h) for h in PAGE_HOSTS):
         return _yt_dlp(url, target)
     out = target.with_suffix(Path(parts.path).suffix[:8] or ".mp4")
+    started = time.monotonic()
     try:
-        with urllib.request.urlopen(url, timeout=DOWNLOAD_TIMEOUT) as r:
+        with urllib.request.build_opener(_Redirects).open(url, timeout=DOWNLOAD_TIMEOUT) as r:
             if r.headers.get_content_type() == "text/html":
                 return _yt_dlp(url, target)
             size = r.headers.get("Content-Length")
@@ -159,18 +214,23 @@ def download(url: str, target: Path) -> Path:
                 while chunk := r.read(1 << 20):
                     got += len(chunk)
                     if got > MAX_DOWNLOAD:
-                        out.unlink(missing_ok=True)
                         # stand-in words (picks page)
                         raise CheckError("that video is larger than 500 MB: not downloaded")
+                    if time.monotonic() - started > DOWNLOAD_DEADLINE:
+                        # stand-in words (picks page)
+                        raise CheckError(f"the download took more than {DOWNLOAD_DEADLINE} seconds: stopped")
                     f.write(chunk)
     except urllib.error.URLError as e:
         out.unlink(missing_ok=True)
         # stand-in words (picks page)
         raise CheckError(f"cannot download {url}: {getattr(e, 'reason', e)}") from None
-    except OSError as e:
+    except (OSError, http.client.HTTPException) as e:
         out.unlink(missing_ok=True)
         # stand-in words (picks page)
-        raise CheckError(f"cannot download {url}: {e.strerror or type(e).__name__}") from None
+        raise CheckError(f"cannot download {url}: {getattr(e, 'strerror', None) or type(e).__name__}") from None
+    except CheckError:
+        out.unlink(missing_ok=True)
+        raise
     return out
 
 
@@ -219,10 +279,10 @@ def judge_with_helpers(run: dict) -> list[dict]:
 def run_check(copy, project, file=None, url=None, transcript=None, limit_seconds=None, product=None,
               helpers=True) -> dict:
     """One check; returns the report (also written as `report.json`). `CheckError` or `MediaError` say in one line what failed."""
-    copy = Path(copy)
+    copy = copy_of(copy)
     media.tool("ffmpeg")
     media.tool("ffprobe")
-    data = rules_mod.load(rules_mod.rules_path(project))
+    data = rules_mod.load_or_starter(project)
     segments = read_transcript(transcript) if transcript else None
     rid = new_id()
     folder = checks_dir(copy) / rid
