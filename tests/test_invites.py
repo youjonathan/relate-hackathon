@@ -163,7 +163,8 @@ def test_on_the_routes_make_and_list(owned, monkeypatch):
     try:
         assert page.get("/api/invite") == (200, {"can_invite": True, "why": "", "invites": []})
         status, made = page.post("/api/invite", {"name": "quinn", "github": "quinn-gh"})
-        assert status == 201 and set(made) == {"name", "code", "line", "made_at"}, made
+        extra = {"install_line", "published"} if switches.is_on("join_paths", owned.oh.copy) else set()   # the two the switch adds
+        assert status == 201 and set(made) == {"name", "code", "line", "made_at"} | extra, made
         assert made["line"].endswith(" --github quinn-gh --person quinn")
         status, got = page.get("/api/invite")
         assert status == 200 and got["can_invite"] is True and got["why"] == ""
