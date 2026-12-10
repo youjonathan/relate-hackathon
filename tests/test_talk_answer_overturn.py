@@ -36,7 +36,8 @@ def test_the_helper_who_asked_is_told_once_of_an_overturn_of_the_talk_boxs_answe
     before = everything(world)
     text = step(world, event_name="UserPromptSubmit")
     at = hooks.local_time(rows(world, "MATCH (o:Overturn {id: $o}) RETURN o.at AS at", o=oid)[0]["at"])
-    assert f'Maya overturned the talk box\'s answer from the plan to your question "{QUESTION}" at {at}.' in text
+    assert f'Maya overturned the talk box\'s answer from the plan to your question {hooks.quoted(QUESTION)} at {at}.' in text
+    assert hooks.quoted(QUESTION) == f'"{QUESTION[:39]}…"'   # the question is cut as the facts quote a name
     assert "What was overturned, the plan line it quoted: " in text
     assert f'Words from Maya, word for word: "{SHOWN}"' in text.splitlines()
     assert everything(world) == before   # nothing is written to the graph for it
