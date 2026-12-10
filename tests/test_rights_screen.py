@@ -7,16 +7,13 @@ from pathlib import Path
 
 import pytest
 
-import test_hooks
 from gatekeeper import hooks, keys, rights, talk
 from gatekeeper.copy import Copy, install_slip
 from gatekeeper.overnight import plan
 from test_always_on import ENV, items_of, ups, wait_for  # noqa: F401  (ups is a fixture)
 from test_app_writes import App, Page, world  # noqa: F401  (world is a fixture)
 from test_changes import L, MAYA
-from test_hooks import world as hooks_world  # noqa: F401  (the hooks' world, under its own name)
 from test_research_notes import helper_slip_text
-from test_rights_hooks import fake, prompt as prompt_hook, told  # noqa: F401
 from test_team_calls import LINE_KEYS, STARTER, decide_block, helper_prompt, person_block
 
 REPO = Path(__file__).resolve().parent.parent
@@ -116,7 +113,7 @@ def test_a_copy_with_nothing_signed_gives_the_starters_14_lines_byte_for_byte_an
 
 # ---- a flip, signed -------------------------------------------------------------------------------------
 
-def test_a_draft_flipping_taste_signs_and_the_runner_talk_and_a_helper_follow_it(app, hooks_world, ups, fake):  # noqa: F811
+def test_a_draft_flipping_taste_signs_and_the_runner_talk_and_a_helper_follow_it(app):
     draft = flip(app, "taste", "ai")
     assert draft["id"].startswith("rights-laptop-")
     assert (app.world.laptop / "drafts" / f"{draft['id']}.json").is_file()
@@ -144,11 +141,7 @@ def test_a_draft_flipping_taste_signs_and_the_runner_talk_and_a_helper_follow_it
     assert len(person_block(text)) == 13 and not any(taste in ln for ln in person_block(text))
     assert decide_block(text) == [f"1. {taste}"]
     assert "taste" not in [c["id"] for c in talk.calls_from(force)]
-    # a stand-in helper under the hooks hears it at its next prompt
-    test_hooks.started(hooks_world, ups)
-    assert "rights changed" not in told(prompt_hook(hooks_world, "a"))
-    fake.rights = lambda: force
-    assert "The team's rights changed: taste: person to ai" in told(prompt_hook(hooks_world, "b"))
+    # a stand-in helper hearing it from the real running `up` is tested in test_team_calls.py (its own world)
 
 
 def test_a_second_flip_replaces_the_first_and_keeps_the_rest(app):
@@ -179,7 +172,7 @@ def test_a_flip_of_a_fixed_line_and_other_bad_asks_are_refused_before_any_draft_
 def test_a_hand_written_draft_that_changes_more_than_a_line_s_who_is_refused_at_the_read_and_the_challenge(app):
     base = rights.starter_in_force()
     base["lines"]["taste"] = {**base["lines"]["taste"], "words": "something else entirely"}
-    base["classes"]["send"] = {**base["classes"]["send"], "bash": [["x", "starts", "^x$"]]}
+    base["classes"]["send"] = {**base["classes"]["send"], "bash": [["x", "", "^x$"]]}
     folder = app.world.laptop / "drafts"
     folder.mkdir(exist_ok=True)
     for n, which in enumerate(("lines", "classes")):
