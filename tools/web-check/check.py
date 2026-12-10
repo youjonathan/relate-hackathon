@@ -242,6 +242,9 @@ SIGNATURE = re.compile(r"[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}")
 OPPOSITES = ["Keep the app; no keyboard.", "No keyboard row.", "Who takes Keyboard row?", "You paste earlier copies from an app, not from the keyboard.", "What is the weather in Paris?"]
 
 
+DRAFT_LINE = "() => [...document.querySelectorAll('[data-tc-conv] .tc-sum')].some(b => /drafted/i.test(b.textContent))"   # the grey line of the drafted change
+
+
 def try_checks(browser, base, out):
     """Plays Try it yourself end to end on the real story: the ask three ways, the confirm card, each choice with Reset between."""
     with open(os.path.join(REPO, TRY_STORY), encoding="utf-8") as f:
@@ -312,7 +315,7 @@ def try_checks(browser, base, out):
             assert "one scripted story" in dock() and pick in page.inner_text(".td-err") and "Pick it" in page.inner_text(".td-err"), "no plain line with the decision for %r: %r" % (sentence, dock()[-200:])
             bubbles = page.evaluate("[...document.querySelectorAll('.tc-b')].map((b) => b.textContent)")
             assert pick not in bubbles and sentence not in bubbles, "a bubble shows words he did not type for %r" % sentence
-            assert versions() == n0 and not page.query_selector('a.tc-open[href*="#/new/"]') and page.inner_text("#tr-panel") == panel0, "%r wrote something" % sentence
+            assert versions() == n0 and not page.query_selector('a[href*="#/new/"]') and not page.evaluate(DRAFT_LINE) and page.inner_text("#tr-panel") == panel0, "%r wrote something" % sentence
         scan("after the off-story lines")
     check("Try ask: %d sentences that are not the decision (the opposite, a mention of the keyboard row) get one plain line and write nothing" % len(OPPOSITES), off_story)
 
@@ -334,14 +337,18 @@ def try_checks(browser, base, out):
             else:
                 page.fill('[data-td="in"]', how)
                 page.click('[data-td="ask"]')
-            page.wait_for_selector('a.tc-open[href*="#/new/"]', timeout=20000)
+            page.wait_for_function(DRAFT_LINE, timeout=20000)   # the drafted change is one grey line that opens to a row and its link
             scan("after the ask")
             tags("after the ask")
             state["n0"] = n0
         check("Try ask (%s): the decision is sent and the drafted change appears" % label, the_ask)
 
         def card():
-            page.click('a.tc-open[href*="#/new/"]')
+            line = page.locator('[data-tc-conv] .tc-sum', has_text="rafted").last
+            if line.get_attribute("aria-expanded") != "true":
+                line.click()
+            page.locator('[data-tc-conv] .tc-col:has(.tc-sum:has-text("rafted")) .tc-step').last.click()
+            page.click('a.tc-link[href*="#/new/"]')
             page.wait_for_selector("#tr-card", timeout=10000)
             text = page.inner_text("#tr-card")
             assert confirm["statement"] in page.inner_text("#tr-card .tr-statement"), "the exact statement is not on the card"
@@ -419,7 +426,7 @@ def try_checks(browser, base, out):
             if hide:
                 hide.click()
             page.click('[data-tr="reset"]')
-            page.wait_for_function("document.querySelector('#tr-panel') && document.querySelector('#tr-panel').innerText.includes('Tell All-Nighter') && !document.querySelector('a.tc-open[href*=\"#/new/\"]')", timeout=20000)
+            page.wait_for_function("document.querySelector('#tr-panel') && document.querySelector('#tr-panel').innerText.includes('Tell All-Nighter') && ![...document.querySelectorAll('[data-tc-conv] .tc-sum')].some((b) => /drafted/i.test(b.textContent))", timeout=20000)
             page.wait_for_timeout(1500)
             assert not page.query_selector('.tc-pill[data-tc-msg="%s"]' % tap["message"]), "the tap's buttons are still there"
             assert page.query_selector('[data-td="in"]'), "the Talk panel is still hidden after Reset"
