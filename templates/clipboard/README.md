@@ -10,8 +10,8 @@ You copy a link or an address on your laptop and want it on your phone a moment 
 
 The laptop side keeps its data in Relate (the `relate-db` package, `import relate`), in an embedded directory store: `relate.connect(path)` opens a folder, with no database server.
 
-- **Items:** each copy is a `Copy` item (its text, when it was copied, the device, whether it is pinned). Each device, the phone and the laptop, is a `Device` item.
-- **Links:** `COPIED_ON` goes from a copy to the device it came from. `PINNED` goes from a copy to the pins, so which copies are pinned is a link, not only a flag.
+- **Items:** each copy is an item (its text and when it was copied). Each device, the phone and the laptop, is an item too.
+- **Links:** one link goes from a copy to the device it came from, and another marks which copies are pinned.
 - **Two saved queries:** today's copies, and copies from the laptop.
 - **Mode:** the embedded directory store, one process on the laptop. The phone never opens the store; it asks the laptop's small web server for copies.
 
@@ -41,7 +41,7 @@ Tests:
 
 ## Where the data lives
 
-The store is the directory `~/.clipboard-store` unless you pass another folder with `--store`. Delete the folder and the copies are gone; nothing is kept anywhere else.
+The store is the directory `~/.clipboard-store` on the laptop. Delete the folder and the copies are gone; nothing is kept anywhere else.
 
 ## Parts
 
