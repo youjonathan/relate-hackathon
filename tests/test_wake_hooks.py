@@ -261,11 +261,11 @@ def test_the_local_install_adds_the_waiting_entry_to_stop_and_session_start(worl
         assert "-m gatekeeper.hooks wait" in waiter["command"]
         assert waiter["asyncRewake"] is True and waiter["timeout"] == hooks.WAKE_TIMEOUT == 21600
         assert "--copy" in waiter["command"] and f"--mode tell" in waiter["command"]
-    for event in ("UserPromptSubmit", "PostToolUse", "SessionEnd"):
+    for event in ("UserPromptSubmit", "PostToolUse", "SessionEnd", "SubagentStop"):
         assert not any("asyncRewake" in h for h in handlers(data_, event))
     assert "Stop" in data_["hooks"] and "matcher" not in data_["hooks"]["Stop"][0]
-    assert hooks.status_in(folder, hooks.SETTINGS)["entries"] == 6  # the run entries only: one per moment
-    assert hooks.uninstall_one(folder).endswith("removed 8 hook entries")  # and the waiting ones go with them
+    assert hooks.status_in(folder, hooks.SETTINGS)["entries"] == 7  # the run entries only: one per moment
+    assert hooks.uninstall_one(folder).endswith("removed 9 hook entries")  # and the waiting ones go with them
     assert not (folder / hooks.SETTINGS).read_text().count("gatekeeper.hooks")
 
 

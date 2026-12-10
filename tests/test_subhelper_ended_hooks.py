@@ -1,0 +1,101 @@
+"""A sub-helper's end is recorded (docs/sessions.md): Claude Code's `SubagentStop` and an OpenCode task child's
+`Stop` write an Ended item and the ENDED link from the inner Agent, with no Session item and no REGISTERED link,
+and print nothing. Hook JSON fed to `run` against a real running `up`; no real Claude Code or OpenCode runs here."""
+
+from gatekeeper import hooks
+from test_changes import second
+from test_hooks import CHOICE_DRAG, claim, context, folder_of, hook, rows, sign, write_tool
+from test_hooks import world  # noqa: F401
+from test_opencode_hooks import CHILD, OS, ohook, project
+from test_opencode_hooks import begin as obegin
+from test_sessions import agent, begin, ended_of, sessions_of, ups  # noqa: F401  (the `ups` fixture)
+
+INNER = {"agent_id": "sub-1", "agent_type": "Explore"}
+
+
+def inner_works(world, name="inner.py"):
+    out, code, err = hook(world, "PostToolUse", extra={**INNER, **write_tool(folder_of(world) / name)})
+    assert code == 0, err
+    return out
+
+
+def test_a_subagent_stop_records_the_inner_agents_end_and_prints_nothing(world, ups):
+    up = begin(world, ups)
+    inner_works(world)
+    out, code, err = hook(world, "SubagentStop", extra={**INNER, "last_assistant_message": "done"})
+    assert out is None and code == 0 and err == ""
+    got = ended_of(world)
+    assert [e["agent"] for e in got] == [agent(inner="sub-1")]
+    assert got[0]["item"] == hooks.ended_item_id("laptop", agent(inner="sub-1"))
+    assert [s["agent"] for s in sessions_of(world)] == [agent()]  # no Session, no REGISTERED for the sub-helper
+    assert rows(world, "MATCH (a:Agent {id: $a})-[:REGISTERED]->(:Session) RETURN a.id AS id", a=agent(inner="sub-1")) == []
+    # a second one writes nothing new
+    assert hook(world, "SubagentStop", extra=INNER)[0] is None
+    assert len(ended_of(world)) == 1
+    up.stop()
+
+
+def test_a_subagent_stop_never_marks_or_ends_the_main_session(world, ups):
+    up = begin(world, ups)
+    inner_works(world)
+    hook(world, "SubagentStop", extra=INNER)
+    assert agent() not in [e["agent"] for e in ended_of(world)]
+    assert hook(world, "SessionEnd", extra={"reason": "other"})[1] == 0  # the main session's own end is unchanged
+    assert sorted(e["agent"] for e in ended_of(world)) == sorted([agent(), agent(inner="sub-1")])
+    up.stop()
+
+
+def test_a_subagent_that_was_never_registered_gets_no_end_record(world, ups):
+    up = begin(world, ups)
+    out, code, err = hook(world, "SubagentStop", extra={"agent_id": "never-seen", "agent_type": "Plan"})
+    assert out is None and code == 0 and ended_of(world) == []
+    out, code, err = hook(world, "SubagentStop", extra={})  # no agent_id: nothing to end
+    assert out is None and code == 0 and ended_of(world) == []
+    up.stop()
+
+
+def test_a_running_subhelper_is_still_told_and_the_end_stops_nothing(world, ups):
+    up = begin(world, ups)
+    assert claim(world, CHOICE_DRAG, "drag handles").returncode == 0
+    inner_works(world)
+    sign(world, up, second())
+    out = inner_works(world, "inner2.py")  # still running: told what it has not heard
+    assert "stop:" in context(out) or "Volunteers sign up" in context(out)
+    assert ended_of(world) == []
+    up.stop()
+
+
+def test_a_subagent_stop_with_the_session_lines_not_granted_writes_nothing(world, ups, monkeypatch):
+    from test_sessions import SESSION_LINES, install_slip_without
+    install_slip_without(world, SESSION_LINES)
+    up = begin(world, ups)
+    inner_works(world)
+    out, code, err = hook(world, "SubagentStop", extra=INNER)
+    assert out is None and code == 0 and ended_of(world) == []
+    assert not (world.laptop / "pending.jsonl").exists()
+    up.stop()
+
+
+def test_subagent_stop_is_an_installed_moment_with_no_matcher():
+    assert "SubagentStop" in hooks.EVENTS and "SubagentStop" not in hooks.CODEX_EVENTS
+    assert "SubagentStop" in hooks.events_for(None) and "SubagentStop" not in hooks.events_for(None, True)
+    groups = dict(hooks.shared_groups(False))
+    assert "matcher" not in groups["SubagentStop"] and groups["SubagentStop"]["hooks"][0]["timeout"] == hooks.HOOK_TIMEOUT
+
+
+def test_an_opencode_child_stop_records_its_end_and_returns_none(world, ups):
+    up, _ = obegin(world, ups)
+    top = project(world)
+    child = {"parent_session_id": OS}
+    ohook(world, "SessionStart", session=CHILD, extra={**child, "source": "startup"})
+    out, code, err = ohook(world, "Stop", session=CHILD, extra={**child, "stop_hook_active": False})
+    assert out is None and code == 0
+    got = rows(world, "MATCH (a:Agent)-[:ENDED]->(e:Ended) RETURN a.id AS a, e.id AS e")
+    assert got == [{"a": agent(OS, CHILD), "e": hooks.ended_item_id("laptop", agent(OS, CHILD))}]
+    assert rows(world, "MATCH (a:Agent {id: $a})-[:REGISTERED]->(:Session) RETURN a.id AS id", a=agent(OS, CHILD)) == []
+    assert ohook(world, "Stop", session=CHILD, extra={**child, "stop_hook_active": False})[0] is None
+    assert len(rows(world, "MATCH (e:Ended) RETURN e.id AS id")) == 1  # once
+    out, _, _ = ohook(world, "Stop", extra={"stop_hook_active": False})  # the parent's own Stop is unchanged
+    assert out is None or out["decision"] == "block"
+    assert top.exists()
+    up.stop()

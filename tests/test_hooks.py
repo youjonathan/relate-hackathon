@@ -461,7 +461,7 @@ def test_install_merges_into_an_existing_file_and_uninstall_leaves_it_as_it_was(
     assert post[0] == existing["hooks"]["PostToolUse"][0]  # theirs, untouched and first
     ours = [h for g in post[1:] for h in g["hooks"]]
     assert len(ours) == 1 and "-m gatekeeper.hooks run --copy" in ours[0]["command"] and "--mode tell" in ours[0]["command"]
-    assert set(merged["hooks"]) == {"PostToolUse", "Stop", "SessionStart", "UserPromptSubmit", "SessionEnd", "PreToolUse"}  # PreToolUse in every mode (the action classes)
+    assert set(merged["hooks"]) == {"PostToolUse", "Stop", "SessionStart", "UserPromptSubmit", "SessionEnd", "SubagentStop", "PreToolUse"}  # PreToolUse in every mode (the action classes)
     assert [g["matcher"] for g in merged["hooks"]["PreToolUse"]] == ["Bash|mcp__.*"]  # outside stop only for shell and mcp tools
     # the second working folder of the same repo is covered
     assert (other / ".claude" / "settings.local.json").exists()

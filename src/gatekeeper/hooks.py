@@ -119,7 +119,7 @@ MESSAGES_SHOWN = 5  # the most messages one step shows a helper
 MESSAGES_VIEW = 200  # the most unheard messages the view carries (the hook cuts to MESSAGES_SHOWN after leaving out those it showed)
 MESSAGE_TEXT_MAX = 500  # a message's words and a question shown with it are cut here (a message is at most 500 characters)
 # the events this program is installed for, each in every mode
-EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
+EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd", "SubagentStop")  # (`SubagentStop` is Claude Code's only: Codex has no sub-helper moment)
 WAKE_EVENTS = ("SessionStart", "Stop")  # the moments that also arm the waiter: a session idle from its start is covered too
 WAKE_TIMEOUT = 21600  # seconds Claude Code lets the waiter live (6 hours: past one working session's idle spell, and the next Stop arms it again)
 WAKE_MARGIN = 60  # the waiter ends this long before Claude Code would cut it, and gives up its place
@@ -169,11 +169,11 @@ def __getattr__(name):
 
 def events_for(copy_dir, codex: bool = False) -> tuple[str, ...]:
     """The moments installed for this copy now: `SessionEnd` always (both programs; a session's end is recorded whatever the
-    switches say), then main's. `wake` adds Claude Code's `Stop`; `sayback_ask` adds it too (its ask comes at a turn's end)."""
+    switches say), and Claude Code's `SubagentStop` always (a sub-helper's end is recorded the same way), then main's. `wake` adds Claude Code's `Stop`; `sayback_ask` adds it too (its ask comes at a turn's end)."""
     wake = switches.is_on(SWITCH_WAKE, copy_dir)
     full = CODEX_EVENTS if codex else EVENTS
     return tuple(e for e in full if e in BASE_EVENTS or (e == "Stop" and (codex or wake or switches.is_on(SWITCH_ASK, copy_dir)))
-                 or e == "SessionEnd")
+                 or e in ("SessionEnd", "SubagentStop"))
 
 
 def kinds_allow_say_back(kinds) -> bool:
@@ -1353,6 +1353,21 @@ class Run:
         ag = self.st.agent(self.key)
         if self.inner or ag.get("session") not in ("item", "done", "noted") or ag.get("ended"):
             return
+        self.write_ended(ag)
+
+    def end_subhelper(self) -> None:
+        """A sub-helper's end (Claude Code's `SubagentStop`, an OpenCode task child's `Stop`): the same Ended item
+        and ENDED link from its inner Agent as a main agent's end, once, and only for an inner Agent that was
+        registered (or noted) and where the session records are allowed. It has no Session item and no REGISTERED
+        link: that is what tells a finished sub-helper from an ended session. No output, ever."""
+        ag = self.st.agent(self.key)
+        if not self.inner or ag.get("ended") or not (ag.get("registered") or ag.get("noted")):
+            return
+        if not self.sessions_allowed_now(True):
+            return
+        self.write_ended(ag)
+
+    def write_ended(self, ag: dict) -> None:
         eid = ended_item_id(self.copy_name, self.agent_id)
         add = {"action": "add_item", "kind": "Ended", "item_id": eid, "fields": {}}
         link = {"action": "add_link", "link": "ENDED", "from_id": self.agent_id, "to_id": eid}
@@ -3300,7 +3315,13 @@ def handle(run: Run) -> dict | None:
         with contextlib.suppress(Abandon):
             run.end_session()
         return None
-    if ev == "Stop" and run.opencode and run.inner:  # a task child going idle: its parent session's own `Stop` tells
+    if ev == "SubagentStop":  # a sub-helper ending: the end record only, and never any output (output would keep it going)
+        with contextlib.suppress(Abandon):
+            run.end_subhelper()
+        return None
+    if ev == "Stop" and run.opencode and run.inner:  # a task child going idle (its task is done): the end record; its parent session's own `Stop` tells
+        with contextlib.suppress(Abandon):
+            run.end_subhelper()
         return None
     if ev == "Stop" and not (run.codex or run.opencode):  # Claude Code: only the ask of `sayback_ask`; nothing else is done at a turn's end
         with contextlib.suppress(Abandon):
@@ -4153,7 +4174,7 @@ def install_one(folder: Path, copy_dir, person: str, mode: str) -> str:
         # PreToolUse in every mode (the action classes); outside stop it is asked only for shell and `mcp__` tools
         matcher = "Bash|mcp__.*" if event == "PreToolUse" and mode != "stop" else "*"
         group = {"matcher": matcher, "hooks": [{"type": "command", "command": command, "timeout": event_timeout(event)}]}
-        if event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"):
+        if event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd", "SubagentStop"):
             group = {"hooks": group["hooks"]}
         if wake and event in WAKE_EVENTS:  # in every mode; only with the `wake` switch on, so the switch off adds no launch at a turn's end
             group["hooks"].append(wake_handler(wait_command(copy_dir, mode, person)))
@@ -4347,7 +4368,7 @@ def shared_groups(codex: bool, copy_dir=None) -> list[tuple[str, dict]]:
         command = SHARED_CODEX_COMMAND if codex else (SHARED_CLAUDE_PRE_COMMAND if event == "PreToolUse" else SHARED_CLAUDE_COMMAND)
         handler = {"type": "command", "command": command, "timeout": event_timeout(event)}
         group = {"matcher": "*", "hooks": [dict(handler)]}
-        if codex or event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"):
+        if codex or event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd", "SubagentStop"):
             group = {"hooks": [dict(handler)]}
         if wake and not codex and event in WAKE_EVENTS:
             group["hooks"].append(wake_handler(SHARED_CLAUDE_WAIT_COMMAND))

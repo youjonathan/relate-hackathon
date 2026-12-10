@@ -439,10 +439,12 @@ def test_a_task_child_is_an_inner_helper_of_its_parent_session(world, ups):
     out, _, _ = ohook(world, "PostToolUse", session=CHILD, extra={"parent_session_id": OS, **write_call(top / "c2.py", response="ok")})
     assert "Volunteers sign up by text message" in context(out)
     assert heard(world, OS, CHILD)[-1] == V2 and V2 not in heard(world)
-    # a child going idle is not answered; its end writes no end record; the parent's own Stop still tells
+    # a child going idle is not answered, but its task is done: its inner Agent gets an end record (no Session);
+    # its deleted session writes none; the parent's own Stop still tells
     assert ohook(world, "Stop", session=CHILD, extra={"parent_session_id": OS, "stop_hook_active": False})[0] is None
+    assert [r["a"] for r in rows(world, "MATCH (a:Agent)-[:ENDED]->(:Ended) RETURN a.id AS a")] == [agent(OS, CHILD)]
     ohook(world, "SessionEnd", session=CHILD, extra={"parent_session_id": OS})
-    assert rows(world, "MATCH (e:Ended) RETURN e.id AS id") == []
+    assert len(rows(world, "MATCH (e:Ended) RETURN e.id AS id")) == 1
     out, _, _ = ohook(world, "Stop", extra={"stop_hook_active": False})
     assert out["decision"] == "block"
 
