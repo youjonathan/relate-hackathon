@@ -36,6 +36,10 @@ def draft_for(line, who):
     return {"ok": True, "id": "rights-laptop-ab12cd34", "statement": json.dumps({"what": "rights", "lines": lines})}
 
 
+def created(body):   # the server answers a new draft with 201
+    return {"$status": 201, "$body": body}
+
+
 @pytest.fixture
 def stub(tmp_path):
     f = tmp_path / "screen-sign-stub.js"
@@ -55,7 +59,7 @@ def run(stub, ans=None, steps=(), **kw):
 
 
 def text(html):
-    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip().replace("&#39;", "'").replace("&quot;", '"').replace("&amp;", "&")
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip().replace("&#39;", "'").replace("&quot;", '"').replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 
 
 def press(line, who):
@@ -108,7 +112,7 @@ def test_a_fixed_line_shows_person_and_cannot_be_changed_and_says_why(stub):
 def test_a_press_makes_the_draft_then_confirms_it_through_sign_draft_and_reads_the_rights_again(stub):
     after = rights_answer("signed", "jonathan", who={"taste": "ai"})
     ans = [rights_answer(), after]
-    extra = {"/api/rights/drafts": draft_for("taste", "ai")}
+    extra = {"/api/rights/drafts": created(draft_for("taste", "ai"))}
     steps = [press("taste", "ai"), {"eval": "window.signCalls"}]
     out = run_app(spec(ans, steps, extra=extra) | {"answers": {**spec(ans, steps, extra=extra)["answers"], "/api/rights": ans}}, SCREEN, stub)
     assert [json.loads(p["body"]) for p in out["posted"] if p["path"] == "/api/rights/drafts"] == [{"line": "taste", "who": "ai"}]
@@ -122,7 +126,7 @@ def test_a_press_makes_the_draft_then_confirms_it_through_sign_draft_and_reads_t
 
 def test_until_it_is_confirmed_the_switch_shows_the_value_in_force(stub):
     slow = "window.signAnswer = { ok: false, reason: 'Not confirmed: the passkey was cancelled.' };"
-    extra = {"/api/rights/drafts": draft_for("taste", "ai")}
+    extra = {"/api/rights/drafts": created(draft_for("taste", "ai"))}
     out = run_app(spec(steps=[{"eval": slow}, press("taste", "ai")], extra=extra), SCREEN, stub)
     by = dict(rows(out["screen"]))
     assert [b[3] for b in buttons(by["taste"]) if b[1] == "true"] == ["person"]
@@ -141,7 +145,7 @@ def test_a_refusal_shows_its_one_line_under_that_line_only(stub):
 
 def test_a_draft_that_is_not_the_one_asked_for_is_not_confirmed(stub):
     wrong = draft_for("taste", "draft")   # asked for ai
-    out = run_app(spec(steps=[press("taste", "ai"), {"eval": "window.signCalls"}], extra={"/api/rights/drafts": wrong}), SCREEN, stub)
+    out = run_app(spec(steps=[press("taste", "ai"), {"eval": "window.signCalls"}], extra={"/api/rights/drafts": created(wrong)}), SCREEN, stub)
     assert out["steps"][-1]["value"] == []
     assert "not what you asked for" in text(dict(rows(out["screen"]))["taste"])
 
