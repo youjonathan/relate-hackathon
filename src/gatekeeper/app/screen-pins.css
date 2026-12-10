@@ -1,0 +1,4 @@
+/* the Pins screen's own lines (class names start with pn-) */
+.pn-wrap{flex:1;min-width:0;min-height:0;overflow-y:auto}
+.pn-main{max-width:960px;margin:0 auto;padding:28px 24px 48px}
+.pn-h1{font-family:var(--font-heading);font-weight:var(--weight-heading);font-variation-settings:normal;font-size-adjust:.496;font-synthesis-weight:none;color:var(--text);margin:0;font-size:26px;line-height:32px;letter-spacing:-.01em}

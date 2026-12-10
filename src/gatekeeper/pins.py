@@ -194,14 +194,14 @@ def _ready(copy: Path):
     return name, ctx
 
 
-def _kinds_of(copy: Path, wanted: dict[str, str]) -> None:
-    """Check that every id in `wanted` (`{id: kind}`) is an item of that kind in the graph. Raises PinsError."""
+def _kinds_of(copy: Path, wanted: list[tuple[str, str]]) -> None:
+    """Check that every `(id, kind)` in `wanted` is an item of that kind in the graph. Raises PinsError."""
     from . import research
     try:
-        found = research.read_items(copy, list(wanted))
+        found = research.read_items(copy, [item for item, _ in wanted])
     except research.ResearchError as e:
         raise PinsError(str(e)) from None
-    for item, kind in wanted.items():
+    for item, kind in wanted:
         if found.get(item, ("",))[0] != kind:
             what = {"Agent": "an AI helper in the plan", "Choice": "a part in the plan", "DemoStep": "a step of the demo",
                     PICTURE: "a picture", PIN: "a pin"}.get(kind, f"a {kind}")
@@ -248,7 +248,7 @@ def record_picture(copy_dir, *, hash, ext, width, height, source, by, step=None,
         fields["address"] = _text(address, "page address", ADDRESS_MAX)
     step = _id(step, "step") if step else None
     part = _id(part, "part") if part else None
-    wanted = {**({step: "DemoStep"} if step else {}), **({part: "Choice"} if part else {})}
+    wanted = [*([(step, "DemoStep")] if step else []), *([(part, "Choice")] if part else [])]
     name, ctx = _ready(copy)
     if wanted:
         _kinds_of(copy, wanted)
@@ -277,7 +277,7 @@ def record_pin(copy_dir, *, picture, x, y, w, h, words, by, parts, to, n, drawn=
               "x": _frac_text(fx), "y": _frac_text(fy), "w": _frac_text(fw), "h": _frac_text(fh),
               "words": _text(words, "words", WORDS_MAX), "drawn": drawn or ""}
     name, ctx = _ready(copy)
-    _kinds_of(copy, {picture: PICTURE, **{p: "Choice" for p in parts}, **{a: "Agent" for a in to}})
+    _kinds_of(copy, [(picture, PICTURE), *((p, "Choice") for p in parts), *((a, "Agent") for a in to)])
     pid = pin_id(name)
     steps = [("pin", {"action": "add_item", "kind": PIN, "item_id": pid, "fields": fields}),
              _link("PINNED_ON", pid, picture), *(_link("ABOUT", pid, p) for p in parts), *(_link("SENT_TO", pid, a) for a in to)]
@@ -294,7 +294,7 @@ def record_reply(copy_dir, *, pin, words, by, agent=None) -> str:
     agent = _id(agent, "helper") if agent else None
     fields = {"by": _text(by, "name of who replied", BY_MAX), "words": _text(words, "words", WORDS_MAX)}
     name, ctx = _ready(copy)
-    _kinds_of(copy, {pin: PIN, **({agent: "Agent"} if agent else {})})
+    _kinds_of(copy, [(pin, PIN), *([(agent, "Agent")] if agent else [])])
     rid = reply_id(name)
     steps = [("reply", {"action": "add_item", "kind": REPLY, "item_id": rid, "fields": fields}),
              _link("OF", rid, pin), *([_link("REPLIED", agent, rid)] if agent else [])]
@@ -311,7 +311,7 @@ def record_state(copy_dir, *, pin, state, by) -> str:
         raise PinsError(f"the state is not one of {', '.join(STATES)}, so nothing was recorded")
     fields = {"by": _text(by, "name of who changed it", BY_MAX), "state": state}
     name, ctx = _ready(copy)
-    _kinds_of(copy, {pin: PIN})
+    _kinds_of(copy, [(pin, PIN)])
     sid = state_id(name)
     steps = [("state", {"action": "add_item", "kind": STATE, "item_id": sid, "fields": fields}), _link("OF", sid, pin)]
     _write(copy, ctx, steps, "pin state")
@@ -326,7 +326,7 @@ def record_heard(copy_dir, *, agent, pin) -> str:
     copy = Path(copy_dir)
     agent, pin = _id(agent, "helper"), _id(pin, "pin")
     name, ctx = _ready(copy)
-    _kinds_of(copy, {agent: "Agent", pin: PIN})
+    _kinds_of(copy, [(agent, "Agent"), (pin, PIN)])
     hid = hooks.heard_item_id(name, agent, pin)
     steps = [("heard", {"action": "add_item", "kind": "Heard", "item_id": hid, "fields": {}}),
              _link("OF", hid, pin), _link("HEARD", agent, hid)]
