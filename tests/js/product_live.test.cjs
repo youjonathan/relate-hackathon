@@ -305,6 +305,19 @@ test('a tool that is missing shows the reason after the usual words and has no R
   assert.ok(first(s.el, 'pl-why'));
 });
 
+test('another All-Nighter already runs a product: the reason shows under the frame and Run stays, pressing it asks again', async () => {
+  reset();
+  const s = await show(liveAnswer({ running: false, url: null, elsewhere: true, needs_click: false, shows: 'drawn', shows_line: '' }));
+  await tick();
+  const line = byClass(s.el, 'pd-shows-t').map((e) => e.textContent).join('');
+  assert.ok(line.endsWith(' · another All-Nighter on this laptop is running a product; stop it there first'), line);
+  assert.ok(first(s.el, 'pl-why'));
+  assert.deepStrictEqual(posts.filter((p) => p.path === '/api/product/live/run'), [], 'not asked on its own');
+  button(s.el, 'Run').click();
+  button(s.el, 'Run').click();
+  assert.strictEqual(posts.filter((p) => p.path === '/api/product/live/run').length, 2, 'each press asks again');
+});
+
 test('a website that needs a click: the drawing with a Run button; Run posts /api/product/live/run', async () => {
   reset();
   const s = await show(liveAnswer({ running: false, url: null, shows: 'drawn', shows_line: '' }));
