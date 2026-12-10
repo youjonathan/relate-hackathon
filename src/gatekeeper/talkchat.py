@@ -15,6 +15,11 @@ then the queue's own item (`queue_item`); `invite_item` (the key-id check of an 
 
 A person's own messages never count as unread. Unread is kept per person and conversation in
 `DIR/talk/chat/<person>.json` (`read_state`, `write_state`), beside the talk box's `DIR/talk/next/<person>.json`.
+
+What All-Nighter did in a turn (a hand-off, a heads-up, a message to a helper, a drafted change, a call, a pin passed
+on) is an action: its message carries an `act` (`talkacts.make`), and `build` folds each run of actions into one group
+with one summary line (`talkacts.fold`) before unread is counted; a group is unread while any action in it is. Other
+builds add actions by appending a function to `talkacts.SOURCES`.
 """
 
 import json
@@ -25,7 +30,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import handout, sorting, talknext
+from . import handout, sorting, talkacts, talknext
 from .name import DISPLAY_NAME
 
 STATE_DIR = ("talk", "chat")
@@ -36,7 +41,8 @@ LOCAL_KEPT = 100         # replies and said lines kept in the person's file
 BRIEF_MAX = 2000
 WORDS_MAX = 500
 
-# the words people see; each one is the screen's own constant (screen-talk.js) or the design's words.json, or Jonathan's pick
+# the words people see; each one is the design's own words (talk-v1's V1 drawing, the design's words.json) or Jonathan's pick,
+# or a stand-in word the picks page has not settled (marked where it is used)
 CHANGED_A = "Out of date: this rested on “"
 CHANGED_B = "”, which now reads “"
 GONE_B = "”, which is no longer in the plan."
@@ -76,7 +82,7 @@ DRAFTED = "Drafted: {what}. It waits in New change until a person confirms it."
 MORE_WAIT = "{n} more thing{s} wait{es} after this one."
 AND_MORE = "and {n} more"                          # the design's own words for the news's rest
 UPDATE_BRIEF = "Save the brief"
-EDIT_BRIEF = "Edit the brief"
+EDIT_BRIEF = "Edit brief"                           # the V1 drawing's word
 GO_ON = "Go on"                                    # the design's own words (2d.png)
 NEXT = "Next: {subject}"
 NEXT_FREE = " {names} {is_are} still free."
@@ -181,9 +187,12 @@ def href_of(kind: str, item: str) -> str:
     return ""
 
 
-def msg(id_, from_, text, at="", by="", to="", status="ready", note="", rests_on=None, buttons=None, edit=None) -> dict:
-    return {"id": id_, "from": from_, "by": by, "at": at or "", "text": text, "to": to, "status": status, "note": note,
-            "rests_on": rests_on or [], "buttons": buttons or [], "edit": edit}
+def msg(id_, from_, text, at="", by="", to="", status="ready", note="", rests_on=None, buttons=None, edit=None, act=None) -> dict:
+    out = {"id": id_, "from": from_, "by": by, "at": at or "", "text": text, "to": to, "status": status, "note": note,
+           "rests_on": rests_on or [], "buttons": buttons or [], "edit": edit}
+    if act is not None:
+        out["act"] = act   # an action: `talkacts.fold` takes it into the run's group
+    return out
 
 
 def button(id_, label, kind="reply", href="") -> dict:
@@ -344,7 +353,8 @@ def turn_messages(t: dict, person: str | None) -> list:
     first = len(out)
     if t.get("answered"):
         for i, s in enumerate(t.get("sentences") or []):
-            out.append(msg(f"{tid}:s{i}", "agent", s["text"], at, rests_on=_rests(t, s.get("rests") or [])))
+            out.append(msg(f"{tid}:s{i}", "agent", s["text"], at, rests_on=_rests(t, s.get("rests") or []),
+                           act=talkacts.warned(s["text"]) if kind == "says" else None))   # the heads-up when two parts touch
     else:
         out.append(msg(f"{tid}:s0", "agent", NOT_SAID, at))
     last = out[-1] if len(out) > first else None
@@ -370,8 +380,10 @@ def _drafted(t: dict, person) -> list:
     if isinstance(draft, dict) and draft.get("id") and t.get("mine"):
         href = f"#/new/{'plan' if first else 'suggested'}/{draft['id']}"
         return [msg(f"{t['id']}:draft", "agent", f"Drafted {what}: {t['drafted']}", t.get("at"),
-                    note="Nothing changes until someone confirms it.", buttons=[button("open", OPEN_CHANGE, "open", href)])]
-    return [msg(f"{t['id']}:draft", "agent", GIVEN.format(who=who(t.get("by")), what=what, sentence=t["drafted"]), t.get("at"))]
+                    note="Nothing changes until someone confirms it.", buttons=[button("open", OPEN_CHANGE, "open", href)],
+                    act=talkacts.make("drafted", f"Drafted {what}: {t['drafted']}"))]
+    text = GIVEN.format(who=who(t.get("by")), what=what, sentence=t["drafted"])
+    return [msg(f"{t['id']}:draft", "agent", text, t.get("at"), act=talkacts.make("drafted", text))]
 
 
 def _handout(t: dict, person) -> list:
@@ -380,8 +392,13 @@ def _handout(t: dict, person) -> list:
     o, h = t.get("offer"), t.get("handout")
     if isinstance(h, dict) and h.get("id"):
         line = o.get("line") if isinstance(o, dict) else ""
+        title = (re.match(r"Hand “(.*)” to ", line or "") or [None, h.get("part") or ""])[1]   # the offer's own words name the part
+        laptop = h.get("laptop") or ""
+        # stand-in words (picks page)
+        act = talkacts.make("handout", f"Handed {title} to {laptop}'s laptop" if laptop else f"Took {title} back from every laptop",
+                            [title, f"{laptop}'s laptop"], brief=h.get("brief") or "", reassign=f"Give {title} to " if title else "")
         return [msg(f"{t['id']}:handout", "agent", (HANDED_OVER + (" " + line if line else "")), t.get("at"),
-                    note=(BRIEF_LABEL + ": " + h["brief"]) if h.get("brief") else "")]
+                    note=(BRIEF_LABEL + ": " + h["brief"]) if h.get("brief") else "", act=act)]
     if not isinstance(o, dict) or not o.get("line"):
         return []
     edit = ({"label": BRIEF_LABEL, "text": str(o.get("brief") or ""), "max": BRIEF_MAX} if o.get("laptop") else None)
@@ -400,7 +417,10 @@ def _message(t: dict, person) -> list:
         notes = [HEARD.format(at=clock(m["heard_at"])) if m.get("heard_at") else NOT_HEARD]
         if m.get("said_back") and m["said_back"].get("line"):
             notes.append(SAID_BACK.format(line=m["said_back"]["line"]))
-        return [msg(f"{t['id']}:message", "agent", text, at, note=" ".join(notes))]
+        # stand-in words (picks page)
+        line = f"Sent {name} a message" if m.get("by") == person else f"{who(m.get('by'))} sent {name} a message"
+        act = talkacts.make("message", line, [name], detail=" ".join(notes), brief=str(m.get("words") or ""))
+        return [msg(f"{t['id']}:message", "agent", text, at, note=" ".join(notes), act=act)]
     o = t.get("message_offer")
     if not t.get("mine") or not isinstance(o, dict) or not o.get("agent"):
         return []
@@ -424,7 +444,9 @@ def _whose(t: dict, person) -> list:
             out.append(msg(f"{t['id']}:call", "agent", CALL + label + ".", at))
     if isinstance(d, dict):
         out.append(msg(f"{t['id']}:decided", "agent", f"{DECIDED}{DISPLAY_NAME}: {d.get('chose')}.", at,
-                       note=((WHY + str(d["why"]) + " ") if d.get("why") else "") + DECIDED_TAIL))
+                       note=((WHY + str(d["why"]) + " ") if d.get("why") else "") + DECIDED_TAIL,
+                       act=talkacts.make("decided", f"{DECIDED}{DISPLAY_NAME}: {d.get('chose')}.",
+                                         detail=((WHY + str(d["why"]) + " ") if d.get("why") else "") + DECIDED_TAIL)))
     if isinstance(t.get("decided_problem"), str) and t["decided_problem"]:
         out.append(msg(f"{t['id']}:decidedwhy", "agent", f"{DISPLAY_NAME}’s{DECIDED_PROBLEM}{t['decided_problem']}", at))
     return out
@@ -677,6 +699,9 @@ def handed_messages(handed: list) -> list:
     for h in handed:
         m = msg(f"handed:{h['part']}", "agent", TAKE_HANDED.format(part=h["title"], laptop=h["laptop"], helper=h["helper"]), h["at"],
                 note=(BRIEF_LABEL + ": " + h["brief"]) if h["brief"] else "")
+        # stand-in words (picks page)
+        m["act"] = talkacts.make("handout", f"Handed {h['title']} to {h['helper']}", [h["title"], h["helper"]],
+                                 detail=f"On {h['laptop']}'s laptop.", brief=h["brief"], reassign=f"Give {h['title']} to ")
         m["handed_to"] = h["helper"]   # the helper's name as its own field: the screens read this, never the sentence
         m["_by"], m["_brief"], m["_handout"] = h["by"], h["brief"], h["handout"]
         out.append(m)
@@ -882,6 +907,8 @@ def build(inp: Inputs) -> dict:
             convs[s["conv"]].append(said_msg(s))
     convs["team"] = merge_by_time(convs["team"], [m for i, m in handed.items() if i not in placed])   # a hand-off no tap of this person's caused goes by its own time
     convs["team"] = merge_by_time(convs["team"], helper_messages(inp.asks, person))   # an AI helper's question and its answer go by their own times
+    for source in talkacts.SOURCES:   # what other builds did, by their own times
+        convs["team"] = merge_by_time(convs["team"], source(inp))
     convs["you"] = merge_by_time(convs["you"], news_messages(inp.news, inp.state["later"], inp.state["news"]))   # and so does each news line
     item = the_item(inp)
     if item is not None:
@@ -896,6 +923,8 @@ def build(inp: Inputs) -> dict:
                     convs[conv].append(msg(item.id + ":happened", "agent", item.happened, "", to=to))
                 convs[conv].append(msg(item.id + ":q", "agent", item.text, "", to=to, note=item.note, buttons=item.buttons,
                                        edit=item.edit))
+    for c in CONVERSATIONS:
+        convs[c] = talkacts.fold(convs[c])   # each run's actions become one group, before unread is counted
     out = {"person": person}
     names = [who(n) for n in inp.people]
     for c in CONVERSATIONS:
@@ -910,7 +939,8 @@ def build(inp: Inputs) -> dict:
             if c == "you" and m["id"].startswith("news:"):   # a news line is unread until a read keeps it; "and N more" is never counted
                 return m["id"] != "news:more" and m["id"] not in kept_news_ids
             return m["id"] not in read and not (upto and m["at"] and m["at"] <= upto)   # a kept question was read when it was asked
-        unread = sum(1 for m in convs[c] if is_unread(m))
+        # a group is unread while any action in it is
+        unread = sum(1 for m in convs[c] if any(map(is_unread, m["acts"] if m.get("kind") == "acts" else [m])))
         out[c] = {"who": (join_names(names) + (" sees this" if len(names) == 1 else " see this")) if c == "team" and names
                   else EVERYONE_SEES if c == "team" else ONLY_YOU,
                   "unread": unread, "messages": convs[c]}
