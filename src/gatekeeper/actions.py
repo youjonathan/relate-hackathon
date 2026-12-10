@@ -131,6 +131,14 @@ def id_prefix(kind: str, copy_name: str) -> str:
     return f"{kind.lower()}-{copy_name}-"
 
 
+def is_own_id(kind: str, copy_name: str, item_id: str) -> bool:
+    """Whether `item_id` is one `copy_name` made for an item of `kind`: the prefix and then letters and digits only.
+    A bare `startswith(id_prefix(...))` is wrong: copy `ana`'s prefix `agent-ana-` also starts `agent-ana-2-…`, an id
+    of copy `ana-2`."""
+    prefix = id_prefix(kind, copy_name)
+    return item_id.startswith(prefix) and bool(_SUFFIX.fullmatch(item_id[len(prefix):]))
+
+
 def new_item_id(kind: str, copy_name: str) -> str:
     """A new id: `<lowercase kind>-<copy name>-<8 random hex>`. Kind names hold at most 20
     characters and copy names at most 30, so it always fits the 64 characters of an id."""
