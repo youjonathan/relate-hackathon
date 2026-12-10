@@ -688,7 +688,9 @@ class Night:
         try:
             if self.stop_reason is not None:
                 return None
-            return slots.take(self.kit.home, "test", wake=wake, on_wait=lambda: self.say(
+            # no longer than the test command itself may take: the loop does nothing else while a merge waits
+            return slots.take(self.kit.home, "test", wake=wake, timeout=60 * float(self.settings.get("test_timeout_min", 20)),
+                              on_wait=lambda: self.say(
                 "a merge waits for a free full-test-run slot: this laptop's full test runs are all going"))  # stand-in words (picks page)
         finally:
             self.slot_wakes.discard(wake)
@@ -719,7 +721,7 @@ class Night:
             until = now if ended else min(now + timedelta(seconds=taking.FOR_SECONDS), parse_utc(self.settings["until"]))
             free = 0 if ended else self.free_slots()
             try:
-                taking.record(self.kit.copy, _stamp(until), self.settings["helpers"], free)
+                taking.record(self.kit.copy, _stamp(until), self.helper_limit(), free)
             except Exception as problem:  # TakingError, or anything the gatekeeper call raises: the run goes on
                 self.taking_failed = time.monotonic()
                 line = f"this laptop's taking of work could not be recorded: {problem}"  # stand-in words (picks page)
@@ -807,7 +809,9 @@ class Night:
         slot_words = {}
         if self.laptop_slots:
             slots.ensure_slot_files(self.kit.home)
+            values = slots.read_settings(self.kit.home)
             slot_words = {kind: slots.slot_command(self.kit.home, kind) for kind in slots.KINDS}
+            slot_words.update({f"{kind}_count": values[key] for kind, key in slots.KINDS.items()})
         ctx = HelperContext(
             kit=self.kit, run=self.run, n=n,
             part={"id": part["id"], "title": part["title"], "note": part.get("note", ""),
@@ -1637,8 +1641,6 @@ def run_loop(run_root: Path) -> int:
     night.data["caffeinate_pid"] = power.start_caffeinate(os.getpid())
     night.save()
     log(run, f"the runner is running, process {os.getpid()}")
-    if night.laptop_slots:
-        clean_after_crash(night)
 
     def asked_to_stop(signum, frame):
         night.set_stop_reason("stopped")
@@ -1697,6 +1699,8 @@ def run_loop(run_root: Path) -> int:
 
     refresher = threading.Thread(target=takings, name="taking-refresh", daemon=True)
     refresher.start()
+    if night.laptop_slots:
+        clean_after_crash(night)   # after the stop handling and the threads: a stop during it is still a clean stop
     try:
         try:
             while reason is None:

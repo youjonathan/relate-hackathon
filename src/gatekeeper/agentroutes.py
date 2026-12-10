@@ -97,11 +97,12 @@ def _cut(text, limit: int = TEXT_MAX) -> str:
 
 def _test_slot(kit, settings):
     """With the run's `laptop_slots` setting on, the click's merge takes one of this laptop's full-test-run slots for its
-    test command (waiting with one blocking wait while all are taken); otherwise None."""
+    test command (one blocking wait while all are taken, no longer than the test time limit); otherwise None."""
     if not settings.get("laptop_slots"):
         return None
     from .overnight import slots
-    return lambda: slots.take(kit.home, "test")
+    limit = 60 * float(settings.get("test_timeout_min", DEFAULT_TEST_TIMEOUT))
+    return lambda: slots.take(kit.home, "test", timeout=limit)   # no longer than the test command may take
 
 
 def _first_line(text) -> str:

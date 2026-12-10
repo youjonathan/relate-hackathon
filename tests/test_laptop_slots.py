@@ -200,7 +200,8 @@ def test_a_browser_step_runs_with_no_display_and_a_headed_one_is_refused(tmp_pat
     out, err = done.communicate(timeout=30)
     assert done.returncode == 0, err
     assert json.loads(out) == [None, "1", "1", "none"]
-    for step in (["npx", "playwright", "test", "--headed"], ["python3", "shot.py", "--headless=false"], ["open", "-a", "Safari"]):
+    for step in (["npx", "playwright", "test", "--headed"], ["python3", "shot.py", "--headless=false"], ["open", "-a", "Safari"],
+                 ["npx", "playwright", "test", "--debug"], ["sh", "-c", "npm start; open http://localhost:3000"]):
         done = _slot_cli(tmp_path, "browser", *step)
         out, err = done.communicate(timeout=30)
         assert done.returncode == 1 and out == ""
@@ -211,10 +212,15 @@ def test_the_prompt_tells_a_helper_the_slot_commands_only_when_the_run_has_them(
     part = {"id": "p", "title": "Copy history"}
     plain = prompt.helper_prompt(part, {}, "claude", None, "pytest -q")
     assert "slot" not in plain
-    words = {"browser": "/kit/all-nighter slot browser --home /h --", "test": "/kit/all-nighter slot test --home /h --"}
+    assert "Check your work with this command before you end: pytest -q" in plain
+    words = {"browser": "/kit/all-nighter slot browser --home /h --", "test": "/kit/all-nighter slot test --home /h --",
+             "browser_count": 2, "test_count": 1}
     text = prompt.helper_prompt({**part, "slots": words}, {}, "claude", None, "pytest -q")
-    assert prompt.SLOT_BROWSER + "\n/kit/all-nighter slot browser --home /h -- <your command>\n" + prompt.SLOT_HEADLESS in text
-    assert prompt.SLOT_TEST + "\n/kit/all-nighter slot test --home /h -- pytest -q\n" in text
+    assert ("This laptop runs only 2 test browsers or servers at once." in text
+            and "\n/kit/all-nighter slot browser --home /h -- <your command>\n" + prompt.SLOT_HEADLESS in text)
+    assert ("This laptop runs only 1 full test run at a time." in text
+            and "\n/kit/all-nighter slot test --home /h -- pytest -q\nCheck your work with it before you end.\n" in text)
+    assert "Check your work with this command" not in text   # one test instruction, not two
 
 
 # ---- the runner with stand-in helpers ------------------------------------------------------------------------
@@ -261,7 +267,8 @@ def test_three_stand_in_helpers_with_two_browser_slots_the_third_browser_step_wa
     assert sum("waiting for a test browser or server slot" in text for text in said) >= 1
     for record in kitchen.records():
         text = (kitchen.run().helper(record["n"]).prompt).read_text()
-        assert prompt.SLOT_BROWSER in text and prompt.SLOT_HEADLESS in text and prompt.SLOT_TEST in text
+        assert "This laptop runs only 2 test browsers or servers at once." in text and prompt.SLOT_HEADLESS in text
+        assert "This laptop runs only 1 full test run at a time." in text
 
 
 def test_a_merges_test_run_waits_while_a_helpers_full_test_run_holds_the_only_slot(slots_on, kitchen):
@@ -412,6 +419,10 @@ def crashed_run(home, repo, run_id="20200101-000000"):
         "runner_pid": _dead_pid(), "runner_started": "Wed Jan  1 00:00:00 2020", "base_branch": base, "base_commit": head,
         "integration_branch": integration, "integration_worktree": str(root / "worktrees" / "merged"),
         "stopped_at": None, "stop_reason": None, "notes": [], "boot_at_start": power.boot_time()})
+    quiet = time.time() - 600   # its last heartbeat was ten minutes ago
+    for name in ("run.json", "heartbeat.jsonl"):
+        (root / name).touch()
+        os.utime(root / name, (quiet, quiet))
     return root, trees, pgid
 
 
@@ -450,8 +461,9 @@ def test_after_a_stand_in_crash_clean_merged_worktrees_are_removed_and_the_rest_
         assert (trees["03-dirty"] / "half.txt").read_text() == "not committed\n"
         assert found["stopped"] == [f"stopped the processes helper 01 of run 20200101-000000 left running (process group {pgid})"]
         assert f"left the working folder {trees['03-dirty']} as it is: it has uncommitted changes" in found["lines"]
-        again = slots.clean_leftovers(home, repo)   # a second look removes nothing more and lists the same
-        assert again["removed"] == [] and again["stopped"] == [] and len(again["listed"]) == 3
+        assert json.loads((root / slots.CLEANED).read_text())["listed"] == found["listed"]
+        again = slots.clean_leftovers(home, repo)   # done once: a later start does not list the same folders again
+        assert again == {"stopped": [], "removed": [], "listed": [], "lines": []}
     finally:
         _kill_group(pgid)
 
@@ -495,3 +507,59 @@ def test_a_new_run_cleans_up_after_a_crashed_one_when_it_starts(slots_on, kitche
                 f"(see {slots.LEFTOVERS} in this run's folder)") in data["notes"]
     finally:
         _kill_group(pgid)
+
+
+def test_a_run_whose_runner_still_lives_or_beat_lately_is_never_cleaned_up(tmp_path):
+    from test_shared_hooks import repo_with_commit
+    repo = repo_with_commit(tmp_path, "proj")
+    home = tmp_path / "home"
+    root, trees, pgid = crashed_run(home, repo)
+    alive = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    try:
+        data = layout.read_json(root / "run.json")
+        layout.write_json(root / "run.json", {**data, "runner_pid": alive.pid})   # ps may not show it as a runner: its id lives
+        assert slots.crashed_runs(home) == []
+        layout.write_json(root / "run.json", data)
+        (root / "heartbeat.jsonl").write_text('{"at": "now"}\n')   # a recent heartbeat: it may be alive
+        assert slots.crashed_runs(home) == []
+        assert slots.clean_leftovers(home, repo)["removed"] == [] and procs.any_left(pgid)
+    finally:
+        alive.kill()
+        alive.wait()
+        _kill_group(pgid)
+
+
+def test_a_clean_merged_worktree_with_ignored_files_is_listed_not_removed(tmp_path):
+    from test_shared_hooks import repo_with_commit
+    repo = repo_with_commit(tmp_path, "proj")
+    home = tmp_path / "home"
+    root, trees, pgid = crashed_run(home, repo)
+    try:
+        exclude = Path(_git(repo, "rev-parse", "--absolute-git-dir")) / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        exclude.write_text((exclude.read_text() if exclude.exists() else "") + "\n.env\n")   # a helper's local settings
+        (trees["01-clean"] / ".env").write_text("LOCAL=1\n")
+        found = slots.clean_leftovers(home, repo)
+        assert str(trees["01-clean"]) not in found["removed"] and (trees["01-clean"] / ".env").exists()
+        assert {"path": str(trees["01-clean"]), "why": "it has files git ignores, which removing it would delete"} in found["listed"]
+    finally:
+        _kill_group(pgid)
+
+
+def test_a_slot_wait_with_a_time_limit_ends_without_a_slot(tmp_path):
+    slots.write_settings(tmp_path, {"test_runs": 1})
+    held = slots.take(tmp_path, "test")
+    try:
+        began = time.monotonic()
+        assert slots.take(tmp_path, "test", timeout=0.5) is None
+        assert 0.4 <= time.monotonic() - began < 10
+    finally:
+        held.release()
+
+
+def test_the_slot_command_refuses_while_the_switch_is_off(laptop_slots_off, tmp_path):
+    slots.write_settings(tmp_path, {})
+    done = subprocess.run([sys.executable, "-m", "gatekeeper.overnight", "slot", "browser", "--home", str(tmp_path), "--",
+                           sys.executable, "-c", "print('ran')"], capture_output=True, text=True, env=ENV)
+    assert done.returncode == 1 and done.stdout == ""
+    assert "switched off" in done.stderr

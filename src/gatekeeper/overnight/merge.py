@@ -672,7 +672,8 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
             slot.release()
 
 
-SLOT_STOPPED = "the run stopped while this merge waited for a free full-test-run slot, so nothing was merged"  # stand-in words (picks page)
+SLOT_STOPPED = ("no full-test-run slot came free in time (the run stopped, or the test time limit passed while it waited), "
+                "so nothing was merged")  # stand-in words (picks page)
 
 
 def _merge_and_test(tree: Path, branch: str, tip: str, test_cmd, timeout_min, log_path, poll, copy) -> dict:

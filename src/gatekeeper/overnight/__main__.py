@@ -56,7 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--codex", action="store_true", help="also start Codex helpers")
     start.add_argument("--codex-only", action="store_true", help="only Codex helpers tonight (implies --codex; no Claude is needed)")
     start.add_argument("--helpers", type=int, default=None, choices=range(1, 5), metavar="N",
-                       help="helpers at once, 1 to 4 (default 2; with the switch laptop_slots on, this laptop's own number, "
+                       help="helpers at once, 1 to 4 (default 2; with the switch laptop_slots on, this laptop's own number, "  # stand-in words (picks page)
                             "which is also the most a run may have)")
     start.add_argument("--model", default="claude-sonnet-5-5", metavar="M", help="the Claude model (default claude-sonnet-5-5)")
     start.add_argument("--idea", metavar="ID", help="the idea to read, when the project has more than one (default: the only one)")
@@ -90,20 +90,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     # stand-in words (picks page)
     laptop = commands.add_parser("laptop", help="show or set what helpers may use of this laptop (switch laptop_slots)")
-    laptop.add_argument("--helpers", type=int, metavar="N", help="helpers at once, 1 to 4 (default 2)")
-    laptop.add_argument("--browsers", type=int, metavar="N",
+    laptop.add_argument("--helpers", type=int, metavar="N", help="helpers at once, 1 to 4 (default 2)")  # stand-in words (picks page)
+    laptop.add_argument("--browsers", type=int, metavar="N",  # stand-in words (picks page)
                         help="helpers that may run a test browser or a server at once, 1 to 8 (default 2)")
-    laptop.add_argument("--test-runs", type=int, metavar="N", help="full test runs at once, 1 to 4 (default 1)")
-    laptop.add_argument("--load-line", type=float, metavar="X",
+    laptop.add_argument("--test-runs", type=int, metavar="N", help="full test runs at once, 1 to 4 (default 1)")  # stand-in words (picks page)
+    laptop.add_argument("--load-line", type=float, metavar="X",  # stand-in words (picks page)
                         help="the load line: the one-minute load average per core over which this laptop takes nothing new "
                              "(default 1.5)")
     add_where(laptop)
 
     # stand-in words (picks page)
     slot = commands.add_parser("slot", help="run one step in a slot of this laptop: a test browser or server, or a full test run")
-    slot.add_argument("kind", choices=("browser", "test"), help="browser (a test browser or a server) or test (a full test run)")
-    slot.add_argument("--home", required=True, metavar="DIR", help="the kit home whose slots to use")
-    slot.add_argument("step", nargs="*", metavar="COMMAND", help="the command to run in the slot")
+    slot.add_argument("kind", choices=("browser", "test"), help="browser (a test browser or a server) or test (a full test run)")  # stand-in words (picks page)
+    slot.add_argument("--home", required=True, metavar="DIR", help="the kit home whose slots to use")  # stand-in words (picks page)
+    slot.add_argument("step", nargs="*", metavar="COMMAND", help="the command to run in the slot")  # stand-in words (picks page)
 
     inner = commands.add_parser("_run", help=argparse.SUPPRESS)
     inner.add_argument("run_dir", metavar="RUN_DIR")
@@ -141,6 +141,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from . import donewhen, runner, slots, summary
         if args.command == "slot":
+            if not slots.is_on():
+                raise OvernightError(LAPTOP_OFF)
             step = list(args.step)
             try:
                 return slots.run_in_slot(Path(args.home), args.kind, step)

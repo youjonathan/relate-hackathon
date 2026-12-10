@@ -40,10 +40,12 @@ LOAD_MAX = 64.0
 KINDS = {"browser": "browsers", "test": "test_runs"}
 LOAD_ENV = "RELATE_TEST_LOAD"   # tests only: a stand-in load reading, per core
 LEFTOVERS = "leftovers.json"    # in the new run's folder: what `clean_leftovers` did and listed
+CLEANED = "cleaned.json"        # in the crashed run's folder: written once its clean-up is done, so it is done once
+QUIET_SECONDS = 150             # a crashed run's heartbeat is at least this old (the heartbeat comes every 30 seconds)
 
 # a command that would show a browser window: refused by `slot` (the helper is told to start browsers headless)
 HEADED_WORDS = ("--headed", "--headless=false", "--headless=0", "headless=false", "headless: false", "headless:false",
-                "headless=0")
+                "headless=0", "--debug", "--ui", "show-report", "--open", "pwdebug")
 # taken out of a slot command's environment: with no display a browser cannot open a window, and no debug mode opens one
 NO_WINDOW_UNSET = ("DISPLAY", "WAYLAND_DISPLAY", "PWDEBUG", "HEADED")
 NO_WINDOW_SET = {"HEADLESS": "1", "CI": "1", "BROWSER": "none"}
@@ -214,11 +216,11 @@ def _open(path: Path) -> int:
 
 
 def take(home, kind: str, count: int | None = None, wake: threading.Event | None = None,
-         on_wait=None) -> Held | None:
+         on_wait=None, timeout: float | None = None) -> Held | None:
     """Takes one `kind` slot ("browser" or "test") of the laptop's `count` (the setting when not given). A free slot is taken
     at once; when every slot is taken, `on_wait` is called once and the taker waits with one blocking wait until a slot frees.
     `wake` is the event it waits on: a caller that sets it from elsewhere (the run stopping) ends the wait, and then None is
-    returned with no slot held."""
+    returned with no slot held. With `timeout` (seconds) a timer sets the same event, so the wait ends then too."""
     if kind not in KINDS:
         raise SlotError(f"there is no {kind} slot; the slots are {', '.join(KINDS)}")  # stand-in words (picks page)
     count = int(count or read_settings(home)[KINDS[kind]])
@@ -262,7 +264,14 @@ def take(home, kind: str, count: int | None = None, wake: threading.Event | None
 
     for k, fd in enumerate(fds):
         threading.Thread(target=wait_for, args=(k, fd), name=f"slot-{kind}-{k}", daemon=True).start()
+    timer = None
+    if timeout is not None:
+        timer = threading.Timer(max(0.0, float(timeout)), won.set)
+        timer.daemon = True
+        timer.start()
     won.wait()  # the one blocking wait
+    if timer is not None:
+        timer.cancel()
     with guard:
         state["over"] = True
         got = state["winner"]
@@ -275,10 +284,10 @@ def take(home, kind: str, count: int | None = None, wake: threading.Event | None
 
 def headed_word(argv: list[str]) -> str | None:
     """The word of `argv` that would show a browser window, if any (a first word `open` starts a visible app)."""
-    if argv and os.path.basename(argv[0]) == "open":
-        return argv[0]
     for word in argv:
         low = word.lower()
+        if os.path.basename(low) == "open" or low.startswith("open ") or " open " in low or ";open " in low:
+            return word
         for bad in HEADED_WORDS:
             if bad in low:
                 return word
@@ -309,12 +318,18 @@ def run_in_slot(home, kind: str, argv: list[str], out=sys.stderr) -> int:
 
     held = take(home, kind, count, on_wait=said)
     with held:
-        proc = subprocess.Popen(argv, env=no_window_env(dict(os.environ)), start_new_session=False)
-        try:
-            return proc.wait()
-        except KeyboardInterrupt:
-            proc.send_signal(signal.SIGINT)
-            return proc.wait()
+        # the child keeps the slot's lock too, so a slot command killed on its own does not free the slot while its step runs
+        proc = subprocess.Popen(argv, env=no_window_env(dict(os.environ)), pass_fds=(held.fd,))
+
+        def forward(signum, frame):  # a stop of the slot command (a tool's time limit) reaches its step
+            try:
+                proc.send_signal(signum)
+            except OSError:
+                pass
+
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            signal.signal(sig, forward)
+        return proc.wait()
 
 
 def slot_command(home, kind: str) -> str:
@@ -404,7 +419,7 @@ def _stop_left_group(run_root: Path, data: dict, record: dict) -> tuple[bool, st
 def crashed_runs(home, this_run: Path | None = None) -> list[Path]:
     """The earlier run folders under `home` whose runner began (its process id is saved), is gone and wrote no stop time:
     they crashed or were killed."""
-    from . import layout, summary
+    from . import layout, procs, summary
     out = []
     for root in layout.list_runs(home):
         if this_run is not None and Path(root).resolve() == Path(this_run).resolve():
@@ -412,11 +427,25 @@ def crashed_runs(home, this_run: Path | None = None) -> list[Path]:
         data = layout.read_json(root / "run.json")
         if not isinstance(data, dict) or data.get("stopped_at"):
             continue
+        if (root / CLEANED).exists():
+            continue   # cleaned up once already: what was left then is listed in that clean-up's own run
         pid = data.get("runner_pid")
-        if not isinstance(pid, int) or isinstance(pid, bool) or summary.runner_alive(data):
-            continue   # a run whose runner never said it began may still be starting: it is not a crash
+        if not isinstance(pid, int) or isinstance(pid, bool) or summary.runner_alive(data) or procs.alive(pid):
+            continue   # never started, or its process id still lives (a busy `ps` must never make a live run look dead)
+        if _newest_beat_age(root) < QUIET_SECONDS:
+            continue   # its heartbeat is recent: it may be alive, so it is left alone
         out.append(root)
     return out
+
+
+def _newest_beat_age(root: Path) -> float:
+    """Seconds since the run's heartbeat file (else its run.json) last changed."""
+    for name in ("heartbeat.jsonl", "run.json"):
+        try:
+            return time.time() - (root / name).stat().st_mtime
+        except OSError:
+            continue
+    return float("inf")
 
 
 def clean_leftovers(home, project, this_run: Path | None = None) -> dict:
@@ -428,6 +457,7 @@ def clean_leftovers(home, project, this_run: Path | None = None) -> dict:
     out: dict = {"stopped": [], "removed": [], "listed": [], "lines": []}
     for root in crashed_runs(home, this_run):
         data = layout.read_json(root / "run.json") or {}
+        project_of = data.get("project") or project   # the crashed run's own project
         for record_path in sorted((root / "helpers").glob("*/record.json")):
             record = layout.read_json(record_path)
             if not isinstance(record, dict):
@@ -442,15 +472,20 @@ def clean_leftovers(home, project, this_run: Path | None = None) -> dict:
         except OSError:
             folders = []
         for folder in folders:
-            why = _keep_reason(project, folder, integration, base)
+            why = _keep_reason(project_of, folder, integration, base)
             if why is None:
-                done = _git(project, "worktree", "remove", str(folder))
+                done = _git(project_of, "worktree", "remove", str(folder))
                 if done.returncode == 0:
                     out["removed"].append(str(folder))
                     continue
                 lines = (done.stderr or done.stdout).strip().splitlines()
                 why = "git would not remove it" + (f": {lines[0]}" if lines else "")  # stand-in words (picks page)
             out["listed"].append({"path": str(folder), "why": why})
+        try:
+            layout.write_json(root / CLEANED, {"at": layout.utc_now(), "by": str(this_run or ""),
+                                               "listed": [i for i in out["listed"] if Path(i["path"]).parent.parent == root]})
+        except OSError:
+            pass
     # stand-in words (picks page)
     out["lines"] = ([*out["stopped"]] + [f"removed the left-over working folder {p}; its branch is kept" for p in out["removed"]]
                     + [f"left the working folder {i['path']} as it is: {i['why']}" for i in out["listed"]] + out["lines"])
@@ -468,6 +503,9 @@ def _keep_reason(project, folder: Path, integration: str, base: str) -> str | No
         return "git could not say whether it has changes"   # stand-in words (picks page)
     if status.stdout.strip():
         return "it has uncommitted changes"   # stand-in words (picks page)
+    ignored = _git(folder, "status", "--porcelain", "--ignored")
+    if ignored.returncode != 0 or any(line.startswith("!!") for line in ignored.stdout.splitlines()):
+        return "it has files git ignores, which removing it would delete"   # stand-in words (picks page)
     into = [base] if branch == integration else [integration, base]
     if not _merged(project, branch, into):
         return f"its branch {branch} is not merged"   # stand-in words (picks page)
