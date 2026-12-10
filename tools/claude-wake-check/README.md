@@ -10,7 +10,7 @@ It runs on Modal only. Never start Claude Code on the laptop for this.
     /opt/miniconda3/bin/modal run tools/claude-wake-check/modal_app.py --case prompt-idle --out EVIDENCE_DIR
     /opt/miniconda3/bin/modal run tools/claude-wake-check/modal_app.py --cmd 'claude --help'   # one shell line in the same container
 
-`--case` is `prompt-idle`, `start-idle`, `stop-mode`, `wake-off` or `all` (those four), or one of the three worktree cases below (not part of `all`). EVIDENCE_DIR must be outside the repo (the last run's evidence is kept outside the repo). The container ends by itself; the first run builds the image (a few minutes: Node 22, Claude Code `@anthropic-ai/claude-code@2.1.314` (the laptop's version), the repo's tracked files with `./setup`, `pyte`), later runs reuse it unless a tracked file of the repo changed.
+`--case` is `prompt-idle`, `start-idle`, `stop-mode`, `wake-off` or `all` (those four), or one of the four worktree cases below (not part of `all`). EVIDENCE_DIR must be outside the repo (the last run's evidence is kept outside the repo). The container ends by itself; the first run builds the image (a few minutes: Node 22, Claude Code `@anthropic-ai/claude-code@2.1.314` (the laptop's version), the repo's tracked files with `./setup`, `pyte`), later runs reuse it unless a tracked file of the repo changed.
 
 ## What is in the container
 
