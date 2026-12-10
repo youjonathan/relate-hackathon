@@ -349,7 +349,7 @@ def test_typed_words_are_arguments_never_a_shell(world):
     assert "ARGS=a|b;c|;|&&|>|out.txt" in c.text()
     assert not (world.runner.work / "out.txt").exists()
     c.run("args $(touch made.txt) `touch made2.txt` *")
-    assert "ARGS=$(touch made.txt)|`touch made2.txt`|*" in c.text()
+    assert "ARGS=$(touch|made.txt)|`touch|made2.txt`|*" in c.text()
     assert not (world.runner.work / "made.txt").exists() and not (world.runner.work / "made2.txt").exists()
 
 
@@ -383,6 +383,15 @@ def test_interactive_input(world):
     c.send({"t": "in", "d": "hello there\n"})
     c.until(c.has("exit"))
     assert "got:hello there" in c.text()
+
+
+def test_ctrl_c_typed_as_a_key_interrupts_the_program(world):
+    c = world.ready()
+    c.send({"t": "run", "line": "sleep"})
+    c.until(lambda m: "started" in c.text())
+    c.send({"t": "in", "d": "\x03"})
+    c.until(c.has("exit"))
+    assert c.msgs[-1]["code"] != 0
 
 
 def test_input_with_nothing_running_is_ignored(world):

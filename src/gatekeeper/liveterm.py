@@ -163,6 +163,14 @@ class Protocol(Exception):
 
 # ---- the program in a pseudo-terminal ------------------------------------------------------------------------------
 
+def _take_terminal():
+    """In the child, after its new session starts: the pseudo-terminal becomes its controlling terminal, so a window size
+    change reaches it as SIGWINCH and Ctrl-C (typed as a key) reaches it as SIGINT."""
+    import fcntl
+    import termios
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+
 class PosixProgram:
     """The tool in its own session and process group, on a pseudo-terminal."""
 
@@ -174,7 +182,7 @@ class PosixProgram:
         self.set_size(cols, rows)
         try:
             self.proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=slave, stdout=slave, stderr=slave,
-                                         start_new_session=True, close_fds=True)
+                                         start_new_session=True, close_fds=True, preexec_fn=_take_terminal)
         except BaseException:
             os.close(master)
             raise
