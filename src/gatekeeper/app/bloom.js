@@ -21,11 +21,11 @@
   var COL = { core: '#E9FAFF', glow: '#55D4FF', dim: '#2A3552', wait: '#97A3BC', late: '#F2BE5C', ring: '#151D33', dot: '#E9FAFF' };
   var SIGNIN_STEP_MS = 350, FILL_MS = 600, PULSE_MS = 1600;
   var NUDGES = [0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16, 20, -20, 25, -25, 30, -30];
-  var SCALES = [1, 0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.58, 0.52];
   var SECOND_LINES = ['Not heard yet', 'Cannot hear', 'Not heard for 99 h 59 min', 'Heard it, stopped after 99 h 59 min', 'Heard it, warned after 99 h 59 min', 'Heard it, carried on after 99 h 59 min'];
   var DOT_W = 13;   // the 8 px dot and its 5 px gap before the second line
   var WORK = 0;          // search steps taken so far in this layout; the search stops starting new tries past WORK_LIMIT
-  var WORK_LIMIT = 30000;
+  var WORK_LIMIT = 25000;
+  var ANNEAL_STEPS = 1500;   // the random search's steps, when the first arrangements leave an overlap
   // the arrangements tried in turn (see build): the first ring's fraction, a turn in degrees, how the siblings start (null = the tree's own
   // order, 'mirror', or a seed for a fixed shuffle) and whether marks may leave their sector for a label (relaxed: only ring neighbours bound them)
   var VARIANTS = [
@@ -34,7 +34,6 @@
     { one: 0.42, turn: 0, order: 'mirror', relaxed: false }, { one: 0.42, turn: 6, order: 5, relaxed: false },
     { one: 0.5, turn: -6, order: 6, relaxed: true }, { one: 0.36, turn: 0, order: 7, relaxed: true }
   ];
-  var LINES_ON = true;   // whether lines count against labels in the search (see solve)
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
   var MIN_SIZE = { w: 700, h: 840 }, STEP = 40;   // the smallest size the layout is made for; below it the screen scales the drawing down
   var SAFE = { x: 6, top: 52, bottom: 56 };   // the frame's tools sit above and below the area
@@ -127,6 +126,8 @@
   var MOVE_MAX = 20;      // the furthest a mark moves along its ring for a label, in degrees
   var SWEEP_EVALS = 1500;  // how many arrangements the crossing sweeps may try
   var SECTOR_EDGE = 1;    // a mark stays this far inside its sector, in degrees
+  var SLOT_MAX = 50;      // the widest turn between two leaves, in degrees
+  var DF_MAX = 0.06;      // the furthest a mark stands from its ring for a label, as a fraction of the ellipse
   var CROSS_NEAR = 6;     // crossings this close to an end of either line do not count
 
   function ringFraction(L, r, one) {
@@ -211,12 +212,23 @@
       n.f = n.type === 'helper' ? 1 : ringFraction(L, ring[n.id], VARIANTS[variant].one);
     });
     model.rings = L;
+    // a crowded ring lets its marks stand a little nearer or further than the ring (df), by up to a third of the way to the next
+    // ring on either side, so a path still moves outward at every step
+    var fs = [];
+    list.forEach(function (n) { if (fs.indexOf(n.f) < 0) fs.push(n.f); });
+    fs.sort(function (a, b) { return a - b; });
+    list.forEach(function (n) {
+      var at = fs.indexOf(n.f), prev = at > 0 ? fs[at - 1] : 0.2, next = at < fs.length - 1 ? fs[at + 1] : 1;
+      n.dlo = -Math.min(DF_MAX, (n.f - prev) / 3);
+      n.dhi = n.type === 'helper' ? 0 : Math.min(DF_MAX, (next - n.f) / 3);
+      n.df = 0;
+    });
   }
 
   // how many pairs of drawn lines cross, with every mark at its place on the full-size ellipse (crossings within CROSS_NEAR px of an
   // end of either line do not count)
   function crossings(model, final) {
-    if (!final) model.list.forEach(function (n) { n.da = 0; place(model, n, 1); });
+    if (!final) model.list.forEach(function (n) { n.da = 0; n.df = 0; place(model, n, 1); });
     var cs = model.specs.map(function (sp) {
       var q = geometry(model, sp).q, pts = [], x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       for (var i = 0; i <= 8; i++) {
@@ -294,28 +306,66 @@
   // the angle of every mark: sectors by subtree weight, then (when lines still cross) subtrees moved among their siblings where
   // that lowers the crossings, then spacing on each ring that keeps the ring's order
   function arrange(model, variant) {
-    var tree = model.tree, nodes = model.nodes, wt = {};
-    function weight(id) {
-      if (id in wt) return wt[id];
-      var n = nodes[id], k = tree.kids[id], w = 0;
-      if (k && k.length) k.forEach(function (c) { w += weight(c); });
-      else w = n.type === 'helper' ? 1 + Math.min(0.5, Math.max(0, (n.label.w - 160) / 200)) : 1.5;   // the room its label needs
-      return (wt[id] = w);
+    var tree = model.tree, nodes = model.nodes, roots = tree.roots, C = model.C;
+    // the turn from one leaf to the next that keeps their labels (and, on one ring, their marks) apart, where they stand
+    function boxOf(n) { return n.label.show ? labelBox(n, primarySide(n)) : markBox(n); }
+    function slotStep(a, b) {
+      var m = Math.max(1, (a.f === b.f ? Math.max(MIN_PX.part, a.type === 'helper' || b.type === 'helper' ? MIN_PX.helper : 0) : 0) / (b.f * (C.rx + C.ry) / 2) * 180 / Math.PI);
+      place(model, a, 1);
+      var ba = boxOf(a), ma = markBox(a);
+      for (var d = m; d <= SLOT_MAX; d += 0.5) {
+        b.angle = a.angle + d; place(model, b, 1);
+        var bb = boxOf(b), mb = markBox(b);
+        if (!hit(ba, bb, 4) && !hit(ma, bb, 2) && !hit(mb, ba, 2)) return d;
+      }
+      return SLOT_MAX;
     }
-    var roots = tree.roots, total = 0;
-    roots.forEach(function (id) { total += weight(id); });
-    var u = Math.min(UNIT_MAX, 360 / Math.max(total + (roots.length > 1 ? roots.length * GAP_UNITS : 0), 1));
-    var gap = roots.length > 1 ? (360 - total * u) / roots.length : 0;
-    var start = (roots.length > 1 ? -90 + gap / 2 : -90 - total * u / 2) + VARIANTS[variant].turn;
-    function lay(id, from) {
-      var n = nodes[id], at = from;
-      n.angle = norm(from + weight(id) * u / 2);
-      n.sector = { mid: from + weight(id) * u / 2, a0: from, a1: from + weight(id) * u };
-      (tree.kids[id] || []).forEach(function (c) { lay(c, at); at += weight(c) * u; });
+    function leafOrder() {
+      var out = [];
+      function walk(id, r) { var k = tree.kids[id]; if (k && k.length) k.forEach(function (c) { walk(c, r); }); else out.push({ id: id, r: r }); }
+      roots.forEach(function (id, r) { walk(id, r); });
+      return out;
     }
+    function nodeSpan(id) {   // the first and last leaf under a node, as indices into the leaf order
+      var k = tree.kids[id];
+      if (!(k && k.length)) return { a: leafAt[id], b: leafAt[id] };
+      var lo = 1e9, hi = -1;
+      k.forEach(function (c) { var s = nodeSpan(c); lo = Math.min(lo, s.a); hi = Math.max(hi, s.b); });
+      return { a: lo, b: hi };
+    }
+    var leafAt = {};
     function assign() {
-      var at = start;
-      roots.forEach(function (id) { lay(id, at); at += weight(id) * u + gap; });
+      var L = leafOrder(), i, d = [0], sum = 0, big = 0;
+      leafAt = {};
+      L.forEach(function (l, j) { leafAt[l.id] = j; });
+      // the least turns, with the leaves laid along the top (where each stands changes what it needs, so they are asked where they stand)
+      var at = -90;
+      nodes[L[0].id].angle = at;
+      for (i = 1; i < L.length; i++) {
+        var b = nodes[L[i].id];
+        b.angle = nodes[L[i - 1].id].angle;
+        d.push(slotStep(nodes[L[i - 1].id], b));
+        b.angle = nodes[L[i - 1].id].angle + d[i];
+        sum += d[i]; big = Math.max(big, d[i]);
+      }
+      var rootGap = roots.length > 1 ? GAP_UNITS * (sum / Math.max(L.length - 1, 1)) : 0, gaps = [];
+      for (i = 0; i < L.length; i++) gaps.push(i && L[i].r !== L[i - 1].r ? rootGap : 0);
+      var span = sum + rootGap * (roots.length - 1), closing = roots.length > 1 ? rootGap : sum / Math.max(L.length - 1, 1);
+      var k = Math.max(0.2, Math.min(360 / (span + closing), L.length > 1 ? UNIT_MAX * (L.length - 1) / Math.max(sum, 1) : 1e9));
+      var turn = VARIANTS[variant].turn, th = [];
+      var t0 = -90 - k * span / 2 + turn;
+      for (i = 0; i < L.length; i++) th.push(i ? th[i - 1] + k * (d[i] + gaps[i]) : t0);
+      var edge = [];
+      for (i = 0; i <= L.length; i++) {
+        if (i === 0) edge.push(th[0] - (L.length > 1 ? (th[1] - th[0]) / 2 : 10));
+        else if (i === L.length) edge.push(th[L.length - 1] + (L.length > 1 ? (th[L.length - 1] - th[L.length - 2]) / 2 : 10));
+        else edge.push((th[i - 1] + th[i]) / 2);
+      }
+      Object.keys(nodes).forEach(function (id) {
+        var n = nodes[id], sp = nodeSpan(id);
+        n.angle = norm((th[sp.a] + th[sp.b]) / 2);
+        n.sector = { mid: (edge[sp.a] + edge[sp.b + 1]) / 2, a0: edge[sp.a], a1: edge[sp.b + 1] };
+      });
     }
     assign();
 
@@ -373,10 +423,11 @@
   // made clear the next of a fixed list is tried, and the arrangement with the fewest crossings, then overlaps, is kept
   function build(graph, version, measure, size) {
     var best = null;
-    for (var v = 0; v < VARIANTS.length; v++) {
+    WORK = 0;
+    for (var v = 0; v < (typeof process !== 'undefined' && process.env.NV ? +process.env.NV : VARIANTS.length); v++) {
       var m = buildVariant(graph, version, measure, size, v);
       if (!best || m.cross < best.cross || (m.cross === best.cross && (m.hard < best.hard || (m.hard === best.hard && m.overlaps < best.overlaps)))) best = m;
-      if (best.cross === 0 && best.overlaps === 0) break;
+      if ((best.cross === 0 && best.overlaps === 0) || WORK > WORK_LIMIT) break;
     }
     return best;
   }
@@ -389,7 +440,7 @@
     var nodes = {}, list = [];
 
     function nodeOf(id, type) {
-      var n = { id: id, type: type, name: (D.items[id] || {}).name || id, angle: 0, f: 1, da: 0, lo: -MOVE_MAX, hi: MOVE_MAX, ring: 0, x: 0, y: 0 };
+      var n = { id: id, type: type, name: (D.items[id] || {}).name || id, angle: 0, f: 1, da: 0, df: 0, dlo: 0, dhi: 0, lo: -MOVE_MAX, hi: MOVE_MAX, ring: 0, x: 0, y: 0 };
       nodes[id] = n; list.push(n); return n;
     }
     D.ofKind('Choice').forEach(function (c) { nodeOf(c.id, 'part'); });
@@ -453,8 +504,9 @@
 
   function place(model, n, s) {
     var C = model.C, a = rad(n.angle + n.da);
-    n.x = C.x + n.f * C.rx * s * Math.cos(a);
-    n.y = C.y + n.f * C.ry * s * Math.sin(a);
+    var f = n.f + n.df;
+    n.x = C.x + f * C.rx * s * Math.cos(a);
+    n.y = C.y + f * C.ry * s * Math.sin(a);
   }
   function markBox(n) { var r = n.type === 'helper' ? 12 : 8; return { x: n.x - r, y: n.y - r, w: 2 * r, h: 2 * r }; }
   function primarySide(n) {
@@ -569,39 +621,12 @@
     });
     // helpers first (outer ring, widest labels), then parts, then tasks
     var labelled = order.filter(function (n) { return n.label.show; });
-    var pad = 3;
-    WORK = 0;
-    // first without the lines (what the layout was before lines counted), then with them; the arrangement with the fewest
-    // overlaps of labels, marks, the card and tags wins, and among those the fewest with lines
-    LINES_ON = false;
-    var plain = runScales(model, labelled, pad), best = plain;
-    LINES_ON = true;
-    apply(model, plain); refreshLines(model);
-    var plainTotal = countOverlaps(model, labelled.map(function (n) { return { node: n, da: n.da, box: n.label.box, side: n.side }; }));
-    plain.score = plainTotal; plain.hard = model.hard;
-    if (plainTotal > 0) {
-      for (var rs = 0; rs < 4 && best.score > 0 && WORK <= WORK_LIMIT; rs++) {   // improve it with the lines counted
-        var better = attempt(model, labelled, plain.scale, pad, rs, plain);
-        if (better.hard < best.hard || (better.hard === best.hard && better.score < best.score)) best = better;
-      }
-      if (best.score > 0) {   // and a fresh start with the lines counted
-        var fresh = runScales(model, labelled, pad);
-        if (fresh.hard < best.hard || (fresh.hard === best.hard && fresh.score < best.score)) best = fresh;
-      }
+    var pad = 3, best = null;
+    for (var rs = 0; rs < 3 && (!best || best.score > 0) && (!best || WORK <= WORK_LIMIT); rs++) {
+      var res = attempt(model, labelled, rs, pad);
+      if (!best || res.hard < best.hard || (res.hard === best.hard && res.score < best.score)) best = res;
     }
     apply(model, best);
-  }
-
-  function runScales(model, labelled, pad) {
-    var best = null;
-    for (var si = 0; si < SCALES.length; si++) {
-      if (best && WORK > WORK_LIMIT) break;
-      var res = attempt(model, labelled, SCALES[si], pad, 0);
-      for (var rs = 1; rs < 4 && res.score > 0 && si < 3 && WORK <= WORK_LIMIT; rs++) { var again = attempt(model, labelled, SCALES[si], pad, rs); if (again.score < res.score) res = again; }
-      if (!best || res.hard < best.hard || (res.hard === best.hard && res.score < best.score)) best = res;
-      if (res.score === 0) break;
-    }
-    return best;
   }
 
   function markFits(model, n, placed, pad) {
@@ -695,65 +720,80 @@
     return function () { seed = (seed + 0x6D2B79F5) | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   }
 
-  // one try at scale s; with `from` (an earlier result) it starts from that arrangement instead of a fresh one
-  function attempt(model, labelled, s, pad, restart, from) {
-    if (from) {
-      from.das.forEach(function (d) { model.nodes[d.id].da = d.da; });
-      from.snap.forEach(function (q) { model.nodes[q.id].side = q.side; });
-      model.list.forEach(function (n) { place(model, n, s); });
-    } else model.list.forEach(function (n) { n.da = 0; place(model, n, s); n.side = primarySide(n); });
-    refreshLines(model);
-    // a first arrangement: each label in turn takes the first (nudge, side) that overlaps nothing placed so far
-    var placed = [];
-    function search(n) {
-      var bestC = 1e9, pick = null;
-      for (var ni = 0; ni < NUDGES.length; ni++) {
-        if (NUDGES[ni] < n.lo || NUDGES[ni] > n.hi) continue;
-        n.da = NUDGES[ni]; place(model, n, s); refreshLines(model, n.id);
+  var DFS = [0, 0.5, -0.5, 1, -1];   // the offsets from its ring a mark may take, as fractions of its room outward (dhi) or inward (dlo)
+  function dfAt(n, k) { var v = DFS[k]; return v >= 0 ? v * n.dhi : -v * n.dlo; }
+
+  // the place (nudge along the ring, offset from the ring, side) a label takes with the other labels where they stand: the first
+  // that conflicts with nothing, else the one with the fewest conflicts; `raw` is its conflict count
+  function search(model, n, placed, pad) {
+    var bestC = 1e9, pick = null;
+    for (var ni = 0; ni < NUDGES.length; ni++) {
+      if (NUDGES[ni] < n.lo || NUDGES[ni] > n.hi) continue;
+      var tried = [];
+      for (var dk = 0; dk < DFS.length; dk++) {
+        var df = dfAt(n, dk);
+        if (tried.indexOf(df) >= 0) continue;
+        tried.push(df);
+        n.da = NUDGES[ni]; n.df = df; place(model, n, 1); refreshLines(model, n.id);
+        WORK++;
         var mc = markFits(model, n, placed, pad);
-        if (mc && ni > 0) continue;
-        var extra = model.fur, sides = SIDES[primarySide(n)];
+        if (mc && (ni > 0 || dk > 0)) continue;
+        var sides = SIDES[primarySide(n)];
         for (var k = 0; k < sides.length; k++) {
           var box = labelBox(n, sides[k]);
-          var c = conflictsOf(model, n, box, placed, pad, extra) + mc * 3 + 0.01 * k + Math.abs(NUDGES[ni]) * 0.002;
-          if (c < bestC) { bestC = c; pick = { node: n, da: n.da, box: box, side: sides[k] }; }
-          if (c < 0.5) return pick;
+          var raw = conflictsOf(model, n, box, placed, pad, model.fur) + mc * 3;
+          var c = raw + 0.01 * k + Math.abs(NUDGES[ni]) * 0.002 + Math.abs(df) * 5;
+          if (c < bestC) { bestC = c; pick = { node: n, da: n.da, df: df, box: box, side: sides[k], raw: raw }; }
+          if (raw < 0.5 && c < 0.5 + Math.abs(df) * 5 + 0.2) return pick;
         }
       }
-      return pick;
     }
-    if (!from) labelled.forEach(function (n) {
-      var p = search(n);
-      n.da = p.da; n.side = p.side; place(model, n, s); refreshLines(model, n.id);
+    return pick;
+  }
+
+  // one try: each label in turn takes the first place that overlaps nothing placed so far, then, while something still overlaps, the
+  // marks involved take better places (polish), and only when that is not enough a seeded random search (restart picks the seed)
+  function attempt(model, labelled, restart, pad) {
+    var s = 1;
+    model.list.forEach(function (n) { n.da = 0; n.df = 0; place(model, n, s); n.side = primarySide(n); });
+    refreshLines(model);
+    var placed = [];
+    labelled.forEach(function (n) {
+      var p = search(model, n, placed, pad);
+      n.da = p.da; n.df = p.df; n.side = p.side; place(model, n, s); refreshLines(model, n.id);
       placed.push(p);
     });
     refreshLines(model);
-    // then, while something still overlaps, a seeded random search: move one mark along its ring and/or change a label's side
     var c0 = cost(model, labelled, pad);
     if (c0 > 0) {
-      var seed = labelled.length * 7919 + Math.round(s * 100) + (restart || 0) * 104729, rand = rng(seed), best = c0, cur = c0;
-      var bestSnap = model.list.map(function (n) { return [n.da, n.side]; });
-      var iters = root.__iters || 3000, T0 = from ? 60 : Math.max(c0 / 20, 200);
+      polish(model, labelled, s, pad);
+      c0 = cost(model, labelled, pad);
+    }
+    if (c0 > 0) {
+      var seed = labelled.length * 7919 + (restart || 0) * 104729, rand = rng(seed), best = c0, cur = c0;
+      var bestSnap = model.list.map(function (n) { return [n.da, n.side, n.df]; });
+      var iters = root.__iters || ANNEAL_STEPS, T0 = Math.max(c0 / 20, 200);
       var cardBox = { x: model.card.x - 8, y: model.card.y - 8, w: model.card.w + 16, h: model.card.h + 16 };
       var fu = model.fur;
-      for (var it = 0; it < iters && best > 0; it++) {
+      for (var it = 0; it < iters && best > 0 && WORK <= WORK_LIMIT; it++) {
         var T = T0 * (1 - it / iters) + 1;
         var n = model.list[Math.floor(rand() * model.list.length)];
         if (rand() < 0.6) {   // aim at a mark that is part of an overlap more often
           var tries = 0;
           while (tries++ < 8 && !touching(model, labelled, n, pad)) n = model.list[Math.floor(rand() * model.list.length)];
         }
-        var oda = n.da, oside = n.side, before = partial(model, labelled, n, pad, fu, cardBox, model.size);
+        var oda = n.da, odf = n.df, oside = n.side, before = partial(model, labelled, n, pad, fu, cardBox, model.size);
         if (rand() < 0.65) { var span = n.type === 'helper' ? 60 : 120; n.da = clampDa(n, Math.round((rand() * span - span / 2) * 2) / 2); }
+        if (rand() < 0.35) n.df = dfAt(n, Math.floor(rand() * DFS.length));
         if (n.label.show && rand() < 0.5) n.side = rand() < 0.4 ? primarySide(n) : ALLSIDES[Math.floor(rand() * ALLSIDES.length)];
         place(model, n, s); refreshLines(model, n.id);
         var c = cur - before + partial(model, labelled, n, pad, fu, cardBox, model.size);
         if (c <= cur || rand() < Math.exp((cur - c) / T)) {
           cur = c;
-          if (c < best - 1e-6) { best = c; bestSnap = model.list.map(function (m) { return [m.da, m.side]; }); }
-        } else { n.da = oda; n.side = oside; place(model, n, s); refreshLines(model, n.id); }
+          if (c < best - 1e-6) { best = c; bestSnap = model.list.map(function (m) { return [m.da, m.side, m.df]; }); }
+        } else { n.da = oda; n.df = odf; n.side = oside; place(model, n, s); refreshLines(model, n.id); }
       }
-      model.list.forEach(function (m, i) { m.da = bestSnap[i][0]; m.side = bestSnap[i][1]; place(model, m, s); });
+      model.list.forEach(function (m, i) { m.da = bestSnap[i][0]; m.side = bestSnap[i][1]; m.df = bestSnap[i][2]; place(model, m, s); });
       refreshLines(model);
       if (best > 0) polish(model, labelled, s, pad);
     }
@@ -771,33 +811,35 @@
       placed = labelled.map(function (n) { return { node: n, da: n.da, box: labelBox(n, n.side), side: n.side }; });
     }
     var snapO = placed.map(function (p) { return { id: p.node.id, da: p.node.da, side: p.side }; });
-    var das = model.list.map(function (n) { return { id: n.id, da: n.da }; });
+    var das = model.list.map(function (n) { return { id: n.id, da: n.da, df: n.df }; });
     return { score: sc, hard: model.hard, scale: s, snap: snapO, das: das };
   }
 
-  // while something still overlaps: each mark involved in an overlap takes the best place it can (every nudge along its ring
-  // and every side), one after another, until a pass improves nothing
+  // while something still overlaps: each mark involved in an overlap takes the best place it can (every nudge along its ring, every
+  // offset from it and every side), one after another, until a pass improves nothing
   function polish(model, labelled, s, pad) {
     var cardBox = { x: model.card.x - 8, y: model.card.y - 8, w: model.card.w + 16, h: model.card.h + 16 }, fu = model.fur;
-    var span = [0, 4, -4, 8, -8, 12, -12, 16, -16, 20, -20, 25, -25, 30, -30, 36, -36, 42, -42, 48, -48, 56, -56, 64, -64];
-    for (var pass = 0; pass < 6; pass++) {
+    var span = [0, 4, -4, 8, -8, 12, -12, 18, -18, 26, -26];
+    for (var pass = 0; pass < 4 && WORK <= WORK_LIMIT; pass++) {
       var improved = false;
       for (var i = 0; i < model.list.length; i++) {
         var n = model.list[i];
         var here = partial(model, labelled, n, pad, fu, cardBox, model.size);
-        if (here <= 0) continue;
-        var oda = n.da, oside = n.side, bestC = here, bda = oda, bside = oside;
+        if (here <= 0 || WORK > WORK_LIMIT) continue;
+        var oda = n.da, odf = n.df, oside = n.side, bestC = here, bda = oda, bdf = odf, bside = oside;
         var sides = n.label.show ? ALLSIDES : [oside];
         for (var a = 0; a < span.length; a++) {
           var da = n.type === 'helper' ? oda + span[a] / 2 : oda + span[a];
-          n.da = clampDa(n, da); place(model, n, s); refreshLines(model, n.id);
-          for (var k = 0; k < sides.length; k++) {
-            n.side = sides[k];
-            var c = partial(model, labelled, n, pad, fu, cardBox, model.size);
-            if (c < bestC - 1e-6) { bestC = c; bda = n.da; bside = sides[k]; }
+          for (var dk = 0; dk < DFS.length; dk++) {
+            n.da = clampDa(n, da); n.df = dfAt(n, dk); place(model, n, s); refreshLines(model, n.id);
+            for (var k = 0; k < sides.length; k++) {
+              n.side = sides[k];
+              var c = partial(model, labelled, n, pad, fu, cardBox, model.size);
+              if (c < bestC - 1e-6) { bestC = c; bda = n.da; bdf = n.df; bside = sides[k]; }
+            }
           }
         }
-        n.da = bda; n.side = bside; place(model, n, s); refreshLines(model, n.id);
+        n.da = bda; n.df = bdf; n.side = bside; place(model, n, s); refreshLines(model, n.id);
         if (bestC < here - 1e-6) improved = true;
       }
       if (!improved) break;
@@ -843,7 +885,7 @@
   function apply(model, res) {
     var nodes = model.nodes;
     model.scale = res.scale; model.overlaps = res.score;
-    res.das.forEach(function (d) { nodes[d.id].da = d.da; place(model, nodes[d.id], res.scale); });
+    res.das.forEach(function (d) { nodes[d.id].da = d.da; nodes[d.id].df = d.df || 0; place(model, nodes[d.id], res.scale); });
     res.snap.forEach(function (p) {
       var n = nodes[p.id], b = labelBox(n, p.side);
       n.label.box = b; n.label.side = p.side;
@@ -941,7 +983,6 @@
   // how many sampled points of a line fall in a label's box (not counting the stretch beside the label's own mark)
   function lineHits(sp, box, own) {
     var bb = sp.bb, g = 1.5, c = 0;
-    if (!LINES_ON) return 0;
     if (bb.x1 < box.x - g || bb.x0 > box.x + box.w + g || bb.y1 < box.y - g || bb.y0 > box.y + box.h + g) return 0;
     for (var i = 0; i < sp.pts.length; i++) {
       var p = sp.pts[i];
