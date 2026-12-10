@@ -20,15 +20,22 @@ export type PinTimes = Record<string, number>;
 
 const ms = (c: Copy) => Date.parse(c.copied_at);
 
+export const MAX_TEXT = 100_000;
+
+// One rule, the same in store.py: a lone 4 to 8 digit string, or a short text (120 characters at most) that has one of the
+// words code, otp, passcode, pin, verification and a 4 to 8 digit number, in any order ("G-482913 is your Google
+// verification code"). A zip, postal, area or country code is not a one-time code.
 export function isOneTimeCode(text: string): boolean {
   const t = text.trim();
   if (/^\d{4,8}$/.test(t)) return true;
-  return t.length <= 80 && /\b(code|otp|passcode|verification)\b/i.test(t) && /\b\d{4,8}\b/.test(t);
+  if (t.length > 120) return false;
+  const words = t.replace(/\b(zip|postal|area|country)\s+code\b/gi, " ");
+  return /\b(code|otp|passcode|pin|verification)\b/i.test(words) && /\b\d{4,8}\b/.test(words);
 }
 
 // Why a copy is not saved, or null when it is. Only text and links are saved: no images, no one-time codes.
 export function skipReason(text: unknown): Skipped | null {
-  if (typeof text !== "string") return "not text";
+  if (typeof text !== "string" || text.includes("\u0000") || text.length > MAX_TEXT) return "not text";
   if (text.trim() === "") return "empty";
   if (isOneTimeCode(text)) return "one-time code";
   return null;
@@ -78,7 +85,7 @@ export function addCopy(copies: Copy[], text: unknown, device: Device, now: Date
   const same = copies.find((c) => c.text === body);
   if (same) {
     const copy = { ...same, copied_at: stamp, device };
-    return { copies: copies.map((c) => (c === same ? copy : c)), copy };
+    return { copies: [copy, ...copies.filter((c) => c !== same)], copy };
   }
   const copy: Copy = { id: newId(now), text: body, copied_at: stamp, device, pinned: false };
   return { copies: [copy, ...copies], copy };
@@ -134,8 +141,9 @@ export function receiveCopy(copies: Copy[], record: Copy): AddResult {
   const skipped = skipReason(record.text);
   if (skipped) return { copies, skipped };
   if (copies.some((c) => c.id === record.id)) return { copies };
-  const same = copies.find((c) => c.text === record.text);
+  const text = record.text.trim();
+  const same = copies.find((c) => c.text === text);
   const rest = copies.filter((c) => c !== same);
-  const copy = { ...record, pinned: record.pinned || (same?.pinned ?? false) };
+  const copy = { ...record, text, pinned: record.pinned || (same?.pinned ?? false) };
   return { copies: [copy, ...rest], copy };
 }

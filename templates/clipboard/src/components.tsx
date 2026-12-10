@@ -53,7 +53,7 @@ export function Chip({ label, pinned, onPress, testID }: { label: string; pinned
           <PinMark size={7} />
         </View>
       ) : null}
-      <Text numberOfLines={3} style={[chip.text, pinned && chip.textPinned]}>
+      <Text numberOfLines={1} ellipsizeMode="tail" style={chip.text}>
         {label}
       </Text>
     </Pressable>
@@ -99,21 +99,21 @@ const marks = StyleSheet.create({
 const chip = StyleSheet.create({
   base: {
     flex: 1,
-    minHeight: 56,
+    minWidth: 0,
+    height: 40,
     borderRadius: 9,
     backgroundColor: colors.key,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    justifyContent: "center",
+    paddingHorizontal: 9,
+    flexDirection: "row",
+    alignItems: "center",
     shadowColor: "#000",
     shadowOpacity: 0.18,
     shadowRadius: 0,
     shadowOffset: { width: 0, height: 1 },
   },
   pressed: { backgroundColor: "#E4E7EC" },
-  pin: { position: "absolute", top: 5, right: 6 },
-  text: { fontSize: 12, lineHeight: 14.5, color: colors.ink, fontWeight: "500" },
-  textPinned: { paddingRight: 8 },
+  pin: { marginRight: 5 },
+  text: { flexShrink: 1, fontSize: 13, lineHeight: 16, color: colors.ink, fontWeight: "500" },
 });
 
 const kb = StyleSheet.create({

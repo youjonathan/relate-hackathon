@@ -9,9 +9,9 @@ browser on the laptop; everything runs on Modal with the signed-in Modal client.
 
 Copies the tracked files of `templates/clipboard/` into a container (Node 22, Python 3.12, `relate-db==1.3.0`,
 `pytest==9.2.0`), runs `npm ci` (or `npm install` the first time, which makes `package-lock.json`), then
-`npx expo export --platform web` with no source maps, the jest tests, and `python -m pytest -q demo-tests` (reported as
+`npx expo export --platform web` with no source maps, `npx tsc --noEmit` (a type error fails the run), the jest tests, and `python -m pytest -q demo-tests` (reported as
 `pytest=skipped (no demo-tests)` when that folder is not there). It writes `DIR/dist/`, `DIR/package-lock.json` and
-`DIR/output.txt`, and its last line is `clipboard PASS jest=<n passed> pytest=<n passed> dist=<bytes>` or
+`DIR/output.txt`, and its last line is `clipboard PASS jest=<n passed> pytest=<n passed> tsc=ok dist=<bytes>` or
 `clipboard FAIL <why>`.
 
 `--tests-only` runs the same install and the two test sets on the committed files and builds nothing (`dist=not built`).

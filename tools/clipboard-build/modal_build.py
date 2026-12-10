@@ -5,12 +5,12 @@
 
 The container (Debian, Node 22, Python 3.12 with relate-db 1.3.0 and pytest 9.2.0) gets the tracked files of
 `templates/clipboard/` only. It runs `npm ci` (or `npm install` when there is no `package-lock.json` yet, which makes one),
-then `npx expo export --platform web` with no source maps, then the jest tests, then `python -m pytest -q demo-tests`
+then `npx expo export --platform web` with no source maps, then `npx tsc --noEmit` (any type error fails the run), the jest tests, then `python -m pytest -q demo-tests`
 (skipped, not failed, when the folder is not there yet).
 
 Writes DIR/dist/ (not with --tests-only), DIR/package-lock.json (not with --tests-only), and DIR/output.txt. The last line
 printed, and the last line of output.txt, is one of:
-    clipboard PASS jest=<n passed> pytest=<n passed> dist=<bytes>
+    clipboard PASS jest=<n passed> pytest=<n passed> tsc=ok dist=<bytes>
     clipboard FAIL <why>
 
 Uses only the signed-in Modal client; no token is read, printed or written here.
@@ -47,7 +47,7 @@ image = (
 
 if modal.is_local():
     # The tracked files of the template only, copied to a staging folder that the image mounts at start-up.
-    STAGE = Path(tempfile.mkdtemp(prefix="clipboard-stage-"))
+    STAGE = Path(tempfile.mkdtemp(prefix="clipboard-stage-"))  # removed again at the end of each run (main)
     listed = subprocess.run(["git", "ls-files", "-z", TEMPLATE], cwd=REPO, capture_output=True, text=True,
                             check=True).stdout.split("\0")
     for rel in listed:
@@ -105,6 +105,10 @@ def build(tests_only: bool):
         dist_tar = buf.getvalue()
         lock = (work / "package-lock.json").read_bytes()
 
+    code, out = run("tsc", "npx tsc --noEmit")
+    if code != 0:
+        return result("clipboard FAIL tsc found type errors", dist_tar=dist_tar, lock=lock, dist_bytes=dist_bytes)
+
     code, out = run("jest", "npx jest --ci")
     m = re.search(r"^Tests:.*?(\d+) passed", out, re.M)
     jest = f"{m.group(1)} passed" if m else "none"
@@ -121,12 +125,15 @@ def build(tests_only: bool):
         pytest = "skipped (no demo-tests)"
 
     size = str(dist_bytes) if not tests_only else "not built"
-    return result(f"clipboard PASS jest={jest} pytest={pytest} dist={size}", dist_tar=dist_tar, lock=lock, dist_bytes=dist_bytes)
+    return result(f"clipboard PASS jest={jest} pytest={pytest} tsc=ok dist={size}", dist_tar=dist_tar, lock=lock, dist_bytes=dist_bytes)
 
 
 @app.local_entrypoint()
 def main(out: str, tests_only: bool = False):
-    res = build.remote(tests_only)
+    try:
+        res = build.remote(tests_only)
+    finally:
+        shutil.rmtree(STAGE, ignore_errors=True)
     outdir = Path(out)
     outdir.mkdir(parents=True, exist_ok=True)
     (outdir / "output.txt").write_text(res["log"] + "\n" + res["verdict"] + "\n")

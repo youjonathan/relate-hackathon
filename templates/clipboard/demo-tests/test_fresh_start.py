@@ -18,7 +18,8 @@ TEMPLATE = Path(__file__).resolve().parent.parent
 def fresh_copy(tmp_path):
     """A temporary copy of the project, as a judge's new project folder would be."""
     dest = tmp_path / "clipboard"
-    shutil.copytree(TEMPLATE, dest, ignore=shutil.ignore_patterns("node_modules", "__pycache__", ".pytest_cache"))
+    shutil.copytree(TEMPLATE, dest, symlinks=True,
+                    ignore=shutil.ignore_patterns("node_modules", "__pycache__", ".pytest_cache", ".venv", "venv", ".git", ".expo"))
     return dest
 
 
@@ -55,8 +56,8 @@ def test_laptop_companion_starts(tmp_path):
 def test_phone_app_is_served(tmp_path):
     dist = TEMPLATE / "dist"
     if not (dist / "index.html").is_file():
-        pytest.fail("dist/index.html is missing: the phone app's committed web build (npx expo export --platform web) "
-                    "is made by the app piece; this check passes once it is in templates/clipboard/dist/")
+        pytest.fail("dist/index.html is missing: dist/ is the project's committed web build, which the phone frame runs "
+                    "without any package download. Make it again with `npm run build:web` and commit it.")
     project = fresh_copy(tmp_path)
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(project / "dist"))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)

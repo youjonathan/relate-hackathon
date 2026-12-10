@@ -36,13 +36,27 @@ def test_row_shows_latest_three_copies(phone):
 
 
 def test_tap_pastes_the_copy(phone):
+    # a chip pastes the copy's full text, as GET /row gives it, never a shortened label
+    long_text = "Dinner at 7? I booked a table for four at the corner place on Alder Lane, ask for Sam " * 2
     phone.call("POST", "/copies", {"text": "hello", "device": "phone"})
+    phone.call("POST", "/copies", {"text": long_text, "device": "phone"})
     phone.call("POST", "/copies", {"text": LINK, "device": "phone"})
     status, body = phone.call("GET", "/row")
-    chip = body["row"][0]  # the person taps the first chip
+    assert status == 200
     message_field = ""
-    message_field += chip["text"]  # a tap puts the copy's text into the message field
+    message_field += body["row"][0]["text"]  # a tap on the first chip puts its text into the message field
     assert message_field == LINK
+    assert body["row"][1]["text"] == long_text.strip()  # the long copy is whole, not cut for the chip
+    # pasting a pinned copy leaves it pinned and first
+    pinned_id = body["row"][2]["id"]
+    phone.call("POST", f"/pins/{pinned_id}")
+    status, body = phone.call("GET", "/row")
+    assert body["row"][0]["id"] == pinned_id and body["row"][0]["pinned"] is True
+    pasted = body["row"][0]["text"]
+    phone.call("POST", "/copies", {"text": pasted, "device": "phone"})  # the paste is copied again
+    status, body = phone.call("GET", "/row")
+    assert [r["id"] for r in body["row"]][0] == pinned_id
+    assert body["row"][0]["pinned"] is True and len(body["row"]) == 3
 
 
 def test_pinned_copy_stays_first(phone):

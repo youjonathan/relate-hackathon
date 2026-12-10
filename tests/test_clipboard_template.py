@@ -62,8 +62,19 @@ def test_files_the_records_name_for_live_parts_exist():
         assert (T / name).is_file(), f"templates/clipboard/{name} is named by the records and missing"
 
 
+def _dropped_files() -> set:
+    """Files of parts version 2 cut: work of choices that are not live parts, and the work built before it heard."""
+    live = set(PART_TITLES)
+    files = {p for _, _, _, choice, paths in ex.WORK if choice not in live for p in paths}
+    files |= set(maker.BEFORE_HEARD_WORK[4])
+    return files - _live_files()
+
+
 def test_no_file_of_a_dropped_part_exists():
-    assert not (T / "account.py").exists()
+    dropped = _dropped_files()
+    assert {"account.py", "watcher.swift"} <= dropped
+    for name in dropped:
+        assert not list(T.rglob(name)), f"{name} belongs to a part version 2 dropped"
     assert not list(T.rglob("*.swift"))
 
 
@@ -85,6 +96,11 @@ def test_demo_tests_file_has_the_four_step_ids_and_their_test_files():
         for f in files:
             assert f in steps[step]["run"], f"{step}: run line does not name {f}"
             assert (T / "demo-tests" / f).is_file()
+
+
+def test_the_stories_tests_file_matches_the_templates():
+    story = tomllib.loads((REPO / "demo" / "example-tests" / "demo-tests" / "tests.toml").read_text())["steps"]
+    assert story == _tests_toml(), "the story's tests.toml and the template's differ in step ids, run lines or limits"
 
 
 def test_failed_outputs_name_tests_that_exist():

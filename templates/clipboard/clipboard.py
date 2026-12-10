@@ -21,11 +21,20 @@ from urllib.parse import parse_qs, urlparse
 
 import pins
 from search import search_pins
-from store import History
+from store import MAX_TEXT, History
 
 DEFAULT_PORT = 8791
 CODE_ALPHABET = "ABCDEFGHJKMNPQRTUVWXYZ346789"  # no 0/O, 1/I/L, 2/Z-like, 5/S or 8/B mix-ups
 CODE_LENGTH = 6
+MAX_BODY = MAX_TEXT * 4 + 1024  # the biggest request body taken, in bytes
+
+
+class BadRequest(Exception):
+    """A request the companion refuses: carries the HTTP status and the words."""
+
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
 
 
 def make_code() -> str:
@@ -70,8 +79,10 @@ class Companion:
         self.server = ThreadingHTTPServer((host, port), self._handler())
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
+        self._serving = False
 
     def start(self, watch: bool = True) -> None:
+        self._serving = True
         self._spawn(self.server.serve_forever)
         if watch and self.reader:
             self._spawn(self._watch)
@@ -83,7 +94,9 @@ class Companion:
 
     def stop(self) -> None:
         self._stop.set()
-        self.server.shutdown()
+        if self._serving:  # shutdown() waits for serve_forever, which never ran if the companion was not started
+            self.server.shutdown()
+            self._serving = False
         self.server.server_close()
         for t in self._threads:
             t.join(timeout=5)
@@ -128,7 +141,8 @@ class Companion:
                 self.end_headers()
 
             def _route(self, method: str) -> None:
-                if not secrets.compare_digest(self.headers.get("X-Pairing-Code", ""), companion.code):
+                sent = self.headers.get("X-Pairing-Code", "").encode("utf-8", "replace")  # bytes: any header text compares
+                if not secrets.compare_digest(sent, companion.code.encode("utf-8")):
                     return self._send(401, {"error": "wrong pairing code"})
                 url = urlparse(self.path)
                 query = parse_qs(url.query)
@@ -157,6 +171,9 @@ class Companion:
                         copy_id = url.path[len("/pins/"):]
                         act = pins.pin if method == "POST" else pins.unpin
                         return self._send(200, {"copy": act(h, copy_id)})
+                except BadRequest as e:
+                    self.close_connection = True  # the body was not read, so this connection cannot be reused
+                    return self._send(e.status, {"error": str(e)})
                 except KeyError:
                     return self._send(404, {"error": "no such copy"})
                 except ValueError as e:
@@ -164,10 +181,20 @@ class Companion:
                 self._send(404, {"error": "not found"})
 
             def _body(self):
+                raw = self.headers.get("Content-Length")
+                if raw is None:
+                    raise BadRequest(411, "Content-Length is needed")
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
+                    length = int(raw)
+                except ValueError:
+                    raise BadRequest(400, "Content-Length must be a number")
+                if length < 0:
+                    raise BadRequest(400, "Content-Length must not be negative")
+                if length > MAX_BODY:
+                    raise BadRequest(413, "the body is too big")
+                try:
                     return json.loads(self.rfile.read(length) or b"null")
-                except (ValueError, UnicodeDecodeError):
+                except (ValueError, RecursionError):  # not JSON, not UTF-8, or nested too deep
                     return None
 
             def do_GET(self) -> None:

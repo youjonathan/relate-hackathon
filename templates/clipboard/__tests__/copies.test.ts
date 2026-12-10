@@ -40,9 +40,28 @@ test("one-time codes and non-text are not saved", () => {
   expect(isOneTimeCode("482913")).toBe(true);
   expect(isOneTimeCode("Your code is 482913")).toBe(true);
   expect(isOneTimeCode("123")).toBe(false);
+  for (const code of [
+    "482913 is your verification code",
+    "G-482913 is your Google verification code",
+    "Verification number: 482913",
+    "Your code is\n482913",
+    "Your PIN is 4821",
+    "Your code is 482913",
+    "  482913  ",
+  ]) {
+    expect(isOneTimeCode(code)).toBe(true);
+    expect(skipReason(code)).toBe("one-time code");
+  }
+  for (const text of ["Zip code 94301", "Area code 650 for Palo Alto", "Pinned to the board since 2019", "Order 12345678901 shipped"]) {
+    expect(skipReason(text)).toBeNull();
+  }
+  expect(skipReason("Your code is " + "x".repeat(120) + " 482913")).toBeNull(); // too long to be a message with a code
   expect(isOneTimeCode("Gate 14, boarding 6:40 PM")).toBe(false);
   expect(skipReason("   ")).toBe("empty");
   expect(skipReason(null)).toBe("not text");
+  expect(skipReason("a\u0000b")).toBe("not text");
+  expect(skipReason("x".repeat(100_001))).toBe("not text");
+  expect(skipReason("x".repeat(100_000))).toBeNull();
   expect(skipReason({ image: true })).toBe("not text");
   expect(skipReason("Your code is 482913")).toBe("one-time code");
   expect(skipReason("https://relate.devpost.com/rules")).toBeNull();
@@ -52,8 +71,8 @@ test("one-time codes and non-text are not saved", () => {
 });
 
 test("copies clear after 8 hours unless pinned", () => {
-  const cs = [rec("new", 479), rec("old", 481), rec("oldpin", 5000, true)];
-  expect(clearExpired(cs, NOW).map((c) => c.id)).toEqual(["new", "oldpin"]);
+  const cs = [rec("new", 479), rec("exact", 480), rec("old", 481), rec("oldpin", 5000, true)];
+  expect(clearExpired(cs, NOW).map((c) => c.id)).toEqual(["new", "oldpin"]); // gone at exactly 8 hours
 });
 
 test("adding a copy puts it first; the same text again moves up and keeps its pin", () => {
@@ -63,6 +82,17 @@ test("adding a copy puts it first; the same text again moves up and keeps its pi
   const again = addCopy(pinned, "Hello there", "phone", new Date(NOW.getTime() + 60000));
   expect(again.copies).toHaveLength(1);
   expect(again.copies[0]).toMatchObject({ pinned: true, device: "phone", copied_at: "2026-12-10T18:01:00Z" });
+});
+
+test("text is trimmed, and a repeat moves up as the newest instead of making a duplicate", () => {
+  const a = addCopy([], "  alpha \n", "phone", NOW);
+  expect(a.copy!.text).toBe("alpha");
+  const b = addCopy(a.copies, "beta", "phone", new Date(NOW.getTime() + 60000));
+  const again = addCopy(b.copies, "alpha", "laptop", new Date(NOW.getTime() + 120000));
+  expect(again.copies.map((c) => c.text)).toEqual(["alpha", "beta"]);
+  expect(again.copies[0].id).toBe(a.copy!.id);
+  const got = receiveCopy(again.copies, { ...rec("L9", 0, false, "laptop"), text: " beta " });
+  expect(got.copies.map((c) => c.text)).toEqual(["beta", "alpha"]);
 });
 
 test("receiving a laptop copy keeps its id and skips repeats and codes", () => {

@@ -37,8 +37,14 @@ _COPY = ("MATCH (c:Copy)-[:COPIED_ON]->(d:Device) "
          "RETURN c.id AS id, c.text AS text, c.copied_at AS copied_at, c.seq AS seq, "
          "d.id AS device, p.at AS pinned_at")
 
-_ONE_TIME = re.compile(r"^\s*\d{4,8}\s*$|^[^\n]{0,60}\b(code|otp|passcode|pin)\b[^\n]{0,30}\b\d{4,8}\b[^\n]{0,30}$",
-                       re.IGNORECASE)
+# One rule, the same in src/copies.ts: a lone 4 to 8 digit string, or a short text (120 characters at most) that has one of
+# the words code, otp, passcode, pin, verification and a 4 to 8 digit number, in any order ("G-482913 is your Google
+# verification code"). A zip, postal, area or country code is not a one-time code.
+_LONE_CODE = re.compile(r"\d{4,8}", re.ASCII)
+_PLACE_CODE = re.compile(r"\b(zip|postal|area|country)\s+code\b", re.ASCII | re.IGNORECASE)
+_CODE_WORD = re.compile(r"\b(code|otp|passcode|pin|verification)\b", re.ASCII | re.IGNORECASE)
+_CODE_NUMBER = re.compile(r"\b\d{4,8}\b", re.ASCII)
+MAX_CODE_TEXT = 120
 
 
 def utc_now() -> datetime:
@@ -49,13 +55,23 @@ def iso(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
 
 
+def is_one_time_code(text: str) -> bool:
+    t = text.strip()
+    if _LONE_CODE.fullmatch(t):
+        return True
+    if len(t) > MAX_CODE_TEXT:
+        return False
+    words = _PLACE_CODE.sub(" ", t)
+    return bool(_CODE_WORD.search(words) and _CODE_NUMBER.search(words))
+
+
 def skip_reason(text) -> str | None:
     """Why this text is not saved, or None when it is: "not text", "empty" or "one-time code"."""
     if not isinstance(text, str) or "\x00" in text or len(text) > MAX_TEXT:
         return "not text"
     if not text.strip():
         return "empty"
-    if _ONE_TIME.match(text):
+    if is_one_time_code(text):
         return "one-time code"
     return None
 
@@ -100,50 +116,64 @@ class History:
     # ---- writing --------------------------------------------------------
 
     def add(self, text, device: str = "laptop") -> dict:
-        """Save a copy. Gives `{"copy": record}`, or `{"skipped": reason}`."""
+        """Save a copy (trimmed). Gives `{"copy": record}`, or `{"skipped": reason}`. Text that is already kept moves
+        up as the newest copy, with its pin, instead of making a second one."""
         if device not in DEVICES:
             raise ValueError(f"device must be one of {DEVICES}")
         reason = skip_reason(text)
         if reason:
             return {"skipped": reason}
+        text = text.strip()
         self.clear_old()
         with self._lock:
             self._seq += 1
             seq = self._seq
-        copy_id = "c-" + uuid4().hex[:10]
         stamp = iso(self.now())
-        self._call(self._add, copy_id, text, stamp, seq, device)
+        copy_id = self._call(self._add, "c-" + uuid4().hex[:10], text, stamp, seq, device)
         return {"copy": self.get(copy_id)}
 
-    def _add(self, copy_id, text, stamp, seq, device) -> None:
-        self._run("CREATE (c:Copy {id: $id, text: $text, copied_at: $at, seq: $seq})",
-                  {"id": copy_id, "text": text, "at": stamp, "seq": seq})
+    def _add(self, copy_id, text, stamp, seq, device) -> str:
+        for r in self._run(_COPY):
+            if r["text"] == text:  # the same text again: it moves up, its pin stays
+                copy_id = r["id"]
+                self._run("MATCH (c:Copy {id: $id}) SET c.copied_at = $at, c.seq = $seq",
+                          {"id": copy_id, "at": stamp, "seq": seq})
+                self._run("MATCH (c:Copy {id: $id})-[l:COPIED_ON]->(:Device) DELETE l", {"id": copy_id})
+                break
+        else:
+            self._run("CREATE (c:Copy {id: $id, text: $text, copied_at: $at, seq: $seq})",
+                      {"id": copy_id, "text": text, "at": stamp, "seq": seq})
         self._run("MATCH (c:Copy {id: $id}), (d:Device {id: $d}) CREATE (c)-[:COPIED_ON]->(d)",
                   {"id": copy_id, "d": device})
+        return copy_id
 
     def set_pinned(self, copy_id: str, pinned: bool) -> dict:
         """Pin or unpin a copy (use `pins.pin` and `pins.unpin`). Raises KeyError for a copy that is not there."""
         self.clear_old()
-        if self.get(copy_id) is None:
-            raise KeyError(copy_id)
         stamp = iso(self.now())
         self._call(self._set_pinned, copy_id, pinned, stamp)
-        return self.get(copy_id)
+        record = self.get(copy_id)
+        if record is None:  # cleared between the pin and now
+            raise KeyError(copy_id)
+        return record
 
     def _set_pinned(self, copy_id, pinned, stamp) -> None:
+        """The exist-check and the pin are one step on the worker thread, so nothing clears the copy between them."""
+        if not self._run("MATCH (c:Copy {id: $id}) RETURN c.id AS id", {"id": copy_id}):
+            raise KeyError(copy_id)
         self._run("MATCH (c:Copy {id: $id})-[p:PINNED]->(:Device) DELETE p", {"id": copy_id})
         if pinned:
             self._run("MATCH (c:Copy {id: $id}), (d:Device {id: 'laptop'}) CREATE (c)-[:PINNED {at: $at}]->(d)",
                       {"id": copy_id, "at": stamp})
 
     def clear_old(self) -> int:
-        """Clear the unpinned copies more than 8 hours old. Gives how many went."""
+        """Clear the unpinned copies that are 8 hours old or more. Gives how many went."""
         cutoff = iso(self.now() - KEEP)
         return self._call(self._clear_old, cutoff)
 
     def _clear_old(self, cutoff) -> int:
         ids = [r["id"] for r in self._run(_COPY)
-               if r["pinned_at"] is None and (r["copied_at"] or "") < cutoff]
+               if r["pinned_at"] is None and (r["copied_at"] or "") <= cutoff]
         for copy_id in ids:
             self._run("MATCH (c:Copy {id: $id})-[l]->() DELETE l", {"id": copy_id})
             self._run("MATCH (c:Copy {id: $id}) DELETE c", {"id": copy_id})
