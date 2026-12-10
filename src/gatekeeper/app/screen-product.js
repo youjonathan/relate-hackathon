@@ -852,6 +852,8 @@
     },
     draw: function (el, ctx) {
       keepWatches(ctx);
+      // the product drawn (docs/product-drawing.md): with its switch on, App.productDrawn.draw draws the split; false means it did not
+      if (App.switchOn && App.switchOn('product_drawn') && App.productDrawn && App.productDrawn.draw && App.productDrawn.draw(el, ctx) !== false) return;
       var h = html(ctx);
       if (el._html === h) return;
       var kept = SCROLLERS.map(function (sel) { var n = el.querySelector(sel); return n ? n.scrollTop : 0; });

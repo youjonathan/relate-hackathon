@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import agentroutes, assistant, claudecode, pinroutes, pins, queuestate, slips
+from . import agentroutes, assistant, claudecode, drawingroutes, pinroutes, pins, queuestate, slips
 from . import switches as switch_file
 from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
@@ -57,7 +57,8 @@ SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "eve
 FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css", "talk-next.js": "text/javascript", "talk-next.css": "text/css",
                "talk-record.js": "text/javascript", "talk-record.css": "text/css",
                "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css",
-               "pin-layer.js": "text/javascript", "pin-layer.css": "text/css"}   # the queue panel and the talk box (docs/app-screens.md)
+               "pin-layer.js": "text/javascript", "pin-layer.css": "text/css",
+               "screen-product-drawn.js": "text/javascript", "screen-product-drawn.css": "text/css"}   # the queue panel and the talk box (docs/app-screens.md)
 SKY_FILES = {"sky.js": "text/javascript", "sky.css": "text/css"}   # the night sky behind the app (docs/app-screens.md)
 FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-screens.md, "The type")
     "fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-var.woff2": "font/woff2",
@@ -135,6 +136,12 @@ def pins_on(copy_dir=None) -> bool:
     """Whether pins are switched on (`pins`), read at each request as `video_on` reads its switch: while it is off every
     pins address answers exactly as an address the server does not know."""
     return switches(copy_dir).get("pins") is True
+
+
+def product_drawn_on(copy_dir=None) -> bool:
+    """Whether the product drawn is switched on (`product_drawn`), read at each request as `pins_on` reads its switch: while it
+    is off every product drawing address answers exactly as an address the server does not know."""
+    return switches(copy_dir).get("product_drawn") is True
 
 
 def log(text: str) -> None:
@@ -259,6 +266,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("video", path)
         if pins_on(self.server.data.root) and pinroutes.match_post(path):
             return ("pins", path)
+        if product_drawn_on(self.server.data.root) and drawingroutes.match_post(path):
+            return ("drawing", path)
         parts = path.split("/")
         if len(parts) == 5 and parts[:3] == ["", "api", "talk"] and parts[4] == "handout" and talk_on(self.server.data.root):
             return ("talk_handout", parts[3])
@@ -353,7 +362,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(code, answer)
         except WriteError as e:
             self._json(e.status, {"ok": False, "reason": e.reason})
-        except NotImplementedError:   # a piece of pins not built yet
+        except NotImplementedError:   # a piece of pins or the product drawn not built yet
             self._not_built()
         except Exception as e:  # never leave a request without an answer
             log(f"{self.command} {self.path} failed: {type(e).__name__}: {e}")
@@ -377,6 +386,9 @@ class Handler(BaseHTTPRequestHandler):
         name, draft_id = self._write_route()
         if name == "pins":
             self._pins_post(draft_id)
+            return
+        if name == "drawing":
+            self._drawing_post(draft_id)
             return
         body = self._body()
         if body is None:
@@ -433,6 +445,43 @@ class Handler(BaseHTTPRequestHandler):
         body = self._body()
         if body is not None:
             self._answer(lambda: routes.post(route, argument, body, self.server.data))
+
+    def _drawing_post(self, path: str) -> None:
+        """A product drawing POST (the person's picture with each part boxed)."""
+        route, argument = drawingroutes.match_post(path)
+        routes: drawingroutes.DrawingRoutes = self.server.drawing
+        body = self._body()
+        if body is not None:
+            self._answer(lambda: routes.post(route, argument, body, self.server.data))
+
+    def _drawing_get(self, url) -> bool:
+        """Answer a product drawing GET address; False when it is not one."""
+        found = drawingroutes.match_get(url.path.rstrip("/"))
+        if found is None:
+            return False
+        name, argument = found
+        routes: drawingroutes.DrawingRoutes = self.server.drawing
+        if name == "read":
+            version = parse_qs(url.query).get("version")
+            self._answer(lambda: routes.get(name, version[0] if version else None, self.server.data))
+            return True
+        try:
+            drawing = routes.file(argument)
+        except NotImplementedError:
+            self._not_built()
+            return True
+        if drawing is None:
+            self._json(404, {"ok": False, "reason": "there is no such drawing"})  # stand-in words (picks page)
+            return True
+        body = drawing[0]
+        log(f"{self.command} {self.path} -> 200")
+        self.send_response(200)
+        for k, v in (("Content-Length", str(len(body))), *drawingroutes.FILE_HEADERS):
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+        return True
 
     def _pins_get(self, path: str) -> bool:
         """Answer a pins GET address; False when it is not one."""
@@ -538,6 +587,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.video.read(self, path)
             elif pins_on(data.root) and self._pins_get(path):
                 pass
+            elif product_drawn_on(data.root) and self._drawing_get(url):
+                pass
             elif path == "/api/room" and room_on(self.server.data.root):
                 self._json(200, {"rooms": data.rooms()})
             elif path == "/api/questions":
@@ -616,6 +667,7 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
     server.invite = InviteWrites(copy_dir, person)
     server.video = VideoRoutes(copy_dir, person, project, server.writes, data)
     server.pins = pinroutes.PinRoutes(copy_dir, person, project)
+    server.drawing = drawingroutes.DrawingRoutes(copy_dir, person, project)
     server.person = person
     server.headsup = TalkHeadsUp(copy_dir, person, lambda: talk_on(copy_dir), log)   # checks every 30 seconds while the talk switch is on
     server.headsup.start()

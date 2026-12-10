@@ -134,6 +134,12 @@ def pins_off(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture
+def product_drawn_off(monkeypatch, tmp_path_factory):
+    """The `product_drawn` switch off, every other switch as the shipped file has it, the same way as `pins_off` does for `pins`."""
+    _switches_off(monkeypatch, tmp_path_factory, "product_drawn")
+
+
+@pytest.fixture
 def invite_talk_off(monkeypatch, tmp_path_factory):
     """The `invite_talk` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
     _switches_off(monkeypatch, tmp_path_factory, "invite_talk")
