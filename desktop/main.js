@@ -254,6 +254,9 @@ function fail(message) {
 let showChain = Promise.resolve();
 function show() { showChain = showChain.then(doShow, doShow); return showChain; }
 
+// the File menu's sign-out page goes through the same queue, so a doShow already running cannot replace it
+function showSignOutQueued() { showChain = showChain.then(showSignOut, showSignOut); return showChain; }
+
 async function doShow() {
   if (!win) return;
   if (!skipped) {
@@ -352,6 +355,7 @@ ipcMain.handle('relate:setup-signout', async (e) => {
   if (!fromBundledPage(e) || !kept) return null;
   const result = await signIn.signOut();
   if (result.ok) { identity = null; keptHas = false; skipped = false; show(); }
+  else keptHas = await kept.has();   // signOut removes the Keychain item first: memory must match it
   return { ok: result.ok === true, message: result.ok ? '' : String(result.message || '') };
 });
 // The no-copy page asks every few seconds whether `start` or `join` has made a copy yet (it then moves on by itself).
@@ -474,7 +478,7 @@ if (!app.requestSingleInstanceLock()) {
       { label: 'File', submenu: [
         { label: 'Choose another team copy…', click: () => { fs.rmSync(CHOICE_FILE, { force: true }); show(); } },
         // stand-in words (picks page)
-        ...(kept ? [{ label: 'Sign out of GitHub…', click: () => showSignOut() }] : []),
+        ...(kept ? [{ label: 'Sign out of GitHub…', click: () => showSignOutQueued() }] : []),
         { role: 'close' }] },
       { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
     ]));

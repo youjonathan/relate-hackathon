@@ -122,6 +122,12 @@ test('main.js: doShow asks needsSignIn with the Keychain item, and the item is r
   assert.ok(!MAIN.includes('showMessageBox'));
 });
 
+test('main.js: the File menu sign-out page goes through the showChain queue', () => {
+  assert.match(MAIN, /function showSignOutQueued\(\) \{ showChain = showChain\.then\(showSignOut, showSignOut\); return showChain; \}/);
+  assert.match(MAIN, /click: \(\) => showSignOutQueued\(\) \}/);
+  assert.doesNotMatch(MAIN, /click: \(\) => showSignOut\(\)/);
+});
+
 test('main.js: relate:setup-state adds only keep; the sign-out handler answers only the bundled pages and only {ok, message}', () => {
   const state = /ipcMain\.handle\('relate:setup-state'[\s\S]*?\n\}\);/.exec(MAIN)[0];
   assert.match(state, /identity: identity \? \{ login: identity\.login, fingerprint: identity\.fingerprint \} : null, keep: Boolean\(kept\) \}/);
@@ -132,13 +138,14 @@ test('main.js: relate:setup-state adds only keep; the sign-out handler answers o
   assert.match(out, /await signIn\.signOut\(\)/);
   assert.match(out, /identity = null; keptHas = false; skipped = false; show\(\)/);
   assert.match(out, /return \{ ok: result\.ok === true, message: result\.ok \? '' : String\(result\.message \|\| ''\) \};/);
+  assert.match(out, /else keptHas = await kept\.has\(\);/);
   const preload = fs.readFileSync(path.join(DESKTOP, 'preload.js'), 'utf8');
   assert.match(preload, /signOut: \(\) => ipcRenderer\.invoke\('relate:setup-signout'\),/);
   assert.equal([...preload.matchAll(/^    (\w+): \(\) =>/gm)].map((m) => m[1]).join(), 'state,start,openGitHub,continueWithout,recheck,signOut,commands,hasCopy');
 });
 
 test('main.js: the Sign out menu entry exists only when the permission is kept, and the token goes nowhere', () => {
-  assert.match(MAIN, /\.\.\.\(kept \? \[\{ label: 'Sign out of GitHub…', click: \(\) => showSignOut\(\) \}\] : \[\]\)/);
+  assert.match(MAIN, /\.\.\.\(kept \? \[\{ label: 'Sign out of GitHub…', click: \(\) => showSignOutQueued\(\) \}\] : \[\]\)/);
   assert.equal(MAIN.match(/label: 'Sign out of GitHub/g).length, 1);
   assert.match(MAIN, /win\.loadFile\(path\.join\(__dirname, 'pages', 'signout\.html'\)\)/);
   // no log line, stderr line, title or answer names the record or the program's output

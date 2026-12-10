@@ -153,9 +153,10 @@ test('securityProgram: every branch, packaged and unpackaged', () => {
   assert.equal(keep.securityProgram(v, true, true), null);
   assert.equal(keep.securityProgram(v, false, false), STANDIN);
   assert.equal(keep.securityProgram(v, false, true), STANDIN);
-  assert.equal(keep.securityProgram({ RELATE_DESKTOP_TEST_SECURITY: 'security.js' }, false, false), keep.REAL_SECURITY);
-  assert.equal(keep.securityProgram({ RELATE_DESKTOP_TEST_SECURITY: '/nope/missing.js' }, false, false), keep.REAL_SECURITY);
-  assert.equal(keep.securityProgram({ RELATE_DESKTOP_TEST_SECURITY: __dirname }, false, false), keep.REAL_SECURITY);
+  assert.equal(keep.securityProgram({ RELATE_DESKTOP_TEST_SECURITY: 'security.js' }, false, false), null);
+  assert.equal(keep.securityProgram({ RELATE_DESKTOP_TEST_SECURITY: '/nope/missing.js' }, false, false), null);
+  assert.equal(keep.securityProgram({ RELATE_DESKTOP_TEST_SECURITY: __dirname }, false, false), null);
+  assert.equal(keep.securityProgram({ RELATE_DESKTOP_TEST_SECURITY: '' }, false, false), keep.REAL_SECURITY);
   assert.equal(keep.securityProgram({}, false, false), keep.REAL_SECURITY);
   assert.equal(keep.securityProgram({}, false, true), null);
   assert.equal(keep.securityProgram({ RELATE_DESKTOP_TEST_SECURITY: '/nope/missing.js' }, false, true), null);

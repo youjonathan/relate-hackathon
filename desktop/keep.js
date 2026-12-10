@@ -150,12 +150,15 @@ function switchesFile(repo, env, isPackaged) {
 }
 
 // Which Keychain program the app may run, or null (no Keychain at all). A test run (the plain test key store
-// or a self-test) never reaches the real Keychain; a packaged app ignores the test variable.
+// or a self-test) never reaches the real Keychain; a packaged app ignores the test variable; an unpackaged run whose
+// test variable is set but unusable gets no Keychain either.
 function securityProgram(env, isPackaged, testRun) {
   if (isPackaged) return testRun ? null : REAL_SECURITY;
   const v = env && env[SECURITY_VAR];
-  if (typeof v === 'string' && path.isAbsolute(v)) {
-    try { if (fs.statSync(v).isFile()) return v; } catch { /* not there */ }
+  if (typeof v === 'string' && v !== '') {
+    // set but unusable (missing, relative, not a file): no Keychain at all, so a mistyped stand-in never reaches the real one
+    try { if (path.isAbsolute(v) && fs.statSync(v).isFile()) return v; } catch { /* not there */ }
+    return null;
   }
   return testRun ? null : REAL_SECURITY;
 }
