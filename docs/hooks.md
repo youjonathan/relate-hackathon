@@ -128,6 +128,11 @@ With the `talk` switch on (`app/switches.json`, or `RELATE_SWITCHES_ON=talk`; re
 
 **A hand-off.** The hook shows a hand-off the same way, as one fixed line, once, and records it heard (`Heard OF Handout`), with its own slip line and view key (`handouts`); the words, who hears and the wake are in `docs/handout.md`, "Hearing a hand-off". An idle helper is woken by an unheard hand-off where `wake` is on (below).
 
+## Replying to a pin
+With the switch `pins` on (`RELATE_SWITCHES_ON=pins`), a pin sent to a helper is told at its next step as one numbered note for each picture, with the path to the picture (the drawn copy when it is here) and the reply command (`docs/pins.md`, "Hearing"). Each told pin id is kept in the session's state as `told_pins` before anything is recorded, so a pin is never told twice; the hearing is written like a message's (a `Heard` `OF` the pin). An idle Codex session is woken for it with the key `pin:<id>`, and an idle Claude Code session by the waiter, as for a version.
+
+**The command.** `python -m gatekeeper.hooks pin-reply --copy DIR --pin PIN_ID [--session S] [--folder F] "what you did"` records a reply (1 to 500 characters) as the session's Agent (`pins.record_reply` with the Agent: a `PinReply` `OF` the pin and a `REPLIED` link from the Agent). It first asks `up` (`pin_heard`) whether this Agent has heard that pin and refuses, with one plain line and nothing recorded, when it has not, when the switch is off, when the reply is empty or too long, or when `up` is not running. In `record` mode it says nothing is shown back. `PIN_REPLY_FORM` is one more exact form for the guard, only with `pins` on, and Codex's hook runs it itself, like `ask-team`. A helper never writes a pin or a picture.
+
 ## The team's rights: the action classes and the asks
 The before-a-tool-call hook applies four action classes (`publish`, `send`, `spend`, `delete`) in every mode, for Claude Code (local and shared installs) and for Codex. The spec is `docs/rights.md`; this is what the hooks do.
 

@@ -1,7 +1,6 @@
 # Pins
 
-The one contract every piece of the pins build works to. A pin is a note a person drops on a picture, kept with the picture
-and the spot.
+A pin is a note a person drops on a picture, kept with the picture and the spot.
 
 Emma looks at a picture of the Clipboard example's paste step. She clicks the Paste button (a point) or drags around it (a
 box); a numbered pin drops and she types "move this above the keyboard row". The note is kept with the picture and the spot.
@@ -12,8 +11,8 @@ open-pin count on the part in the Graph. When the work is done Emma marks it don
 Pins are recorded like a Talk `Message`: through the laptop's running gatekeeper as the laptop's helper identity, with `by` =
 the person who clicked (`talkrecords.record_message`). No passkey prompt. A helper never writes a pin; it may write a reply.
 
-Where the code is: `src/gatekeeper/pins.py` is the shared contract (names, limits, slip lines, the writes, `owners_of`).
-Behind the switch `pins` (off on main).
+Where the code is: `src/gatekeeper/pins.py` holds the names, limits, slip lines, the writes and `owners_of`. Everything is
+behind the switch `pins` (off on main).
 
 ## Records and links
 
@@ -42,11 +41,11 @@ is what every other record uses and what syncs without surprises.
 | SENT_TO | Pin | Agent | a helper the pin is sent to |
 | REPLIED | Agent | PinReply | the helper that wrote the reply (a person's reply has no such link) |
 
-Departure from the brief: the link from a pin to its picture is `PINNED_ON`, not `ON`: `ON` is one of the permission layer's
-own link names (`schema.SYSTEM_LINKS`) and the store refuses it. Every other name is as asked.
+The link from a pin to its picture is `PINNED_ON`, not `ON`: `ON` is one of the permission layer's own link names
+(`schema.SYSTEM_LINKS`) and the store refuses it.
 
 The graph never draws these four kinds or `PINNED_ON` and `REPLIED` (`pagedata.PIN_KINDS`, `PIN_LINKS`, mirrored in
-`web/answers/pagedata.js`).
+`web/answers/pagedata.js`); a part shows its open pins as a count (below).
 
 The ids are `picture-<copy>-<16 hex>`, `pin-<copy>-<16 hex>`, `pinreply-<copy>-<16 hex>`, `pinstate-<copy>-<16 hex>`
 (`pins.picture_id` and the others); a Heard's id is `hooks.heard_item_id(copy, agent, pin)`.
@@ -87,8 +86,7 @@ side bar row and address `#/pins` exist only with it on (`App` reads `/api/switc
 ## Routes
 
 All in `src/gatekeeper/pinroutes.py` (`PinRoutes(copy, person, project)`, built by the page server like `VideoRoutes`), wired
-in `pageserver.py`. Each calls one function in a module of its own. While a function raises `NotImplementedError` (a piece
-not built yet) the route answers `501 {"error": "not built yet"}`. A refusal is the page server's `WriteError`
+in `pageserver.py`. Each calls one function in a module of its own. A refusal is the page server's `WriteError`
 (`appwrites.WriteError(status, reason)`), answered `{"ok": false, "reason": "<plain words>"}` with that status.
 
 Every POST needs the page's own Origin (`http://localhost:<port>`, else 403). A page server started with no `--person`
@@ -110,14 +108,15 @@ answers 503 to every pins POST. A read needs no person. A success answers 200 un
 the page server's `--person` name (or None for a read). `project` is its `--project` folder or None. A pin id that is not an
 id answers 404 "there is no such pin".
 
-Rules the builders keep:
+Rules the routes keep:
 
 - `POST /api/pins`: `parts` default to the picture's parts (a demo step picture's step `SHOWS` choices, else the Picture's
   `ABOUT` part). The pin is sent to `pins.owners_of(helpers, live, parts)` plus any `to` the author names. `by` is `person`.
   `n` is the next number on that picture (the answer's `n`).
 - `POST /api/pins/capture`: only loopback addresses (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`).
 - Pictures sync: files travel through `SHARED/pictures/<hash>.<ext>`, add-only; every receiver checks the sha256 matches the
-  name, PNG or JPEG only, at most 5 MB.
+  name, PNG or JPEG only, at most 5 MB (`docs/sync.md`, "Pictures"). The file's type is read from its bytes, never from a name
+  or a header.
 
 ### `GET /api/pins`
 
@@ -136,17 +135,21 @@ Rules the builders keep:
  "people": [...]}
 ```
 
-`can_record` and `why` are `pins.may_record`'s answer. `state` is the newest PinState (`open` when none), read as `heard`
-when it is `open` and every helper it was sent to has heard it. `offer_done` is true when one of its helpers heard it and
-afterwards recorded work on that part (piece C1 defines the exact rule). `drawn_url` is the URL of the drawn copy or empty.
-`counts` is the open pins per part (`done` and `wont` are not counted).
+`can_record` and `why` are `pins.may_record`'s answer. Each picture has `here` (its file is in `<copy>/pictures/`; false while
+the file has not synced) and each pin `drawn_here` (the same for its drawn copy). `state` is the newest PinState (`open` when
+none; two states in the same second are ordered by their place in the change log, then the id), read as `heard` when it is
+`open`, the pin was sent to at least one helper and every helper it was sent to has heard it. `offer_done` is the rule in
+`pinstate.py`: the state is `open` or `heard`, and a helper the pin was sent to has a Heard of it and, after that Heard,
+took a Work that serves one of the pin's parts and changed at least one file (the Work's own time stands for the change; a pin
+with no parts never offers). `drawn_url` is `/api/pictures/<hash>.png` of the drawn copy, or empty. `counts` is the open
+pins (`open` and `heard`) per part; `done` and `wont` are not counted.
 
 ## The app
 
-`src/gatekeeper/app/app.js` has `pins` in `ROUTE_NAMES`; `#/pins` and the side bar row "Pins" (right after Demo, the word is a
-stand-in) exist only while `/api/switches` says `pins` is on. `index.html` loads `pin-layer.css` and `screen-pins.css`, then
-`pin-layer.js` before `screen-demo.js` (so before every screen that uses it: demo, video, talk-dock, pins), then
-`screen-pins.js`. `pageserver.SCREENS` has `pins` and `FRAME_FILES` has the two `pin-layer` files.
+`src/gatekeeper/app/app.js` has `pins` in `ROUTE_NAMES`; `#/pins` and `#/pins/<picture id>` and the side bar row "Pins" (right
+after Demo, the word is a stand-in) exist only while `/api/switches` says `pins` is on. `index.html` loads `pin-layer.css` and
+`screen-pins.css`, then `pin-layer.js` before `screen-demo.js` (so before every screen that uses it: demo, video, talk-dock,
+pins), then `screen-pins.js`. `pageserver.SCREENS` has `pins` and `FRAME_FILES` has the two `pin-layer` files.
 
 Class prefixes: `pl2-` for the pin layer (`pl-` is the Product screen's), `pn-` for the Pins screen.
 
@@ -158,12 +161,12 @@ App.pins = { layer(el, opts), upload(blob), imageFrom(event), drawCopy(picture, 
 
 - `url(picture) -> string`: `/api/pictures/<hash>.<ext>` for `{hash, ext}` (the `url` of a picture record), or `""` when
   the hash or extension is not valid.
-- `layer(el, opts) -> {update(opts), destroy()}`: draws a picture and its pins into `el`; a click makes a point pin and a drag
-  a box. `opts`:
+- `layer(el, opts) -> {update(opts), destroy()}`: draws a picture and its pins into `el`; in `add` mode a click makes a point
+  pin and a drag a box. `opts`:
   - `picture`: `{hash, ext, width, height}` (a record of `GET /api/pins`);
   - `pins`: `[{id, n, x, y, w, h, words, state}]` drawn numbered at their spot (fractions as numbers, as the screen gets
     them from the answer);
-  - `mode`: `"view"` (default) or `"add"` (a click or drag makes a new pin);
+  - `mode`: `"view"` (default) or `"add"`;
   - `selected`: a pin id to highlight, or null;
   - `onAdd(box)`: called with `{x, y, w, h}` (fractions 0 to 1, numbers; `w` = `h` = 0 for a point) after a click or drag in
     `add` mode;
@@ -172,39 +175,84 @@ App.pins = { layer(el, opts), upload(blob), imageFrom(event), drawCopy(picture, 
   message is the server's plain reason.
 - `imageFrom(event) -> Blob | null`: the first PNG or JPEG a paste or drop event carries, or null.
 - `drawCopy(picture, pins) -> Promise<Blob | null>`: the picture with every pin's mark numbered, as a PNG (made in the browser
-  on a canvas); upload it with `upload` and send the hash as `drawn`.
+  on a canvas); the Pins screen uploads it and sends the hash as `drawn`. A drawn copy that cannot be made never stops the pin.
 
-The stand-in in the seam: `layer` draws just the `<img>`; `upload` rejects; `imageFrom` and `drawCopy` answer null.
+### The Pins screen
 
-The Pins screen registers `App.screen('pins', {...})` in `screen-pins.js` and draws a heading only until it is built.
+`screen-pins.js`, `screen-pins.css`. `#/pins` is a heading and lead line, a bar (filter by part, filter by person, the count of
+open pins), the way to add a picture (paste or drop an image, or type the address of a page running on this laptop and press
+the capture button), the pins as rows (small picture with its marks, the number, the words, who and when, the parts, the
+helpers it went to with a mark for each that heard, the reply thread, "Done?" offered with a reason when `offer_done`, Done,
+Won't do, Reopen and a reply box), open pins first and finished ones under their own heading, and a strip of the pictures.
+`#/pins/<picture id>` is the big picture with its marks: a click or drag opens a card (a words box, a helper choice, Save,
+Cancel) at the spot, and saving makes the drawn copy, uploads it and posts the pin. A picture whose file has not synced shows
+"on its way" and takes no pin. When `can_record` is false the screen shows `why` and takes none. The screen reads
+`GET /api/pins` on entering and after each write. Every text from the server is set as text, never as markup. The words on
+the screen are in one `W` object marked `stand-in words (picks page)`.
 
-## Who owns what
+## Capture
 
-Each piece adds its own test files named `tests/test_pins_<piece>*.py` or `tests/test_screen_<x>_pins.py`. A piece touches
-only its own files.
+`POST /api/pins/capture` (`pincapture.py`): the person types the address of the team's running page; a headless browser takes
+one picture of it and the picture is recorded with the source `capture`. `pinshot.py` is a standalone script (standard library
+plus Playwright, run under a Python that has Playwright, never imported by the package; it is started the way
+`video/film_page.py` is) that opens the address at 1440 x 900, waits for the load and a short rest, and saves a PNG. Only
+loopback addresses are taken (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`; http or https); the capture runs on a
+background thread, one at a time per copy, at most 60 seconds, and a finished status is kept for an hour. A page that needs a
+sign-in is captured as whatever it shows, the sign-in page.
 
-| piece | owns |
-| --- | --- |
-| A2 store + sync | `src/gatekeeper/pictures.py`, `src/gatekeeper/sync.py`, `tests/test_pins_pictures.py`, `tests/test_pins_sync.py` |
-| A1 bridge | `tools/shared-bridge/bridge.py` and its tests |
-| B capture + demo stills | `src/gatekeeper/pincapture.py`, `src/gatekeeper/pinshot.py`, `src/gatekeeper/demotests.py`, `src/gatekeeper/demotests_templates/web_step.py`, `app/screen-demo.js`/`.css` |
-| C1 pin records' reads and writes | `src/gatekeeper/pinwrites.py`, `src/gatekeeper/pinstate.py` |
-| C2 pin layer + Pins screen | `app/pin-layer.js`/`.css`, `app/screen-pins.js`/`.css` |
-| D hearing | `src/gatekeeper/hooks.py`, `src/gatekeeper/always_on.py` |
-| E where to look | `talknext.py`, `talkchat.py`, `talkchatwrites.py`, `app/talk-dock.js`/`.css`, `app/screen-graph.js`, `app/bloom.js` |
-| F video | `src/gatekeeper/video/routes.py`, `video/make.py`, `app/screen-video.js`/`.css` |
-| G docs + stills | `docs`, `CLAUDE.md`, `README`, `tools/pins-check/` |
+## Demo step stills
 
-The seam owns `kinds/team.toml`, `tests/fixtures/team-before-pins.toml`, the saved example, store, web session and Try story,
-`switches.json`, `pins.py`, `pinroutes.py`, `pageserver.py`, `app.js`, `index.html`, `tests/conftest.py`,
-`tests/test_pins_seam.py`, `tests/test_pins_routes.py` and this file. Nobody else edits them; if a piece needs a change in one,
-it stops and reports.
+With `pins` on, a demo test's own picture becomes the step's picture. The runner gives a test's command the variable
+`DEMO_TEST_STILL`, a path in the run's own temporary folder; a test that saves a PNG there (the web step template,
+`demotests_templates/web_step.py`, saves the whole window) has it stored and recorded as a Picture of the step, source
+`demo-step`, by `demotests.record_still(copy_dir, step_id, result, by="demo test")`. It never raises and never changes the
+test's result: with the switch off, no picture, or any trouble, it records nothing. The Demo screen shows the newest picture of
+a step with its marks and the buttons "Pin a note" and "Pin this screen" (the address of the page to capture).
 
-## The hook note (piece D)
+## Video frames
 
-`hooks.py` hears a pin the way it hears a `Message`: a helper whose Agent a pin is `SENT_TO` and has no Heard `OF` it is told at
-its next step, with a copy of the picture (the drawn copy when the pin has one) the helper can open, and writes the hearing
-with `pins.record_heard`'s steps (a Heard `OF` the pin, the Agent's `HEARD` link). The seam changed `hooks.py` only in the
-concatenation that ends `hooks.SLIP_LINES` with `pins.SLIP_LINES`; the slip lines already hold every line a helper needs for
-the hearing (`link Heard OF Pin`, `link Agent REPLIED PinReply`, `add PinReply`). A helper writes a reply with
-`pins.record_reply(..., agent=<its id>)`; it never writes a Pin, a Picture or a PinState.
+With `pins` and `video` on, a frame of a cut or a still on the picks page can be pinned (`video/routes.py`; the frames made
+are kept in the video folder's frames file, and the same frame, same place, time and bytes, gives the same picture):
+
+- `POST /api/video/frame {"folder", "cut", "seconds"}`: the frame of `cut-<cut>.mp4` of make `folder` at `seconds`; or
+  `{"folder", "name", "seconds"?}` for a check's own frame file. Answers `{"picture": id}`.
+- `POST /api/video/file/<make>/frame {"moment", "option"}`: a still of the picks page as a Picture.
+- `GET /api/video/file/<make>/pinned`: `{"<moment>:<option>": picture id}` for that make's stills.
+
+With the switch off these POSTs answer what an unknown address answers (405). The Video screen shows "Pinned frames of this
+cut" with each picture's pin count and a link to `#/pins/<picture id>`; the picks page marks the stills already pinned.
+
+## Hearing
+
+A helper hears a pin the way it hears a `Message` (`docs/hooks.md`): a helper the pin is `SENT_TO` with no Heard `OF` it is
+told at its next step, one note for each picture. The note says who pinned, on what picture and which part, each pin numbered
+as it is on the picture with its spot in words ("at 52% across, 85% down", and the box's size for a box), the path to the
+picture to open (the drawn copy of the newest pin when it is here, else the picture; else it says the picture has not reached
+this laptop and gives the spot in words only) and the command to reply with. Each told id is kept in the session's state
+(`told_pins`) before anything is recorded, so a pin is never told twice; `up`'s `pin_heard` operation answers whether an Agent
+has heard a pin. The helper writes the hearing (`record_heard`) and may answer with `pin-reply` (`docs/hooks.md`). An idle
+Codex session is woken for an unheard pin with the wake key `pin:<id>`, and an idle Claude Code session by the waiter, as for
+a version (`docs/hooks.md`, "Waking an idle session"). A helper never writes a Pin, a Picture or a PinState.
+
+## Where people look
+
+- **Pins screen** and the side bar row, above.
+- **Talk.** Pasting or dropping a picture on the dock's box uploads and records it and opens `#/pins/<picture id>`. Team shows a
+  line when a pin is made ("Emma pinned a note on the Paste step's picture: move this above the keyboard row") and when one is
+  marked done or won't do, each with a button "Open the pins" (`talkchat.pin_messages`; the newest 40). A part that has an
+  open pin and no helper whose current task serves it is offered by "Who takes <part>?" even when it answers no scoring line,
+  and the item names up to three of those pins (`talknext.unowned_pins`).
+- **Since you last looked** carries the same events (`talknext.pin_events`), each with the pin's parts.
+- **Graph.** A part with open pins has "N pins" beside its name (`bloom.js`, from `counts`); the pins themselves are never
+  drawn on the graph.
+- **Demo and Video** show a picture's marks and counts, above.
+
+## Tests
+
+`tests/test_pins_seam.py` and `tests/test_pins_routes.py` (kinds, slip lines, switch, routes), `tests/test_pins_pictures.py` and
+`tests/test_pins_sync.py` (the store and the shared folder), `tests/test_pins_bridge.py`, `tests/test_pins_records.py` and
+`tests/test_pins_state.py` (reads and writes), `tests/test_pins_capture.py`, `tests/test_pins_demo_still.py`,
+`tests/test_pins_hooks.py` and `tests/test_pins_hearing_e2e.py`, `tests/test_pins_talk.py`, `tests/test_pins_video.py`, and the
+screens through node: `tests/test_pin_layer.py`, `tests/test_screen_pins.py`, `tests/test_screen_demo_pins.py`,
+`tests/test_screen_video_pins.py`, `tests/test_screen_talk_pins.py`, `tests/test_screen_graph_pins.py`. `tools/pins-check/stills.py`
+takes the pictures (`tools/pins-check/README.md`).
