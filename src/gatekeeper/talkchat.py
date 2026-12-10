@@ -17,7 +17,7 @@ A person's own messages never count as unread. Unread is kept per person and con
 `DIR/talk/chat/<person>.json` (`read_state`, `write_state`), beside the talk box's `DIR/talk/next/<person>.json`.
 
 What All-Nighter did in a turn (a hand-off, a heads-up, a message to a helper, a drafted change, a call, a pin passed
-on) is an action: its message carries an `act` (`talkacts.make`), and `build` folds each run of actions into one group
+on) is an action: its message carries an `act` (`talkacts.make`), and `build` folds the actions into groups
 with one summary line (`talkacts.fold`) before unread is counted; a group is unread while any action in it is. Other
 builds add actions by appending a function to `talkacts.SOURCES`.
 """

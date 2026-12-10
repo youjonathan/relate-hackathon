@@ -1,6 +1,6 @@
 """What All-Nighter did in a turn, as the chat shows it (docs/talk.md, "What I did this turn"): each message that is
-an action carries an `act`, and `fold` takes the actions of one run of agent messages out of the feed and puts one
-group in their place, with one grey summary line ("Handed out 2 parts, warned 1 helper"). The screen only draws the
+an action carries an `act`, and `fold` takes the actions out of the feed and puts them in groups (above their own turn's
+reply, or by time), one group, with one grey summary line ("Handed out 2 parts, warned 1 helper"). The screen only draws the
 group; nothing here is asked of a model or written to the graph.
 
 The act: `{"kind", "line", "names", "detail", "brief", "reassign"}` (`make`). The kinds and their summary words are
