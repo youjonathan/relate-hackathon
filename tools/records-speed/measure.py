@@ -307,6 +307,7 @@ def main(argv=None):
             except Exception as e:
                 say(f"warning: could not remove {side.home}: {e}")
         shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(mine.folder, ignore_errors=True)   # this side's folder was made for the run
     return 0 if ok else 1
 
 
