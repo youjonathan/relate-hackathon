@@ -241,7 +241,7 @@ def read_rights(copy_dir: Path) -> dict:
     when the copy cannot be read."""
     try:
         copy, conn = _open(copy_dir)
-    except OvernightError:
+    except Exception:  # a copy that cannot be opened has the starter's
         return rights.starter_in_force()
     try:
         return rights.in_force(conn)
