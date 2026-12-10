@@ -374,7 +374,7 @@ def test_stop_mode_guards_the_plugin_the_config_the_state_and_the_copy(world, up
 
 # ---- Stop ----------------------------------------------------------------------------------
 
-def test_stop_blocks_with_the_facts_once_and_a_clean_stop_answers_nothing(world, ups):
+def test_stop_blocks_with_the_facts_once_and_a_clean_stop_answers_nothing(world, ups, no_double_take_off):
     up, _ = begin(world, ups)
     assert ohook(world, "Stop", extra={"stop_hook_active": False})[0] is None  # nothing unheard
     sign(world, up, second())

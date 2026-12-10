@@ -1,0 +1,16 @@
+/* the work list's own lines (class names start with wk-) */
+.wk-wrap{flex:1;min-width:0;min-height:0;overflow-y:auto}
+.wk-main{max-width:760px;margin:0 auto;padding:28px 24px 48px;display:flex;flex-direction:column;gap:12px}
+.wk-main>*{flex:none}
+.wk-h1,.wk-h2{font-family:var(--font-heading);font-weight:var(--weight-heading);font-variation-settings:normal;font-size-adjust:.496;font-synthesis-weight:none;color:var(--text);margin:0}
+.wk-h1{font-size:26px;line-height:32px;letter-spacing:-.01em}
+.wk-h2{font-size:18px;line-height:24px;margin-top:20px}
+.wk-lead{text-wrap:pretty}
+.wk-list{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column}
+.wk-row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;row-gap:4px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.wk-row:last-child{border-bottom:1px solid var(--line)}
+.wk-title{font-weight:600;min-width:0;overflow-wrap:anywhere;text-wrap:pretty}
+.wk-why{grid-column:1 / -1;text-wrap:pretty;overflow-wrap:anywhere}
+.wk-note{margin-top:4px}
+.wk-path,.wk-branch{font-family:var(--font-mono,ui-monospace,monospace);font-size:12px;color:var(--text);overflow-wrap:anywhere}
+.wk-need{color:var(--text)}

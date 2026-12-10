@@ -1,2 +1,2 @@
-The example team's demo tests file (`demo-tests/tests.toml`), made up for the example. The example's project code is not in this repo, so these commands do not run here.
-The test results in the saved example (`demo/sessions/example/`) are scripted by `demo/sessions/make_example.py`, not run.
+The example team's demo tests file (`demo-tests/tests.toml`), the story's copy of the one in the Clipboard project. The project's code is in this repo, at `templates/clipboard/`, and its four demo tests pass there; the commands in this copy run from that folder, not from here.
+The test results in the saved example (`demo/sessions/example/`) are scripted by `demo/sessions/make_example.py`, not run: they tell the story of a failing step, and the shipped code does not fail.

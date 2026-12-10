@@ -136,6 +136,8 @@ TEAM_KINDS = {
     "Room": ["tool", "reading", "left", "at"],
     "Taking": ["at", "until", "helpers", "free"],
     "Raised": ["options", "at"],
+    "SignIn": ["tool", "label", "at"],
+    "GiveBack": ["at", "reason", "why", "note", "branch", "commit", "tests", "by"],
 }
 
 TEAM_LINKS = {
@@ -213,8 +215,14 @@ TEAM_LINKS = {
     "ENDED_BY": {("Agent", "Person")},
     "ADDED": {("Work", "Dependency")},
     "CREATED": {("Work", "File")},
-    "READ_ROOM": {("Agent", "Room")},
+    "READ_ROOM": {("Agent", "Room"), ("SignIn", "Room")},
     "TAKES": {("Agent", "Taking")},
+    "RUNS_UNDER": {("Agent", "SignIn")},
+    "TO_SIGNIN": {("Handout", "SignIn")},
+    "GIVES_BACK": {("GiveBack", "Choice")},
+    "RETURNS": {("GiveBack", "Handout")},
+    "GAVE_BACK": {("Agent", "GiveBack")},
+    "CARRIES": {("Handout", "GiveBack")},
     "RAISES": {("Raised", "SaidBack")},
     "RAISED_ON": {("Raised", "Work")},
     "ASKED_FROM": {("Question", "Raised")},
@@ -230,7 +238,7 @@ def test_team_content():
         "File": "path", "Person": "name", "Dependency": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 44 and len(data["links"]) == 72
+    assert len(data["kinds"]) == 46 and len(data["links"]) == 78
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
                      "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn", "Rights",

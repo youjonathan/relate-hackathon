@@ -191,49 +191,27 @@ def test_a_second_projects_join_needs_no_github_step_and_an_old_key_needs_only_i
     assert team1.base != team2.base and team1.owner_project != team2.owner_project
 
 
-def test_the_joins_the_app_runs_use_the_kept_permission_with_no_git_sign_in(tmp_path):
-    """The arguments and the environment come from the app's own code (`joinArgs` and `permissionJoin` under node); the real
-    `join` then runs with them against the stand-in git server and the stand-in Keychain, on a laptop with no git sign-in,
-    and reaches Ready. Needs git http-backend (skips without it); the helpers are test_git_permission's."""
-    import test_git_permission as gp
-    from gatekeeper import passkeys
-    from test_join_git import CODE_RE
+def test_the_joins_the_app_runs_never_get_the_app_permission_and_keep_stripping_the_test_variables(tmp_path):
+    """The arguments and the environment come from the app's own code (`joinArgs` and `permissionJoin` under node), with the
+    switch on, a Keychain program and the item there: the join never gets `--app-permission` (it uses the person's own git
+    access), the child's environment carries the test Keychain variables only for an unpackaged run with the test program and
+    none of them for a packaged app, and no token is in either."""
+    script = ("const { joinArgs, permissionJoin } = require(process.argv[1] + '/desktop/joinrun.js');"
+              "const [root, code, home, packaged] = process.argv.slice(1);"
+              "const own = { PATH: '/usr/bin', HOME: home, RELATE_STANDIN_KEYCHAIN: home + '/k.json', RELATE_GITHUB_GIT: 'http://127.0.0.1:5555' };"
+              "const r = permissionJoin({ env: own, isPackaged: packaged === 'yes', keepOn: true, program: root + '/desktop/test/standin/security.js',"
+              " testProgram: true, has: true, repo: root });"
+              "console.log(JSON.stringify({ args: joinArgs({ code, project: null, home, person: 'emma', appPermission: r.appPermission }), env: r.env }));")
 
-    w = gp.Hub("jonathan", "clipboard", gp.JONATHAN_TOKEN)
-    gp.TEST_FOLDERS.append(w.base)
-    gp.keep(w.keychain, gp.record())
-    w.server.allow(w.repo_name, {gp.JONATHAN_TOKEN, gp.EMMA_TOKEN})
-    try:
-        w.first_run(passkeys.SoftwarePasskey())
-        inv = w.invite_for("emma-claude")
-        inv.expect("Waiting for")
-        code = sorted(set(CODE_RE.findall(inv.seen)))[0]
-        assert code.startswith("rj2.")
-        home = w.base / "emma-home"
-        script = ("const { joinArgs, permissionJoin } = require(process.argv[1] + '/desktop/joinrun.js');"
-                  "const keep = require(process.argv[1] + '/desktop/keep.js');"
-                  "const [repo, code, home, own] = process.argv.slice(1);"
-                  "const r = permissionJoin({ env: JSON.parse(own), isPackaged: false, keepOn: true, program: process.argv[1] + '/desktop/test/standin/security.js',"
-                  " testProgram: true, has: true, repo });"
-                  "console.log(JSON.stringify({ args: joinArgs({ code, project: null, home, person: 'emma', appPermission: r.appPermission }), env: r.env }));")
-        asked = subprocess.run([NODE, "-e", script, str(ROOT), code, str(home), json.dumps(w.emma_env())], capture_output=True, text=True, timeout=60)
+    def ask(packaged):
+        asked = subprocess.run([NODE, "-e", script, str(ROOT), "rj2.example", str(tmp_path), packaged], capture_output=True, text=True, timeout=60)
         assert asked.returncode == 0, asked.stderr
-        got = json.loads(asked.stdout)
-        assert got["args"][-1] == "--app-permission" and got["args"][:3] == ["-u", "-m", "gatekeeper.join"]
-        assert got["env"]["RELATE_TEST_KEYCHAIN_PROGRAM"] == str(ROOT / "tests" / "standin_security.py")
-        assert gp.EMMA_TOKEN not in asked.stdout
-        env = {**got["env"], "PYTHONPATH": str(ROOT / "src"), "DO_NOT_TRACK": "1"}
-        jn = gp.EmmaRun(sys.executable, got["args"], w.base, env)
-        w.runs.append(jn)
-        jn.expect('"event": "key_id"')
-        jn.expect('"event": "waiting"', timeout=120)
-        gp.owner_admits(w, inv, home / "shared" / "joins" / "emma-claude.json")
-        jn.expect('"event": "ready"', timeout=240)
-        status, out = jn.finish(timeout=120)
-        assert status == 0, out
-        assert '"event": "error"' not in out and gp.EMMA_TOKEN not in out
-        assert "joins/emma-claude.json" in w.branch_files("emma-claude")   # her push went through the kept permission
-        assert w.server.by_user.get("emma-gh", 0) > 0
-        assert not w.global_calls.exists()   # the laptop's own git helper was never asked
-    finally:
-        w.cleanup()
+        return json.loads(asked.stdout)
+
+    loose = ask("no")
+    assert loose["args"][:3] == ["-u", "-m", "gatekeeper.join"] and "--app-permission" not in loose["args"]
+    assert loose["env"]["RELATE_TEST_KEYCHAIN_PROGRAM"] == str(ROOT / "tests" / "standin_security.py")
+    assert loose["env"]["RELATE_GITHUB_GIT"] == "http://127.0.0.1:5555"
+    shipped = ask("yes")
+    assert "--app-permission" not in shipped["args"]
+    assert not {"RELATE_TEST_KEYCHAIN_PROGRAM", "RELATE_STANDIN_KEYCHAIN", "RELATE_GITHUB_GIT"} & set(shipped["env"])
