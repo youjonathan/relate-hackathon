@@ -22,6 +22,13 @@ SWITCHES = "talk,talk_answers"
 
 
 @pytest.fixture
+def answers_off(monkeypatch, tmp_path_factory):
+    """The `talk_answers` switch off, every other switch as the shipped file has it (as `off` does for `talk`)."""
+    from conftest import _switches_off
+    _switches_off(monkeypatch, tmp_path_factory, "talk_answers")
+
+
+@pytest.fixture
 def standin(monkeypatch):
     """The stand-in for Anthropic, a fake key, and `talk` and `talk_answers` on for this process, `up` and every hook."""
     s = StandIn()
@@ -233,7 +240,7 @@ def test_a_failed_call_is_tried_again_and_then_the_question_waits(world, ups, st
     assert standin.calls == talkanswers.TRIES
 
 
-def test_the_switches_decide_whether_anything_runs(world, ups, standin, monkeypatch):
+def test_the_switches_decide_whether_anything_runs(world, ups, standin, monkeypatch, answers_off):
     turn = asked(world, ups)
     standin.reply = pointing(plan(world)[0]["id"])
     on = {"v": False}
@@ -253,11 +260,14 @@ def test_the_switches_decide_whether_anything_runs(world, ups, standin, monkeypa
         assert pageserver.answers_on() is want, names   # no copy folder: `up`'s own run file is not read
 
 
-def test_the_shipped_switch_is_off_and_talk_off_turns_it_off_too(off, monkeypatch):
+def test_the_shipped_switch_is_on_and_talk_off_turns_it_off_too(off):
     from gatekeeper import switches
-    assert switches.from_file()["talk_answers"] is False
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk_answers")
+    assert switches.from_file()["talk_answers"] is True
     assert pageserver.talk_on() is False and pageserver.answers_on() is False
+
+
+def test_the_shipped_files_switches_have_the_answers_check_on():
+    assert pageserver.talk_on() is True and pageserver.answers_on() is True
 
 
 def test_the_page_server_starts_the_check_and_stops_it(world, ups, standin):
