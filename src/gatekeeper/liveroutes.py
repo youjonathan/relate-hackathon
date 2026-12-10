@@ -1,10 +1,10 @@
-"""The page server's live frame routes (docs/product-live-routes.md): the live read, the run, stop, touch and measure writes and
+"""The page server's live frame routes (docs/product-live.md, "The routes and the part overlay"): the live read, the run, stop, touch and measure writes and
 the last picture. Only with the switches `product_live` and `product_drawn` on: `pageserver.py` hands over these paths only
 then, and with them off they answer exactly as an address the server does not know (GET 404, POST 405).
 
-The read is polled every few seconds by the Product screen, so it makes no git call and scans no folder: the product's
-state and what was found come from the runner (which caches them), the rest from two small files on this laptop and a
-drawing read that is kept for a few seconds. A refusal is a `WriteError` (its status and plain reason) or, for a write,
+The read is polled every few seconds by the Product screen, so it stays cheap: what was found comes from the runner, which
+looks at git's HEAD and the manifest files again at most every ten seconds (`productlive.KEY_SECONDS`) and not under its lock;
+the rest is a few small files on this laptop and a drawing read that is kept for a few seconds. A refusal is a `WriteError` (its status and plain reason) or, for a write,
 `(status, {"ok": False, "reason"})`."""
 
 import json
@@ -23,13 +23,12 @@ FAMILY = {"phone-web": ("phone", "android", "tablet"), "desktop-web": ("desktop"
 WEB_KINDS = ("website", "phone-web", "desktop-web")
 FRAME_TTL = 5.0           # seconds a version's drawing frame is kept between reads
 CAPTURE_BYTES = 2_000_000
-# stand-in words (picks page)
-BAD_BODY = "the details are not in the form expected"
-NO_PRODUCT = "there is no product here to run"
-NOT_RUNNING = "the product is not running, so there is nothing to measure"
-NOT_WEB = "only a product that runs as a web page is measured"
-NO_PICTURE = "there is no picture of the product yet"
-CANNOT_RUN = "this product cannot run here: "
+BAD_BODY = "the details are not in the form expected"   # stand-in words (picks page)
+NO_PRODUCT = "there is no product here to run"   # stand-in words (picks page)
+NOT_RUNNING = "the product is not running, so there is nothing to measure"   # stand-in words (picks page)
+NOT_WEB = "only a product that runs as a web page is measured"   # stand-in words (picks page)
+NO_PICTURE = "there is no picture of the product yet"   # stand-in words (picks page)
+CANNOT_RUN = "this product cannot run here: "   # stand-in words (picks page)
 
 
 def match_get(path: str):
@@ -153,7 +152,9 @@ class LiveRoutes:
             "frame": frame, "size": {"w": w, "h": h},
             "running": running, "starting": bool(state.get("starting")), "url": state.get("url"), "error": state.get("error") or "",
             "elsewhere": bool(state.get("elsewhere")),
-            "needs_click": found is not None and found.how != "static",
+            # a click for everything that runs the team's code: a command, a tool, and a static product with a build step
+            # (Flutter's `flutter build web`); only a built folder served as it is shows without one
+            "needs_click": found is not None and (found.how != "static" or bool(found.build)),
             "shows": shows, "shows_line": line, "token": self.token,
             "picture": picture, "capture": capture,
             "regions": measure["regions"] if mine else [], "not_placed": measure["not_placed"] if mine else [],
@@ -216,7 +217,7 @@ class LiveRoutes:
             if not body:
                 return 404, {"ok": False, "reason": NO_PICTURE}, None
             return 200, body, "image/png"
-        return 404, {"ok": False, "reason": "not found"}, None
+        return 404, {"ok": False, "reason": "not found"}, None   # stand-in words (picks page)
 
     def post(self, name: str, argument, body: dict):
         """`(status, answer)`."""
@@ -242,7 +243,7 @@ class LiveRoutes:
             return 200, {"ok": True, **state}
         if name == "measure":
             return self._post_measure(body)
-        return 404, {"ok": False, "reason": "not found"}
+        return 404, {"ok": False, "reason": "not found"}   # stand-in words (picks page)
 
     def _post_measure(self, body: dict):
         version = body.get("version")

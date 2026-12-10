@@ -1,7 +1,6 @@
 """The live frame's product finding and runner (docs/product-live.md, "Finding the product and running it"): `find` looks at the
 team's project and says which product it is and how it runs, `LiveRunner` runs it in a throwaway checkout of main on this
-laptop only. The names and words below are the contract in docs/product-live.md; the finding and the running are in
-docs/product-live-runner.md."""
+laptop only. The names and words below are the contract in docs/product-live.md, "Names and words (exact)"."""
 
 import fcntl
 import hashlib
@@ -45,6 +44,7 @@ ENV_BLOCKED_PREFIXES = ("RELATE_", "ANTHROPIC_", "GITHUB_", "GH_")
 
 READY_SECONDS = 90         # a web product has this long to answer on its port (tests shorten it)
 BUILD_SECONDS = 600        # a build step has this long
+KEY_SECONDS = 10.0         # `found()` looks at git and the manifest files at most this often (tests shorten it)
 WATCH_TICK = 1.0           # seconds between the idle watchdog's looks (tests shorten it)
 OUTPUT_BUFFER = 64 * 1024  # bytes of the product's output held: the last of it
 ERROR_LINES = 6            # lines of the product's output put in `error`
@@ -56,11 +56,15 @@ SCAN_SKIP = {"node_modules", ".git", ".venv", "venv", "__pycache__", ".expo", "P
              "coverage", "dist", "build", "out", ".dart_tool", "target", ".all-nighter"}
 NATIVE_MARKERS = ("window.electron", "window.__TAURI__", "@capacitor/")
 NODE_TOOLS = ("node", "npm", "npx", "yarn", "pnpm", "bun")
-SERVE_SCRIPTS = ("start", "dev", "preview", "serve")
+SERVE_SCRIPTS = ("dev", "start", "preview", "serve")   # a fresh checkout has no build, so `dev` comes before `start`
 STATIC_DIRS = (".", "public", "dist", "build", "out", "site")
 ELECTRON_RENDERERS = ("dist/renderer", "dist", "build/renderer", "build", "out/renderer", "out", "renderer/dist",
                       "renderer/build", "src/renderer")
 WEB_SCRIPTS = ("web", "dev", "start", "serve")
+VITE_WORDS = re.compile(r"(?<![\w-])(vite|astro)(?![\w-])")   # a start command that runs Vite (or a Vite-based tool) gets its port by flag
+KEY_FILES = (OVERRIDE_FILE, "package.json", "Procfile", "Makefile", "makefile", "pyproject.toml", "pubspec.yaml", "app.json",
+             "index.html", "tauri.conf.json", "src-tauri/tauri.conf.json", "capacitor.config.json", "capacitor.config.ts",
+             "capacitor.config.js", "capacitor.config.mjs", "bin")
 
 
 class LiveError(Exception):
@@ -117,7 +121,7 @@ def live_root() -> Path:
         else:
             os.close(demotests._open_lock_folder(root))   # made 0700; refused when a symlink, not ours or open to others
     except OSError as e:
-        raise LiveError(f"the folder for the live product can't be made private: {e.strerror or e}") from None
+        raise LiveError(f"the folder for the live product can't be made private: {e.strerror or e}") from None   # stand-in words (picks page)
     return root
 
 
@@ -235,6 +239,26 @@ class _Ctx:
     def has(self, rel: str) -> bool:
         return (self.dir / rel).is_file()
 
+    def built(self, rel: str) -> bool:
+        """A built file that is in the working folder and committed on main: the product is served from the checkout of main only."""
+        return self.has(rel) and self.on_main(rel)
+
+    def on_main(self, rel: str) -> bool:
+        """Whether `rel` (in the project folder) is in the project's main branch; true outside git (the checkout refuses it later)."""
+        top = self.top
+        if not (top / ".git").exists():
+            return True
+        path = (Path(self.subdir) / rel).as_posix() if self.subdir else rel
+        for ref in ("refs/heads/main", "refs/heads/master", "HEAD"):
+            out = demotests._git(top, "cat-file", "-e", f"{ref}:{path}", timeout=20)
+            if out is not None and out.returncode == 0:
+                return True
+            if out is not None and ref != "HEAD":
+                have = demotests._git(top, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", timeout=20)
+                if have is not None and have.returncode == 0:
+                    return False   # the branch exists and does not hold the file
+        return False
+
     def script(self, *names) -> str:
         for n in names:
             if isinstance(self.scripts.get(n), str) and self.scripts[n].strip():
@@ -254,17 +278,17 @@ def _first_word(argv) -> str:
 
 def _missing(ctx: _Ctx, argv: tuple, build: tuple) -> str:
     if build and build[0] == "flutter" and not shutil.which("flutter"):
-        return "the Flutter SDK isn't installed on this laptop"
+        return "the Flutter SDK isn't installed on this laptop"   # stand-in words (picks page)
     word = _first_word(argv)
     if word in NODE_TOOLS:
         if not shutil.which("node"):
-            return "Node isn't installed on this laptop"
+            return "Node isn't installed on this laptop"   # stand-in words (picks page)
         if ctx.deps and not (ctx.dir / "node_modules").is_dir():
-            return "its dependencies aren't installed in the project folder"
+            return "its dependencies aren't installed in the project folder"   # stand-in words (picks page)
     elif word == "make" and not shutil.which("make"):
-        return "make isn't installed on this laptop"
+        return "make isn't installed on this laptop"   # stand-in words (picks page)
     elif word == "python3" and not shutil.which("python3"):
-        return "Python isn't installed on this laptop"
+        return "Python isn't installed on this laptop"   # stand-in words (picks page)
     return ""
 
 
@@ -293,14 +317,14 @@ def _override(ctx: _Ctx):
             name = Path(run[-1]).stem if len(run) > 1 else Path(run[0]).name
             return _make(ctx, kind, "tool", OVERRIDE_FILE, name, argv=run)
         return _make(ctx, kind, "command", OVERRIDE_FILE, ctx.name, argv=run)
-    if static and kind != "cli":
+    if static and kind != "cli" and ctx.built(f"{static}/index.html" if static != "." else "index.html"):
         return _make(ctx, kind, "static", OVERRIDE_FILE, ctx.name, static_dir=static)
     return None
 
 
 def _static_of(ctx: _Ctx, *dirs) -> str:
     for d in dirs:
-        if ctx.has(f"{d}/index.html" if d != "." else "index.html"):
+        if ctx.built(f"{d}/index.html" if d != "." else "index.html"):
             return d
     return ""
 
@@ -313,7 +337,7 @@ def _expo_or_rn_web(ctx: _Ctx):
     expo = "expo" in ctx.deps or isinstance(_json(ctx.file("app.json")).get("expo"), dict)
     if not (expo or "react-native" in ctx.deps):
         return None
-    if expo and ctx.has("dist/index.html"):
+    if expo and ctx.built("dist/index.html"):
         return _make(ctx, "phone-web", "static", "dist/index.html (Expo web build)", ctx.name, static_dir="dist")
     if "web" in ctx.scripts and isinstance(ctx.scripts["web"], str):
         return _make(ctx, "phone-web", "command", 'package.json "web" script', ctx.name, argv=_npm_run("web"))
@@ -329,7 +353,7 @@ def _flutter(ctx: _Ctx):
         return None
     m = re.search(r"^name\s*:\s*([A-Za-z0-9_]+)", pubspec, re.M)
     name = m.group(1) if m else ctx.dir.name
-    built = ctx.has("build/web/index.html")
+    built = ctx.built("build/web/index.html")
     if shutil.which("flutter"):
         return _make(ctx, "phone-web", "static", "web/ folder (Flutter web build)", name,
                      static_dir="build/web", build=("flutter", "build", "web"))
@@ -343,7 +367,7 @@ def _electron(ctx: _Ctx):
     if "electron" not in ctx.deps:
         return None
     for d in ELECTRON_RENDERERS:
-        if ctx.has(f"{d}/index.html"):
+        if ctx.built(f"{d}/index.html"):
             return _make(ctx, "desktop-web", "static", f"{d}/index.html (Electron renderer)", ctx.name, static_dir=d)
     for n in ("dev:renderer", "start:renderer", "renderer", "dev:web", "web", "dev", "serve"):
         text = ctx.scripts.get(n)
@@ -364,7 +388,7 @@ def _tauri(ctx: _Ctx):
         if isinstance(dist, str) and "://" not in dist:
             folder = os.path.normpath(base / dist)
             sub = _safe_rel(folder)
-            if sub and ctx.has(f"{sub}/index.html"):
+            if sub and ctx.built(f"{sub}/index.html"):
                 return _make(ctx, "desktop-web", "static", f"{rel} build.frontendDist (Tauri)", ctx.name, static_dir=sub)
         line = build.get("beforeDevCommand")
         if isinstance(line, dict):
@@ -386,7 +410,7 @@ def _capacitor(ctx: _Ctx):
             m = re.search(r"""webDir\s*:\s*['"]([^'"]+)['"]""", text)
             web = m.group(1) if m else None
         web = _safe_rel(web)
-        if web and ctx.has(f"{web}/index.html"):
+        if web and ctx.built(f"{web}/index.html"):
             return _make(ctx, "phone-web", "static", f"{rel} webDir (Capacitor)", ctx.name, static_dir=web)
         script = ctx.script("web", "start", "dev", "serve")
         if script:
@@ -642,6 +666,7 @@ class LiveRunner:
         self._mu = threading.RLock()
         self._found = None
         self._found_key = None
+        self._key_at = 0.0
         self._running = False
         self._starting = False
         self._url = None
@@ -666,7 +691,7 @@ class LiveRunner:
         out = demotests._git(self.project, "rev-parse", "HEAD", timeout=20)
         head = out.stdout.strip() if out is not None and out.returncode == 0 else ""
         stats = []
-        for rel in (OVERRIDE_FILE, "package.json", "Procfile", "Makefile", "pyproject.toml", "pubspec.yaml"):
+        for rel in KEY_FILES:
             try:
                 st = (self.project / rel).stat()
                 stats.append((rel, st.st_mtime_ns, st.st_size))
@@ -675,12 +700,21 @@ class LiveRunner:
         return head, tuple(stats)
 
     def found(self):
+        """What `find` says, kept: git's HEAD and the manifest files (`KEY_FILES`) are looked at again at most every
+        `KEY_SECONDS`, outside the lock, so a read that polls this never waits on git while it holds the runner."""
         with self._mu:
-            key = self._key()
-            if self._found_key != key:
-                self._found = find(self.project)
-                self._found_key = key
-                self._write_state()
+            if self._found_key is not None and time.monotonic() - self._key_at < KEY_SECONDS:
+                return self._found
+        key = self._key()
+        with self._mu:
+            self._key_at = time.monotonic()
+            if self._found_key == key:
+                return self._found
+        found = find(self.project)
+        with self._mu:
+            self._found = found
+            self._found_key = key
+            self._write_state()
             return self._found
 
     # ---- state.json
@@ -733,14 +767,14 @@ class LiveRunner:
             out = demotests._git(top, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", timeout=20)
             if out is not None and out.returncode == 0 and out.stdout.strip():
                 return out.stdout.strip()
-        raise LiveError("the project has no commit to run yet")
+        raise LiveError("the project has no commit to run yet")   # stand-in words (picks page)
 
     def checkout(self) -> Path:
         """The throwaway worktree of the project's main branch (made on demand, detached); returns worktree/subdir."""
         project = self.project.resolve()
         top, sub = _top_and_sub(project)
         if demotests._git(top, "rev-parse", "--git-dir", timeout=20) is None or not (top / ".git").exists():
-            raise LiveError("the project isn't in a git folder, so there is no main branch to run")
+            raise LiveError("the project isn't in a git folder, so there is no main branch to run")   # stand-in words (picks page)
         root = live_root()
         wt = root / hashlib.sha256(str(top.resolve()).encode("utf-8")).hexdigest()[:16]
         with self._checkout_mu:
@@ -753,7 +787,7 @@ class LiveRunner:
                 os.close(fd)
         product = wt / sub if sub else wt
         if not product.is_dir():
-            raise LiveError("the product's folder isn't on the main branch yet")
+            raise LiveError("the product's folder isn't on the main branch yet")   # stand-in words (picks page)
         self._link(project, product, top, wt)
         return product
 
@@ -764,7 +798,7 @@ class LiveRunner:
                 return
             # the throwaway folder under live_root, which nobody edits: `--force` is allowed here and nowhere else
             if wt.parent.resolve() != root.resolve():
-                raise LiveError("the throwaway folder is not where it should be")
+                raise LiveError("the throwaway folder is not where it should be")   # stand-in words (picks page)
             demotests._git(top, "worktree", "remove", "--force", str(wt), timeout=60)
             if wt.exists():
                 shutil.rmtree(wt, ignore_errors=True)
@@ -773,7 +807,7 @@ class LiveRunner:
                              timeout=300)
         if out is None or out.returncode != 0:
             why = (out.stderr.strip().splitlines() or ["git did not answer"])[-1] if out is not None else "git did not answer"
-            raise LiveError(f"the checkout of the main branch failed: {why}")
+            raise LiveError(f"the checkout of the main branch failed: {why}")   # stand-in words (picks page)
 
     def _link(self, project: Path, product: Path, top: Path, wt: Path) -> None:
         pairs = [(project / "node_modules", product / "node_modules")]
@@ -841,10 +875,10 @@ class LiveRunner:
             found = self.found()
             self._error = ""
             if found is None:
-                self._error = "no product was found in the project"
+                self._error = "no product was found in the project"   # stand-in words (picks page)
                 return self.state()
             if found.missing:
-                self._error = found.missing[0].upper() + found.missing[1:]
+                self._error = found.missing[0].upper() + found.missing[1:]   # stand-in words (picks page)
                 return self.state()
             if found.how != "tool" and not self._take_lock():
                 return self.state()   # `elsewhere` says another page server runs a product
@@ -868,7 +902,7 @@ class LiveRunner:
             if cancel.is_set():
                 return
             if found.how == "tool":
-                self._up(None, found)
+                self._up(None, found, cancel)
                 return
             if found.build:
                 self._build(found, product, cancel)
@@ -908,8 +942,11 @@ class LiveRunner:
         try:
             proc = self._spawn(found.build, product, clean_env())
         except OSError as e:
-            raise LiveError(f"the build step couldn't start: {e.strerror or e}") from None
+            raise LiveError(f"the build step couldn't start: {e.strerror or e}") from None   # stand-in words (picks page)
         with self._mu:
+            if cancel.is_set() or cancel is not self._cancel:   # a launch that Stop cancelled starts nothing for a later run
+                demotests._kill_group(proc)
+                return
             self._proc = proc
         deadline = time.monotonic() + BUILD_SECONDS
         while proc.poll() is None:
@@ -917,7 +954,7 @@ class LiveRunner:
                 return
             if time.monotonic() > deadline:
                 demotests._stop_group(proc)
-                raise LiveError("the build step took too long")
+                raise LiveError("the build step took too long")   # stand-in words (picks page)
             time.sleep(0.1)
         time.sleep(0.05)
         code = proc.returncode
@@ -925,17 +962,18 @@ class LiveRunner:
             self._proc = None
         demotests._kill_group(proc)
         if code != 0:
-            raise LiveError("the build step failed: " + _tail(self._buf))
+            raise LiveError("the build step failed: " + _tail(self._buf))   # stand-in words (picks page)
 
     def _serve_static(self, found: Found, product: Path, cancel) -> None:
+        # only the throwaway checkout of main is served, never the team's working folder, and never a built folder that is a
+        # link leading out of the checkout
         folder = product / found.static_dir if found.static_dir not in ("", ".") else product
-        if not (folder / "index.html").is_file():
-            # a build kept only in the working folder (not committed): read-only files, nothing runs
-            alt = self.project.resolve() / found.static_dir if found.static_dir not in ("", ".") else self.project.resolve()
-            if (alt / "index.html").is_file():
-                folder = alt
-            else:
-                raise LiveError("the built folder isn't on the main branch")
+        real, base = os.path.realpath(folder), os.path.realpath(product)
+        if not (real == base or real.startswith(base + os.sep)):
+            raise LiveError("the built folder leads outside the project, so it isn't shown")   # stand-in words (picks page)
+        if not os.path.isfile(os.path.join(real, "index.html")):
+            raise LiveError("the built folder isn't on the main branch")   # stand-in words (picks page)
+        folder = Path(real)
         server = ThreadingHTTPServer(("127.0.0.1", 0), _static_handler(folder))
         server.daemon_threads = True
         threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True).start()
@@ -945,17 +983,22 @@ class LiveRunner:
                 server.server_close()
                 return
             self._server = server
-        self._up(f"http://127.0.0.1:{server.server_address[1]}/", found)
+        self._up(f"http://127.0.0.1:{server.server_address[1]}/", found, cancel)
 
     def _command_argv(self, found: Found, product: Path, port: int) -> tuple:
         argv = tuple(found.argv)
-        expo = "expo" in argv
-        if not expo and argv[:2] == ("npm", "run") and len(argv) >= 3:
+        words = " ".join(argv)
+        if argv[:2] == ("npm", "run") and len(argv) >= 3:
             script = _json(product / "package.json").get("scripts")
             text = script.get(argv[2]) if isinstance(script, dict) else None
-            expo = isinstance(text, str) and "expo" in text
-        if expo and argv[0] != "/bin/sh":
-            argv += (("--",) if argv[0] == "npm" else ()) + ("--port", str(port))
+            words += " " + (text if isinstance(text, str) else "")
+        expo = "expo" in words
+        vite = VITE_WORDS.search(words)
+        if (expo or vite) and argv[0] != "/bin/sh":
+            flags = ("--port", str(port))
+            if vite:   # Vite ignores `PORT`: the port, the address and "no other port" go by flag; `astro` has no strict-port flag
+                flags += ("--host", "127.0.0.1") + (("--strictPort",) if vite.group(1) == "vite" else ())
+            argv += (("--",) if argv[0] == "npm" else ()) + flags
         return argv
 
     def _run_command(self, found: Found, product: Path, cancel) -> None:
@@ -966,8 +1009,11 @@ class LiveRunner:
         try:
             proc = self._spawn(argv, product, env)
         except OSError as e:
-            raise LiveError(f"the start command couldn't run: {e.strerror or e}") from None
+            raise LiveError(f"the start command couldn't run: {e.strerror or e}") from None   # stand-in words (picks page)
         with self._mu:
+            if cancel.is_set() or cancel is not self._cancel:
+                demotests._kill_group(proc)
+                return
             self._proc = proc
         deadline = time.monotonic() + READY_SECONDS
         while True:
@@ -977,15 +1023,17 @@ class LiveRunner:
                 break
             if proc.poll() is not None:
                 time.sleep(0.2)
-                raise LiveError("the product stopped before it answered: " + _tail(self._buf))
+                raise LiveError("the product stopped before it answered: " + _tail(self._buf))   # stand-in words (picks page)
             if time.monotonic() > deadline:
-                raise LiveError(f"the product didn't answer within {READY_SECONDS} seconds: " + _tail(self._buf))
+                raise LiveError(f"the product didn't answer within {READY_SECONDS} seconds: " + _tail(self._buf))   # stand-in words (picks page)
             time.sleep(0.1)
-        self._up(f"http://127.0.0.1:{port}/", found)
+        self._up(f"http://127.0.0.1:{port}/", found, cancel)
 
-    def _up(self, url, found: Found) -> None:
+    def _up(self, url, found: Found, cancel: threading.Event) -> None:
+        """The launch is ready. `cancel` is the event of the run this launch belongs to (captured when it started): a launch that
+        Stop cancelled never marks a later run as running, whatever `self._cancel` is by now."""
         with self._mu:
-            if self._cancel.is_set():
+            if cancel.is_set() or cancel is not self._cancel:
                 return
             self._running = True
             self._starting = False
@@ -1002,7 +1050,7 @@ class LiveRunner:
             if cancel.is_set():
                 return
             self._teardown(from_thread=True)
-            self._error = message
+            self._error = message   # stand-in words (picks page)
 
     def _teardown(self, from_thread=False) -> None:
         """Everything the runner started goes; the state is 'not running'. The caller holds `_mu`."""
@@ -1034,7 +1082,7 @@ class LiveRunner:
             tail = _tail(self._buf)
             self._cancel.set()
             self._teardown()
-            self._error = "the product stopped by itself" + (": " + tail if tail else "")
+            self._error = "the product stopped by itself" + (": " + tail if tail else "")   # stand-in words (picks page)
 
     def touch(self) -> None:
         self._last = time.monotonic()

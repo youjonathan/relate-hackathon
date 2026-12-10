@@ -1,4 +1,4 @@
-"""The live frame on the Product screen (src/gatekeeper/app/product-live.js, docs/product-live-screen.md), behind the `product_live` switch.
+"""The live frame on the Product screen (src/gatekeeper/app/product-live.js, docs/product-live.md, "The screen"), behind the `product_live` switch.
 It is tested in node against a made-up page, a made-up xterm Terminal and a made-up WebSocket (tests/js/product_live.test.cjs): the
 iframe's attributes and scaling, the terminal's prompt and keys, each state's line and buttons, the part overlay, the heartbeat and
 leaving the screen. With the switch off the Product screen is the one slice 1 draws and no live address is asked."""

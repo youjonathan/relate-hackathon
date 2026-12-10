@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Takes one picture of a page running on this laptop and lists what is visible on it (docs/product-live-routes.md, "The measure").
+"""Takes one picture of a page running on this laptop and lists what is visible on it (docs/product-live.md, "The routes and the part overlay", "The measure").
 
 A standalone script: standard library plus Playwright, run under a Python that has Playwright (never the package's
 `.venv`, never imported by the package; `livemeasure.py` starts it the way `pincapture.py` starts `pinshot.py`).
