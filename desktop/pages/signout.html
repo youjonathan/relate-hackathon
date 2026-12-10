@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Sign out of GitHub</title>
+<style>
+  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 34em; margin: 9vh auto; padding: 0 1.5em; color: #222; }
+  button { font: inherit; padding: 0.55em 1.1em; margin: 0.3em 0.5em 0.3em 0; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
+  button.main { background: #0b5fd9; border-color: #0b5fd9; color: #fff; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  #message { color: #a05a00; }
+  [hidden] { display: none !important; }
+  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } #message { color: #ffb347; } }
+</style>
+<!-- stand-in words (picks page): every line below -->
+<h1>Sign out of GitHub</h1>
+<p>Signing out removes GitHub&rsquo;s permission from this Mac&rsquo;s Keychain, and removes All-Nighter&rsquo;s signing key and sign-in from this Mac. After you sign in again, each team has to admit you again.</p>
+<p>It does not take the permission back on GitHub itself. You can do that on GitHub, under Settings, then Applications.</p>
+<p id="message" hidden></p>
+<p>
+  <button id="out" class="main">Sign out</button>
+  <button id="cancel">Cancel</button>
+</p>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const api = window.relateSetup;
+  $('out').onclick = async () => {
+    $('out').disabled = true; $('cancel').disabled = true;
+    let answer = null;
+    try { answer = await api.signOut(); } catch (e) { answer = null; }
+    if (answer && answer.ok === true) return;   // main shows the sign-in page
+    // stand-in words (picks page)
+    $('message').textContent = (answer && answer.message) || 'Signing out did not finish on this Mac, so you are still signed in. Try again.';
+    $('message').hidden = false;
+    $('out').disabled = false; $('cancel').disabled = false;
+  };
+  $('cancel').onclick = () => api.recheck();
+</script>
