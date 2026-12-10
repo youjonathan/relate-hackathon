@@ -519,7 +519,7 @@ def test_a_bad_or_moved_assertion_or_credential_is_refused(world):
         assert out.outcome == "refused", (what, out)
         assert out.headline in ("the passkey signature does not match this demo step or run",
                                 "the passkey is not the one in the slip"), (what, out.headline)
-    one_letter = text.replace("calendar", "calendas")
+    one_letter = text.replace("keyboard", "keyboars")
     out = sign(world, laptop, one_letter, assertion=world.sign(text))
     assert out.outcome == "refused"
     assert kinds_in(laptop, "Demo") == [] and len(laptop.own_records()) == 1

@@ -27,8 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SESSION = ROOT / "demo" / "sessions" / "example"
 APP = ROOT / "src" / "gatekeeper" / "app"
 BANNED = re.compile(r"\b(?:sign|signs|signed|signing|signature|signatures|unsigned)\b", re.I)
-# part names (Account sign-in), the GitHub sign-in, and the example's own sentences ("You paste earlier copies",
-# "still signs in with Google")
+# part names (Account sign-in) and the GitHub sign-in
 ALLOWED = re.compile(r"\bsign(?:s|ed|ing)?[- ](?:in|up)s?\b", re.I)
 VERSION_ID = re.compile(r"\bversion-[\w-]+", re.I)
 ROUTES = ["#/product", "#/graph", "#/helpers", "#/notes", "#/new", "#/demo", "#/event", "#/research"]
@@ -100,7 +99,7 @@ def test_no_string_a_person_can_read_says_sign():
 def test_the_scanner_sees_strings_and_skips_comments_and_regular_expressions():
     src = "var a = 'Review and sign'; // 'not this sign'\nvar r = /['\\\\]/g; var b = \"ed-sign\"; /* sign */ var c = `x ${1} signed`;"
     assert string_literals(src) == ["Review and sign", "ed-sign", "x ${1} signed"]
-    assert banned("Account sign-in and sign in with GitHub; You paste earlier copies") == []
+    assert banned("Account sign-in and sign in with GitHub; sign up for a list") == []
     assert len(banned("Signed by Jonathan, signing, Unsigned, a signature")) == 4
 
 

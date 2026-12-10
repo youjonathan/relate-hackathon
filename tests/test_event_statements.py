@@ -1167,9 +1167,9 @@ def test_event_and_answers_drafts_are_challenged_and_signed_as_person_statements
     try:
         app = App(w, up, page)
         v1, parts = app.first_signed()
-        calendar = parts[0]
+        saver = parts[0]
         draft_demo = page.post("/api/demo/drafts", {"steps": [{"text": "Open the background saver",
-                                                              "parts": [calendar]}]})[1]
+                                                              "parts": [saver]}]})[1]
         app.signed(draft_demo["id"])
         step = json.loads(draft_demo["statement"])["steps"][0].split("|")[0]
         idea_id = page.get("/api/demo")[1]["idea"]
@@ -1186,7 +1186,7 @@ def test_event_and_answers_drafts_are_challenged_and_signed_as_person_statements
         assert shown["statement"] == ev and shown["person"] == JONATHAN
         status, out = app.sign("event-laptop-d1")
         assert status == 200 and out["outcome"] == "accepted", out
-        ans = answers_text("answers-laptop-d1", marks=[(calendar, LN1), (step, IT1)],
+        ans = answers_text("answers-laptop-d1", marks=[(saver, LN1), (step, IT1)],
                            idea=idea_id, event_id="event-laptop-d1")
         put_draft(w, ans, "answers-laptop-d1")
         status, listed = page.get("/api/drafts")
@@ -1195,7 +1195,7 @@ def test_event_and_answers_drafts_are_challenged_and_signed_as_person_statements
         status, out = app.sign("answers-laptop-d1")
         assert status == 200 and out["outcome"] == "accepted", out
         # a draft that no longer fits is refused at challenge, before any passkey
-        put_draft(w, answers_text("answers-laptop-d2", marks=[(calendar, "line-laptop-none")],
+        put_draft(w, answers_text("answers-laptop-d2", marks=[(saver, "line-laptop-none")],
                                   idea=idea_id, event_id="event-laptop-d1"), "answers-laptop-d2")
         status, refused = page.post("/api/drafts/answers-laptop-d2/challenge")
         assert status == 409 and refused["ok"] is False

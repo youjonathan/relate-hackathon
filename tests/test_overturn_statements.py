@@ -28,7 +28,7 @@ from test_research_notes import helper_slip_text
 O1, O2 = "overturn-laptop-o1", "overturn-laptop-o2"
 S1, S2 = "saidback-laptop-s1", "saidback-laptop-s2"
 D1 = "decided-laptop-0123456789abcdef"
-WORDS = "Use the background saver link as well."
+WORDS = "Use the phone badge as well."
 
 
 def overturn_text(overturn=O1, target=S1, words=WORDS, person=JONATHAN, copy="laptop"):
@@ -384,7 +384,7 @@ def test_a_hand_edited_overturn_record_is_refused_on_arrival(world):
     assert world.submit(laptop, first()).outcome == "accepted"
     sync_both(world, laptop, cloud)
     text = overturn_text()
-    edited = text.replace("calendar", "calendax")
+    edited = text.replace("phone badge", "phone badgx")
     arrival = cloud.receive(forge(world, len(laptop.own_records()) + 1, edited, assertion=world.sign(text)))
     assert arrival.outcome == "refused", arrival
     assert "passkey signature does not match" in arrival.headline

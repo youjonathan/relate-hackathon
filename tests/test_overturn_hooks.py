@@ -26,7 +26,7 @@ from test_hooks import (SESSION, agent_id, claim, context, folder_of, hook, rows
 
 V1 = "version-laptop-v1"
 OTHER = "77777777-aaaa-bbbb-cccc-888888888888"
-WORDS = 'Use the background saver link as well, "not only" text.'
+WORDS = 'Use the phone badge as well, "not only" text.'
 SHOWN = WORDS.replace('"', "'")  # the person's double quotes show as single quotes in the hook's text
 LINE = "Copies sync by pairing only, never by a phone badge"
 

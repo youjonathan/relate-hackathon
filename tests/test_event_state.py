@@ -362,9 +362,9 @@ def test_get_api_event_answers_through_the_real_page_server(page_world, ups):
         assert empty["lines"] == [] and empty["items"] == [] and empty["answers"] is None
         assert empty["clock"]["line"] == "No deadline is set." and empty["person"] == JONATHAN
         v1, parts = app.first_signed()
-        calendar = parts[0]
+        saver = parts[0]
         draft = page.post("/api/demo/drafts", {"steps": [{"text": "Open the background saver",
-                                                         "parts": [calendar]}]})[1]
+                                                         "parts": [saver]}]})[1]
         app.signed(draft["id"])
         step = json.loads(draft["statement"])["steps"][0].split("|")[0]
         idea_id = page.get("/api/demo")[1]["idea"]
@@ -377,7 +377,7 @@ def test_get_api_event_answers_through_the_real_page_server(page_world, ups):
                         items_=[(IT1, "devpost", I1[2]), (IT2, "devpost", I2[2])])
         put_draft(w, ev, "event-laptop-d1")
         assert app.sign("event-laptop-d1")[1]["outcome"] == "accepted"
-        ans = answers_text("answers-laptop-d1", marks=[(calendar, "line-laptop-d1"), (step, IT1)],
+        ans = answers_text("answers-laptop-d1", marks=[(saver, "line-laptop-d1"), (step, IT1)],
                            idea=idea_id, event_id="event-laptop-d1")
         put_draft(w, ans, "answers-laptop-d1")
         assert app.sign("answers-laptop-d1")[1]["outcome"] == "accepted"
@@ -393,13 +393,13 @@ def test_get_api_event_answers_through_the_real_page_server(page_world, ups):
                                           "saved": False}]   # put_draft saves no page in sources/
         assert a["clock"]["source"] == "event" and a["clock"]["words"] == "Dec 11, 2026 @ 6:00pm PST"
         first, second = a["lines"]
-        assert first["answered_by"] == [{"id": calendar, "title": "Background saver"}] and first["points"] == 25
+        assert first["answered_by"] == [{"id": saver, "title": "Background saver"}] and first["points"] == 25
         assert second["answered_by"] == [] and second["not_counting"] == []
         assert a["items"][0]["shown_by"] == [{"id": step, "title": "Open the background saver",
                                               "state": demostate.NEVER_RUN}]
         assert a["items"][1]["shown_by"] == []
         assert a["answers"]["id"] == "answers-laptop-d1"
-        assert sorted(a["answers"]["marks"]) == sorted([[calendar, "line-laptop-d1"], [step, IT1]])
+        assert sorted(a["answers"]["marks"]) == sorted([[saver, "line-laptop-d1"], [step, IT1]])
         assert all(q["cypher"].startswith("MATCH") and q["what"] for q in a["queries"])
         # the same state as GET /api/demo, and the same deadline line; the two requests read the real
         # clock a moment apart, so the time left may differ by a tick (the seconds, and the minutes,
