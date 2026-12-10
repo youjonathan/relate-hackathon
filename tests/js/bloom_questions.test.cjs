@@ -202,7 +202,7 @@ test('render: every text is set as text, a title holding markup shows as it was 
     draw(wrap, g, { questions: answers.questions });
     const els = wrap.all().filter((n) => 'data-bloom-q' in n.attrs && n.tag === 'div');
     const q = els.find((n) => n.attrs['data-bloom-q'] === 'q:question-jonathan-5e6f7a8b');
-    assert.equal(q.textContent, 'Which <b>saver</b> to use?');
+    assert.equal(q.textContent, 'Which <b>store</b> to use?');
     assert.equal(q.attrs['data-go'], '#/question/question-jonathan-5e6f7a8b');
     assert.ok(els.every((n) => !n.firstChild));   // no child markup was made from any text
     const note = els.find((n) => n.attrs['data-bloom-q'].startsWith('n:option-jonathan-aaaa0001'));

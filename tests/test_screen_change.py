@@ -196,7 +196,7 @@ def test_reason_line_is_the_signed_reason_and_left_out_when_empty():
 
 def test_summary_names_dropped_new_and_counts_kept():
     page = run_screen(spec())["screen"]
-    assert re.search(r'<span class="k red">Dropped</span>Background saver, Copy alerts, Account sign-in<span class="gap"></span>'
+    assert re.search(r'<span class="k red">Dropped</span>Account sign-in, Background saver, Copy alerts<span class="gap"></span>'
                      r'<span class="k acc">New</span>Keyboard row<span class="gap"></span><span class="k">4 kept</span>'
                      r'<span class="lnk ch-allp" data-ch-tab="parts">All 8 parts</span>', page)
 
@@ -245,7 +245,7 @@ def test_groups_come_not_heard_first_then_heard_each_by_name():
     assert page.index('thd">Has not heard') < page.index('thd">Heard')
     assert re.search(r'Has not heard<span class="n">1</span>', page) and re.search(r'>Heard<span class="n">4</span>', page)
     names = re.findall(r'<span class="nm"><span class="av">\w</span><span class="ch-nm" title="[\w-]+">([\w-]+)', page)
-    assert names == ["matthew-codex-1", "jonathan-opencode", "emma-claude", "emma-claude-2", "matthew-codex-2"]
+    assert names == ["matthew-codex-1", "emma-claude", "emma-claude-2", "jonathan-opencode", "matthew-codex-2"]   # each group sorted by name
 
 
 def test_a_heard_row_has_avatar_task_pill_wait_and_link():
@@ -487,7 +487,7 @@ def test_the_parts_tab_lists_the_parts_and_all_parts_opens_it():
     page = out["steps"][-1]["screen"]
     t = text(page)
     assert '<span class="tab act" data-ch-tab="parts">Parts' in page and "Has not heard" not in t
-    assert "Dropped 3 Background saver Copy alerts Account sign-in New 1 Keyboard row Kept 4" in t
+    assert "Dropped 3 Account sign-in Background saver Copy alerts New 1 Keyboard row Kept 4" in t
     assert 'class="lnk ch-allp" data-ch-tab="parts">All 8 parts' in page
 
 
@@ -547,7 +547,7 @@ def test_a_line_sits_under_its_helpers_row_in_the_heard_group():
     html = out["screen"]
     want = "Said back: “" + LINE + "”"
     assert saylines(html) == [(want, want)]
-    assert html.index("jonathan-opencode") < html.index("ch-sayline") < html.index("emma-claude-2")
+    assert html.index("emma-claude-2") < html.index("jonathan-opencode") < html.index("ch-sayline") < html.index("matthew-codex-2")
     # it belongs to the Heard group: after the Heard heading, never in Has not heard
     assert html.index("ch-sayline") > html.index('<div class="thd">Heard')
 

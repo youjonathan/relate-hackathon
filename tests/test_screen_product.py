@@ -257,7 +257,7 @@ def test_dropped_rows():
     assert '<span class="c1">Dropped<span class="n">3</span></span>' in s and "was built by" in s
     account, saver, alerts = rows_of(s, "Dropped")
     assert 'class="mk goes"' in account
-    assert "Copies go only between your own phone and laptop…" in account
+    assert "Copies go only between your own phone and…" in account
     assert "matthew-codex-1" in account and '<span class="dot stop"></span>Stopped' in account
     assert "iOS does not let an app read the clipboard in the…" in saver
     assert 'class="who"></span>' in saver and 'class="end"></span>' in saver
@@ -303,7 +303,7 @@ def test_a_helper_with_two_parts_shows_a_line_each_and_its_pill_for_the_work_tha
     assert 'class="nm">Keyboard row<' in keyboard_row
     assert "emma-claude-2" in keyboard_row and "Carried on" in keyboard_row and "No one is building" not in keyboard_row
     assert 'acc">new<' not in keyboard_row           # "new" only when no helper serves the part
-    pins = [r for r in now if "Pinned copies stay" in r][0]
+    pins = [r for r in now if "Copies you pin stay" in r][0]
     assert "Warned" in pins and "Carried on" not in pins
     laptop_link = [r for r in now if "What you copy on the laptop" in r][0]
     assert laptop_link.count('class="pr-hl"') == 4   # two helpers, each with a line in who and in last change
@@ -402,7 +402,7 @@ def test_how_it_got_here_for_two_versions():
     first, second = side.split('<div class="och">')[1:]
     assert "<b" in first and "Jonathan</b> made this at 11:02" in first and '<span class="tag">v2</span>' in first
     assert "You paste earlier copies from the keyboard, not from an app." in first
-    assert "Dropped Background saver, Copy alerts and Account sign-in. New: Keyboard row. 4 kept." in first
+    assert "Dropped Account sign-in, Background saver and Copy alerts. New: Keyboard row. 4 kept." in first
     assert "Jonathan: “iOS does not let an app read the clipboard in the background, so it missed most copies; people paste from the keyboard”" in first
     assert 'data-go="#/change/version-jonathan-2">Open this change' in first
     assert "Jonathan</b> made this at 11:00" in second and '<span class="tag">v1</span>' in second

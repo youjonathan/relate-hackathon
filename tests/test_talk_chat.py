@@ -657,7 +657,7 @@ def test_a_pick_then_go_on_keeps_the_next_turn_and_the_new_question_comes_last(f
     assert status == 200, body
     assert _shape(body) == [("agent", "Keyboard row", False), ("agent", "emma-claude ", False), ("me", "emma-claude", False),
                             ("agent", "Handed Keybo", True), ("agent", "Next: Ground", False), ("me", "Go on", False),
-                            ("agent", "Groundwork a", False), ("agent", "matthew-codex-1", True)]
+                            ("agent", "Groundwork a", False), ("agent", "matthew-code", True)]
     msgs = body["team"]["messages"]
     assert msgs[4]["text"].endswith("After that, 5 more things wait for the team.")
     # the count steps down with each handled item: 6 wait behind the Keyboard row card, 5 behind the Groundwork step and its card

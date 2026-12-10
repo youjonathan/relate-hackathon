@@ -244,7 +244,7 @@ def test_ready_fills_every_field_and_shows_the_suggested_look_until_accepted():
     assert ">You paste earlier copies from the keyboard</textarea>" in s and ">Nobody opens a clipboard app in the middle of typing</textarea>" in s
     assert ">Everything you copied today is one tap away, in a row above the keyboard.</textarea>" in s
     assert '<div class="was">Everything you copy on your iPhone is saved in one app.</div>' in s
-    cal = s[s.index("Background saver"):s.index("Account sign-in")]
+    cal = s[s.index("Background saver"):s.index("Laptop link")]   # the parts are listed by id: Account sign-in, Background saver, Copy alerts, Laptop link, Pins
     assert 'class="on goes sug" data-nw="sg-goes"' in cal and 'class="" data-nw="sg-stays"' in cal
     assert 'value=""' not in cal and "Why it goes" in cal and 'data-f="dw:choice-bgs"' in cal and 'value="Nobody opens a saver"' in cal
     assert "dropped with Background saver" in cal   # Copy alerts goes with its parent
@@ -277,7 +277,7 @@ def test_review_and_sign_posts_the_edited_fields_to_the_drafts_route_as_today():
     out = run_new(saved("ready"), steps=steps)
     body = posts(out, "/api/drafts")[0]
     assert body["sentence"] == "You paste copies from the keyboard" and body["reason"] == "Nobody opens a clipboard app in the middle of typing" and body["replaces"] == VER
-    assert body["goes"] == ["choice-bgs", "choice-acct"]
+    assert body["goes"] == ["choice-acct", "choice-bgs"]   # in the parts' own order
     assert body["drop_reasons"] == [["choice-bgs", "Nobody uses a saver", ""]]
     assert body["add"] == ["Keyboard paste"]
     assert ["Keyboard paste", "Tap a copy to paste it"] in body["part_notes"]

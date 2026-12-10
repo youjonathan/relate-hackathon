@@ -47,7 +47,7 @@ def good_notes(schema):
             "product": "You paste earlier copies from the keyboard, not from an app.",
             "parts": [{"part": p, "keep": i != 0, "drop_reason": "" if i else "The keyboard row replaces it.",
                        "quote": ""} for i, p in enumerate(mains)],
-            "new_parts": [{"title": "Keyboard row", "description": "Tap a row above the keyboard to paste an earlier copy.", "quote": ""}]}
+            "new_parts": [{"title": "Paste row", "description": "Tap a copy above the keyboard to paste it.", "quote": ""}]}
 
 
 def good_event(stdin):

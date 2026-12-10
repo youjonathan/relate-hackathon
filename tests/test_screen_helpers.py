@@ -439,8 +439,9 @@ def test_a_long_helper_name_is_cut_in_the_row_so_the_letter_the_name_and_yours_s
     # the cap leaves room for the 18 px letter, the two 8 px gaps and "yours": a name past it is cut, never wrapped to its own line
     assert cap == "max-width:calc(100% - 70px)"
     assert ".hp-name,.hp-pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap" in css
-    # the example's names are well inside the cap: 190 px column - 8 px padding - 70 px = 112 px of name
-    assert all(len(h["name"]) <= 14 for h in HELPERS)
+    # the example's names are at most 17 characters (jonathan-opencode, the spec's longest): 190 px column - 8 px padding - 70 px = 112 px of
+    # name, which is about that many characters at this row's type size (not measured here); a longer one is cut, its title holds the whole name
+    assert all(len(h["name"]) <= 17 for h in HELPERS)
 
 
 def test_a_ticking_value_changes_in_its_own_element_and_the_rest_is_not_replaced():

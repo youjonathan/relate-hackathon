@@ -116,7 +116,7 @@ def test_the_form_shows_the_helpers_line_and_fills_the_ways_as_options_with_the_
     assert "emma-claude-1, on emma, said: “A menu bar means a second paste flow; mine assumes one”" in t
     assert 'data-jf="qu:ask-opt-0"' in s and 'value="Keyboard row for everyone"' in s
     assert 'value="Menu bar on the laptop, keyboard row on the phone"' in s and 'data-jf="qu:ask-opt-2"' not in s
-    assert 'data-jf="qu:ask-title"' in s and 'placeholder="Which paste flow?" value=""' in s
+    assert 'data-jf="qu:ask-title"' in s and 'placeholder="Which sign-up flow?" value=""' in s
     assert "Ask the team a question" in t and "Ask a question" in text_of(out["tb"])
 
 

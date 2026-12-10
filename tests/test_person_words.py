@@ -125,7 +125,7 @@ def test_try_prints_none_of_the_old_words_outside_its_queries():
     for line in shown:
         for word in BANNED:
             assert word not in line.lower(), line
-    assert any(re.fullmatch(r"It drops: Background saver, Copy alerts, Account sign-in\.", x) for x in lines)
+    assert any(re.fullmatch(r"It drops: Account sign-in, Background saver, Copy alerts\.", x) for x in lines)
     assert lines[0].startswith("Version 2 (the current version of Clipboard), made by Jonathan: ")
 
 

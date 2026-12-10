@@ -8,7 +8,8 @@ import hashlib
 
 from test_screen_event import ITEMS, answer, run, text
 
-SCREEN_HASHES = {"plain": "a9f27d0ae9849973", "many": "8c47279dfbfa75fe", "no event": "cc960e88889cfcab"}
+# re-pinned for the Clipboard words: the screen code is unchanged (the old hashes still came out of the old words), only its text changed
+SCREEN_HASHES = {"plain": "8087209490fbbf25", "many": "306396218fa85dd4", "no event": "cc960e88889cfcab"}
 MANY = [{"id": "s1", "title": "Paste from the keyboard row", "state": "worked"}, {"id": "s2", "title": "See the history", "state": "broken by a cut"},
         {"id": "s3", "title": "Pay", "state": "never run"}, {"id": "s4", "title": "Sync", "state": "run it again"}]
 

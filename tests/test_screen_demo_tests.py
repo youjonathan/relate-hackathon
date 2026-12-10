@@ -216,11 +216,11 @@ def test_the_tests_line_and_its_cannot_see_lines_come_with_the_answers_own_lines
 # ---- the switch off ----
 
 OFF_SHA = {
-    'closed': 'e5bd49385c9fa43dee983fcef9af67b1159e995d34021e332fda97b77685d2e0',
-    'opened': '64697b180e81804df3b7e6fd33aea4fd5c1acbb496513461645e441bc8a1c67a',
-    'see': 'a8e400ccdcd38f7d457af5e91c4f32bb479ee8c491aa16f7143b1b01660c4a99',
-    'ran': '544b427bc06b78db7a35d557c79226e831807103ddf05f5827d714636612d274',
-}   # the sha256 of the screen's HTML, made with the screen as it was before the tests part, then re-made when the answer line's counts were kept whole (spans)
+    'closed': 'c558047554827dfae3d69f42241fa70732d98a1596728ff4ea931d294de5486d',
+    'opened': 'ba61b69c59d1e08b9836a1527954fcedb5c3cb9539ed2686797559762af6fb1a',
+    'see': '80082f0fc5f70bf674c24eaf6505156433f5785c64e187a9b250b4e2bdc38161',
+    'ran': '9d9f2fdeba75f2f7f38afc73951c5b23e6a9d1f1e6905422a9db99b0fd80d919',
+}   # the sha256 of the screen's HTML, made with the screen as it was before the tests part, then re-made when the answer line's counts were kept whole (spans), then re-pinned for the Clipboard words (the drawn screen's tags and attributes are the same, only its text changed)
 
 
 def off_outputs(screen=SCREEN):
