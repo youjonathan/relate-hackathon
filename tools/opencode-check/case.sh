@@ -41,7 +41,7 @@ RELATE_PY='$(command -v python3)'
 RELATE_SRC='$KIT_SRC'
 RELATE_COPY='/tmp/fake-copy'
 RELATE_MODE='${KIT_MODE:-stop}'
-RELATE_PERSON='Maya'
+RELATE_PERSON='jonathan'
 KIT
 fi
 sleep 1

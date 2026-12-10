@@ -1,6 +1,6 @@
 """The real-kit OpenCode check, run inside the Modal container (modal_real.py), never on the laptop.
 
-    real_kit.py CASE OUT_DIR        CASE: tell | stop | wake | sayback | files | record | all
+    real_kit.py CASE OUT_DIR        CASE: tell | stop | wake | sayback | files | record | child | oldkit | all
 
 Real OpenCode (`@opencode/cli`), the real plugin (`src/gatekeeper/opencode/relate.ts`), the real hook program
 (`python -m gatekeeper.hooks run|wait --program opencode`), a real `up` and real signed versions; only the model is a
@@ -38,7 +38,7 @@ TEXTS_CHOICE = "choice-laptop-texts"
 V2, V3 = "version-laptop-v2", "version-laptop-v3"
 V2_WORDS, V3_WORDS = "Volunteers sign up by text message", "Volunteers get a phone call"
 PORT = 19001
-CASES = ("tell", "stop", "wake", "sayback", "files", "record")
+CASES = ("tell", "stop", "wake", "sayback", "files", "record", "child", "oldkit")
 SETTLE = 8            # seconds an idle session sits before a version is signed
 WAKE_WAIT = 150       # seconds to wait for a request that no keystroke caused
 WAKE_MARKS = (hooks.WAKE_READ, hooks.WAKE_QUIET)
@@ -183,6 +183,9 @@ N="$(date +%s.%N)-$$"
 cat > "$D/$N.stdin"
 printf '%s\n' "$*" > "$D/$N.argv"
 date +%s.%N > "$D/$N.start"
+if [ "__REJECT__" = 1 ]; then   # a checkout from before the waiting hook: `wait` (and `wait --help`) is not a command
+  case " $* " in *" wait "*) echo "python -m gatekeeper.hooks: error: argument cmd: invalid choice: 'wait'" >&2; echo 2 > "$D/$N.exit"; exit 2 ;; esac
+fi
 case " $* " in
   *" wait "*) exec "__PY__" "$@" < "$D/$N.stdin" 2> >(tee "$D/$N.stderr" >&2) ;;
 esac
@@ -194,7 +197,7 @@ exit $code
 """
 
 
-def make_project(c: Case, world, mode: str):
+def make_project(c: Case, world, mode: str, reject_wait: bool = False):
     proj = c.root / "project"
     (proj / ".opencode" / "plugins").mkdir(parents=True)
     git("init", "-q", "-b", "main", cwd=proj)
@@ -205,7 +208,7 @@ def make_project(c: Case, world, mode: str):
     kit_file = Path(hooks.write_kit(proj, world.laptop, MAYA, mode))
     wrapper = c.root / "relatepy.sh"
     calls = c.out / "hook-calls"
-    wrapper.write_text(WRAPPER.replace("__DIR__", str(calls)).replace("__PY__", PYTHON))
+    wrapper.write_text(WRAPPER.replace("__DIR__", str(calls)).replace("__PY__", PYTHON).replace("__REJECT__", "1" if reject_wait else "0"))
     wrapper.chmod(0o755)
     text = kit_file.read_text()
     patched = re.sub(r"^RELATE_PY=.*$", f"RELATE_PY='{wrapper}'", text, flags=re.M)
@@ -261,9 +264,13 @@ def scenario(name, c, world):
         return [claim, sh("echo working > work.txt", hold_until=hold),
                 {"tool": "write", "args": {"path": "made-after-v2.txt", "content": "written after version 2\n"}},
                 {"text": "Done (stand-in)."}]
-    if name == "wake":
+    if name in ("wake", "oldkit"):
         return [sh(claim_of(world, TEXTS_CHOICE, "text messages")), {"text": "Task recorded. Ready (stand-in)."},
                 {"text": "Heard it (stand-in): the plan changed; I will not start new work."}]
+    if name == "child":  # replies go out in request order: the parent runs the task tool, the child claims and ends, the parent ends, the wake
+        return [{"tool": "subagent", "args": {"agent": "general", "description": "child job", "prompt": "take the task"}},
+                sh(claim_of(world, TEXTS_CHOICE, "text messages")), {"text": "Child done (stand-in)."},
+                {"text": "Parent done (stand-in)."}, {"text": "Heard it (stand-in): the plan changed; I will not start new work."}]
     raise ValueError(name)
 
 
@@ -274,6 +281,8 @@ SPECS = {
     "files": {"mode": "tell", "switches": "", "service": False, "mid": False},
     "record": {"mode": "record", "switches": "", "service": False, "mid": True},
     "wake": {"mode": "tell", "switches": "wake", "service": True, "mid": False},
+    "child": {"mode": "tell", "switches": "wake", "service": True, "mid": False},
+    "oldkit": {"mode": "tell", "switches": "wake", "service": True, "mid": False, "reject_wait": True},
 }
 
 # ---- reading what the model was sent ----------------------------------------------------------
@@ -344,7 +353,7 @@ def hook_calls(c: Case):
         except ValueError:
             data = {}
         argv = (rd(".argv") or "").strip()
-        out.append({"file": base.name, "kind": "wait" if " wait " in f" {argv} " else "run", "event": data.get("hook_event_name"),
+        out.append({"file": base.name, "argv": argv, "session": data.get("session_id"), "parent": data.get("parent_session_id"), "kind": "wait" if " wait " in f" {argv} " else "run", "event": data.get("hook_event_name"),
                     "tool": data.get("tool_name"), "start": float(rd(".start") or 0), "end": float(rd(".end") or 0) or None,
                     "exit": (rd(".exit") or "").strip() or None, "stdout": (rd(".stdout") or "")[:1500], "stderr": (rd(".stderr") or "")[:1500]})
     out.sort(key=lambda r: r["start"])
@@ -383,10 +392,10 @@ def run_case(name: str, out_root: Path) -> dict:
     try:
         world = build_world(c, spec["switches"])
         result["switches_on_file"] = c.switches_file
-        if name == "wake":
+        if name in ("wake", "oldkit"):
             sign(world, second())  # version 2 is there before the session; version 3 comes while it sits idle
             c.mark("version 2 signed before the session")
-        proj = make_project(c, world, spec["mode"])
+        proj = make_project(c, world, spec["mode"], spec.get("reject_wait", False))
         scen = scenario(name, c, world)
         scen_file = c.root / "scenario.json"
         scen_file.write_text(json.dumps(scen, indent=1))
@@ -432,16 +441,28 @@ def run_case(name: str, out_root: Path) -> dict:
         except subprocess.TimeoutExpired:
             result["opencode_run_timeout"] = True
         c.mark("opencode run ended", code=oc.returncode)
-        if name == "wake":
+        if name == "oldkit":  # a checkout with no `wait`: no waiter starts and nothing reaches the model
+            time.sleep(SETTLE)
+            n_before = len([a for a in arrivals(c) if a.get("reply")])
+            result["requests_before_signing"] = n_before
+            result["waiters_before"] = waiters()
+            sign(world, third())
+            c.mark("version 3 accepted; looking for any request for 30 s")
+            result["woke_without_keystroke"] = wait_for(lambda: len([a for a in arrivals(c) if a.get("reply")]) > n_before, 30)
+            result["waiters_after"] = waiters()
+            result["requests_after"] = len([a for a in arrivals(c) if a.get("reply")])
+            time.sleep(3)
+        elif name in ("wake", "child"):
             armed = wait_for(lambda: bool(waiters()), 60)
             result["waiter_armed"] = armed
             result["waiters_before"] = waiters()
             c.mark("waiter armed" if armed else "NO waiter process", waiters=result["waiters_before"])
             time.sleep(SETTLE)
             n_before = len([a for a in arrivals(c) if a.get("reply")])
-            sign_start = c.mark("signing version 3")
-            outcome = sign(world, third())
-            t_sign = c.mark("version 3 accepted", outcome=outcome.get("outcome"))
+            result["requests_before_signing"] = n_before
+            sign_start = c.mark("signing version 3" if name == "wake" else "signing version 2")
+            outcome = sign(world, third() if name == "wake" else second())
+            t_sign = c.mark("version accepted", outcome=outcome.get("outcome"))
             woke = wait_for(lambda: len([a for a in arrivals(c) if a.get("reply")]) > n_before, WAKE_WAIT)
             result["woke_without_keystroke"] = woke
             if woke:
@@ -568,6 +589,36 @@ def judge(name, c: Case, world, proj, result, t_sign):
             ok["wake_request_ends_WAKE_READ"] = hooks.WAKE_READ in body
         ok["heard_version_3"] = any(r["version"] == V3 for r in g["heard"])
         ok["heard_version_2"] = any(r["version"] == V2 for r in g["heard"])
+    if name == "child":
+        ids = {x["session"] for x in calls if x["kind"] == "run" and x.get("parent")}
+        parents = {x["parent"] for x in calls if x["kind"] == "run" and x.get("parent")}
+        result["child_sessions"], result["parent_sessions"] = sorted(ids), sorted(parents)
+        ok["a_child_was_seen"] = len(ids) == 1 and len(parents) == 1
+        child, parent = (sorted(ids) or [""])[0], (sorted(parents) or [""])[0]
+        waits = [x for x in calls if x["kind"] == "wait"]
+        result["wait_calls"] = [{k: x[k] for k in ("file", "session", "parent", "start", "end", "exit")} for x in waits]
+        ok["no_waiter_for_the_child"] = bool(child) and not any(x["session"] == child for x in waits)
+        ok["waiters_only_for_the_parent"] = bool(waits) and all(x["session"] == parent for x in waits)
+        agents = g["agents"] if not isinstance(g["agents"], dict) else []
+        result["agents"] = agents
+        ok["one_agent"] = len(agents) == 1
+        ok["no_agent_named_after_the_child"] = bool(child) and not any(child[-8:] in (a["name"] or "") or child in (a["id"] or "") for a in agents)
+        ok["agent_is_opencode_typed"] = bool(agents) and all(a["tool"] == hooks.OPENCODE_TOOL for a in agents)
+        sess = g["sessions"] if not isinstance(g["sessions"], dict) else []
+        ok["claim_under_the_parents_helper"] = bool(parent) and len(sess) == 1 and sess[0]["session"] in (parent, parent[-8:])
+        ok["child_claim_ran"] = any(x["session"] == child and x["tool"] == "Bash" and "gatekeeper.hooks claim" in (rd_in(c, x) or "") for x in calls if x["kind"] == "run")
+        ok["child_not_prompted_before_version_2"] = result.get("requests_before_signing") == 4
+        ok["parent_woken_without_keystroke"] = bool(result.get("woke_without_keystroke"))
+        r5 = reqs.get(5)
+        ok["wake_request_carries_version_2"] = bool(r5) and V2_WORDS in whole(r5[1]) and hooks.WAKE_READ in whole(r5[1])
+        ok["heard_version_2"] = any(r["version"] == V2 for r in g["heard"])
+    if name == "oldkit":
+        probes = [x for x in calls if x["kind"] == "wait"]
+        result["wait_calls"] = [{k: x[k] for k in ("file", "argv", "session", "exit", "stderr")} for x in probes]
+        ok["checkout_asked_about_wait"] = bool(probes) and all("--help" in x["argv"] for x in probes)
+        ok["no_waiter_started"] = not result.get("waiters_before") and not result.get("waiters_after") and all("--help" in x["argv"] for x in probes)
+        ok["nothing_sent_to_the_model"] = not result.get("woke_without_keystroke") and result.get("requests_after") == result.get("requests_before_signing") == 2
+        ok["no_usage_text_sent"] = not any("invalid choice" in whole(b) for _, b in requests_of(c))
     if name == "files":
         paths = {r["path"] for r in g["changed"]} if not isinstance(g["changed"], dict) else set()
         result["files_recorded"] = sorted(paths)
@@ -595,6 +646,11 @@ def judge(name, c: Case, world, proj, result, t_sign):
 
 
 WAKE_READ_WORDS = "This came while you were idle"
+
+
+def rd_in(c: Case, call):
+    f = c.out / "hook-calls" / (call["file"] + ".stdin")
+    return f.read_text(errors="replace") if f.exists() else None
 
 
 def last_user_text(body):

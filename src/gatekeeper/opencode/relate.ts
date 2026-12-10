@@ -20,7 +20,7 @@ type Kit = { py: string; src: string; program: string; copy: string; mode: strin
 
 const CALL_MS = 30_000
 const END_MS = 3_000
-const MAX_WAKES = 8 // Stop blocks in a row that wake a session; a real user prompt starts the count again (as Claude Code's)
+const MAX_WAKES = 8 // wakes in a row (Stop blocks and waiter words together) that wake a session; a real user prompt starts the count again (as Claude Code's)
 
 // The kit file the way `.relate-hook` finds it: `relate-kit.env` in the git common folder, lines `RELATE_NAME='value'`.
 function findKit(dir: string): Kit | null {
@@ -48,6 +48,38 @@ function hookEnv(kit: Kit): Record<string, string> {
   if (kit.program) env.RELATE_PROGRAM = kit.program
   else delete env.RELATE_PROGRAM
   return env
+}
+
+// Whether the kit's checkout knows `wait`, asked the way the shared launcher asks (`wait --help`): a checkout from before the
+// waiting hook exits 2 with its usage text, which would be sent to the model as a prompt. A yes is kept; a no is asked again after a minute.
+const knowsWait = new Map<string, { ok: boolean; at: number }>()
+function checkoutKnowsWait(kit: Kit): Promise<boolean> {
+  const key = `${kit.py}\0${kit.src}`
+  const known = knowsWait.get(key)
+  if (known && (known.ok || Date.now() - known.at < 60_000)) return Promise.resolve(known.ok)
+  return new Promise((done) => {
+    const finish = (ok: boolean) => {
+      knowsWait.set(key, { ok, at: Date.now() })
+      done(ok)
+    }
+    try {
+      const child = spawn(kit.py, [...hookArgs(kit, "wait").slice(0, 3), "--help"], { env: hookEnv(kit), stdio: "ignore" })
+      const timer = setTimeout(() => {
+        child.kill()
+        finish(false)
+      }, CALL_MS)
+      child.on("error", () => {
+        clearTimeout(timer)
+        finish(false)
+      })
+      child.on("close", (code) => {
+        clearTimeout(timer)
+        finish(code === 0)
+      })
+    } catch {
+      finish(false)
+    }
+  })
 }
 
 type Answer = { context?: string; deny?: string; block?: string }
@@ -178,13 +210,27 @@ async function setupV2(ctx: any): Promise<() => Promise<void>> {
       await ctx.session.prompt({ sessionID: sid, text })
     } catch {}
   }
-  // one waiter per session: the hook program's `wait` asks for news while the session is idle and exits 2 with the words
-  const startWaiter = (sid: string, event: string) => {
-    if (closed || !reachable) return
-    const old = waiters.get(sid)
-    if (old && old.exitCode === null && !old.killed) return
+  // the top-level session of a session (itself when it has no parent): a task-tool child's shell calls are the parent's helper's
+  const rootOf = async (sid: string): Promise<string> => {
+    let cur = sid
+    for (let i = 0; i < 10; i++) {
+      const p = await parentOf(cur)
+      if (!p) break
+      cur = p
+    }
+    return cur
+  }
+  // one waiter per top-level session: the hook program's `wait` asks for news while the session is idle and exits 2 with the words.
+  // A task-tool child gets none (it is the parent's helper, and a waiter of its own would register it as a helper and prompt it
+  // after it finished); a checkout that does not know `wait` gets none (its usage text would be sent to the model); a session
+  // already woken MAX_WAKES times in a row gets none (waiter wakes count with Stop wakes).
+  const startWaiter = async (sid: string, event: string) => {
+    if (closed || !reachable || (wakes.get(sid) ?? 0) >= MAX_WAKES) return
+    if (await parentOf(sid)) return
     const kit = findKit(directory)
-    if (!kit) return
+    if (!kit || !(await checkoutKnowsWait(kit))) return
+    const old = waiters.get(sid)
+    if (closed || (old && old.exitCode === null && !old.killed)) return
     let child: ReturnType<typeof spawn>
     try {
       child = spawn(kit.py, hookArgs(kit, "wait"), { cwd: directory, env: hookEnv(kit), stdio: ["pipe", "ignore", "pipe"] })
@@ -198,7 +244,9 @@ async function setupV2(ctx: any): Promise<() => Promise<void>> {
     child.on("close", (code) => {
       if (waiters.get(sid) === child) waiters.delete(sid)
       const text = err.trim()
-      if (code === 2 && text && !closed) {
+      const n = wakes.get(sid) ?? 0
+      if (code === 2 && text && !closed && n < MAX_WAKES) {
+        wakes.set(sid, n + 1)
         own.add(text)
         void send(sid, text)
       }
@@ -217,7 +265,7 @@ async function setupV2(ctx: any): Promise<() => Promise<void>> {
       if (Array.isArray(m) && m.length > 0) source = "resume"
     } catch {}
     const c = (await call({ ...(await base(sid, "SessionStart")), source })).context
-    startWaiter(sid, "SessionStart")
+    void startWaiter(sid, "SessionStart")
     return c
   }
 
@@ -251,7 +299,7 @@ async function setupV2(ctx: any): Promise<() => Promise<void>> {
       const c0 = await begin(sid).catch(() => undefined)
       if (c0) pending.set(sid, [pending.get(sid), c0].filter(Boolean).join("\n\n"))
       const input = toolInput(e.input, directory)
-      if ((e.tool === "shell" || e.tool === "bash") && typeof input.command === "string") bashSession.set(input.command, sid)
+      if ((e.tool === "shell" || e.tool === "bash") && typeof input.command === "string") bashSession.set(input.command, await rootOf(sid))
       const a = await call({ ...(await base(sid, "PreToolUse")), tool_name: await toolName(e.tool), tool_input: input, tool_use_id: e.id })
       if (a.deny !== undefined) throw new Error(a.deny)
     }),
@@ -285,7 +333,7 @@ async function setupV2(ctx: any): Promise<() => Promise<void>> {
     await ctx.session.hook("experimental.idle", async (e: any) => {
       try {
         const sid = e.sessionID as string
-        startWaiter(sid, "Stop")
+        void startWaiter(sid, "Stop")
         const n = wakes.get(sid) ?? 0
         if (n >= MAX_WAKES) return
         const a = await call({ ...(await base(sid, "Stop")), stop_hook_active: n > 0 })
