@@ -273,7 +273,7 @@ def test_a_refusal_is_shown_in_plain_words(tmp_path):
 def test_a_page_server_answering_source_claude_shows_talk_connected():
     s = go(talk(turn(), source="claude"))["screen"]
     assert 'data-tk="ask"' in s and "<textarea" in s and "Talk needs Claude Code on this laptop." not in text(s)
-    assert "through this laptop’s own Claude Code" in text(s)
+    assert "through this laptop’s Claude Code" in text(s)
 
 
 def test_no_key_shows_the_not_connected_panel_and_no_box():
@@ -337,7 +337,7 @@ def test_with_no_plan_the_quiet_line_and_the_placeholder_say_to_tell_it_what_you
     assert QUIET_FIRST in text(s) and "It answers only from what is in the plan" not in text(s)
     assert 'placeholder="%s"' % HINT_FIRST in s and 'maxlength="20000"' in s
     assert "Talk to All-Nighter" in text(s) and "Nobody has asked anything yet." in text(s)
-    assert 'data-tk="ask"' in s and "go to Anthropic’s Claude through this laptop’s own Claude Code (or the key this page was started with)." in text(s)
+    assert 'data-tk="ask"' in s and "go to Anthropic’s Claude through this laptop’s Claude Code or the key this page was started with." in text(s)
 
 
 def test_the_box_takes_a_pasted_chat_of_twenty_thousand_characters_and_posts_it_trimmed():

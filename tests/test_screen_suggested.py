@@ -116,7 +116,7 @@ def test_a_relay_says_so_in_the_notice_before_anything_is_sent():
     p = panel(run_notes(notes_answers("relay")))
     assert "What you paste goes to Anthropic’s Claude, through Jonathan’s relay, to write a suggestion." in p
     assert "A suggestion can be wrong: you check every line before you confirm." in p
-    assert p.index("sent to Anthropic") < p.index('data-nt="send"')   # the notice is above Send
+    assert p.index("goes to Anthropic") < p.index('data-nt="send"')   # the notice is above Send
 
 
 def test_with_no_signed_version_the_panel_says_a_first_version_is_written_by_hand():
