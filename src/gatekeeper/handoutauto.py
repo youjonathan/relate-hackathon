@@ -2,7 +2,9 @@
 with the switches `orchestrator_decides` and `talk` on. `up` runs `tick` every `EVERY_SECONDS`: it reads what Talk's
 "Who takes <part>?" read, makes the same choice (`talkchat.take_part`), and when the pick is a helper of this laptop it
 records a Handout for this laptop (`by` ""). A pick on another laptop is that laptop's `up` to hand, so one laptop records."""
+import inspect
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import client, handout, switches, talkchat, talknext
@@ -11,7 +13,15 @@ SWITCH = "orchestrator_decides"
 EVERY_SECONDS = 30
 FIT = 60                # the longest part title kept in a hand-off's reason
 PENDING_FOR = 120.0     # seconds a hand-off just recorded stands in for the reader, which follows the gatekeeper a moment late
+ALIVE_WITHIN = 900.0    # a laptop shows life when a record of its own, or a step of one of its helpers, is at most this many seconds old
+SETTLED = 120.0         # a room reading counts toward the rank only once it is this old, so every laptop has had it by sync
+CONFIRM = 2             # the same pick must hold for this many ticks in a row before this laptop records it
+WAIT_BASE = 120.0       # seconds a pick on another laptop may leave a part unhanded before this laptop falls back ...
+WAIT_STEP = 60.0        # ... plus this many for each place this laptop has in the laptops' rank order
 _RECENT: dict = {}      # (copy folder, part id) -> (monotonic time, the entry as `handout.current` gives it)
+_SEEN: dict = {}        # copy folder -> {part id: pick's helper id}: the picks this laptop saw at its last tick
+_WAIT: dict = {}        # copy folder -> {(part id, laptop): monotonic time this laptop first saw the part unhanded with that pick}
+_clock = time.monotonic
 
 WHY = "Handed by All-Nighter: {helper} takes “{part}”: {reason}"                      # stand-in words (picks page)
 REASON = "it answers {n} of the {m} scoring lines"                                    # stand-in words (picks page)
@@ -89,14 +99,73 @@ def _helpers_event(data, project):
     return data.helpers()["helpers"], event
 
 
+def _when(text, default=None):
+    """An ISO time (`...Z`) or a datetime as an aware datetime; `default` when it cannot be read."""
+    if isinstance(text, datetime):
+        return text if text.tzinfo else text.replace(tzinfo=timezone.utc)
+    try:
+        return datetime.strptime(str(text), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return default
+
+
+def alive_laptops(me: str, copies: dict, helpers: list, now) -> set:
+    """The laptops that show life: this one always, and another when the newest record of its own that this copy holds
+    (`PageData.copies`: claims, hears, Taking and Room records, a hand-off; a running overnight run writes a Taking at least
+    every five minutes) or the newest step of one of its helpers (`last_seen`) is at most `ALIVE_WITHIN` seconds old. A laptop
+    that shows none is one whose `up` is probably closed, and it is left out of the pick."""
+    since = now - timedelta(seconds=ALIVE_WITHIN)
+    seen = {o.get("copy"): _when(o.get("newest_record_at")) for o in (copies or {}).get("others") or []}
+    for h in helpers:
+        t = _when(h.get("last_seen"))
+        if t is not None and h.get("laptop") and (seen.get(h["laptop"]) is None or t > seen[h["laptop"]]):
+            seen[h["laptop"]] = t
+    return {me} | {lap for lap, t in seen.items() if lap and t is not None and t >= since}
+
+
+def settled_rooms(rooms: list, now) -> list:
+    """The readings that count toward the rank: a reading younger than `SETTLED` seconds is left out (it reads as unknown),
+    since another laptop may not have it yet and would rank the laptops differently."""
+    cut = now - timedelta(seconds=SETTLED)
+    return [r for r in rooms if (_when(r.get("at")) or cut) <= cut]
+
+
+def _takes_pinned() -> bool:
+    params = inspect.signature(talkchat.take_part).parameters
+    return "pinned" in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+
 def _brief_of(title: str) -> str:
     return talkchat.TAKE_BRIEF.format(part=title)
+
+
+def _pick(ordered: list, me: str, part: str, waited: dict) -> tuple | None:
+    """The `(helper, reading)` this laptop is to hand `part` to, or None. The first of `ordered` on a laptop that is not
+    skipped; when that is another laptop's, this laptop waits for it, and once the part has stood unhanded with that pick for
+    `WAIT_BASE` plus `WAIT_STEP` times this laptop's place in the laptops' rank order, it leaves that laptop out and tries again."""
+    skipped = set()
+    while True:
+        cands = [(f, r) for f, r in ordered if f["laptop"] not in skipped]
+        if not cands:
+            return None
+        if cands[0][0]["laptop"] == me:
+            return cands[0]
+        order = list(dict.fromkeys(f["laptop"] for f, _ in cands))
+        if me not in order:
+            return None
+        key = (part, cands[0][0]["laptop"])
+        first = waited.setdefault(key, _clock())
+        if _clock() - first <= WAIT_BASE + WAIT_STEP * order.index(me):
+            return None
+        skipped.add(cands[0][0]["laptop"])
 
 
 def tick(copy_dir, now=None, project=None) -> list[str]:
     """One round: hand out parts to free helpers of this laptop until nothing is offered or the pick is another
     laptop's. Returns the ids of the Handouts recorded. Nothing at all with a switch off. A person's hand-off and a
-    take-back are never replaced or undone. Raises `handout.HandoutError` (one plain line) when a record is refused."""
+    take-back are never replaced or undone. A pick is recorded only when it has held for `CONFIRM` ticks in a row. The rank
+    reads only settled records (`settled_rooms`) and only laptops that show life (`alive_laptops`). Raises
+    `handout.HandoutError` (one plain line) when a record is refused. `now` is an ISO time or a datetime."""
     from .pagedata import PageData
     copy_dir = Path(copy_dir)
     if not enabled(copy_dir):
@@ -104,40 +173,53 @@ def tick(copy_dir, now=None, project=None) -> list[str]:
     me = client.copy_name(copy_dir)
     if me is None:
         return []
+    when = _when(now) or datetime.now(timezone.utc)
     data = PageData(copy_dir)
     try:
         held = _held(copy_dir, data)
         helpers, event = _helpers_event(data, project)
         versions = [c["id"] for c in data.changes()["changes"] if c.get("current")]
-        rooms = data.rooms() if switches.is_on("room", copy_dir) else None
+        rooms = settled_rooms(data.rooms(), when) if switches.is_on("room", copy_dir) else None
+        alive = alive_laptops(me, data.copies(), helpers, when)
         extra_pins = pinned(data)
     finally:
         data.close()
+    key = str(copy_dir)
     if not event or not event.get("event"):
+        _SEEN.pop(key, None), _WAIT.pop(key, None)
         return []
     tools = {h["id"]: h.get("tool") for h in helpers}
     barred = {p for p, h in held.items() if not h.get("laptop")}   # taken back: only a person hands it again
     event = {**event, "parts": [p for p in event.get("parts") or [] if p["id"] not in barred]}
+    before, seen, waited = _SEEN.get(key, {}), {}, _WAIT.get(key, {})
+    kept_waits = {}
     made, sim = [], dict(held)
     while True:
-        extra = {} if extra_pins is None else {"pinned": extra_pins}
+        extra = {"pinned": extra_pins} if extra_pins is not None and _takes_pinned() else {}
         take = talkchat.take_part(helpers, event, sim, versions, held={}, **extra)
         if take is None:
             break
-        if rooms is None:
-            ordered = [(f, None) for f in take["free"]]
-        else:
-            ordered = talkchat.room_order(take["free"], rooms, tools)
-        pick = next(((f, r) for f, r in ordered if f["laptop"]), None)
-        if pick is None or pick[0]["laptop"] != me:
-            break
+        free = [f for f in take["free"] if f["laptop"] in alive]
+        ordered = [(f, None) for f in free] if rooms is None else talkchat.room_order(free, rooms, tools)
         part = take["part"]["id"]
+        pick = _pick(ordered, me, part, waited)
+        if pick is not None and pick[0]["laptop"] != me:
+            pick = None
+        for k in waited:
+            if k[0] == part:
+                kept_waits[k] = waited[k]
+        if pick is None:
+            break
+        if before.get(part) != pick[0]["id"]:   # first sight of this pick: record it only if it holds at the next tick
+            seen[part] = pick[0]["id"]
+            break
         title = take["part"]["title"] or part
         why = why_of(pick[0]["name"], title, reason_words(take, pick[0], pick[1]))
         hid = handout.record(copy_dir, part, me, why, by="", replaces=(sim.get(part) or {}).get("handout"),
                              brief=_brief_of(title))
         entry = {"handout": hid, "laptop": me, "by": "", "why": why, "at": "9999", "brief": _brief_of(title)}
-        _RECENT[(str(copy_dir), part)] = (time.monotonic(), entry)
+        _RECENT[(key, part)] = (time.monotonic(), entry)
         sim[part] = entry
         made.append(hid)
+    _SEEN[key], _WAIT[key] = seen, kept_waits
     return made
