@@ -265,9 +265,10 @@ test('the switch is on in switches.json, and the build copies keep.js and the pa
   assert.match(build, /fs\.cpSync\(path\.join\(HERE, 'pages'\), path\.join\(stage, 'pages'\)/);   // signout.html goes with the folder
 });
 
-test('signin.html: the old line stays byte for byte, and the new line shows only with keep', () => {
+test('signin.html: the static line claims nothing about the token; keep on shows the keep text, keep off says the token is not saved', () => {
   const html = PAGE('signin.html');
-  assert.ok(html.includes('<p id="why" hidden>This happens once on this Mac. The app makes a signing key, adds it to your GitHub account (you can remove it there any time) and keeps it encrypted here. It never keeps GitHub&rsquo;s access token.</p>'));
+  assert.ok(html.includes('<p id="why" hidden>This happens once on this Mac. The app makes a signing key, adds it to your GitHub account (you can remove it there any time) and keeps it encrypted here.</p>'));
+  assert.ok(!/never keeps/i.test(html));
   assert.match(html, /if \(s\.keep === true\) \$\('why'\)\.textContent = /);
   const script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
   const run = (keepValue) => {
@@ -278,7 +279,7 @@ test('signin.html: the old line stays byte for byte, and the new line shows only
     return new Promise((r) => setImmediate(() => r(els.why.textContent)));
   };
   return Promise.all([run(false), run(true), run(undefined)]).then(([off, on, none]) => {
-    assert.equal(off, 'OLD');
+    assert.equal(off, 'This happens once on this Mac. The app makes a signing key, adds it to your GitHub account (you can remove it there any time) and keeps it encrypted here. It does not save GitHub\u2019s access token.');
     assert.equal(none, 'OLD');
     assert.ok(on.includes('add a signing key to your GitHub account') && on.includes('cannot read or change your repositories') && on.includes('Keychain') && on.includes('Sign out of GitHub') && on.includes('Settings, then Applications'));
   });
