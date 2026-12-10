@@ -252,7 +252,9 @@ def _has(root, item):
 def test_the_run_waits_while_another_laptop_taking_work_holds_a_part_and_stops_with_no_parts_once_nothing_is_left(next_on, kitchen, ups):
     from test_changes import C
     world = kitchen.world
-    mine_two, other = leaves(world.laptop)[:2], leaves(world.laptop)[2]
+    first, second, other = leaves(world.laptop)[:3]
+    # the other laptop is taking work and has a free slot (nothing of its is a live session's task), so the rule keeps the plan's
+    # first open part for it and gives this laptop the next one: the run takes `second`, then waits for what it keeps
     up_cloud = ups(world.cloud, world.shared, C, every="1").ready()
     def cloud_has_plan():
         try:
@@ -267,22 +269,25 @@ def test_the_run_waits_while_another_laptop_taking_work_holds_a_part_and_stops_w
     runner = threading.Thread(target=lambda: result.update(done=kitchen.cli(*argv(kitchen, "--foreground", minutes=8, helpers=2))))
     runner.start()
     try:
-        wait_for(lambda: len([r for r in kitchen.records() if r.get("merge")]) == 2 if kitchen.runs() else False,
-                 "the run's two parts merged", 120)
-        assert [r["part"]["id"] for r in kitchen.records()] == mine_two
-        time.sleep(4)   # many rounds pass: the other laptop's part is not the run's to drop, and it may come back
+        try:
+            wait_for(lambda: len([r for r in kitchen.records() if r.get("merge")]) == 1 if kitchen.runs() else False,
+                     "the run's first part merged", 120)
+        except AssertionError:
+            raise AssertionError(kitchen.run().log.read_text()[-3000:] + json.dumps([(r["part"]["id"], r.get("end_reason")) for r in kitchen.records()]))
+        assert [r["part"]["id"] for r in kitchen.records()] == [second]
+        time.sleep(4)   # many rounds pass: the other laptop's two parts are not the run's to take, and they may come back
         data = kitchen.data()
         assert data["stopped_at"] is None and data["stop_reason"] is None
         # the other laptop stops taking work: its part comes back and the run takes it, then nothing is left
         time.sleep(1.1)   # `at` has one-second steps
         other_laptop_taking(up_cloud, PAST_UNTIL)
-        wait_for(lambda: len(kitchen.records()) == 3, "the returned part taken", 120)
+        wait_for(lambda: len(kitchen.records()) == 3, "the returned parts taken", 120)
     finally:
         runner.join(timeout=200)
     done = result["done"]
     assert done.returncode == 0, done.stdout + done.stderr
     assert kitchen.data()["stop_reason"] == "no-parts"
-    assert [r["part"]["id"] for r in kitchen.records()] == mine_two + [other]
+    assert [r["part"]["id"] for r in kitchen.records()] == [second, first, other]
     assert all(r["end_reason"] == "finished" and r["merge"] for r in kitchen.records())
 
 
