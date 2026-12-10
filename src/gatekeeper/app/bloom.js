@@ -24,11 +24,12 @@
   var SECOND_LINES = ['Not heard yet', 'Cannot hear', 'Not heard for 99 h 59 min', 'Heard it, stopped after 99 h 59 min', 'Heard it, warned after 99 h 59 min', 'Heard it, carried on after 99 h 59 min'];
   var DOT_W = 13;   // the 8 px dot and its 5 px gap before the second line
   var WORK = 0;          // search steps taken so far in this layout; no more arrangements are tried past WORK_LIMIT
-  var WORK_LIMIT = 25000;
-  var WORK_MARKS = 26;    // a plan with more marks than this gets WORK_LIMIT scaled down by the same ratio (a step costs more the more marks there are)
-  var WORK_EACH = 3000;   // the most one arrangement (variant) may use, so a hard first one does not take the budget of the others
+  var WORK_LIMIT = 12000;
+  var WORK_MARKS = 26;    // a plan with more marks than this gets WORK_LIMIT scaled down by the square of the same ratio (a step costs more the more marks there are)
+  var WORK_EACH = 2500;   // the most one arrangement (variant) may use, so a hard first one does not take the budget of the others
   var LIMIT = WORK_LIMIT; // the work count the arrangement being made stops its search at
   var SHRINKS = [0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.6];   // the scales the whole drawing is tried at when the full size leaves labels off the area or over marks
+  var SHRINK_WORK = 2000;   // the most work the last-resort shrink may use
   var ANNEAL_STEPS = 1500;   // the random search's steps, when the first arrangements leave an overlap
   // the arrangements tried in turn (see build): the first ring's fraction, a turn in degrees, whether marks may leave their sector for a label
   // (relaxed: only ring neighbours bound them) and how much of the outer ring a helper's slot takes (more room for the wide labels); none of
@@ -131,7 +132,7 @@
   var MIN_PX = { part: 34, helper: 44 };   // marks of one ring are kept this far apart along it
   var SPIRAL_MAX = 4;     // the most a chain turns at each step in, in degrees
   var MOVE_MAX = 20;      // the furthest a mark moves along its ring for a label, in degrees
-  var SWEEP_WORK = 2500;  // the most work the crossing sweeps of one arrangement may use (each arrangement they try counts as 1 + lines squared / SWEEP_UNIT steps)
+  var SWEEP_WORK = 1500;  // the most work the crossing sweeps of one arrangement may use (each arrangement they try counts as 1 + lines squared / SWEEP_UNIT steps)
   var SWEEP_UNIT = 400;
   var ORPHAN = 1e6;      // the first appearance of a mark on no path is this plus its place in the data
   var SECTOR_EDGE = 1;    // a mark stays this far inside its sector, in degrees
@@ -483,7 +484,7 @@
       var m = buildVariant(graph, version, measure, size, VARIANTS[v], siblings);
       if (!siblings) siblings = m.siblings;
       if (better(m)) best = m;
-      cap = Math.round(WORK_LIMIT * Math.min(1, WORK_MARKS / m.list.length));   // a step costs more the more marks there are
+      cap = Math.round(WORK_LIMIT * Math.pow(Math.min(1, WORK_MARKS / m.list.length), 2));   // a step costs more the more marks there are
       if (clean() || WORK >= cap) break;
     }
     if (best.hard > 0) { shrink(best); segments(best); best.cross = best.list.length > 2 ? crossings(best, true) : 0; }
@@ -723,10 +724,13 @@
     var best = { score: model.overlaps, hard: model.hard, scale: model.scale || 1,
       snap: labelled.map(function (n) { return { id: n.id, da: n.da, side: n.label.side }; }),
       das: model.list.map(function (n) { return { id: n.id, da: n.da, df: n.df }; }) };
+    var from = WORK, prev = best.hard;
     LIMIT = WORK + WORK_EACH;
-    for (var si = 0; si < SHRINKS.length && best.hard > 0; si++) {
+    for (var si = 0; si < SHRINKS.length && best.hard > 0 && WORK - from < SHRINK_WORK; si++) {
       var res = attempt(model, labelled, 0, pad, SHRINKS[si]);
       if (res.hard < best.hard) best = res;
+      if (res.hard > prev) break;   // a smaller drawing leaves more: the next is no better
+      prev = res.hard;
     }
     apply(model, best);
   }
@@ -1145,17 +1149,17 @@
     function gap(p, b) { var dx = Math.max(b.x - p.x, 0, p.x - b.x - b.w), dy = Math.max(b.y - p.y, 0, p.y - b.y - b.h); return Math.hypot(dx, dy); }
     model.fur.forEach(function (f) {
       var own = null;
-      Object.keys(model.segs).forEach(function (k) {
+      Object.keys(model.segs).forEach(function (k) {   // the curve of a step on the way, else (a helper's last step) its own line
         var sg = model.segs[k];
-        if (!own && !sg.last && [sg.a, sg.b].sort().join('|') === f.key) own = sg;
+        if ([sg.a, sg.b].sort().join('|') === f.key && (!own || (own.last && !sg.last))) own = sg;
       });
       if (!own) { f.own = null; shown.push(f); return; }
       f.own = own.key;
       var best = null;
-      for (var ti = 0; ti <= 10; ti++) {
-        var t = 0.25 + ti * 0.05, P = curveAt(own.q, t), u = 1 - t;
+      for (var ti = 0; ti <= 14; ti++) for (var oi = 0; oi <= 5; oi++) {
+        var t = 0.15 + ti * 0.05, P = curveAt(own.q, t), u = 1 - t;
         var tx = 2 * u * (own.q.c.x - own.q.a.x) + 2 * t * (own.q.b.x - own.q.c.x), ty = 2 * u * (own.q.c.y - own.q.a.y) + 2 * t * (own.q.b.y - own.q.c.y);
-        var tl = Math.hypot(tx, ty) || 1, nx = -ty / tl, ny = tx / tl, d = Math.abs(nx) * f.w / 2 + Math.abs(ny) * f.h / 2 + TAG_OFF;
+        var tl = Math.hypot(tx, ty) || 1, nx = -ty / tl, ny = tx / tl, d = Math.abs(nx) * f.w / 2 + Math.abs(ny) * f.h / 2 + TAG_OFF + 2 * oi;
         for (var sd = -1; sd <= 1; sd += 2) {
           var box = { x: P.x + sd * nx * d - f.w / 2, y: P.y + sd * ny * d - f.h / 2, w: f.w, h: f.h };
           if (outside(box, size) || hit(box, cardBox, 0)) continue;
@@ -1172,7 +1176,7 @@
             for (var j = 0; j < sp.pts.length; j++) { g = gap(sp.pts[j], box); if (g < near) near = g; }
           }
           if (near < TAG_LINE) continue;
-          var sc = Math.min(near, 40) - 30 * Math.abs(t - 0.5);
+          var sc = Math.min(near, 40) - 30 * Math.abs(t - 0.5) - oi;
           if (!best || sc > best.sc) best = { sc: sc, box: box };
         }
       }
@@ -1204,13 +1208,13 @@
       var v = hv[s.helper] || {};
       var kind = v.kind || (model.D.paths[s.helper] && model.D.paths[s.helper].lit ? 'go' : 'soon');
       if (kind === 'soon') {
-        out.push({ key: k, role: 'waiting', d: s.d, step: s.step, helper: s.helper, focus: inFocus });
+        out.push({ key: k, role: 'waiting', d: s.d, step: s.step, helper: s.helper, focus: inFocus, title: s.title || null });
         var half = splitFirst(s.q);
         out.push({ key: 'half:' + s.helper, role: 'half', d: qd(half), dot: half.b, step: s.step, helper: s.helper, focus: inFocus });
       } else if (kind === 'late') {
-        out.push({ key: k, role: 'late', d: s.d, step: s.step, helper: s.helper, focus: inFocus });
+        out.push({ key: k, role: 'late', d: s.d, step: s.step, helper: s.helper, focus: inFocus, title: s.title || null });
       } else {
-        out.push({ key: k, role: 'heard', d: s.d, step: s.step, helper: s.helper, focus: inFocus });
+        out.push({ key: k, role: 'heard', d: s.d, step: s.step, helper: s.helper, focus: inFocus, title: s.title || null });
       }
     });
     model.dim.forEach(function (s) { out.push({ key: s.key, role: 'dim', d: s.d }); });
@@ -1639,10 +1643,11 @@
     Object.keys(D.paths).forEach(function (h) { kinds[h] = kindOf(m, view, h); });
 
     // rings, dim lines, waiting dashes, glow, core, late dashes, dots (the design's layers, in its order)
+    // no layer takes the pointer on its own (as the questions layer): only a line that is a helper's or has hover words does, on its stroke
     var L = {
-      ring: svgLayer(wrap, 'ring', size), dim: svgLayer(wrap, 'dim', size), wait: svgLayer(wrap, 'wait', size),
-      glow: svgLayer(wrap, 'glow', size, 'filter:blur(5px)'), core: svgLayer(wrap, 'core', size), late: svgLayer(wrap, 'late', size),
-      dot: svgLayer(wrap, 'dot', size)
+      ring: svgLayer(wrap, 'ring', size, 'pointer-events:none'), dim: svgLayer(wrap, 'dim', size, 'pointer-events:none'), wait: svgLayer(wrap, 'wait', size, 'pointer-events:none'),
+      glow: svgLayer(wrap, 'glow', size, 'filter:blur(5px);pointer-events:none'), core: svgLayer(wrap, 'core', size, 'pointer-events:none'), late: svgLayer(wrap, 'late', size, 'pointer-events:none'),
+      dot: svgLayer(wrap, 'dot', size, 'pointer-events:none')
     };
     var rings = [0.43, 0.71, 1].map(function (f) {
       return { key: 'ring' + f, tag: 'ellipse', attrs: { cx: m.C.x, cy: m.C.y, rx: f4(f * m.C.rx * m.scale), ry: f4(f * m.C.ry * m.scale), stroke: COL.ring, 'stroke-width': 1 } };
@@ -1652,10 +1657,10 @@
     var dim = [], wait = [], glow = [], core = [], late = [], dots = [];
     var focusKind = focus ? kindOf(m, view, focus) : null, notHeardFocus = focusKind === 'soon' || focusKind === 'late';
     specs.forEach(function (sp) {
-      var who = sp.helper ? { 'data-helper': sp.helper, 'data-role': sp.role } : {};   // a helper's own last-step line says whose and which
+      var who = sp.helper ? { 'data-helper': sp.helper, 'data-role': sp.role, 'pointer-events': 'stroke' } : {};   // a helper's own last-step line says whose and which
       if (sp.role === 'dim') dim.push({ key: sp.key, attrs: { d: sp.d, stroke: COL.dim, 'stroke-width': 1.4 } });
-      else if (sp.role === 'waiting') wait.push({ key: 'wait:' + sp.key, attrs: assign({ d: sp.d, stroke: COL.wait, 'stroke-width': 1.4, 'stroke-dasharray': '3 5', 'stroke-linecap': 'round' }, who) });
-      else if (sp.role === 'late') late.push({ key: 'late:' + sp.key, attrs: assign({ d: sp.d, stroke: COL.late, 'stroke-width': 1.6, 'stroke-dasharray': '3 5', 'stroke-linecap': 'round' }, who) });
+      else if (sp.role === 'waiting') wait.push({ key: 'wait:' + sp.key, attrs: assign({ d: sp.d, stroke: COL.wait, 'stroke-width': 1.4, 'stroke-dasharray': '3 5', 'stroke-linecap': 'round' }, who), sp: sp });
+      else if (sp.role === 'late') late.push({ key: 'late:' + sp.key, attrs: assign({ d: sp.d, stroke: COL.late, 'stroke-width': 1.6, 'stroke-dasharray': '3 5', 'stroke-linecap': 'round' }, who), sp: sp });
       else {   // route, heard, half: lit
         var strong = !focus || sp.focus;
         // a focus on a helper that has not heard keeps the heard helpers' lines lit, a little dimmer than the selected path
@@ -1667,20 +1672,23 @@
       }
     });
     sync(L.dim, dim, st);
-    sync(L.wait, wait, st, { fade: fade });
-    var litHook = { fade: fade, each: function (el, sp, created) {
-      var s = sp.sp; if (!s) return;
-      if (s.title) {   // a link tag with no clear place on its curve is a hover text on the curve
+    function hoverWords(el, s) {   // a link tag with no clear place on its curve is a hover text on the curve, on a wide invisible stroke when it is the glow's
+      if (s.title) {
         el.setAttribute('pointer-events', 'stroke');
         if (!el.__title) { el.__title = document.createElementNS(SVGNS, 'title'); el.appendChild(el.__title); }
         if (el.__title.textContent !== s.title) el.__title.textContent = s.title;
-      } else if (el.__title) { el.removeChild(el.__title); el.__title = null; el.removeAttribute('pointer-events'); }
+      } else if (el.__title) { el.removeChild(el.__title); el.__title = null; if (!el.getAttribute('data-helper')) el.removeAttribute('pointer-events'); }
+    }
+    sync(L.wait, wait, st, { fade: fade, each: function (el, sp) { if (sp.sp) hoverWords(el, sp.sp); } });
+    var litHook = { fade: fade, each: function (el, sp, created) {
+      var s = sp.sp; if (!s) return;
+      hoverWords(el, s);
       if (intro && created && s.step != null) runLight(el, SIGNIN_STEP_MS, s.step * SIGNIN_STEP_MS);
       else if (created && fill[s.key] && !reduced) runLight(el, FILL_MS, 0);
     } };
     sync(L.glow, glow, st, litHook);
     sync(L.core, core, st, litHook);
-    sync(L.late, late, st, { fade: fade });
+    sync(L.late, late, st, { fade: fade, each: function (el, sp) { if (sp.sp) hoverWords(el, sp.sp); } });
     sync(L.dot, dots, st, { fade: fade, each: function (el, sp, created) {
       if (created && !reduced && el.animate) {
         el.__pulse = el.animate({ opacity: [1, 0.35, 1] }, { duration: PULSE_MS, iterations: Infinity, easing: 'ease-in-out' });
