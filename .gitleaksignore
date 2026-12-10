@@ -179,3 +179,8 @@ f7abd44bd6c8472437b1a05adc90cdb812f61247:web/sessions/try/story.json:generic-api
 67b63d705c2a57cfc2e4985f85f1a55b31366390:web/sessions/try/story.json:generic-api-key:1
 # the vendored xterm.js 6.0.0 (MIT, unchanged): minified identifiers FourKeyMap and SequencerByKey, not keys
 f62845a0e4b45fb8f9591d2a6192fb5be06b19e8:src/gatekeeper/app/vendor/xterm/xterm.js:generic-api-key:1
+# the example passkey's made-up authenticator_data and credential fields in the remade example replay and Try story (027561f7, e709bd14)
+027561f75e5c25d80791dcceacad0311ace034fc:web/sessions/example/replay.json:generic-api-key:1
+027561f75e5c25d80791dcceacad0311ace034fc:web/sessions/try/story.json:generic-api-key:1
+e709bd14ec86b8af382887f0eaa9aed15dafddca:web/sessions/example/replay.json:generic-api-key:1
+e709bd14ec86b8af382887f0eaa9aed15dafddca:web/sessions/try/story.json:generic-api-key:1
