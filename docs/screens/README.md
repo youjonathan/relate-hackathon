@@ -1,6 +1,6 @@
 # Screenshots
 
-Pictures of the app's screens, 1440 x 900, time zone UTC. `helpers.png` and `change.png` were retaken on 2026-12-03 at commit 2939cdf (plus the stills tool's `--helper` option) to show the helpers' `Said back` lines. The others were taken on 2026-12-02 from commit ada7392: a run at 2939cdf gives the same `product.png`, `graph.png` and `new-change.png` pixel for pixel, and a `notes.png` that differs only in a strip 9 pixels wide at the right edge; the two `*-standin.png` were not retaken. They show the saved example (`demo/sessions/example/`) 48 seconds after Jonathan signed version 2, with matthew-codex-1 not yet heard. Nothing is drawn by hand: they are the app's own screens served by the page server.
+Pictures of the app's screens, 1440 x 900, time zone UTC. `helpers.png` and `change.png` were retaken on 2026-12-03 at commit 2939cdf (plus the stills tool's `--helper` option) to show the helpers' `Said back` lines. The others were taken on 2026-12-02 from commit ada7392: a run at 2939cdf gives the same `product.png`, `graph.png` and `new-change.png` pixel for pixel, and a `notes.png` that differs only in a strip 9 pixels wide at the right edge; the `*-standin.png` pictures were not retaken. They show the saved example (`demo/sessions/example/`) 48 seconds after Jonathan signed version 2, with matthew-codex-1 not yet heard. Nothing is drawn by hand: they are the app's own screens served by the page server.
 
 | File | Screen | Command |
 | --- | --- | --- |
@@ -10,14 +10,15 @@ Pictures of the app's screens, 1440 x 900, time zone UTC. `helpers.png` and `cha
 | `graph.png` | Graph | same run |
 | `notes.png` | Notes (the assistant is not connected) | same run |
 | `new-change.png` | New change, step 1 (`new.png` in the tool's output) | same run |
-| `notes-assistant-standin.png` | Notes with the team's chat in the paste box, before Send | `/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR --assistant` |
-| `new-suggested-standin.png` | New change from a suggestion, one row accepted | same `--assistant` run |
+| `talk-paste-standin.png` | Talk with a team chat pasted, sent and answered | `/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR --assistant` |
+| `notes-added-standin.png` | Notes with the lines the assistant added, Talk hidden | same `--assistant` run |
+| `new-suggested-standin.png` | New change from a change Talk drafted, one row accepted | same `--assistant` run |
 
 The Demo screen (`#/demo`, "Can we demo right now?") and New change's "This cut breaks" review are taken by the same tool (`demo.png`, `newchange-breaks.png`, `tools/screen-stills/README.md`); no picture of them is committed here yet.
 
 Both runs ended with "Page console errors: none." (`tools/screen-stills/README.md`).
 
-The two `Said back` lines in `helpers.png` and `change.png` are written by `demo/sessions/make_example.py`, not by a real helper. The two `*-standin.png` pictures come from a stand-in for Anthropic (a small local server that returns one fixed suggestion), not from a real model call. The suggestion's words are the stand-in's, not a model's.
+The two `Said back` lines in `helpers.png` and `change.png` are written by `demo/sessions/make_example.py`, not by a real helper. The `*-standin.png` pictures come from a stand-in for Anthropic (a small local server that returns fixed answers), not from a real model call. The suggestion's words are the stand-in's, not a model's.
 
 ## The pictures
 
@@ -49,10 +50,14 @@ Notes.
 
 New change.
 
-![Notes with a suggestion coming back](notes-assistant-standin.png)
+![Talk with a pasted team chat answered](talk-paste-standin.png)
 
-Notes with the team's chat in the paste box, before Send. From a stand-in for Anthropic, taken before the one real model call.
+Talk with a team chat pasted, sent and answered. From a stand-in for Anthropic.
+
+![Notes with the assistant's added lines](notes-added-standin.png)
+
+Notes with the lines the assistant added from that chat, each with a plus and a tint until seen. From a stand-in for Anthropic.
 
 ![New change filled in from a suggestion](new-suggested-standin.png)
 
-New change filled from a suggestion, one row accepted. From a stand-in for Anthropic, taken before the one real model call.
+New change from a change Talk drafted, one row accepted. From a stand-in for Anthropic.
