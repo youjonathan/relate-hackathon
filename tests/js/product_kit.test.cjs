@@ -206,3 +206,11 @@ test('placeTags: no placed tag ever covers an atom, another tag, or leaves the b
     assert.strictEqual(out.length, items.length);
   }
 });
+
+test('nearestFree: the closest free spot, clear of content and tags, inside the bounds', () => {
+  const bounds = R(0, 0, 300, 200), atoms = [R(0, 0, 300, 90), R(0, 120, 300, 80)];
+  const it = { id: 'a', region: R(100, 95, 80, 20), w: 70, h: 20 };
+  const f = kit.nearestFree(it, atoms, bounds, [], 2);
+  assert.ok(f && inside(f, bounds) && atoms.every((a) => !hit(f, a)));
+  assert.strictEqual(kit.nearestFree({ id: 'b', region: R(0, 0, 10, 10), w: 70, h: 20 }, [R(0, 0, 300, 200)], bounds, [], 4), null);
+});

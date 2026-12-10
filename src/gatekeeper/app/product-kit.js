@@ -131,6 +131,23 @@
     return out;
   }
 
+  // nearestFree: when no strip may be opened (it would push content out of the frame), the closest free spot of the tag's size to its
+  // region: scanned on a grid inside `bounds`, clear of every atom and every tag in `placed`. Null when the frame has none.
+  function nearestFree(it, atoms, bounds, placed, step) {
+    var st = step || 4, best = null, bd = Infinity, r = it.region, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    for (var y = bounds.y + 2; y + it.h <= bounds.y + bounds.h - 2; y += st) {
+      for (var x = bounds.x + 2; x + it.w <= bounds.x + bounds.w - 2; x += st) {
+        var c = { x: x, y: y, w: it.w, h: it.h }, ok = true, i;
+        for (i = 0; ok && i < atoms.length; i++) if (overlap(c, atoms[i], 0)) ok = false;
+        for (i = 0; ok && i < placed.length; i++) if (overlap(c, placed[i], 2)) ok = false;
+        if (!ok) continue;
+        var d = Math.pow(x + it.w / 2 - cx, 2) + Math.pow(y + it.h / 2 - cy, 2);
+        if (d < bd) { bd = d; best = { id: it.id, x: x, y: y, w: it.w, h: it.h, side: 'near' }; }
+      }
+    }
+    return best;
+  }
+
   // ---- the blocks ----
   // ctx: {fam, frame (name), parts {id -> {title,state,builder}}, regions {id -> element}, screen, main, side, titleEl, hasChat, pending []}
   function mark(e, b, ctx) {   // makes a block's element a region when it carries a part
@@ -520,6 +537,10 @@
       placeAll();
     }
 
+    function over() { var sc = h._screen; return (sc.scrollHeight || 0) - (sc.clientHeight || 0); }
+    function dropStrips() {
+      Array.prototype.slice.call(h._stage.querySelectorAll ? h._stage.querySelectorAll('.pk-gapstrip') : []).forEach(function (s) { s.parentNode.removeChild(s); });
+    }
     function placeAll() {
       var o = h._opts, tagsEl = h._tags;
       while (tagsEl.firstChild) tagsEl.removeChild(tagsEl.firstChild);
@@ -535,8 +556,8 @@
       });
       lit.sort(function (a, b) { return (o.selected === a ? -1 : 0) - (o.selected === b ? -1 : 0); });   // the selected one first
       if (!lit.length) return;
-      var made = {};
-      for (var pass = 0; pass < 2; pass++) {
+      var made = {}, over0 = over(), noGap = false;
+      for (var pass = 0; pass < 3; pass++) {
         while (tagsEl.firstChild) tagsEl.removeChild(tagsEl.firstChild);
         var tagEls = {}, items = [];
         lit.forEach(function (id) {
@@ -554,9 +575,15 @@
           var e = regions[id], own = relRect(e, rr), outer = relRect(anchorOf(e), rr);
           items.push({ id: id, region: own, frame: outer, w: tagEls[id].offsetWidth || 120, h: tagEls[id].offsetHeight || 20 });
         });
-        var res = placeTags(items, atoms, bounds, 6), open = false;
+        var res = placeTags(items, atoms, bounds, 6), open = false, placedNow = res.filter(function (r) { return !r.gap; });
         res.forEach(function (r) {
-          if (r.gap) {
+          if (r.gap && noGap) {   // a strip would push content out of the frame: the nearest free spot instead
+            var it = items.filter(function (x) { return x.id === r.id; })[0];
+            var f = nearestFree(it, atoms, bounds, placedNow, 4) || { x: Math.max(bounds.x + 2, Math.min(it.region.x, bounds.x + bounds.w - it.w - 2)), y: Math.max(bounds.y + 2, it.region.y - it.h - 6), side: 'near' };
+            placedNow.push({ x: f.x, y: f.y, w: it.w, h: it.h });
+            px(tagEls[r.id], { left: Math.round(f.x), top: Math.round(f.y) });
+            tagEls[r.id].setAttribute('data-side', f.side);
+          } else if (r.gap) {
             open = true;
             var anchor = anchorOf(regions[r.id]), parent;
             parent = anchor.parentNode;
@@ -572,6 +599,7 @@
           }
         });
         if (!open) break;
+        if (over() > over0 + 1) { dropStrips(); made = {}; noGap = true; }   // the strips pushed content out: open none
       }
     }
 
@@ -660,7 +688,7 @@
     return h;
   }
 
-  var kit = { FRAMES: FRAMES, TYPES: TYPES, render: render, placeTags: placeTags, clean: function (t) { return clean(t, 0, { n: 0 }); } };
+  var kit = { FRAMES: FRAMES, TYPES: TYPES, render: render, placeTags: placeTags, nearestFree: nearestFree, clean: function (t) { return clean(t, 0, { n: 0 }); } };
   if (typeof module !== 'undefined' && module.exports) module.exports = kit;
   if (root && typeof root === 'object') {
     root.App = root.App || {};

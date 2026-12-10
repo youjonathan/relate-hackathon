@@ -1,9 +1,8 @@
-/* The product kit (product-kit.js): the hand-made frames and the blocks drawn inside them. Every rule starts pk-. Colours and faces come from
-   look.css's variables (accent, accent-fill, attn, line, font-text, font-heading) with the fallbacks below, so the kit also stands alone on the
-   gallery page. Frames and screens are dark, like the app around them; sizes are in the frame's own pixels (the phone is 402 x 874, as an
+/* The product kit (product-kit.js): the hand-made frames and the blocks drawn inside them. Every rule starts pk-. The selected part's colours are the design mock's indigo (#8C9EFF outline, #5B6CF0 tag fill, white text), fixed here because look.css's
+   later theme turns --accent pale; the amber is look.css's --attn and the faces are its --font-text and --font-heading, with fallbacks. Frames and screens are dark, like the app around them; sizes are in the frame's own pixels (the phone is 402 x 874, as an
    iPhone 17 Pro's screen is in points) and the whole frame is scaled to its holder by one transform. */
 .pk-holder{display:flex;align-items:center;justify-content:center;min-width:0;min-height:0}
-.pk-root{--pk-accent:var(--accent,#8C9EFF);--pk-accent-fill:var(--accent-fill,#5B6CF0);--pk-on-fill:var(--on-fill,#fff);--pk-accentbg:var(--accentbg,rgba(140,158,255,.13));
+.pk-root{--pk-accent:#8C9EFF;--pk-accent-fill:#5B6CF0;--pk-on-fill:#fff;--pk-accentbg:rgba(140,158,255,.16);
   --pk-attn:var(--attn,#E8B44F);--pk-bg:#0c0c0f;--pk-ui:-apple-system,BlinkMacSystemFont,"Helvetica Neue",var(--font-text,system-ui),sans-serif;
   --pk-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   position:relative;flex:none;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
