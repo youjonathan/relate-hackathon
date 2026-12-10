@@ -19,8 +19,8 @@ from datetime import datetime, timezone
 
 import pytest
 
+from gatekeeper import changes, handout, handoutheard, taking
 from gatekeeper.overnight import plan, procs
-from gatekeeper import changes, handout, handoutheard, hooks, taking
 from gatekeeper.pagedata import PageData
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_changes import C, L, MAYA
