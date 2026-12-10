@@ -31,6 +31,15 @@ FORBIDDEN = ("copy.toml", "keys", "start.json")
 HASH_LIMIT = 1_000_000  # slips and joins are small; bigger ones are not hashed (and so never compared)
 CLOCK_EVERY = 30.0
 HOME_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
+try:
+    from gatekeeper.name import DISPLAY_NAME   # the kit's own name (start and join put the kit's src/ on the path)
+except ImportError:
+    DISPLAY_NAME = "All-Nighter"
+# git's answer when it was given no credential (the app's kept GitHub permission is gone: the helper answered nothing)
+NO_CREDENTIAL = re.compile(r"could not read (?:username|password)|terminal prompts disabled|authentication failed", re.I)
+# stand-in words (picks page)
+PERMISSION_GONE = (f"this laptop's GitHub permission is gone (signed out of {DISPLAY_NAME}?): sign in again in {DISPLAY_NAME}; "
+                   "nothing was deleted, and work stays local and catches up once you have")
 GIT_CONFIG_KEY = re.compile(r"(?i)core\.sshcommand|url\..+\.(?:push)?insteadof|credential\..+|http\..+")
 
 # One listing routine for both sides: run here in local mode, and through `python3 -` on the remote machine.
@@ -540,6 +549,9 @@ class GitBridge:
         self.stop = threading.Event()
         self.child = None
         self.env = {k: v for k, v in os.environ.items() if k not in _GIT_DROP}
+        # a home that uses the app's kept GitHub permission has the credential helper in its settings (paths only)
+        self.app_permission = any(k.lower().startswith("credential.") and k.lower().endswith(".helper") and "github_credential.py" in v
+                                  for k, _, v in (kv.partition("=") for kv in args.git_config))
         n0 = int(self.env.get("GIT_CONFIG_COUNT", "0")) if self.env.get("GIT_CONFIG_COUNT", "0").isdigit() else 0
         for i, kv in enumerate(args.git_config):  # settings reach git through its environment, never its command line
             k, _, v = kv.partition("=")
@@ -1095,9 +1107,12 @@ class GitBridge:
             self.say("fetch", "cannot reach the remote (the listing timed out); work stays local and catches up when it is back")
             return None
         if r.returncode != 0:
+            if self.permission_gone(r):
+                return None
             self.say("fetch", f"cannot reach the remote ({self.err(r)}); work stays local and catches up when it is back")
             return None
         self.say("fetch", None)
+        self.say("permission", None)
         valid, names = {}, []
         for line in r.stdout.decode("utf-8", "replace").splitlines():
             sha, _, ref = line.partition("\t")
@@ -1110,6 +1125,14 @@ class GitBridge:
             else:
                 self.warn(("odd", name, sha), f"relate/{shown(name)} is not a copy name (lowercase letters, digits, hyphens); skipped")
         return valid, names
+
+    def permission_gone(self, r):
+        """True, with one line in the log (said once while it lasts), when git was given no credential and this home uses the
+        app's kept GitHub permission: the Keychain item is gone, so the helper answered nothing."""
+        if not self.app_permission or not NO_CREDENTIAL.search(r.stderr.decode("utf-8", "replace")):
+            return False
+        self.say("permission", PERMISSION_GONE)
+        return True
 
     def is_backed_off(self, name):
         return name in self.backoff and self.round_no <= self.backoff[name][0]
@@ -1335,7 +1358,8 @@ class GitBridge:
                 continue
             self.last_push[copy] = time.monotonic()  # the wait counts from the end of the push, so two pushes are never closer than the wait
             if r.returncode != 0:
-                self.say(f"push {copy}", self.push_failure(copy, r))
+                if not self.permission_gone(r):
+                    self.say(f"push {copy}", self.push_failure(copy, r))
                 continue
             self.say(f"push {copy}", None)
             self.git("update-ref", OWN_REFS + copy, commit)

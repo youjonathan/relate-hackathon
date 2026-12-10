@@ -1,0 +1,567 @@
+"""Git mode with the GitHub permission the desktop app keeps in the Mac's Keychain (docs/github-signin.md "Keeping the
+GitHub permission", docs/join.md "Git mode"): `join CODE --app-permission` reads the permission at each push or fetch
+through the git credential helper `tools/shared-bridge/github_credential.py`, never writes it anywhere, and a second
+project needs no new GitHub step.
+
+Nothing here reaches GitHub or the real Keychain: the repos are on the stand-in git server `tests/standin_git_http.py`
+(127.0.0.1, a port the system picks) and the Keychain program is the stand-in `tests/standin_security.py`, named by
+RELATE_TEST_KEYCHAIN_PROGRAM. Emma's laptop has no git sign-in: an empty global git config (but for a credential helper
+that logs every call it gets), no ssh key. Every process a test starts is stopped by its process id."""
+
+import base64
+import contextlib
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+import standin_git_http as hub
+from gatekeeper import join, keys, passkeys, start
+from test_join_git import CODE_RE, add_agent, received_from
+from test_start_git import PASSPHRASE, Run, World, git, processes_naming, wait_for
+
+REPO = Path(__file__).resolve().parent.parent
+JOIN = REPO / "join"
+HELPER = REPO / "tools" / "shared-bridge" / "github_credential.py"
+STANDIN = REPO / "tests" / "standin_security.py"
+SERVICE = "relate-hackathon-github"
+ACCOUNT = "repo-permission"
+EMMA_TOKEN = "gho_EmmaKeptPermission0123456789abcdef"
+JONATHAN_TOKEN = "gho_JonathanOwnToken9876543210fedcba"
+MATTHEW_TOKEN = "gho_MatthewOwnToken5555aaaa6666bbbb7777"
+TEST_FOLDERS = []
+
+try:
+    hub.backend_program()
+except hub.Unavailable as e:
+    pytest.skip(f"the stand-in git server needs git http-backend: {e}", allow_module_level=True)
+
+
+def record(login="emma-gh", token=EMMA_TOKEN, **extra):
+    r = {"v": 1, "login": login, "id": "4242", "scope": "write:ssh_signing_key repo", "access_token": token,
+         "made_at": "2026-12-09T10:00:00.000Z", **extra}
+    return r
+
+
+def encode(r):
+    return base64.urlsafe_b64encode(json.dumps(r, separators=(",", ":")).encode()).rstrip(b"=").decode()
+
+
+def keep(keychain, r):
+    """What the app's `save` does: one item, the record encoded."""
+    items = json.loads(keychain.read_text()) if keychain.exists() else {}
+    items[json.dumps([SERVICE, ACCOUNT], separators=(",", ":"))] = encode(r) if isinstance(r, dict) else r
+    keychain.write_text(json.dumps(items, separators=(",", ":")))
+
+
+def forget(keychain):
+    keychain.write_text("{}")
+
+
+def keychain_calls(keychain):
+    try:
+        return [json.loads(x) for x in Path(str(keychain) + ".log").read_text().splitlines()]
+    except OSError:
+        return []
+
+
+def helper_run(args, request, keychain, program=None, env=None):
+    done = subprocess.run([sys.executable, str(HELPER), "--program", program or str(STANDIN), *args], input=request.encode(),
+                          capture_output=True, timeout=60, env={"PATH": os.environ["PATH"], "HOME": str(keychain.parent),
+                                                                  "RELATE_STANDIN_KEYCHAIN": str(keychain), **(env or {})})
+    return done
+
+
+GET = ["--protocol", "https", "--host", "github.com", "get"]
+ASK = "protocol=https\nhost=github.com\n\n"
+
+
+# ---- the credential helper on its own ------------------------------------------------------------------------------
+
+def test_the_helper_gives_git_the_kept_permission_and_nothing_else(tmp_path):
+    kc = tmp_path / "keychain.json"
+    keep(kc, record())
+    done = helper_run(GET, ASK, kc)
+    assert done.returncode == 0 and done.stdout.decode() == f"username=emma-gh\npassword={EMMA_TOKEN}\n" and done.stderr == b""
+    assert keychain_calls(kc) == [["find-generic-password", "-s", SERVICE, "-a", ACCOUNT, "-w"]]   # one read, nothing written
+    # a record with a refresh token and a time to come is good
+    keep(kc, record(refresh_token="ghr_RefreshTokenForTests01", expires_at="2999-01-01T00:00:00.000Z",
+                    refresh_token_expires_at="2999-06-01T00:00:00.000Z"))
+    assert helper_run(GET, ASK, kc).stdout.decode().startswith("username=emma-gh\npassword=")
+
+
+@pytest.mark.parametrize("why,args,request_text", [
+    ("another host", GET, "protocol=https\nhost=example.com\n\n"),
+    ("another protocol", GET, "protocol=http\nhost=github.com\n\n"),
+    ("no host in the request", GET, "protocol=https\n\n"),
+    ("store", ["--protocol", "https", "--host", "github.com", "store"], ASK + "username=emma-gh\npassword=whatever\n"),
+    ("erase", ["--protocol", "https", "--host", "github.com", "erase"], ASK),
+    ("no action", ["--protocol", "https", "--host", "github.com"], ASK),
+])
+def test_the_helper_answers_nothing_and_never_reads_the_keychain_for_what_is_not_a_get_for_its_host(tmp_path, why, args, request_text):
+    kc = tmp_path / "keychain.json"
+    keep(kc, record())
+    done = helper_run(args, request_text, kc)
+    assert done.returncode == 0 and done.stdout == b"" and done.stderr == b"", why
+    assert keychain_calls(kc) == []   # not even a read; and the item is untouched
+    assert json.loads(kc.read_text()) == {json.dumps([SERVICE, ACCOUNT], separators=(",", ":")): encode(record())}
+
+
+@pytest.mark.parametrize("why,item", [
+    ("no item", None),
+    ("not base64url", "not a record!"),
+    ("not json", base64.urlsafe_b64encode(b"hello world").decode()),
+    ("version 2", encode({**record(), "v": 2})),
+    ("a missing field", encode({k: v for k, v in record().items() if k != "scope"})),
+    ("an extra field", encode({**record(), "password": "x"})),
+    ("a token of the wrong shape", encode(record(token="short"))),
+    ("a login of the wrong shape", encode(record(login="-bad-"))),
+    ("an id of the wrong shape", encode({**record(), "id": "0"})),
+    ("a time of the wrong shape", encode({**record(), "made_at": "yesterday"})),
+    ("expired", encode(record(expires_at="2020-01-01T00:00:00.000Z"))),
+])
+def test_the_helper_answers_nothing_for_no_item_a_bad_record_or_an_expired_one(tmp_path, why, item):
+    kc = tmp_path / "keychain.json"
+    kc.write_text("{}")
+    if item is not None:
+        keep(kc, item)
+    done = helper_run(GET, ASK, kc)
+    assert done.returncode == 0 and done.stdout == b"" and done.stderr == b"", why
+    assert all(c[0] == "find-generic-password" for c in keychain_calls(kc))   # only ever a read
+
+
+def test_the_helper_runs_the_keychain_program_with_a_minimal_environment_and_says_nothing_on_stderr(tmp_path):
+    kc, seen = tmp_path / "keychain.json", tmp_path / "env-names"
+    keep(kc, record())
+    program = tmp_path / "program.sh"
+    program.write_text(f"#!/bin/sh\nenv | cut -d= -f1 | sort > {seen}\necho 'chatter about {EMMA_TOKEN}' >&2\n"
+                       f"exec {sys.executable} {STANDIN} \"$@\"\n")
+    program.chmod(0o755)
+    done = helper_run(GET, ASK, kc, program=str(program), env={"SECRET_THING": "x", "ANTHROPIC_API_KEY": "k"})
+    assert done.stdout.decode().startswith("username=emma-gh") and done.stderr == b""
+    names = set(seen.read_text().split()) - {"PWD", "SHLVL", "_", "OLDPWD", "__CF_USER_TEXT_ENCODING"}
+    assert names == {"PATH", "HOME", "RELATE_STANDIN_KEYCHAIN"}, names
+
+
+def test_a_program_that_is_missing_or_fails_is_no_item(tmp_path):
+    kc = tmp_path / "keychain.json"
+    keep(kc, record())
+    assert helper_run(GET, ASK, kc, program=str(tmp_path / "not-there")).stdout == b""
+    failing = tmp_path / "fails.sh"
+    failing.write_text("#!/bin/sh\necho " + encode(record()) + "\nexit 44\n")
+    failing.chmod(0o755)
+    assert helper_run(GET, ASK, kc, program=str(failing)).stdout == b""
+
+
+# ---- what join gives git ---------------------------------------------------------------------------------------------
+
+def test_the_settings_hold_paths_only_and_the_target_is_the_https_address_of_a_github_repo(monkeypatch):
+    monkeypatch.delenv("RELATE_TEST_KEYCHAIN_PROGRAM", raising=False)
+    monkeypatch.delenv("RELATE_GITHUB_GIT", raising=False)
+    for url in ("https://github.com/team/clipboard.git", "git@github.com:team/clipboard.git", "ssh://git@github.com/team/clipboard",
+                "http://github.com/Team/clipboard"):
+        assert start.app_permission_target(url)[1:] == ("https", "github.com"), url
+        assert start.app_permission_target(url)[0].lower() == "https://github.com/team/clipboard"
+    assert start.app_permission_target("https://example.com/team/clipboard.git") is None
+    assert start.app_permission_target("file:///tmp/remote.git") is None
+    assert start.keychain_program() == "/usr/bin/security"
+    config = start.app_git_config("https://github.com/team/clipboard", "https", "github.com")
+    assert config[0] == "credential.https://github.com.helper=" and config[1].startswith("credential.https://github.com.helper=!")
+    assert str(HELPER) in config[1] and "--protocol https --host github.com --program /usr/bin/security" in config[1]
+    assert "gho_" not in " ".join(config)
+    # the test overrides count only with the stand-in Keychain set, and are for the address they name
+    monkeypatch.setenv("RELATE_GITHUB_GIT", "http://127.0.0.1:5555")
+    assert start.app_permission_target("http://127.0.0.1:5555/team/clipboard.git") is None
+    monkeypatch.setenv("RELATE_TEST_KEYCHAIN_PROGRAM", str(STANDIN))
+    assert start.keychain_program() == str(STANDIN)
+    assert start.app_permission_target("http://127.0.0.1:5555/team/clipboard.git") == (
+        "http://127.0.0.1:5555/team/clipboard.git", "http", "127.0.0.1:5555")
+    assert start.app_permission_target("http://127.0.0.1:6666/team/clipboard.git") is None
+    monkeypatch.setenv("RELATE_TEST_KEYCHAIN_PROGRAM", "relative/program")
+    assert start.keychain_program() == "/usr/bin/security"
+
+
+def test_git_reaches_a_private_repo_through_the_helper_and_the_laptops_own_helpers_are_never_asked(tmp_path, monkeypatch):
+    """Real git and the real settings `join` builds, against the stand-in server: the global helper's log shows no call."""
+    server = hub.StandinGitServer(tmp_path / "github")
+    bare = tmp_path / "github" / "jonathan" / "clipboard.git"
+    bare.parent.mkdir(parents=True)
+    git("init", "--bare", "-q", str(bare))
+    server.allow("jonathan/clipboard", {EMMA_TOKEN})
+    server.start()
+    try:
+        logger = tmp_path / "global-helper.sh"
+        calls = tmp_path / "global-helper.log"
+        logger.write_text(f"#!/bin/sh\ncat > {tmp_path}/in.$$\nif grep -q '^password=' {tmp_path}/in.$$; then w=password; else w=none; fi\n"
+                          f"echo \"$1 $w\" >> {calls}\nrm -f {tmp_path}/in.$$\n")
+        logger.chmod(0o755)
+        gconf = tmp_path / "global.gitconfig"
+        gconf.write_text(f"[credential]\n\thelper = {logger}\n")
+        kc = tmp_path / "keychain.json"
+        keep(kc, record())
+        env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "GIT_CONFIG_GLOBAL": str(gconf), "GIT_CONFIG_NOSYSTEM": "1",
+               "RELATE_STANDIN_KEYCHAIN": str(kc), "RELATE_TEST_KEYCHAIN_PROGRAM": str(STANDIN), "RELATE_GITHUB_GIT": server.url,
+               "GIT_TERMINAL_PROMPT": "0"}
+        url = f"{server.url}/jonathan/clipboard.git"
+        plain = subprocess.run(["git", "ls-remote", "--heads", "--", url], capture_output=True, env=env, timeout=60)
+        assert plain.returncode != 0 and b"terminal prompts disabled" in plain.stderr   # no sign-in of its own
+        assert calls.read_text().split("\n")[0] == "get none"   # its own helper was asked, and had nothing
+        calls.unlink()
+        monkeypatch.setenv("RELATE_TEST_KEYCHAIN_PROGRAM", str(STANDIN))   # the settings name the stand-in, never the real program
+        config = start.app_git_config(url, "http", server.url.split("//")[1])
+        assert f"--program {STANDIN}" in config[1]
+        with_app = subprocess.run(["git", "ls-remote", "--heads", "--", url], capture_output=True, env=start.git_env(config) | env,
+                                  timeout=60)
+        assert with_app.returncode == 0, with_app.stderr
+        assert not calls.exists()   # the laptop's own helper was never called: not for get, not for store
+        keep(kc, record(token="gho_NotOnTheRepoListAtAll000000"))
+        refused = subprocess.run(["git", "ls-remote", "--heads", "--", url], capture_output=True,
+                                 env=start.git_env(config) | env, timeout=60)
+        assert refused.returncode != 0 and b"not found" in refused.stderr.lower()
+        forget(kc)
+        gone = subprocess.run(["git", "ls-remote", "--heads", "--", url], capture_output=True, env=start.git_env(config) | env, timeout=60)
+        assert gone.returncode != 0 and b"terminal prompts disabled" in gone.stderr
+        assert not calls.exists()
+    finally:
+        server.stop()
+
+
+# ---- the whole way, over the stand-in server -------------------------------------------------------------------------
+
+class EmmaRun(Run):
+    """`Run` with the environment of a laptop that has no git sign-in and the stand-in Keychain."""
+
+    def __init__(self, script, argv, cwd, env):
+        import pty
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:
+            try:
+                os.chdir(cwd)
+                os.execve(str(script), [str(script), *argv], env)
+            finally:
+                os._exit(127)
+        self.seen, self.mark, self.eof = "", 0, False
+
+
+class Hub(World):
+    """An owner's project whose origin is a repo on the stand-in git server; the owner's own sign-in is a credential
+    setting of the project (kept by `git_settings_step`)."""
+
+    def __init__(self, person, repo, token):
+        super().__init__()
+        self.person = person
+        self.server = hub.StandinGitServer(self.base / "github")
+        self.repo_name = f"{person}/{repo}"
+        bare = self.base / "github" / person / f"{repo}.git"
+        bare.parent.mkdir(parents=True)
+        git("clone", "--bare", "-q", str(self.remote), str(bare))
+        self.remote = bare
+        self.server.start()
+        self.url = f"{self.server.url}/{person}/{repo}.git"
+        self.server.allow(self.repo_name, {token})
+        git("remote", "set-url", "origin", self.url, cwd=self.project)
+        git("config", f"credential.{self.server.url}.helper", f"!f() {{ echo username={person}; echo password={token}; }}; f", cwd=self.project)
+        self.keychain = self.base / "keychain.json"
+        self.emma_home = self.base / "emma-fakehome"
+        self.emma_home.mkdir()
+        self.global_calls = self.base / "emma-global-helper.log"
+        logger = self.base / "emma-global-helper.sh"
+        logger.write_text(f"#!/bin/sh\ncat > {self.base}/in.$$\nif grep -q '^password=' {self.base}/in.$$; then w=password; else w=none; fi\n"
+                          f"echo \"$1 $w\" >> {self.global_calls}\nrm -f {self.base}/in.$$\n")
+        logger.chmod(0o755)
+        self.global_config = self.base / "emma-global.gitconfig"
+        self.global_config.write_text(f"[credential]\n\thelper = {logger}\n")
+        self.snapshots = self.base / "snapshots"
+        self.snapshots.mkdir()
+        self.program = self.base / "keychain-program.sh"
+        # answers as the stand-in does, then takes one snapshot of every process with its environment (`ps -E`), to look at
+        self.program.write_text(f"#!/bin/sh\nout=$({sys.executable} {STANDIN} \"$@\")\nrc=$?\n"
+                                f"ps -axwwE -o pid=,ppid=,command= > {self.snapshots}/$$.txt 2>/dev/null\n"
+                                f"printf '%s\\n' \"$out\"\nexit $rc\n")
+        self.program.chmod(0o755)
+        self.emma_runs = []
+
+    @property
+    def args(self):
+        return ["--person", self.person, "--key", str(self.key), "--home", str(self.home), "--port", str(self.port),
+                "--no-open", "--share", "git"]
+
+    def emma_env(self, keychain_program=None):
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith(("GIT_", "SSH_", "RELATE_STANDIN", "RELATE_TEST_KEYCHAIN", "RELATE_GITHUB"))}
+        env.update(HOME=str(self.emma_home), GIT_CONFIG_GLOBAL=str(self.global_config), GIT_CONFIG_NOSYSTEM="1", RELATE_NO_BROWSER="1",
+                   DO_NOT_TRACK="1", RELATE_STANDIN_KEYCHAIN=str(self.keychain), RELATE_GITHUB_GIT=self.server.url,
+                   RELATE_TEST_KEYCHAIN_PROGRAM=str(keychain_program or self.program))
+        return env
+
+    def invite_for(self, name):
+        return self.run(args=["invite", "--home", str(self.home), "--key", str(self.key), "--name", name], script=JOIN)
+
+    def emma(self, code, home, *extra, program=None):
+        r = EmmaRun(JOIN, [code, "--home", str(home), "--person", "emma", "--no-project", *extra], self.base, self.emma_env(program))
+        self.runs.append(r)
+        self.emma_runs.append(r)
+        return r
+
+    def cleanup(self):
+        super().cleanup()
+        self.server.stop()
+
+
+@pytest.fixture(scope="module", autouse=True)
+def nothing_left_running_at_the_end():
+    yield
+    left = processes_naming(TEST_FOLDERS)
+    for pid, _cmd in left:
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGKILL)
+    assert not left, f"processes of this run's test folders were left running: {left}"
+
+
+@pytest.fixture
+def clipboard():
+    w = Hub("jonathan", "clipboard", JONATHAN_TOKEN)
+    TEST_FOLDERS.append(w.base)
+    keep(w.keychain, record())
+    try:
+        yield w
+    finally:
+        w.cleanup()
+
+
+def forms_of(token):
+    """The token as the bytes of a file would hold it: itself, base64 and base64url at each of the three alignments (the
+    middle of the encoding, which does not depend on what is around it)."""
+    raw = token.encode()
+    out = {raw}
+    for pad in range(3):
+        for enc in (base64.b64encode, base64.urlsafe_b64encode):
+            text = enc(b"\0" * pad + raw)
+            out.add(text.rstrip(b"=")[4:-4])
+    return {x for x in out if len(x) >= 8}
+
+
+def files_holding(root, forms, skip=()):
+    found = []
+    for p in sorted(Path(root).rglob("*")):
+        if p.is_file() and not p.is_socket() and p not in skip:
+            with contextlib.suppress(OSError):
+                data = p.read_bytes()
+                if any(f in data for f in forms):
+                    found.append(str(p))
+    return found
+
+
+def tree_of(rows, root_pid):
+    tree, grew = {root_pid}, True
+    while grew:
+        grew = False
+        for pid, ppid, _ in rows:
+            if ppid in tree and pid not in tree:
+                tree.add(pid)
+                grew = True
+    return tree
+
+
+def snapshot_rows(path):
+    rows = []
+    for line in Path(path).read_text(errors="replace").splitlines():
+        parts = line.split(None, 2)
+        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+            rows.append((int(parts[0]), int(parts[1]), parts[2] if len(parts) > 2 else ""))
+    return rows
+
+
+def owner_admits(w, inv, key_id_file):
+    inv.expect("Does it? (yes/no)", timeout=240)
+    request = json.loads(Path(key_id_file).read_text())
+    assert f"should show the key id {join.group4(request['key_id'])}." in inv.flat()
+    inv.send("yes")
+    inv.expect("Owner key passphrase")
+    inv.send(PASSPHRASE)
+    code, out = inv.finish(timeout=120)
+    assert code == 0, out
+
+
+def test_emma_joins_with_the_line_alone_and_the_token_is_nowhere_but_the_keychain(clipboard):
+    w = clipboard
+    passkey = passkeys.SoftwarePasskey()
+    out = w.first_run(passkey)
+    assert "Started the bridge" in out
+    inv = w.invite_for("emma-claude")
+    inv.expect("Waiting for")
+    code = sorted(set(CODE_RE.findall(inv.seen)))
+    assert len(code) == 1 and code[0].startswith("rj2."), inv.seen
+    code = code[0]
+
+    # Emma: no project folder, no git sign-in, the app's permission; the line and --app-permission, nothing else
+    home = w.base / "emma-home"
+    jn = w.emma(code, home, "--app-permission")
+    jn.expect("Tell the owner this machine's key id: ")
+    jn.expect("Started the bridge to ")
+    jn.expect("Waiting for the owner to admit")
+    state = json.loads((home / "join.json").read_text())
+    assert state["git_permission"] == "app" and state["git_url"] == w.url and state["share"] == "git" and state["project"] is None
+    assert [k.partition("=")[2] for k in state["git_config"]] == []   # her own settings: none; the helper's are not kept there
+    conf = (home / "bridge-git.conf").read_text().splitlines()
+    key = f"credential.{w.server.url}.helper"
+    assert conf[0] == f"{key}=" and conf[1].startswith(f"{key}=!") and str(HELPER) in conf[1] and len(conf) == 2
+    assert (home / "bridge-git.conf").stat().st_mode & 0o777 == 0o600
+    bridge = start.bridge_pid(start.Home(home))
+    assert bridge is not None and f"--git-config-file {home / 'bridge-git.conf'}" in start.command_of(bridge)
+
+    owner_admits(w, inv, home / "shared" / "joins" / "emma-claude.json")
+    jn.expect("Ready.", timeout=240)
+    code_, out = jn.finish(timeout=120)
+    assert code_ == 0 and "joined with no project folder" in out, out
+    emma_home = start.Home(home)
+    assert "joins/emma-claude.json" in w.branch_files("emma-claude")   # her bridge pushed her branch, with the token
+
+    # her change reaches Jonathan, and his reaches her
+    add_agent(emma_home.copy, "emma helper")
+    wait_for(lambda: received_from(w.oh.copy, "emma-claude"), "Emma's record to reach Jonathan", timeout=240, step=1.0)
+    add_agent(w.oh.copy, "jonathan helper")
+    wait_for(lambda: received_from(emma_home.copy, "jonathan-laptop"), "Jonathan's record to reach Emma", timeout=240, step=1.0)
+
+    # the laptop's own helper was asked, had nothing, and was never handed the token (never a store)
+    assert not w.global_calls.exists(), w.global_calls.read_text()   # not asked for a get, not handed a store
+    assert w.server.by_user.get("emma-gh", 0) > 3 and w.server.by_user.get("jonathan", 0) > 3
+
+    # a rerun without the option keeps the permission and changes nothing; a new bridge gets the helper too
+    before = (home / "join.json").read_bytes()
+    code_, out = w.emma(code, home).finish(timeout=180)
+    assert code_ == 0 and "Ready." in out and "Started" not in out and (home / "join.json").read_bytes() == before, out
+    os.kill(bridge, signal.SIGKILL)
+    wait_for(lambda: start.pid_gone(bridge), "the bridge to be gone", timeout=30)
+    code_, out = w.emma(code, home).finish(timeout=180)
+    assert code_ == 0 and "Started the bridge" in out, out
+    new_bridge = start.bridge_pid(start.Home(home))
+    assert new_bridge not in (None, bridge) and (home / "bridge-git.conf").read_text().splitlines() == conf
+    add_agent(emma_home.copy, "emma second helper")
+    wait_for(lambda: len(received_from(w.oh.copy, "emma-claude")) >= 2 and "emma second helper" in json.dumps(received_from(w.oh.copy, "emma-claude")),
+             "Emma's second record to reach Jonathan through the new bridge", timeout=240, step=1.0)
+
+    # the keychain was only ever read
+    assert keychain_calls(w.keychain) and all(c[0] == "find-generic-password" for c in keychain_calls(w.keychain))
+
+    # the token is in no file, argv or environment of the bridge and what it started, nor in the helpers' own snapshots
+    snaps = sorted(w.snapshots.glob("*.txt"))
+    assert snaps, "the keychain program was never run while a bridge was working"
+    forms = forms_of(EMMA_TOKEN)
+    for snap in snaps:
+        rows = snapshot_rows(snap)
+        assert rows and not any(f.decode() in text for _p, _pp, text in rows for f in forms if f.isascii()), snap
+    now = subprocess.run(["ps", "-axwwE", "-o", "pid=,ppid=,command="], capture_output=True, text=True, timeout=30).stdout
+    now_rows = [(int(a), int(b), c) for a, b, c in (x.split(None, 2) for x in now.splitlines() if len(x.split(None, 2)) == 3) if a.isdigit() and b.isdigit()]
+    mine = [text for pid, _pp, text in now_rows if pid in tree_of(now_rows, new_bridge)]
+    assert mine and any("bridge.py" in t for t in mine) and not any(f.decode() in t for t in mine for f in forms), "the bridge's tree holds the token"
+    assert files_holding(w.base, forms, skip=(w.keychain,)) == [], "the token is in a file"
+    assert encode(record()) in w.keychain.read_text()   # and the Keychain's own data does hold it, so the search can find it
+
+    # signing out removes the item: Emma's next push is refused and her bridge's log says so once
+    forget(w.keychain)
+    add_agent(emma_home.copy, "emma third helper")
+    log = home / "logs" / "bridge.log"
+    said = lambda: [x for x in log.read_text().splitlines() if "GitHub permission is gone" in x]
+    wait_for(said, "the bridge to say the permission is gone", timeout=120, step=1.0)
+    time.sleep(12)   # two or more further rounds
+    assert len(said()) == 1, said()
+    assert "sign in again in All-Nighter" in said()[0]
+    assert (emma_home.copy / "changes.jsonl").exists() and start.bridge_pid(start.Home(home)) == new_bridge   # nothing deleted, the bridge goes on
+    assert len(received_from(w.oh.copy, "emma-claude")) >= 2 and "emma third helper" not in json.dumps(received_from(w.oh.copy, "emma-claude"))
+    # signing in again (the item back) puts it right
+    keep(w.keychain, record())
+    wait_for(lambda: "emma third helper" in json.dumps(received_from(w.oh.copy, "emma-claude")), "the push to catch up", timeout=240, step=1.0)
+    code_, out = w.run(args=["--stop", "--home", str(home)], script=JOIN, cwd=w.base).finish(timeout=180)
+    assert code_ == 0, out
+
+
+def test_a_second_project_needs_no_new_github_step_only_its_line(tmp_path):
+    second = Hub("matthew", "second", MATTHEW_TOKEN)
+    TEST_FOLDERS.append(second.base)
+    try:
+        keep(second.keychain, record())
+        second.server.allow("matthew/second", {MATTHEW_TOKEN, EMMA_TOKEN})
+        second.first_run(passkeys.SoftwarePasskey())
+        inv = second.invite_for("emma-claude-2")
+        inv.expect("Waiting for")
+        code = sorted(set(CODE_RE.findall(inv.seen)))[0]
+        home = second.base / "emma-home-2"
+        before = Path(second.keychain).read_bytes()
+        jn = second.emma(code, home, "--app-permission")
+        jn.expect("Waiting for the owner to admit")
+        owner_admits(second, inv, home / "shared" / "joins" / "emma-claude-2.json")
+        jn.expect("Ready.", timeout=240)
+        code_, out = jn.finish(timeout=120)
+        assert code_ == 0, out
+        assert "emma-claude-2" in " ".join(second.branches()) and "joins/emma-claude-2.json" in second.branch_files("emma-claude-2")
+        assert second.keychain.read_bytes() == before   # no new item, nothing written
+        assert keychain_calls(second.keychain) and all(c[0] == "find-generic-password" for c in keychain_calls(second.keychain))
+        assert second.server.by_user.get("emma-gh", 0) > 0 and not second.global_calls.exists()
+        assert files_holding(second.base, forms_of(EMMA_TOKEN), skip=(second.keychain,)) == []
+        second.run(args=["--stop", "--home", str(home)], script=JOIN, cwd=second.base).finish(timeout=180)
+    finally:
+        second.cleanup()
+
+
+# ---- the stops ---------------------------------------------------------------------------------------------------------
+
+def code_for(w):
+    _private, public = keys.generate_keypair()
+    return join.make_code(public, join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest(), "emma-claude", "ab" * 8, w.url)
+
+
+def made_nothing(w, home):
+    assert not Path(home).exists() and not processes_naming([home, w.emma_home]) and w.emma_home.exists()
+    assert sorted(p.name for p in w.emma_home.iterdir()) == []
+
+
+def test_no_keychain_item_stops_join_before_anything_is_made_with_one_line_and_never_reaches_the_server(clipboard):
+    w = clipboard
+    forget(w.keychain)
+    home = w.base / "emma-home"
+    code_, out = w.emma(code_for(w), home, "--app-permission").finish(timeout=90)
+    flat = " ".join(out.split())
+    assert code_ == 1 and out.strip().count("\n") == 0, out
+    assert flat == "All-Nighter has no GitHub permission kept on this Mac. Open All-Nighter and sign in with GitHub there, then run the same join line again. Nothing was made"
+    made_nothing(w, home)
+    assert w.server.count == 0   # it never asked the repo's server
+    assert not w.global_calls.exists()   # nor the laptop's own helper
+    assert all(c[0] == "find-generic-password" for c in keychain_calls(w.keychain))
+
+
+def test_a_bad_or_expired_record_is_the_same_line(clipboard):
+    w = clipboard
+    for item in (record(expires_at="2020-01-01T00:00:00.000Z"), "not a record!"):
+        keep(w.keychain, item)
+        code_, out = w.emma(code_for(w), w.base / "emma-home", "--app-permission").finish(timeout=90)
+        assert code_ == 1 and "has no GitHub permission kept on this Mac" in out, out
+        made_nothing(w, w.base / "emma-home")
+    assert w.server.count == 0
+
+
+def test_a_permission_that_cannot_reach_the_repo_is_the_ask_the_owner_line(clipboard):
+    w = clipboard
+    keep(w.keychain, record(token="gho_NotOnTheRepoListAtAll000000"))
+    home = w.base / "emma-home"
+    code_, out = w.emma(code_for(w), home, "--app-permission").finish(timeout=90)
+    flat = " ".join(out.split())
+    assert code_ == 1 and out.strip().count("\n") == 0 and "is signed in, but" in flat, out
+    assert "Ask the owner to add you to the repo, then run the same join line again. Nothing was made" in flat and "gh auth login" not in flat
+    made_nothing(w, home)
+    assert w.server.refused["404"] >= 1 and w.server.by_user == {}
+
+
+def test_without_the_option_the_laptops_own_sign_in_is_used_and_it_has_none(clipboard):
+    w = clipboard
+    home = w.base / "emma-home"
+    code_, out = w.emma(code_for(w), home).finish(timeout=90)
+    assert code_ == 1 and "has no sign-in that reaches" in out and "`gh auth login`" in out, out
+    made_nothing(w, home)
+    assert keychain_calls(w.keychain) == [] and w.server.by_user == {}   # the app's permission is not read unless asked for

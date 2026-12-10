@@ -734,10 +734,23 @@ def project_origin(project: Path) -> str:
     return check_git_address(done.stdout.strip())
 
 
-def git_env() -> dict:
+def add_git_config(env: dict, config) -> None:
+    """Add `KEY=VALUE` git settings to an environment the way the bridge does: through GIT_CONFIG_COUNT and
+    GIT_CONFIG_KEY_n / GIT_CONFIG_VALUE_n, never a command line."""
+    n0 = int(env["GIT_CONFIG_COUNT"]) if str(env.get("GIT_CONFIG_COUNT", "")).isdigit() else 0
+    for i, kv in enumerate(config):
+        key, _eq, value = kv.partition("=")
+        env[f"GIT_CONFIG_KEY_{n0 + i}"], env[f"GIT_CONFIG_VALUE_{n0 + i}"] = key, value
+    if config:
+        env["GIT_CONFIG_COUNT"] = str(n0 + len(config))
+
+
+def git_env(config=()) -> dict:
     """The environment for the few git commands here: never a prompt, no hooks from a template, the
-    person's own ssh command kept (else ssh in batch mode, as the bridge does)."""
+    person's own ssh command kept (else ssh in batch mode, as the bridge does); `config` (`KEY=VALUE` settings) given
+    to git through its environment."""
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="file:https:http:ssh:git")
+    add_git_config(env, config)
     if "GIT_SSH_COMMAND" not in env:
         try:
             have = subprocess.run(["git", "config", "--get", "core.sshCommand"], capture_output=True,
@@ -755,12 +768,12 @@ def last_line(text: bytes) -> str:
     return (keep[-1] if keep else "no answer")[:200]
 
 
-def remote_relate_branches(url: str) -> dict[str, str]:
+def remote_relate_branches(url: str, config=()) -> dict[str, str]:
     """`relate/<copy>` branch name (the part after `relate/`) -> commit id, by `git ls-remote`; a
     StartError, one plain line, when the remote does not answer."""
     try:
         done = subprocess.run(["git", "ls-remote", "--heads", "--", url, "refs/heads/relate/*"],
-                              capture_output=True, timeout=60, stdin=subprocess.DEVNULL, env=git_env())
+                              capture_output=True, timeout=60, stdin=subprocess.DEVNULL, env=git_env(config))
     except (OSError, subprocess.SubprocessError) as e:
         raise StartError(f"cannot reach {url} ({type(e).__name__}); nothing was made. Check the address and "
                          "your git login (the one you use to push to it), then run again") from None
@@ -775,13 +788,13 @@ def remote_relate_branches(url: str) -> dict[str, str]:
     return found
 
 
-def branch_home_id(url: str, copy_name: str) -> str | None:
+def branch_home_id(url: str, copy_name: str, config=()) -> str | None:
     """The home id named by the last commit of the remote's `relate/<copy_name>` (the bridge's first
     line, `relate-home <id>`); None when the branch cannot be read or its last commit names no home.
     Read by fetching only that branch into a store that is thrown away."""
     folder = tempfile.mkdtemp(prefix="relate-branch-")
     try:
-        env = git_env()
+        env = git_env(config)
         base = ["git", "--git-dir", folder, "-c", "core.hooksPath=/dev/null"]
         subprocess.run(["git", "init", "--bare", "-q", "--template=", folder], capture_output=True,
                        timeout=30, stdin=subprocess.DEVNULL, env=env, check=True)
@@ -800,15 +813,15 @@ def branch_home_id(url: str, copy_name: str) -> str | None:
     return m[1] if m else None
 
 
-def check_copy_name_free(url: str, copy_name: str, home_id: str, advice: str) -> None:
+def check_copy_name_free(url: str, copy_name: str, home_id: str, advice: str, config=()) -> None:
     """Fetch first, on the run that makes the copy (callers skip it on a rerun: the bridge pushes its own
     files over anything on its branch): a remote that does not answer stops the run with nothing made; a
     `relate/<copy_name>` branch on the remote whose last commit names another home is shown, and only a typed
     yes carries on (the name may be this person's own, or the claim junk); anything else stops with nothing made."""
-    heads = remote_relate_branches(url)
+    heads = remote_relate_branches(url, config)
     if copy_name not in heads:
         return
-    other = branch_home_id(url, copy_name)
+    other = branch_home_id(url, copy_name, config)
     if other is None or other == home_id:
         return
     need_terminal("answer whether the copy name is yours")
@@ -927,6 +940,57 @@ def project_git_config(project: Path) -> list[str]:
         if key and sep and "\n" not in value:
             found.append(f"{key}={value}")
     return found
+
+
+CREDENTIAL_HELPER = BRIDGE_SCRIPT.with_name("github_credential.py")
+KEYCHAIN_PROGRAM_VAR = "RELATE_TEST_KEYCHAIN_PROGRAM"   # tests only: the stand-in Keychain program (an absolute path to an executable file)
+GITHUB_BASE_VAR = "RELATE_GITHUB_GIT"                   # tests only: replaces https://github.com (honoured here only with the stand-in Keychain)
+
+
+def keychain_program() -> str:
+    """The program the credential helper runs to read the kept GitHub permission: the Mac's own `security`, or in
+    tests the stand-in named by RELATE_TEST_KEYCHAIN_PROGRAM."""
+    test = os.environ.get(KEYCHAIN_PROGRAM_VAR)
+    return test if test and os.path.isabs(test) and os.access(test, os.X_OK) else "/usr/bin/security"
+
+
+def app_permission_target(url: str, also=()) -> tuple[str, str, str] | None:
+    """(the repo's https address, protocol, host) the app's kept permission may be handed to, or None. Only a repo on
+    github.com over https (a GitHub ssh address has the same repo's https address); in tests, with the stand-in Keychain
+    set, also an address under RELATE_GITHUB_GIT."""
+    slug = github_slug(url, also)
+    if slug is not None:
+        return f"https://github.com/{slug}", "https", "github.com"
+    base = os.environ.get(GITHUB_BASE_VAR, "").rstrip("/")
+    m = re.fullmatch(r"(https?)://([A-Za-z0-9.-]+(?::[0-9]{1,5})?)", base) if os.environ.get(KEYCHAIN_PROGRAM_VAR) else None
+    if m:
+        for candidate in (url, *also):
+            if candidate.startswith(base + "/"):
+                return candidate, m[1], m[2]
+    return None
+
+
+def credential_helper_argv(protocol: str, host: str) -> list[str]:
+    return [str(kit_python()), str(CREDENTIAL_HELPER), "--protocol", protocol, "--host", host, "--program", keychain_program()]
+
+
+def app_git_config(https_url: str, protocol: str, host: str) -> list[str]:
+    """The settings that make git read the app's kept permission from the Keychain, at the moment it needs it, for this
+    host: an empty helper (git's way to drop the helpers set earlier, so the laptop's own helpers neither answer first nor
+    get a `store` of the token), then the helper. They hold paths only, never the token."""
+    key = f"credential.{protocol}://{host}.helper"
+    return [f"{key}=", f"{key}=!{' '.join(shlex.quote(x) for x in credential_helper_argv(protocol, host))}"]
+
+
+def app_permission_present(protocol: str, host: str) -> bool:
+    """Whether the helper has a usable permission to give for this host (an item that is there, valid and not
+    expired): one run of the helper itself, only whether it answered; nothing it prints is kept."""
+    try:
+        done = subprocess.run([*credential_helper_argv(protocol, host), "get"], input=f"protocol={protocol}\nhost={host}\n\n".encode(),
+                              capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0 and done.stdout.startswith(b"username=") and b"\npassword=" in done.stdout
 
 
 def new_home_id() -> str:

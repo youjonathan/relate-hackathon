@@ -44,6 +44,7 @@ from .invitecodes import (CODE_PREFIX, GIT_CODE_PREFIX, GITHUB_FIELDS, HELPER_SU
                           read_owner_state, read_small, request_id, request_problem, save_entry, script_line,
                           slip_names_in, group4, HEX16, HEX64, parse_code, install_line, person_problem,
                           projectless_home, publish_invite)
+from .name import DISPLAY_NAME
 from .start import StartError, ask, need_terminal, read_json, say, write_json
 
 REPO = start.REPO
@@ -92,6 +93,9 @@ WORDS = {
     # stand-in words (picks page)
     "requested": "The request is made and the key id is above. Run the same command again, without --request-only, "
                  "to wait for the owner's slips and finish.",
+    # stand-in words (picks page)
+    "no_app_permission": "{app} has no GitHub permission kept on this Mac. Open {app} and sign in with GitHub there, then run "
+                         "the same join line again. Nothing was made",
     # stand-in words (picks page)
     "needs_person": "Give --person NAME, the name the team will know you by; this run cannot ask. Nothing was made",
     # stand-in words (picks page)
@@ -800,14 +804,15 @@ NOT_ADDED = ("repository not found", "returned error: 403", "returned error: 404
              "does not appear to be a git repository", "' not found")
 
 
-def check_repo_sign_in(url: str) -> None:
+def check_repo_sign_in(url: str, config=(), app: bool = False) -> None:
     """Before anything is made: this laptop's git (its own sign-in: credential helpers, ssh keys; nothing is printed or
     kept) must reach the repo. A JoinError, one plain line, when it cannot: the first when git has no sign-in that
     reaches the host (also when the two cannot be told apart), the second when it is signed in but the repo is not
-    found or refused for that sign-in."""
+    found or refused for that sign-in. `config` (`KEY=VALUE` git settings) is given to git; `app`: the sign-in is the
+    app's kept GitHub permission, so no sign-in means signing in again in the app."""
     try:
         done = subprocess.run(["git", "ls-remote", "--heads", "--", url, "refs/heads/relate/*"], capture_output=True,
-                              timeout=60, stdin=subprocess.DEVNULL, env=start.git_env())
+                              timeout=60, stdin=subprocess.DEVNULL, env=start.git_env(config))
     except (OSError, subprocess.SubprocessError):
         done = None
     if done is not None and done.returncode == 0:
@@ -818,6 +823,8 @@ def check_repo_sign_in(url: str) -> None:
         raise JoinError(f"git on this laptop is signed in, but {url} was not found or was refused for that sign-in: "
                         "you may not have been added to the repo yet. Ask the owner to add you to the repo, then run the "
                         "same join line again. Nothing was made")
+    if app:
+        raise JoinError(WORDS["no_app_permission"].format(app=DISPLAY_NAME))
     # stand-in words (picks page)
     raise JoinError(f"git on this laptop has no sign-in that reaches {url}. Sign in to GitHub on this laptop once with "
                     "`gh auth login`, then run the same join line again. Nothing was made")
@@ -880,13 +887,21 @@ def cmd_join(args) -> int:
     if git:   # fetch first: a copy name another home already uses on the remote is refused, before anything is made
         home_id = (saved or {}).get("home_id") or start.new_home_id()
         git_url = (saved or {}).get("git_url") or git_url   # a rerun keeps the address it first used
+        app = None   # (https address, protocol, host) when this home uses the app's kept GitHub permission
+        if (args.app_permission and saved is None) or (saved or {}).get("git_permission") == "app":
+            app = start.app_permission_target(git_url, also=(code["repo"],))
+            if app is not None and saved is None:
+                git_url = app[0]   # the permission is an https one: a GitHub ssh address becomes the same repo's https address
         # read once, shown, kept; later runs keep them (no project folder: none, git's own settings are used)
         git_config = (list((saved or {}).get("git_config") or []) if project is None
                       else start.git_settings_step(project, saved))
+        git_config_used = git_config + (start.app_git_config(*app) if app is not None else [])   # paths only, never the token
         if saved is None:   # only the run that makes the copy
-            check_repo_sign_in(git_url)   # before anything is made: git must be signed in and allowed to read the repo
+            if app is not None and not start.app_permission_present(app[1], app[2]):
+                raise JoinError(WORDS["no_app_permission"].format(app=DISPLAY_NAME))   # signed out or never signed in: nothing is made
+            check_repo_sign_in(git_url, git_config_used, app is not None)   # before anything is made: git must be signed in and allowed to read the repo
             start.check_copy_name_free(git_url, name, home_id,
-                                       "If it is not yours, stop here and ask the owner for a new code with another --name.")
+                                       "If it is not yours, stop here and ask the owner for a new code with another --name.", git_config_used)
         publish = start.publish_step(git_url, (saved or {}).get("publish"), start.bridge_blocked(home),
                                      also=(code["repo"],))   # public or unknown: asked, once, before anything is pushed
     person = person_for(args, saved, name)
@@ -943,6 +958,8 @@ def cmd_join(args) -> int:
     if git:
         state.update(share="git", home_id=home_id, git_url=git_url, git_config=git_config, git_store=str(home.plan),
                      publish=publish)
+        if app is not None:
+            state["git_permission"] = "app"
     for key, *_ in start.SENTENCES:   # answers kept across runs: this state is rebuilt each run
         for kept in (key, key + "_agents"):
             if saved and saved.get(kept):
@@ -965,7 +982,7 @@ def cmd_join(args) -> int:
     if git:
         bridge = start.bridge_pid(home)
         if bridge is None:
-            bridge = start.start_bridge(home, name, home_id, git_url, git_config)
+            bridge = start.start_bridge(home, name, home_id, git_url, git_config_used)
             say(f"Started the bridge to {git_url} (process id {bridge}).")
 
     # -- the owner's slip for this machine's helper --
@@ -1152,6 +1169,9 @@ def join_parser() -> argparse.ArgumentParser:
     p.add_argument("--stop", action="store_true", help="stop this machine's up, and nothing else")
     p.add_argument("--no-project", action="store_true", help="this machine has no project folder: join with a home of "
                    "its own, install no hooks and start up with no --project (also what happens outside any git repo)")
+    p.add_argument("--app-permission", action="store_true", help="with a git code (rj2) for a repo on GitHub: use the GitHub "
+                   "permission the desktop app keeps in this Mac's Keychain, with no git sign-in of this laptop's own "
+                   "(kept for every later run of this home; the desktop app passes it)")
     p.add_argument("--request-only", action="store_true", help="make the request and show the key id, then stop; run "
                    "again without this to wait for the owner's slips and finish")
     p.add_argument("--answer", action="append", metavar="KEY=yes|no", help="answer a question join would ask, in advance "
