@@ -133,6 +133,12 @@ def test_a_research_command_reaches_the_crew_choice(tmp_path, monkeypatch):
     assert talkrun.run(tmp_path, "jonathan", "something else", {"root": tmp_path}) is None
 
 
+def test_a_research_command_finds_the_copy_in_the_context_talk_gives_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", ON)
+    assert talkrun.run(tmp_path, "jonathan", "research for 30 minutes", {}) == "Done: research runs for 30 minutes at most."   # `run` puts `copy_dir` in the context
+    assert crewchoice._kept(tmp_path)["minutes"]["value"] == 30
+
+
 def test_a_research_command_is_answered_by_the_page(world, ups, standin, monkeypatch):  # noqa: F811
     monkeypatch.setenv("RELATE_SWITCHES_ON", ON)
     up = with_agent(world, ups)
@@ -142,6 +148,7 @@ def test_a_research_command_is_answered_by_the_page(world, ups, standin, monkeyp
         assert status == 202, body
         turn = p.done(body["id"])
         assert "research runs for 45 minutes" in turn["sentences"][0]["text"] and standin.calls == 0
+        assert crewchoice._kept(world.laptop)["minutes"]["value"] == 45   # kept in the copy the page serves
     finally:
         p.stop()
         up.stop()
