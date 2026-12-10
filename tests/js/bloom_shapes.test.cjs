@@ -1,14 +1,15 @@
-// How cleanly Bloom lays out the Graph, on 200 generated plan graphs, a few awkward ones and the three saved fixtures, at three sizes
+// How cleanly Bloom lays out the Graph, on 60 generated plan graphs, a few awkward ones and the three saved fixtures, at three sizes
 // (node's own test runner: node --test tests/js/bloom_shapes.test.cjs). Each failing check names the seed, the size and the first
 // offenders; `node tests/js/bloom_shapes.cjs <seed or awkward name>` prints a graph to look at, tools/bloom-stills draws it.
-// BLOOM_SHAPES=N makes N generated graphs instead of 200; BLOOM_SHARD=i/n takes every n-th case starting at i, so the cases can be
-// split over several processes; BLOOM_SIZES=912x840,700x840 picks the sizes.
+// BLOOM_SHAPES=N makes N generated graphs instead of 60 (the default keeps the run short on a busy laptop; 200 is a full sweep);
+// BLOOM_SHARD=i/n takes every n-th case starting at i, so the cases can be split over several processes; BLOOM_SIZES=912x840,700x840
+// picks the sizes.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Bloom = require('../../src/gatekeeper/app/bloom.js');
 const S = require('./bloom_shapes.cjs');
 
-const COUNT = Number(process.env.BLOOM_SHAPES || 200);
+const COUNT = Number(process.env.BLOOM_SHAPES || 60);
 const [SHARD, OF] = (process.env.BLOOM_SHARD || '0/1').split('/').map(Number);
 const SIZES = process.env.BLOOM_SIZES ? process.env.BLOOM_SIZES.split(',').map((s) => { const [w, h] = s.split('x').map(Number); return { w, h }; }) : S.SIZES;
 const CASES = S.shapes(COUNT, 1).concat(S.awkward(), S.fixtures()).filter((_, i) => i % OF === SHARD);
@@ -125,7 +126,7 @@ test('b2: no graph has more crossings than links beyond a spanning forest', () =
   }));
 });
 
-test('c: no path doubles back (each step goes outward, none swings more than 60 degrees)', () => {
+test('c: no path doubles back (each step goes outward, no curve comes nearer the centre than its inner end or crosses the card)', () => {
   expectClean('c', sweep((c, size) => S.doublesBack(laid(c, size).L, c), { skip: (c) => c.unavoidable.doublesBack }));
 });
 

@@ -34,7 +34,7 @@
     { one: 0.42, turn: 0, order: null, relaxed: false }, { one: 0.42, turn: 0, order: null, relaxed: true },
     { one: 0.5, turn: 0, order: 4, relaxed: false }, { one: 0.5, turn: 0, order: null, relaxed: true },
     { one: 0.42, turn: 0, order: 'mirror', relaxed: false }, { one: 0.42, turn: 6, order: 5, relaxed: false },
-    { one: 0.5, turn: -6, order: 6, relaxed: true }, { one: 0.36, turn: 0, order: 7, relaxed: true }
+    { one: 0.5, turn: -6, order: 6, relaxed: true, wide: 45 }, { one: 0.36, turn: 0, order: 7, relaxed: true, wide: 45 }
   ];
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
   var MIN_SIZE = { w: 700, h: 840 }, STEP = 40;   // the smallest size the layout is made for; below it the screen scales the drawing down
@@ -128,9 +128,10 @@
   var MOVE_MAX = 20;      // the furthest a mark moves along its ring for a label, in degrees
   var SWEEP_EVALS = 1500;  // how many arrangements the crossing sweeps may try
   var SECTOR_EDGE = 1;    // a mark stays this far inside its sector, in degrees
-  var TURN_MAX = 55;      // the most a path turns round the centre from one mark to the next, in degrees (moves for a label keep it)
   var CURVE_PAST = 0.08;  // how far past its outer mark a bend or needs curve may bulge, as a fraction of the ellipse
   var DF_MAX = 0.1;       // the furthest a mark stands from its ring for a label, as a fraction of the ellipse
+  var HELPER_MOVE = 45;   // the furthest a helper is moved round the ellipse to give its label room in the frame, in degrees
+  var NAME_MAX = 168;     // a mark's name label is at most this wide (px, at its font); a longer name is cut with an ellipsis
   var CROSS_NEAR = 6;     // crossings this close to an end of either line do not count
 
   function ringFraction(L, r, one) {
@@ -306,6 +307,48 @@
     });
   }
 
+  // whether a helper's label has a place at angle a (degrees) that fits the frame: outward, or centred above or below
+  function roomAt(model, n, a) {
+    var C = model.C, W = model.size.w, x = C.x + C.rx * Math.cos(rad(a)), w = n.label.w, lo = SAFE.x, hi = W - SAFE.x;
+    return (x > C.x ? x + 14 + w <= hi : x - 14 - w >= lo) || (x - w / 2 >= lo && x + w / 2 <= hi);
+  }
+  // a helper with no such place stands at the nearest angle that has one, within HELPER_MOVE degrees (and keeps its place in the
+  // order: the nearest such angle never passes another helper's); true when any moved
+  function frameRoom(model, arr) {
+    var moved = false;
+    arr.forEach(function (n) {
+      if (!n.label.show || roomAt(model, n, n.angle)) return;
+      for (var d = 1; d <= HELPER_MOVE; d++) {
+        if (roomAt(model, n, n.angle + d)) { n.angle = norm(n.angle + d); moved = true; return; }
+        if (roomAt(model, n, n.angle - d)) { n.angle = norm(n.angle - d); moved = true; return; }
+      }
+    });
+    return moved;
+  }
+
+  // the turn (degrees, in steps of 5) that gives the helper labels the most room inside the frame, 0 unless a turn clearly helps: each
+  // helper's label fits outward or centred (cost 0), slanted outward (0.5) or only inward (1), by where the helper's mark stands
+  function frameSpin(model) {
+    var C = model.C, W = model.size.w, hs = model.list.filter(function (n) { return n.type === 'helper' && n.label.show; });
+    function pen(t) {
+      var sum = 0;
+      hs.forEach(function (n) {
+        var x = C.x + C.rx * Math.cos(rad(n.angle + t)), w = n.label.w, lo = SAFE.x, hi = W - SAFE.x;
+        var right = x > C.x;
+        if ((right ? x + 14 + w <= hi : x - 14 - w >= lo) || (x - w / 2 >= lo && x + w / 2 <= hi)) return;
+        sum += (right ? x - 6 + w <= hi : x + 6 - w >= lo) ? 0.5 : 1;
+      });
+      return sum;
+    }
+    var base = pen(0), best = 0, bp = base; if (process.env.DBG) console.log('spin', base, hs.length, Array.from({length: 72}, function (_, i) { return pen(i * 5 - 180).toFixed(1); }).join(' '));
+    if (base === 0) return 0;
+    for (var t = -180; t < 180; t += 5) {
+      var v = pen(t) + Math.abs(t) * 0.0005;
+      if (v < bp - 0.4) { bp = v; best = t; }
+    }
+    return best;
+  }
+
   // the angle of every mark: sectors by subtree weight, then (when lines still cross) subtrees moved among their siblings where
   // that lowers the crossings, then spacing on each ring that keeps the ring's order
   function arrange(model, variant) {
@@ -317,13 +360,14 @@
       else w = n.type === 'helper' ? 1 + Math.min(0.5, Math.max(0, (n.label.w - 160) / 200)) : 1.5;   // the room its label needs
       return (wt[id] = w);
     }
+    var spin = 0;   // the whole drawing's turn, chosen so that helper labels fit the frame where they can
     function assign() {
       wt = {};
       var total = 0;
       roots.forEach(function (id) { total += weight(id); });
       var u = Math.min(UNIT_MAX, 360 / Math.max(total + (roots.length > 1 ? roots.length * GAP_UNITS : 0), 1));
       var gap = roots.length > 1 ? (360 - total * u) / roots.length : 0;
-      var start = (roots.length > 1 ? -90 + gap / 2 : -90 - total * u / 2) + VARIANTS[variant].turn;
+      var start = (roots.length > 1 ? -90 + gap / 2 : -90 - total * u / 2) + VARIANTS[variant].turn + spin;
       function lay(id, from) {
         var n = nodes[id], at = from;
         n.angle = norm(from + weight(id) * u / 2);
@@ -334,6 +378,8 @@
       roots.forEach(function (id) { lay(id, at); at += weight(id) * u + gap; });
     }
     assign();
+    spin = frameSpin(model);
+    if (spin) assign();
 
     var groups = [roots], evals = 0;
     Object.keys(tree.kids).sort().forEach(function (k) { if (tree.kids[k].length > 1) groups.push(tree.kids[k]); });
@@ -373,8 +419,12 @@
       var arr = byRing[k].slice().sort(function (a, b) { return (norm(a.angle) - norm(b.angle)) || (a.id < b.id ? -1 : 1); });
       var f = arr[0].f, m = (arr[0].type === 'helper' ? MIN_PX.helper : MIN_PX.part) / (f * (model.C.rx + model.C.ry) / 2) * 180 / Math.PI;
       separate(arr, m);
+      if (arr[0].type === 'helper' && frameRoom(model, arr)) {   // helpers near straight left or right, where a label cannot fit the frame, stand further round
+        arr.sort(function (a, b) { return (norm(a.angle) - norm(b.angle)) || (a.id < b.id ? -1 : 1); });
+        separate(arr, m);
+      }
       arr.sort(function (a, b) { return (norm(a.angle) - norm(b.angle)) || (a.id < b.id ? -1 : 1); });
-      ringLimits(arr, m, VARIANTS[variant].relaxed ? 30 : MOVE_MAX);
+      ringLimits(arr, m, VARIANTS[variant].wide && arr[0].type === 'helper' ? VARIANTS[variant].wide : VARIANTS[variant].relaxed ? 30 : MOVE_MAX);
     });
     if (!VARIANTS[variant].relaxed) model.list.forEach(function (n) {   // and never out of its own sector
       var d = norm(n.angle - n.sector.mid);
@@ -397,6 +447,18 @@
       if ((best.cross === 0 && best.overlaps === 0) || WORK >= WORK_LIMIT) break;
     }
     return best;
+  }
+
+  // the name as drawn: whole when it fits NAME_MAX, else cut at a word (or, for a long first word, a character) and ended with "…"
+  function cutName(name, measure, font) {
+    if (measure(name, font) <= NAME_MAX) return name;
+    function fit(t) { return measure(t + '…', font) <= NAME_MAX; }
+    var words = name.trim().split(/\s+/), best = '', i;
+    for (i = 1; i <= words.length; i++) { var t = words.slice(0, i).join(' '); if (fit(t)) best = t; else break; }
+    if (best.length >= 8 && best.length < name.length) return best + '…';
+    var lo = 0, hi = name.length;
+    while (lo < hi) { var mid = (lo + hi + 1) >> 1; if (fit(name.slice(0, mid).replace(/\s+$/, ''))) lo = mid; else hi = mid - 1; }
+    return name.slice(0, lo).replace(/\s+$/, '') + '…';
   }
 
   function buildVariant(graph, version, measure, size, variant) {
@@ -428,7 +490,8 @@
         if (part && part.name.trim().toLowerCase() === n.name.trim().toLowerCase()) lab.show = false;
       }
       if (lab.show) {
-        var nameW = measure(n.name, FONT_NAME);
+        lab.text = cutName(n.name, measure, FONT_NAME);
+        var nameW = measure(lab.text, FONT_NAME);
         if (n.type === 'part' && n.part !== 'kept') {
           lab.tagText = n.part === 'dropped' ? 'dropped' : 'new';
           lab.tagW = measure(lab.tagText, FONT_SMALL);
@@ -695,20 +758,6 @@
   }
 
   function clampDa(n, da) { return Math.max(n.lo, Math.min(n.hi, da)); }
-  // a move along the ring is kept from turning a path more than TURN_MAX degrees round the centre between a mark and the one before
-  // or after it (a turn it already had, it keeps)
-  function turnOk(model, n, da) {
-    var t = model.tree, ids = (t.kids[n.id] || []).slice(), a = n.angle + da;
-    if (t.parent[n.id] != null) ids.push(t.parent[n.id]);
-    for (var i = 0; i < ids.length; i++) {
-      var m = model.nodes[ids[i]];
-      if (!m) continue;
-      var diff = Math.abs(norm(a - (m.angle + m.da)));
-      if (diff > TURN_MAX && diff > Math.abs(norm(n.angle - m.angle)) + 0.01) return false;
-    }
-    return true;
-  }
-
   function rng(seed) {
     return function () { seed = (seed + 0x6D2B79F5) | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   }
@@ -721,7 +770,7 @@
   function search(model, n, placed, pad) {
     var bestC = 1e9, pick = null;
     for (var ni = 0; ni < NUDGES.length; ni++) {
-      if (NUDGES[ni] < n.lo || NUDGES[ni] > n.hi || !turnOk(model, n, NUDGES[ni])) continue;
+      if (NUDGES[ni] < n.lo || NUDGES[ni] > n.hi) continue;
       var tried = [];
       for (var dk = 0; dk < DFS.length; dk++) {
         var df = dfAt(n, dk);
@@ -776,7 +825,7 @@
           while (tries++ < 8 && !touching(model, labelled, n, pad)) n = model.list[Math.floor(rand() * model.list.length)];
         }
         var oda = n.da, odf = n.df, oside = n.side, before = partial(model, labelled, n, pad, fu, cardBox, model.size);
-        if (rand() < 0.65) { var span = n.type === 'helper' ? 60 : 120; n.da = clampDa(n, Math.round((rand() * span - span / 2) * 2) / 2); if (!turnOk(model, n, n.da)) n.da = oda; }
+        if (rand() < 0.65) { var span = n.type === 'helper' ? (n.hi - n.lo > 60 ? 100 : 60) : 120; n.da = clampDa(n, Math.round((rand() * span - span / 2) * 2) / 2); }
         if (rand() < 0.35) n.df = dfAt(n, Math.floor(rand() * DFS.length));
         if (n.label.show && rand() < 0.5) n.side = rand() < 0.4 ? primarySide(n) : ALLSIDES[Math.floor(rand() * ALLSIDES.length)];
         place(model, n, s); refreshLines(model, n.id);
@@ -825,7 +874,7 @@
           var da = n.type === 'helper' ? oda + span[a] / 2 : oda + span[a];
           for (var dk = 0; dk < DFS.length; dk++) {
             n.da = clampDa(n, da);
-            if (!turnOk(model, n, n.da)) n.da = oda;
+           
             n.df = dfAt(n, dk); place(model, n, s); refreshLines(model, n.id);
             for (var k = 0; k < sides.length; k++) {
               n.side = sides[k];
@@ -1047,7 +1096,7 @@
     var marks = [];
     m.list.forEach(function (n) {
       marks.push({ id: n.id, type: n.type, name: n.name, x: n.x, y: n.y, f: n.f, part: n.part || null,
-                   label: n.label.show ? { x: n.label.box.x, y: n.label.box.y, w: n.label.box.w, h: n.label.box.h, side: n.label.side, tag: n.label.tagText || null } : null });
+                   label: n.label.show ? { text: n.label.text, x: n.label.box.x, y: n.label.box.y, w: n.label.box.w, h: n.label.box.h, side: n.label.side, tag: n.label.tagText || null } : null });
     });
     return { size: m.size, center: m.C, scale: m.scale, overlaps: m.overlaps, work: WORK, card: m.card, marks: marks, model: m,
              lines: function (view) { return lines(m, view); }, furniture: m.furniture, helperIds: m.D.helpers.map(function (h) { return h.id; }) };
@@ -1519,13 +1568,17 @@
     }
     // a helper's label: the name, then a dot and the second line; a new second line changes only the dot's class and the text
     function putHelperLabel(n, cls, pos, dotc, line) {
-      var key = 'lb:' + n.id, el = put(key, cls, pos, '<span class="n">' + esc(n.name) + '</span><span class="s"><span class="dot"></span></span>', n.id);
+      var key = 'lb:' + n.id, el = put(key, cls, pos, '<span class="n">' + esc(n.label.text) + '</span><span class="s"><span class="dot"></span></span>', n.id);
       var s = el.lastChild, dot = s.firstChild, g = el.__sig;
       if (g.dotc !== dotc) { dot.className = dotc; g.dotc = dotc; }
       if (g.line !== line) {
         if (s.childNodes.length > 1) s.lastChild.nodeValue = line; else s.appendChild(document.createTextNode(line));
         g.line = line;
       }
+    }
+    function setTitle(n) {   // a cut name keeps its whole text as the label's title
+      var el = htmlEls['lb:' + n.id], full = n.label.text !== n.name ? n.name : '';
+      if (el && el.__sig.title !== full) { if (full) el.setAttribute('title', full); else el.removeAttribute('title'); el.__sig.title = full; }
     }
     var anyLit = specs.some(function (sp) { return sp.role === 'route' || sp.role === 'heard' || sp.role === 'half'; });
     var cd = m.card;
@@ -1559,15 +1612,17 @@
       if (n.type === 'part') {
         var tone = n.part === 'dropped' ? 'goes' : n.part === 'new' ? 'new' : 'stays';
         var tg = n.label.tagText ? '<span class="tg ' + tone + '">' + n.label.tagText + '</span>' : '';
-        inner = '<span class="n ' + tone + '">' + (n.label.tagFirst ? tg : '') + esc(n.name) + (n.label.tagFirst ? '' : tg) + '</span>';
-      } else if (n.type === 'task') inner = '<span class="n">' + esc(n.name) + '</span>';
+        inner = '<span class="n ' + tone + '">' + (n.label.tagFirst ? tg : '') + esc(n.label.text) + (n.label.tagFirst ? '' : tg) + '</span>';
+      } else if (n.type === 'task') inner = '<span class="n">' + esc(n.label.text) + '</span>';
       else {
         var hv = (view.helpers || {})[n.id] || {}, kk = kindOf(m, view, n.id);
         var dotc = kk === 'soon' ? 'dot hollow' : kk === 'late' ? 'dot hollow attn' : 'dot ' + (kk === 'go' || kk === 'warned' || kk === 'stop' ? kk : 'go');
         putHelperLabel(n, 'bl' + (al === 'r' ? ' r' : al === 'c' ? ' c' : ''), pos, dotc, hv.line || '');
+        setTitle(n);
         return;
       }
       put('lb:' + n.id, 'bl' + (al === 'r' ? ' r' : al === 'c' ? ' c' : ''), pos, inner, null);
+      setTitle(n);
     });
     // "shares a file" tags and "needs" texts
     m.furniture.forEach(function (f) {

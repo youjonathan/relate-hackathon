@@ -337,26 +337,36 @@ function crossings(L, view, opts = {}) {
   return out;
 }
 
-// each path's drawn stops (the card, parts, task, helper; Files are bends) must run outward and round the centre without a big swing
+// a path doubles back when a stop's distance from the centre (normalised by the ellipse) does not increase, when a step's drawn curve
+// comes nearer the centre than its inner end by more than 4 px, or when it passes through the card's box (a wide fan from a part is
+// a long curve, not a doubling back, so there is no limit on the turn round the centre)
 function doublesBack(L, graph, opts = {}) {
-  const maxTurn = opts.maxTurn == null ? 60 : opts.maxTurn, minGain = opts.minGain == null ? 0.005 : opts.minGain;
+  const minGain = opts.minGain == null ? 0.005 : opts.minGain, near = opts.near == null ? 4 : opts.near;
   const rx = L.center.rx * L.scale, ry = L.center.ry * L.scale, cx = L.center.x, cy = L.center.y;
   const at = {}; L.marks.forEach((m) => { at[m.id] = m; });
   const vid = typeof graph.version === 'string' ? graph.version : graph.version.id;
+  const segs = Object.values((L.model && L.model.segs) || {});
+  const card = { x: L.card.x + 1, y: L.card.y + 1, w: L.card.w - 2, h: L.card.h - 2 };
   const out = [];
   for (const p of graph.paths || []) {
     const stops = p.path.items.filter((i) => i.kind !== 'File').map((i) => i.id);
     let prev = null;
     for (const id of stops) {
       let cur;
-      if (id === vid) cur = { id, e: 0, ang: null };
-      else if (at[id]) { const dx = (at[id].x - cx) / rx, dy = (at[id].y - cy) / ry; cur = { id, e: dx * dx + dy * dy, ang: Math.atan2(dy, dx) * 180 / Math.PI }; }
+      if (id === vid) cur = { id, e: 0 };
+      else if (at[id]) { const dx = (at[id].x - cx) / rx, dy = (at[id].y - cy) / ry; cur = { id, e: dx * dx + dy * dy }; }
       else continue;
       if (prev) {
         if (cur.e < prev.e + minGain) out.push(`${p.helper}: ${prev.id} to ${id} does not go outward (${prev.e.toFixed(3)} to ${cur.e.toFixed(3)})`);
-        if (prev.ang != null && cur.ang != null) {
-          let d = Math.abs(cur.ang - prev.ang) % 360; if (d > 180) d = 360 - d;
-          if (d > maxTurn) out.push(`${p.helper}: ${prev.id} to ${id} turns ${d.toFixed(0)} degrees round the centre`);
+        const seg = segs.find((s) => (s.a === prev.id && s.b === id) || (s.a === id && s.b === prev.id));
+        if (seg) {
+          const q = { ax: seg.q.a.x, ay: seg.q.a.y, cx: seg.q.c.x, cy: seg.q.c.y, bx: seg.q.b.x, by: seg.q.b.y };
+          const pts = polyline(q, 2);
+          const innerEnd = seg.a === prev.id ? { x: q.ax, y: q.ay } : { x: q.bx, y: q.by };
+          const d0 = Math.hypot(innerEnd.x - cx, innerEnd.y - cy);
+          const nearest = Math.min(...pts.map((pt) => Math.hypot(pt.x - cx, pt.y - cy)));
+          if (nearest < d0 - near) out.push(`${p.helper}: ${prev.id} to ${id} curves ${(d0 - nearest).toFixed(0)} px nearer the centre than its inner end`);
+          if (pts.some((pt) => pt.x > card.x && pt.x < card.x + card.w && pt.y > card.y && pt.y < card.y + card.h)) out.push(`${p.helper}: ${prev.id} to ${id} passes through the card`);
         }
       }
       prev = cur;

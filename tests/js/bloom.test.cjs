@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const Bloom = require('../../src/gatekeeper/app/bloom.js');
+const S = require('./bloom_shapes.cjs');
 
 const fixture = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', n), 'utf8'));
 const measure = (text, font) => text.length * 0.6 * parseFloat(/(\d+(?:\.\d+)?)px/.exec(font)[1]);
@@ -115,7 +116,7 @@ for (const [name, graph] of cases) {
   test(`${name}: a helper's label is as wide as its widest line, second line included`, () => {
     const L = laid(graph), second = 13 + measure(SECOND_WIDEST, Bloom.fonts.small);
     for (const m of L.marks.filter((x) => x.type === 'helper')) {
-      assert.ok(m.label.w >= measure(m.name, Bloom.fonts.name) - 1e-6, m.name);
+      assert.ok(m.label.w >= measure(m.label.text, Bloom.fonts.name) - 1e-6, m.name);
       assert.ok(m.label.w >= second - 1e-6, `${m.name}: ${m.label.w} is narrower than its second line ${second}`);
     }
   });
@@ -305,6 +306,36 @@ test('render: a helper renamed between two renders gets its second line and dot 
     draw(renamed, 'Not heard for 40 s', 'late');
     assert.equal(text(), 'Not heard for 40 s');
     assert.equal(dotClass(), 'dot hollow attn');
+  } finally { delete global.document; }
+});
+
+test('a name wider than 168 px is cut with an ellipsis at a word, the whole name goes in the label\'s title', () => {
+  for (const [name, graph] of cases) {
+    const L = laid(graph);
+    for (const m of L.marks.filter((x) => x.label)) {
+      assert.ok(measure(m.label.text, Bloom.fonts.name) <= 168 + 1e-6, `${name}: ${m.name} is drawn as ${m.label.text}`);
+      if (measure(m.name, Bloom.fonts.name) <= 168) assert.equal(m.label.text, m.name);
+      else {
+        assert.ok(m.label.text.endsWith('\u2026') && m.name.startsWith(m.label.text.slice(0, -1)), `${name}: ${m.name} is drawn as ${m.label.text}`);
+        assert.ok(m.name.length > m.label.text.length - 1);
+      }
+    }
+  }
+  const dom = fakeDom();
+  global.document = dom.document;
+  global.document.createElement = (t) => { const n = new dom.Node(t); if (t === 'canvas') n.getContext = () => ({ measureText: (s) => ({ width: s.length * 6 }) }); return n; };
+  try {
+    const g = fixture('graph-example.json'), wrap = new dom.Node('div'), long = 'A helper with a very long name that cannot fit its label';
+    const id = g.items.find((i) => i.kind === 'Agent').id, renamed = JSON.parse(JSON.stringify(g));
+    renamed.items.find((i) => i.id === id).name = long;
+    const draw = (graph) => Bloom.render(wrap, { graph, version: { id: graph.version, sentence: SENTENCE }, view: { helpers: {}, focus: null, cardSelected: false, justSigned: false }, reducedMotion: true });
+    const label = () => wrap.all().find((n) => n.attrs['data-bloom'] === 'lb:' + id);
+    draw(renamed);
+    assert.equal(label().attrs.title, long);
+    assert.ok(label().firstChild.firstChild.nodeValue.endsWith('\u2026'));
+    assert.ok(label().firstChild.firstChild.nodeValue.length < long.length);
+    draw(g);
+    assert.equal(label().attrs.title, undefined);
   } finally { delete global.document; }
 });
 
@@ -534,8 +565,8 @@ for (const [name, graph] of [...cases, ...Object.entries(SHAPES)]) {
       for (const mv of moves) {
         if (shapeless) continue;
         assert.ok(mv.d1 > mv.d0 + 1e-6, `${tag}: ${mv.helper} steps ${mv.from} -> ${mv.to} does not move outward (${mv.d0.toFixed(2)} -> ${mv.d1.toFixed(2)})`);
-        assert.ok(mv.turn <= 60, `${tag}: ${mv.helper} steps ${mv.from} -> ${mv.to} turns ${mv.turn.toFixed(0)} degrees round the centre`);
       }
+      if (!shapeless) assert.deepEqual(S.doublesBack(L, graph), [], `${tag}: a path doubles back`);
     }
   });
 }
