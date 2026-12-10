@@ -406,7 +406,7 @@
       var act0 = typeof document !== 'undefined' ? document.activeElement : null;
       var key = act0 && act0.getAttribute ? act0.getAttribute('data-vf') : null, s0, s1;
       if (key != null) { s0 = act0.selectionStart; s1 = act0.selectionEnd; }
-      var player = el.querySelector ? el.querySelector('#vd-player') : null, same = player && out.indexOf('src="' + esc(player.getAttribute('src')) + '"') >= 0;
+      var player = el.querySelector ? el.querySelector('#vd-player') : null, same = player && player.getAttribute && out.indexOf('src="' + esc(player.getAttribute('src')) + '"') >= 0;
       var t0 = same ? player.currentTime : null, paused = same ? player.paused : true;
       U.setHtml(el, out);
       var again = el.querySelector ? el.querySelector('.vd-wrap') : null;
