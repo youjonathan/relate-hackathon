@@ -28,9 +28,9 @@ pytestmark = pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ff
                                 reason="ffmpeg and ffprobe are not installed here, so the video routes have nothing to run")
 
 ASKED = "Please check our video"
-NOTES = [{"at": 41.0, "rule": "R14", "says": "the label leaves before it can be read", "frame": "t=0041.00.jpg", "by": "helper"},
-         *({"at": float(n), "rule": "R16", "says": f"a flash at the cut number {n}", "frame": f"t={n:04d}.00.jpg", "by": "code"}
-           for n in range(1, 15))]
+LABEL = {"at": 41.0, "rule": "R14", "says": "the label leaves before it can be read", "frame": "t=0041.00.jpg", "by": "helper"}
+NOTES = [*({"at": float(n), "rule": "R16", "says": f"a flash at the cut number {n}", "frame": f"t={n:04d}.00.jpg", "by": "code"}
+           for n in range(1, 15)), LABEL]   # in the order of time, as a report keeps them
 
 
 @pytest.fixture(scope="module")
@@ -125,7 +125,6 @@ def test_the_newest_checks_notes_become_facts_at_most_twelve_and_no_quote(exampl
     assert [f["kind"] for f in video] == ["VideoCheck"] + ["VideoNote"] * 12
     assert video[0]["line"] == "The newest check of the demo video ran at 2026-12-09 10:00 UTC on the cut cut-2.mp4: 15 notes."
     assert video[1]["line"] == "0:01 a flash at the cut number 1 (rule R16)"
-    assert "0:41 the label leaves before it can be read (rule R14)" in [f["line"] for f in talk.facts(data, [])] or True
     assert all("older note" not in f["line"] for f in video) and all(f["read"] == "GET /api/video" for f in video)
     assert video[1]["item"] == "20261209T100000Z-bbbb:1" and len({f["id"] for f in got}) == len(got)
     everything = json.dumps(got)
@@ -135,7 +134,7 @@ def test_the_newest_checks_notes_become_facts_at_most_twelve_and_no_quote(exampl
 
 def test_the_label_note_is_a_fact_when_it_is_among_the_first_twelve(example, data, monkeypatch):
     monkeypatch.setenv("RELATE_SWITCHES_ON", "video")
-    report(example, "20261209T100000Z-bbbb", "2026-12-09T10:00:00Z", notes=NOTES[:1])
+    report(example, "20261209T100000Z-bbbb", "2026-12-09T10:00:00Z", notes=[LABEL])
     lines = [f["line"] for f in talk.facts(data, []) if f["kind"] == "VideoNote"]
     assert lines == ["0:41 the label leaves before it can be read (rule R14)"]
 
