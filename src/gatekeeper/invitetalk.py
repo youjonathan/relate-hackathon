@@ -21,7 +21,7 @@ ITEM_TEXT = ("{name} has asked to join, with key id {key}. Check out loud with {
 ITEM_NOTE = "If it matches, finish in Terminal with your passphrase: {admit}"
 ITEM_SUBJECT = "{name} has asked to join."
 GONE = "That invite has changed; look at the chat again."
-ADMIT = "~/Relate/join invite --name {name}"   # the command, if `invites.state` gives none
+ADMIT = "~/All-Nighter/join invite --name {name}"   # the command, if `invites.state` gives none
 
 # "invite NAME", then optionally a GitHub login as "@login", "github login X", "GitHub: X" or "GitHub X"; nothing else
 # but punctuation. A leading "please", "can you" or "could you" is allowed; "who did we invite" does not start so.

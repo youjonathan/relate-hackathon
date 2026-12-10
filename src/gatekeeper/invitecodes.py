@@ -237,7 +237,7 @@ def parse_code(text: str) -> dict:
 
 
 def script_line(home: Path | None = None) -> str:
-    """The `join` script as the line for the other machine shows it: `~/Relate/join` when the repo is under
+    """The `join` script as the line for the other machine shows it: `~/All-Nighter/join` when the repo is under
     the owner's home (the path is the owner's, so a teammate's own folder is what they type instead), else
     the full path."""
     home = Path.home() if home is None else home

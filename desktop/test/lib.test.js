@@ -88,8 +88,8 @@ test('a copy appeared', () => {
 });
 
 test('the no-copy page’s lines: GitHub forms only when signed in', () => {
-  assert.deepEqual(lib.noCopyCommands('jonathan-gh'), { owner: '~/Relate/start --github jonathan-gh', teammate: '~/Relate/join CODE --github jonathan-gh --person NAME' });
-  for (const none of [null, undefined, '']) assert.deepEqual(lib.noCopyCommands(none), { owner: '~/Relate/start', teammate: '~/Relate/join CODE' });
+  assert.deepEqual(lib.noCopyCommands('jonathan-gh'), { owner: '~/All-Nighter/start --github jonathan-gh', teammate: '~/All-Nighter/join CODE --github jonathan-gh --person NAME' });
+  for (const none of [null, undefined, '']) assert.deepEqual(lib.noCopyCommands(none), { owner: '~/All-Nighter/start', teammate: '~/All-Nighter/join CODE' });
 });
 
 test('title, data folder, product name', () => {

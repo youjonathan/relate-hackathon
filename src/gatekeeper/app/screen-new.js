@@ -1160,7 +1160,7 @@
       fail('This browser cannot make a passkey here.'); return done();
     }
     navigator.credentials.create({ publicKey: {
-      rp: { id: 'localhost', name: 'Relate' },
+      rp: { id: 'localhost', name: 'All-Nighter' },
       user: { id: crypto.getRandomValues(new Uint8Array(16)), name: ctx.person, displayName: U.personName(ctx.person) },
       challenge: crypto.getRandomValues(new Uint8Array(32)),
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }],

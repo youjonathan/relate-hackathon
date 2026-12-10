@@ -88,8 +88,8 @@ function copyAppeared(homes) { return Array.isArray(homes) && homes.length > 0; 
 
 // The two Terminal lines the no-copy page shows: with a GitHub sign-in (login given) the GitHub forms, else the plain ones.
 function noCopyCommands(login) {
-  if (typeof login === 'string' && login) return { owner: `~/Relate/start --github ${login}`, teammate: `~/Relate/join CODE --github ${login} --person NAME` };
-  return { owner: '~/Relate/start', teammate: '~/Relate/join CODE' };
+  if (typeof login === 'string' && login) return { owner: `~/All-Nighter/start --github ${login}`, teammate: `~/All-Nighter/join CODE --github ${login} --person NAME` };
+  return { owner: '~/All-Nighter/start', teammate: '~/All-Nighter/join CODE' };
 }
 
 function windowTitle(productName, project) {
