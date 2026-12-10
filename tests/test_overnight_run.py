@@ -1395,9 +1395,10 @@ def test_a_stop_time_that_has_gone_today_says_tomorrow_and_how_far_away_in_the_s
         pytest.skip("just after midnight")
     out = start_in_process(kitchen, monkeypatch, capsys, kitchen.argv(until=gone.strftime("%H:%M")))
     assert re.search(rf"It stops tomorrow at {gone.strftime('%H:%M')}, in 23 hours \d+ minutes, at the cap of 6h of helper time, or when", out), out
-    monkeypatch.setattr(runner, "_runner_alive", lambda data: True)  # no runner was started: read the run as running
-    assert overnight_main(["status", *kitchen.where()]) == 0
-    text = say(capsys)
+    with monkeypatch.context() as alive:   # no runner was started: read the run as running, for the status only
+        alive.setattr(runner, "_runner_alive", lambda data: True)
+        assert overnight_main(["status", *kitchen.where()]) == 0
+        text = say(capsys)
     assert re.search(rf"Stops tomorrow at {gone.strftime('%H:%M')}, in 23 hours \d+ minutes\.", text), text
     time.sleep(1.1)  # a run's folder is named for its second
     soon = start_in_process(kitchen, monkeypatch, capsys, kitchen.argv(until=(datetime.now() + timedelta(minutes=5)).isoformat(
