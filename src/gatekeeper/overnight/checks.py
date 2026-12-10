@@ -404,6 +404,8 @@ def after_merge(night, record: dict, result: dict, more: More) -> bool:
     label = f"helper {n:02d} ({part.get('title', '')})"  # stand-in words (picks page)
     if rnd["passed"]:
         night.say(f"{label}: checked: {_count_text(count_passed(results))}")  # stand-in words (picks page)
+        if not record.get("merge") and (on_disk := (layout.read_json(paths.record) or {}).get("merge")):
+            record["merge"] = on_disk  # read, then update: a person's merge on disk stays
         layout.write_json(paths.record, record)
         return False
     headline = rnd["failing"][0] if rnd["failing"] else "a check failed"  # stand-in words (picks page)
@@ -528,24 +530,23 @@ def give_back(night, record: dict, rnd: dict) -> None:
     """The part goes back to the team: it ends `checks-failed` and is not started again tonight. Its work stays on
     its branch with a note file saying what failed; a card goes to the morning summary and one line to Talk."""
     n, part = int(record["n"]), record.get("part") or {}
-    with _merge_held(night):
+    headline = rnd["failing"][0] if rnd.get("failing") else "a check failed"  # stand-in words (picks page)
+    with _merge_held(night):  # one hold from the check to the record write: a click's merge lands before it or after it
         if _merged_meanwhile(night.run.helper(n), record, rnd):  # a person's merge is never given back or wiped
             return
-    headline = rnd["failing"][0] if rnd.get("failing") else "a check failed"  # stand-in words (picks page)
-    rnd["then"] = "given-back"
-    record["end_reason"] = "checks-failed"
-    night.skipped.add(part.get("id"))
-    before = record.get("given_back") or {}
-    if before.get("note"):  # given back again: the first note and its commit stay, no second note is written
-        note, commit, why = before["note"], before.get("commit"), None
-    else:
-        note, commit, why = write_note(night, record, rnd)
-    if why:
-        night.say(f"helper {n:02d}: the note was not committed: {why}")  # stand-in words (picks page)
-    if commit:
-        record["wip_commit"] = commit
-    record["given_back"] = {"note": note, "commit": commit, "line": headline}
-    with _merge_held(night):  # read, then update: a merge written to the disk record meanwhile stays
+        rnd["then"] = "given-back"
+        record["end_reason"] = "checks-failed"
+        night.skipped.add(part.get("id"))
+        before = record.get("given_back") or {}
+        if before.get("note"):  # given back again: the first note and its commit stay, no second note is written
+            note, commit, why = before["note"], before.get("commit"), None
+        else:
+            note, commit, why = write_note(night, record, rnd)  # a quick git commit in the helper's folder
+        if why:
+            night.say(f"helper {n:02d}: the note was not committed: {why}")  # stand-in words (picks page)
+        if commit:
+            record["wip_commit"] = commit
+        record["given_back"] = {"note": note, "commit": commit, "line": headline}
         on_disk = layout.read_json(night.run.helper(n).record) or {}
         if on_disk.get("merge"):
             record["merge"] = on_disk["merge"]

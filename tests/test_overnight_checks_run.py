@@ -19,7 +19,7 @@ from gatekeeper.overnight import cards, checks, claude, codex, layout, merge, pr
 from gatekeeper.overnight.__main__ import main as overnight_main
 from test_hooks import CHOICE_MATCH, world  # noqa: F401  (world: a fixture)
 from test_overnight_codex import Standin, needs_codex
-from test_overnight_run import WRAPPER, add_list, kitchen, merges_of, one_part_night, say  # noqa: F401  (kitchen: a fixture)
+from test_overnight_run import WRAPPER, add_list, foreground, kitchen, merges_of, one_part_night, say  # noqa: F401  (kitchen: a fixture)
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 from test_changes import World
 from test_demo_tests_cli import CAL, S1, make_demo
@@ -246,6 +246,8 @@ def test_a_codex_helper_whose_hooks_or_settings_changed_is_not_sent_back(tmp_pat
     assert checks.send_back(ResumeNight(tmp_path, programs=("codex",), tampered=True), record, rnd2) is False
     assert rnd2["not_sent_back"] == "the helper's hooks or Codex settings changed" and started == []
     shutil.rmtree(tmp_path / "wt")  # a Codex helper whose folder is gone is refused for that, not for its hooks
+    monkeypatch.setattr(checks.codex, "verify_hooks", lambda kit, worktree: (False, "hooks differ"))  # would refuse, if asked first
+    record["argv"] = ["codex", "exec", "--json", "-s", "workspace-write", "-C", str(tmp_path / "wt"), "(the prompt: prompt.md)"]
     rnd3 = {"round": 1, "failing": ["x"]}
     assert checks.send_back(ResumeNight(tmp_path, programs=("codex",)), record, rnd3) is False
     assert rnd3["not_sent_back"] == "its folder is gone" and started == []
@@ -331,7 +333,7 @@ def test_a_click_that_holds_the_merge_lock_first_and_merges_stops_the_send_back_
     paths = night.run.helper(1)
     layout.write_json(paths.record, {**record, "ended_at": "t", "end_reason": "finished", "checks": []})
     rnd, out = {"round": 1, "failing": ["x"]}, []
-    thread = threading.Thread(target=lambda: out.append(checks.send_back(night, record, rnd)))
+    thread = threading.Thread(target=lambda: out.append(checks.send_back(night, record, rnd)), daemon=True)  # a deadlock fails the test, never hangs pytest
     with merge.merge_lock(tmp_path / "integration"):
         thread.start()
         thread.join(1.0)
@@ -342,6 +344,77 @@ def test_a_click_that_holds_the_merge_lock_first_and_merges_stops_the_send_back_
     assert not thread.is_alive() and out == [False]
     assert started == [] and rnd["then"] == "merged" and record["merge"]["commit"] == "abc"
     assert layout.read_json(paths.record)["merge"]["commit"] == "abc"
+
+
+def test_a_merge_that_appears_between_the_two_re_reads_in_the_send_back_stops_the_start(tmp_path, monkeypatch):
+    """The second re-read is the one under the lock that also starts the helper: the Claude settings read (just
+    before it) writes the `merge`, and the helper is not started, nothing is given back."""
+    started, gave = [], []
+    monkeypatch.setattr(checks.procs, "spawn_stamped", lambda *a, **k: started.append(a) or 1)
+    monkeypatch.setattr(checks, "give_back", lambda *a: gave.append(a))
+    night, record = ResumeNight(tmp_path), a_resumable(tmp_path)
+    paths = night.run.helper(1)
+    layout.write_json(paths.record, {**record, "ended_at": "t", "end_reason": "finished", "checks": []})
+
+    def settings_read(environ, cmd):  # a click merges after the first re-read and before the start
+        layout.write_json(paths.record, {**layout.read_json(paths.record), "merge": {"commit": "abc", "at": "t"}})
+        return {}
+
+    monkeypatch.setattr(checks.claude, "helper_env", settings_read)
+    result = {"merged": False, "commit": None, "tests_passed": None, "reason": "r"}
+    more = checks.More({"kind": "files", "passed": False, "line": "gone"}, checks.StepPlan(), 0)
+    assert checks.after_merge(night, record, result, more) is False
+    assert started == [] and gave == [] and not (paths.root / "prompt-2.md").exists()
+    saved = layout.read_json(paths.record)
+    assert saved["merge"]["commit"] == "abc" and saved["checks"][0]["then"] == "merged" and saved["ended_at"] == "t"
+    assert not any("given back" in line or "sent back" in line for line in night.said), night.said
+
+
+def test_a_passing_round_keeps_a_merge_a_person_wrote_to_the_disk_record(tmp_path):
+    night, record = ResumeNight(tmp_path), a_resumable(tmp_path)
+    layout.write_json(night.run.helper(1).record, {**record, "merge": {"commit": "abc", "at": "t"}})
+    result = {"merged": False, "commit": None, "tests_passed": True, "reason": "r"}
+    more = checks.More(None, checks.StepPlan(), 0)
+    more.results = [{"kind": "tests", "passed": True, "line": "ok"}]
+    assert checks.after_merge(night, record, result, more) is False
+    saved = layout.read_json(night.run.helper(1).record)
+    assert saved["merge"]["commit"] == "abc" and saved["checks"][0]["passed"] is True
+
+
+def test_the_runner_keeps_a_merge_a_person_wrote_to_the_disk_record_during_its_own_merge(kitchen, capsys, monkeypatch):
+    real = runner.merge.try_merge
+
+    def meanwhile(*args, **kw):  # the run's merge does not merge; a click's merge reaches the disk record meanwhile
+        result = real(*args, **kw)
+        path = kitchen.run().helper(1).record
+        layout.write_json(path, {**layout.read_json(path), "merge": {"commit": "abc", "at": "t"}})
+        return dict(result, merged=False, commit=None, reason="not merged for this test")
+
+    monkeypatch.setattr(runner.merge, "try_merge", meanwhile)
+    assert foreground(kitchen, parts=(CHOICE_MATCH,)) == 0, say(capsys)
+    (record,) = kitchen.records()
+    assert record["merge"]["commit"] == "abc"
+
+
+LINE_1 = {"n": 1, "branch": "b", "merged": False, "at": "2026-12-10T10:00:00Z"}
+
+
+def _guard(merges, **record):
+    data = {"settings": {"test": "pytest"}}
+    rec = {"n": 1, "branch": "b", "ended_at": "2026-12-10T10:30:00Z", "end_reason": "finished", "pid": None, **record}
+    return agentroutes._merge_state(data, rec, merges, None, True)
+
+
+def test_merge_stays_off_for_a_sent_back_helper_until_the_runs_second_merge_line_exists():
+    resumed = {"resumed_at": "2026-12-10T10:20:00Z"}
+    state, _info, ok, why = _guard([LINE_1], **resumed)  # round 1's line only: the run has not tried its second merge
+    assert (state, ok, why) == ("finished", False, agentroutes.RUNNER_MERGES)
+    second = {**LINE_1, "at": "2026-12-10T10:31:00Z"}
+    assert _guard([LINE_1, second], **resumed)[2:] == (True, None)  # a line at or after resumed_at
+    stale = {**LINE_1, "at": "2026-12-10T10:10:00Z"}
+    assert _guard([LINE_1, stale], **resumed)[2] is False  # a second line from before the resume does not count
+    assert _guard([LINE_1, {**LINE_1, "at": "garbage"}], **resumed)[2] is False  # a time that cannot be read does not count
+    assert _guard([LINE_1])[2] is True  # a helper never sent back: any line means the run has tried
 
 
 def test_a_merge_refused_for_safety_is_not_sent_back(tmp_path, monkeypatch):

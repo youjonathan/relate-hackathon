@@ -5,11 +5,14 @@ No model is called."""
 import json
 import re
 import subprocess
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from gatekeeper import talkrecords
-from gatekeeper.overnight import cards, checks, layout
+from gatekeeper.overnight import cards, checks, layout, merge
 from test_hooks import CHOICE_MATCH
 from test_overnight_checks_run import ON, PASS_LINES, _night, use_resume_wrapper
 from test_overnight_run import add_list, kitchen  # noqa: F401  (kitchen: a fixture)
@@ -179,15 +182,54 @@ def test_giving_back_a_part_whose_disk_record_holds_a_merge_keeps_the_merge_and_
     assert cards.load(night.run) == [] and night.skipped == set() and night.said == []
 
 
-def test_a_merge_written_to_the_disk_record_while_the_note_is_made_is_kept(tmp_path, monkeypatch):
+def test_a_click_that_wants_the_merge_lock_while_the_note_is_made_waits_until_the_record_is_written(tmp_path, monkeypatch):
     night, record = FakeNight(tmp_path, tmp_path, tmp_path), a_record(tmp_path)
-    night.run.helper(1).root.mkdir(parents=True)
-    layout.write_json(night.run.helper(1).record, {"n": 1})
+    night.data = {"integration_worktree": str(tmp_path / "integration")}
+    paths = night.run.helper(1)
+    paths.root.mkdir(parents=True)
+    layout.write_json(paths.record, {"n": 1})
+    seen = []
 
-    def note(night, record, rnd):  # a person's Merge click lands while the note is committed
-        layout.write_json(night.run.helper(1).record, {"n": 1, "merge": {"commit": "abc", "at": "t"}})
+    def click():  # a person's Merge click: takes the lock, reads the record, writes its merge
+        with merge.merge_lock(tmp_path / "integration"):
+            on_disk = layout.read_json(paths.record)
+            seen.append(("given_back" in on_disk, on_disk.get("end_reason")))
+            layout.write_json(paths.record, {**on_disk, "merge": {"commit": "abc", "at": "t"}})
+
+    thread = threading.Thread(target=click, daemon=True)
+
+    def note(night, record, rnd):  # the click comes while the note is committed
+        thread.start()
+        thread.join(1.0)
+        seen.append(("click waited", thread.is_alive()))
         return "all-nighter-notes/x.md", None, None
 
     monkeypatch.setattr(checks, "write_note", note)
     checks.give_back(night, record, dict(ROUND))
-    assert layout.read_json(night.run.helper(1).record)["merge"]["commit"] == "abc"
+    thread.join(30)
+    assert not thread.is_alive()
+    assert seen == [("click waited", True), (True, "checks-failed")]  # the give-back was whole, then the click came
+    saved = layout.read_json(paths.record)
+    assert saved["merge"]["commit"] == "abc" and saved["given_back"]["note"] == "all-nighter-notes/x.md"
+
+
+def test_a_merge_that_lands_before_the_give_back_takes_the_lock_means_nothing_is_given_back(tmp_path, monkeypatch):
+    night, record = FakeNight(tmp_path, tmp_path, tmp_path), a_record(tmp_path)
+    night.data = {"integration_worktree": str(tmp_path / "integration")}
+    paths = night.run.helper(1)
+    paths.root.mkdir(parents=True)
+    layout.write_json(paths.record, {"n": 1})
+    monkeypatch.setattr(checks, "write_note", lambda *a: pytest.fail("no note for a merged part"))
+    monkeypatch.setattr(checks, "tell_talk", lambda *a: pytest.fail("no Talk turn for a merged part"))
+    thread = threading.Thread(target=lambda: checks.give_back(night, record, rnd), daemon=True)
+    rnd = dict(ROUND)
+    with merge.merge_lock(tmp_path / "integration"):
+        thread.start()
+        thread.join(1.0)
+        assert thread.is_alive()  # the give-back waits for the click's lock
+        layout.write_json(paths.record, {"n": 1, "merge": {"commit": "abc", "at": "t"}})
+    thread.join(30)
+    assert not thread.is_alive()
+    saved = layout.read_json(paths.record)
+    assert saved["merge"]["commit"] == "abc" and "given_back" not in saved and saved.get("end_reason") is None
+    assert rnd["then"] == "merged" and cards.load(night.run) == [] and night.skipped == set() and night.said == []
