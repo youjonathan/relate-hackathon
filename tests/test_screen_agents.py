@@ -19,7 +19,7 @@ PARTS = [
     {"id": "p-auth", "title": "Sign in", "note": "A long note " + "about signing in " * 12, "parent": None, "can_start": False,
      "why_not": "A person has not signed the note for this part yet.", "done_when": None},
 ]
-PLAN = {"version": {"id": "v1", "sentence": "Volunteers sign up by text", "signer": "jonathan", "at": "2026-12-05T10:00:00Z"},
+PLAN = {"version": {"id": "v1", "sentence": "You paste from the keyboard", "signer": "jonathan", "at": "2026-12-05T10:00:00Z"},
         "fork": False, "parts": PARTS, "not_live": []}
 
 
@@ -141,15 +141,15 @@ def test_codex_buttons_show_only_when_codex_is_offered():
 
 
 FORK = {"version": None, "fork": True, "parts": [], "not_live": [],
-        "versions": [{"id": "v1", "sentence": "Volunteers sign up by text", "signer": "jonathan", "at": "2026-12-05T10:00:00Z"},
-                     {"id": "v2", "sentence": "Volunteers sign up on a web page", "signer": "dev", "at": "2026-12-05T11:00:00Z"}]}
+        "versions": [{"id": "v1", "sentence": "You paste from the keyboard", "signer": "jonathan", "at": "2026-12-05T10:00:00Z"},
+                     {"id": "v2", "sentence": "You paste from an app", "signer": "dev", "at": "2026-12-05T11:00:00Z"}]}
 
 
 def test_a_plan_with_two_current_versions_says_so_names_both_and_shows_no_start_button():
     out = run(answer(plan=FORK))
     t = text(out["screen"])
     assert "This plan has two current versions: a person must pick one before agents can start." in t
-    assert "Volunteers sign up by text" in t and "jonathan" in t and "Volunteers sign up on a web page" in t and "dev" in t
+    assert "You paste from the keyboard" in t and "jonathan" in t and "You paste from an app" in t and "dev" in t
     assert "No plan is confirmed yet" not in t
     assert "Start Claude Code" not in t and "Start Codex" not in t and 'data-ag="start"' not in out["screen"]
 

@@ -1,7 +1,7 @@
 """What a helper is told, per program."""
 from gatekeeper.overnight import prompt
 
-PART = {"id": "p1", "title": "Shift tables"}
+PART = {"id": "p1", "title": "History"}
 
 
 def text(program):

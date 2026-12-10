@@ -105,11 +105,11 @@ def test_state_text_uses_the_summarys_words():
 
 
 def test_plan_line_says_whether_the_session_heard_every_current_version():
-    plan = {"versions": [{"id": "v2", "sentence": "volunteers use an app"}],
+    plan = {"versions": [{"id": "v2", "sentence": "you paste earlier copies from the keyboard, not from an app"}],
             "not_live": [{"id": "gone", "title": "Gone"}]}
     assert agentroutes.plan_line({"not_heard": []}, "p", plan) == {"on_current": True, "line": "On the current plan"}
     assert agentroutes.plan_line({"not_heard": ["v2"]}, "p", plan) == {
-        "on_current": False, "line": "Still on the old plan: it has not heard “volunteers use an app”"}
+        "on_current": False, "line": "Still on the old plan: it has not heard “you paste earlier copies from the keyboard, not from an app”"}
     assert agentroutes.plan_line({"not_heard": []}, "gone", plan) == {
         "on_current": False, "line": "Its part is no longer in the plan"}
     assert agentroutes.plan_line(None, "p", plan) == {"on_current": None, "line": "Not known yet"}
@@ -620,8 +620,8 @@ def test_a_helpers_decided_lines_are_matched_by_its_own_session_only(page, kitch
 
 def test_a_fork_shows_both_versions_and_no_parts(page, monkeypatch):
     real = agentroutes.plan.read_plan
-    versions = [{"id": "v1", "sentence": "volunteers use an app", "signer": "jonathan", "at": "2026-12-05T10:00:00Z"},
-                {"id": "v2", "sentence": "volunteers get texts", "signer": "matthew", "at": "2026-12-05T11:00:00Z"}]
+    versions = [{"id": "v1", "sentence": "you paste earlier copies from the keyboard, not from an app", "signer": "jonathan", "at": "2026-12-05T10:00:00Z"},
+                {"id": "v2", "sentence": "you paste earlier copies from an app", "signer": "matthew", "at": "2026-12-05T11:00:00Z"}]
     monkeypatch.setattr(agentroutes.plan, "read_plan",
                         lambda copy, idea=None: {**real(copy, idea), "fork": True, "parts": [], "versions": versions})
     code, answer = page.get("/api/agents")

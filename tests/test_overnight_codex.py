@@ -27,7 +27,7 @@ from test_shared_hooks import COMMIT, commit_all, install, repo_with_commit
 
 ROOT = Path(__file__).resolve().parents[1]
 STANDIN = ROOT / "tools" / "overnight-check" / "standin_codex_model.py"
-PART = {"id": CHOICE_MATCH, "title": "Shift tables"}
+PART = {"id": CHOICE_MATCH, "title": "History"}
 
 
 def kit_of(repo: Path, home: Path) -> Kit:
@@ -216,7 +216,7 @@ def test_claim_text_is_the_form_the_hook_performs(world):
 
 def context(world, repo, wt, run_root, home, settings=None, environ=None, ctx_part=None) -> HelperContext:
     return HelperContext(kit=kit_of(repo, home), run=RunPaths(run_root), n=1, part=ctx_part or dict(PART),
-                         version={"id": "version-laptop-v1", "sentence": "volunteers use an app", "signer": JONATHAN},
+                         version={"id": "version-laptop-v1", "sentence": "you paste earlier copies from the keyboard, not from an app", "signer": JONATHAN},
                          worktree=wt, branch="overnight/x/part",
                          settings={"codex_cmd": "codex", "test": None, **(settings or {})},
                          environ=environ if environ is not None else dict(os.environ))
