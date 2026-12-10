@@ -149,6 +149,8 @@ const JOIN_WORDS = {
   badFolder: 'That project folder is not a folder on this Mac.',
   // stand-in words (picks page)
   cannotRun: 'The app could not run that step. Try again.',
+  // stand-in words (picks page)
+  pickWhere: 'Pick your project folder or type your team\u2019s repo (OWNER/NAME) first.',
 };
 
 const JOIN_LINE_MAX = 4096;
@@ -269,9 +271,13 @@ function pickInvite(found, refused) {
 const joinCheck = {
   line: (v) => typeof v === 'string' && v.length > 0 && v.length <= JOIN_LINE_MAX && !v.includes('\0'),
   folder: (v) => v === null || (typeof v === 'string' && v.length > 0 && v.length <= 4096 && path.isAbsolute(v) && !v.includes('\0')),
+  repo: (v) => v === null || (typeof v === 'string' && v.length > 0 && v.length <= 300 && !v.startsWith('-') && !/[\s\x00-\x1f\x7f]/.test(v)),
   answers: (v) => checkedAnswers(v),
   fileName: (v) => typeof v === 'string' && /^[A-Za-z0-9._-]{1,300}$/.test(v) && v !== '.' && v !== '..',
 };
+
+// The address the lookup gets for a checked repo text: OWNER/NAME becomes its GitHub address, anything else stays as typed.
+const repoAddress = (text) => (/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(text) ? `https://github.com/${text}` : text);
 
 // `RELATE_DESKTOP_TEST_JOIN=/abs/script.js` (unpackaged only): the runner's program becomes `node` running that script.
 // Answers {script} or null (not set, packaged, or not an absolute .js path).
@@ -289,5 +295,5 @@ function selfTestJoinLine(env, isPackaged) {
   return env.RELATE_DESKTOP_SELFTEST && !isPackaged && joinCheck.line(env.RELATE_DESKTOP_SELFTEST_JOIN_LINE || '') ? env.RELATE_DESKTOP_SELFTEST_JOIN_LINE : null;
 }
 
-module.exports = { JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
+module.exports = { JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, productNameFrom, displayNameFrom };

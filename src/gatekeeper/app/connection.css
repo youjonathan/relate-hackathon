@@ -1,0 +1,7 @@
+/* how the laptops are connected: a small block above the AI helpers table (class names start with cn-) */
+.cn-block{padding:14px 0 12px;border-bottom:1px solid var(--line);font-size:13px;line-height:19px;color:var(--text2)}
+.cn-words{color:var(--text);font-weight:600}
+.cn-row{display:flex;justify-content:space-between;gap:16px;margin-top:4px}
+.cn-name{overflow-wrap:anywhere}
+.cn-here{color:var(--text3)}
+.cn-when{flex:none}
