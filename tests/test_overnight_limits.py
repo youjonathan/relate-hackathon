@@ -805,3 +805,15 @@ def test_finish_still_ends_helpers_and_writes_the_stop_record_when_the_log_canno
         assert not procs.any_left(record["pid"])
     finally:
         reap(record["pid"])
+
+
+def test_the_error_note_is_kept_in_run_json_when_the_log_cannot_be_written(tmp_path, monkeypatch, quiet_finish):
+    run, proj, home = hand_run(tmp_path)
+    night = runner.Night(run)
+
+    def full_disk(run, line):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(runner, "log", full_disk)
+    night.finish("error", error="boom")  # does not raise
+    assert "the run stopped with an error: boom" in layout.read_json(run.run_json)["notes"]

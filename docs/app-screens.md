@@ -55,7 +55,7 @@ The screen comes from the hash, written with `encodeURIComponent` for each id:
 | `#/notes` | `notes` | Notes |
 | `#/research`, `#/research/<note id>` | `research` | Research |
 | `#/graph` | `graph` | Graph |
-| `#/agents`, `#/agents/<run>/<n>` | `agents` | Agents (drawn while `overnight` is on; not lit on this screen, its `nav` is empty); the address is unknown while `overnight` is off |
+| `#/agents`, `#/agents/<run>/<n>` | `agents` | Agents (drawn while `overnight` is on; lit while the screen is shown); the address is unknown while `overnight` is off |
 
 `ctx.route` is the screen's name and `ctx.params` the decoded pieces after it (`#/helpers/` and `#/helpers` both give `params: []`, never `['']`).
 
@@ -288,7 +288,7 @@ States: no version; first version and after a change (the same panel, about the 
 
 ### Agents
 
-`screen-agents.js`, `#/agents` and `#/agents/<run>/<n>` (the review of one agent). The side bar's Agents row (drawn while the switch `overnight` is on) opens it; the row is not lit while it is shown, because the screen's `nav` is empty. The top bar is the crumb "Agents" (in the review, "Agents › <part title>") and the button "Pull an all-nighter". It reads `GET /api/agents` every 2 seconds and, in the review, `GET /api/agents/<run>/<n>/diff`; it writes through `POST /api/agents/start`, `/api/agents/overnight` and `/api/agents/<run>/<n>/merge`. It shows the parts of the plan, each part that can start with a "Start Claude Code" button and, when Codex is installed, a "Start Codex" button as well (no Start button while the plan has two current versions), the agents grouped by part (state, plan line, what waits on a person, Decided lines, live output, Review changes and Merge), a run strip, and a settings panel for the run's stop time, cap and optional test command. Everything about it, its states and its routes is in `docs/agents-screen.md`.
+`screen-agents.js`, `#/agents` and `#/agents/<run>/<n>` (the review of one agent). The side bar's Agents row (drawn while the switch `overnight` is on) opens it; the row is lit while the screen is shown. The top bar is the crumb "Agents" (in the review, "Agents › <part title>") and the button "Pull an all-nighter". It reads `GET /api/agents` every 2 seconds and, in the review, `GET /api/agents/<run>/<n>/diff`; it writes through `POST /api/agents/start`, `/api/agents/overnight` and `/api/agents/<run>/<n>/merge`. It shows the parts of the plan, each part that can start with a "Start Claude Code" button and, when Codex is installed, a "Start Codex" button as well (no Start button while the plan has two current versions), the agents grouped by part (state, plan line, what waits on a person, Decided lines, live output, Review changes and Merge), a run strip, and a settings panel for the run's stop time, cap and optional test command. Everything about it, its states and its routes is in `docs/agents-screen.md`.
 
 ### Two states of the side panel
 

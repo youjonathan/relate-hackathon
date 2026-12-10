@@ -85,10 +85,10 @@ def button(html, label):
 
 # ---- the frame ----
 
-def test_the_screen_is_the_agents_route_with_no_side_bar_row_and_its_top_bar():
+def test_the_screen_is_the_agents_route_with_its_side_bar_row_lit_and_its_top_bar():
     out = run()
     assert out["hash"] == "#/agents"
-    assert "ni act" not in out["sb"]
+    assert 'class="ni act" data-go="#/agents"' in out["sb"]
     assert text(out["tb"]) == "Agents Pull an all-nighter"
     assert 'class="btn pri" data-ag="open-panel"' in out["tb"]
     assert out["fetched"].count("/api/agents") == 1

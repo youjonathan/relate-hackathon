@@ -531,10 +531,10 @@ class Night:
         write_json(self.run.run_json, self.data)
 
     def note(self, line: str) -> None:
-        log(self.run, line)
         if line not in self.data["notes"]:
             self.data["notes"].append(line)
             self.save()
+        self.say(line)
 
     # -- what is true tonight
 

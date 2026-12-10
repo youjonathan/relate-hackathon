@@ -578,7 +578,7 @@
 
   var listeners = null;
   var def = {
-    built: true, nav: '',
+    built: true, nav: 'agents',
     topbar: function (ctx) {
       var key = reviewKey(ctx), crumb;
       if (key) {
