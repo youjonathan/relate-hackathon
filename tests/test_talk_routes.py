@@ -892,7 +892,7 @@ def test_a_message_with_no_gatekeeper_running_is_a_503_and_the_offer_stays_open(
         assert turn["message_offer"] == {"agent": "agent-theo-codex1", "name": "theo-codex-1", "words": "Check the reminder text"}
         assert turn["for"] in ([MAYA], [])
         status, body = page.post(f"/api/talk/{turn['id']}/message", {"words": WORDS})
-        assert status == 503 and body["ok"] is False and "gatekeeper is not running" in body["reason"]
+        assert status == 503 and body["ok"] is False and talkrecords.NOT_UP in body["reason"]
         assert page.get(f"/api/talk/{turn['id']}")[1]["message_offer"] is not None
     finally:
         page.stop()
