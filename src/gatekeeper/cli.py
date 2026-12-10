@@ -1626,6 +1626,9 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:2] == ["demo", "test"]:   # `demo test DIR ...`: the demo tests (docs/demo-tests.md)
         from . import demotestscmd
         return demotestscmd.main(argv[2:])
+    if argv[:1] == ["video"]:   # `video SUB DIR ...`: the demo video (docs/video.md)
+        from .video import cmd as videocmd
+        return videocmd.main(argv[1:])
     args = build_parser().parse_args(argv)
     try:
         return args.fn(args)

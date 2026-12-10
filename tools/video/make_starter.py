@@ -23,7 +23,7 @@ MAX_QUOTES = 3
 # stand-in words (picks page): the `why` line of each rule, one plain line from what the rule says
 WHY = {
     1: "Viewers trust what looks real at first glance, and a drawn stand-in reads as fake.",
-    2: "Seeing several different drafts side by side is how he chooses; one draft at a time hides the choice.",
+    2: "Seeing several different drafts side by side is how a team chooses; one draft at a time hides the choice.",
     3: "The maker owns the words, so a script that changes after approval breaks trust.",
     4: "The moon is part of the brand and has to look right and kind.",
     5: "A reference gives elements to borrow, never a film to copy, and only after a close look.",
