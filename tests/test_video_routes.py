@@ -8,13 +8,10 @@ browser. Clipboard's people are Jonathan, Matthew and Emma."""
 import http.client
 import json
 import os
-import shlex
 import shutil
 import signal
 import subprocess
-import sys
 import threading
-from pathlib import Path
 
 import pytest
 
@@ -22,8 +19,9 @@ from gatekeeper import crew, pageserver
 from gatekeeper.video import check, make, rules
 from test_always_on import wait_for
 from test_demo_state import clock, world  # noqa: F401  (fixtures)
+from test_talk_facts import AFTER_MAYA_BEFORE_THEO, played_until
 from test_video_check import no_real_claude  # noqa: F401  (autouse: no test starts a real claude)
-from test_video_make import CLAUDE, STANDIN, THREE, standin, team, tones  # noqa: F401  (fixtures and the stand-in's command)
+from test_video_make import CLAUDE, THREE, standin, team, tones  # noqa: F401  (fixtures and the stand-in's command)
 
 pytestmark = pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")),
                                 reason="ffmpeg and ffprobe are not installed here, so the video routes have nothing to run")
@@ -111,6 +109,26 @@ def page(team):  # noqa: F811
     p = Page(copy, project)
     yield p
     p.stop()
+
+
+@pytest.fixture(scope="module")
+def example(tmp_path_factory):
+    """The saved example played to 11:05: a plan with a product statement and parts (the seeded team above has none)."""
+    return played_until(tmp_path_factory.mktemp("example"), AFTER_MAYA_BEFORE_THEO)
+
+
+@pytest.fixture
+def plan_page(example, tmp_path, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "video")
+    project = tmp_path / "project"
+    project.mkdir()
+    rules.init(project)
+    p = Page(example, project)
+    yield p
+    p.stop()
+    for name in ("suggestions", "talk"):
+        shutil.rmtree(example / name, ignore_errors=True)
+    shutil.rmtree(example.parent / "video", ignore_errors=True)
 
 
 def video_file(tmp_path, seconds=3, name="our-cut.mp4"):
@@ -271,7 +289,7 @@ def test_the_voice_is_given_by_path_and_refused_when_the_pieces_do_not_match(pag
     drafted(page)
     assert page.post("/api/video/make", {})[0] == 202 and page.idle()["ok"] is True
     for body, word in (({}, "either take or clips"), ({"take": "x.wav"}, "whole path"), ({"take": str(tmp_path / "none.wav")}, "no recording"),
-                       ({"clips": str(tmp_path)}, "pieces"), ({"take": "/a.wav", "clips": "/b"}, "either take or clips")):
+                       ({"clips": str(tmp_path)}, "needs one file"), ({"take": "/a.wav", "clips": "/b"}, "either take or clips")):
         status, answer = page.post("/api/video/voice", body)
         assert status == 422 and word in answer["reason"], (body, answer)
     status, answer = page.post("/api/video/voice", {"take": str(tones(tmp_path, 3))})
@@ -454,30 +472,30 @@ def test_a_team_without_a_rules_file_gets_the_starter_when_it_first_changes_a_ru
 
 # ---- a note becomes a part on the plan ----------------------------------------------------------------
 
-def test_a_note_becomes_a_drafted_change_and_nothing_is_written_to_the_plan(page, team):  # noqa: F811
-    page.post("/api/video/note", {"at": "0:41", "words": "the label leaves before it can be read", "ask": False})
-    before = page.get("/api/changes")[1]
-    listed = page.get("/api/suggestions")[1]["suggestions"]
-    status, answer = page.post("/api/video/notes/N1/part", {})
-    assert status == 201 and answer["note"] == "N1" and answer["draft"].startswith("suggestion-")
-    draft = page.get(f"/api/suggestions/{answer['draft']}")[1]
+def test_a_note_becomes_a_drafted_change_and_nothing_is_written_to_the_plan(plan_page):
+    plan_page.post("/api/video/note", {"at": "0:41", "words": "the label leaves before it can be read", "ask": False})
+    before = plan_page.get("/api/changes")[1]
+    listed = plan_page.get("/api/suggestions")[1]["suggestions"]
+    status, answer = plan_page.post("/api/video/notes/N1/part", {})
+    assert status == 201 and answer["note"] == "N1" and answer["draft"].startswith("suggestion-"), answer
+    draft = plan_page.get(f"/api/suggestions/{answer['draft']}")[1]
     assert draft["status"] == "ready" and draft["kind"] == "video" and draft["note"] == "N1" and draft["version"]
     part = draft["suggestion"]["new_parts"]
     assert len(part) == 1 and part[0]["title"] == "the label leaves before it can be read" and "0:41" in part[0]["description"]
     assert all(p["keep"] for p in draft["suggestion"]["parts"]) and draft["suggestion"]["fits"] is True
-    assert [s["id"] for s in page.get("/api/suggestions")[1]["suggestions"]] == [answer["draft"], *[s["id"] for s in listed]]
-    assert page.get("/api/changes")[1] == before
+    assert [s["id"] for s in plan_page.get("/api/suggestions")[1]["suggestions"]] == [answer["draft"], *[s["id"] for s in listed]]
+    assert plan_page.get("/api/changes")[1] == before
 
 
-def test_a_long_note_makes_a_title_of_at_most_80_characters_and_bad_ones_are_refused(page):
+def test_a_long_note_makes_a_title_of_at_most_80_characters_and_bad_ones_are_refused(plan_page):
     long = "the end card stays up " + "and on " * 30 + "so long that nobody reads it"
-    page.post("/api/video/note", {"at": "0:10", "words": long[:300], "ask": False})
-    status, answer = page.post("/api/video/notes/N1/part", {})
+    plan_page.post("/api/video/note", {"at": "0:10", "words": long[:300], "ask": False})
+    status, answer = plan_page.post("/api/video/notes/N1/part", {})
     assert status == 201
-    title = page.get(f"/api/suggestions/{answer['draft']}")[1]["suggestion"]["new_parts"][0]["title"]
+    title = plan_page.get(f"/api/suggestions/{answer['draft']}")[1]["suggestion"]["new_parts"][0]["title"]
     assert 0 < len(title) <= 80 and title.endswith("…")
-    assert page.post("/api/video/notes/N9/part", {})[0] == 404 and page.post("/api/video/notes/x/part", {})[0] == 404
-    assert page.post("/api/video/notes/N1/part", {"stray": 1})[0] == 422
-    page.post("/api/video/note", {"at": "0:11", "words": long[:300], "ask": False})
-    status, answer = page.post("/api/video/notes/N2/part", {})
+    assert plan_page.post("/api/video/notes/N9/part", {})[0] == 404 and plan_page.post("/api/video/notes/x/part", {})[0] == 404
+    assert plan_page.post("/api/video/notes/N1/part", {"stray": 1})[0] == 422
+    plan_page.post("/api/video/note", {"at": "0:11", "words": long[:300], "ask": False})
+    status, answer = plan_page.post("/api/video/notes/N2/part", {})
     assert status == 201   # a second part with the same title would be refused by the plan's own rules, not made twice here

@@ -8,12 +8,10 @@ saved example's copy, `tests/talk_standin.py` for a key-holding Anthropic addres
 import json
 import shutil
 import subprocess
-import threading
-from pathlib import Path
 
 import pytest
 
-from gatekeeper import assistant, crew, pageserver, talk
+from gatekeeper import pageserver, talk
 from gatekeeper.pagedata import PageData
 from gatekeeper.video import check, make, rules, talkbits
 from talk_standin import StandIn
@@ -22,7 +20,7 @@ from test_changes import MAYA
 from test_talk_facts import AFTER_MAYA_BEFORE_THEO, played_until
 from test_talk_routes import FAKE_KEY, Live
 from test_video_check import no_real_claude  # noqa: F401  (autouse: no test starts a real claude)
-from test_video_make import CLAUDE
+from test_video_make import standin  # noqa: F401  (fixture)
 from test_video_routes import Page, stand_in_only  # noqa: F401  (autouse: the helper is the stand-in)
 from video_standin import talk_answer
 

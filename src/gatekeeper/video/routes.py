@@ -7,7 +7,6 @@ The page server holds no key and never runs `claude` here itself, except the one
 uses the crew's own `Call`). A step runs as `python -m gatekeeper video <sub> DIR ...`, the same command a person types.
 """
 
-import json
 import os
 import re
 import shutil
@@ -18,7 +17,7 @@ import time
 from pathlib import Path
 from urllib.parse import unquote
 
-from .. import crew, switches
+from .. import crew
 from ..appwrites import WriteError
 from ..crewwrites import _ClaudeLook
 from . import check, codechecks, helpers, make, media, rules as rules_mod, templates
