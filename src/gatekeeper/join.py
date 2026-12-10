@@ -804,6 +804,24 @@ NOT_ADDED = ("repository not found", "returned error: 403", "returned error: 404
              "does not appear to be a git repository", "' not found")
 
 
+def check_no_rewrite(https_url: str, config=()) -> None:
+    """A JoinError, one plain line, when this laptop's git settings (an `insteadOf` in its own configuration) turn the repo's
+    https address into another one: the kept GitHub permission is an https one and would not be used. Offline: `git ls-remote
+    --get-url` only applies the rewrites. Nothing is printed or kept."""
+    try:
+        done = subprocess.run(["git", "ls-remote", "--get-url", "--", https_url], capture_output=True, timeout=30,
+                              stdin=subprocess.DEVNULL, env=start.git_env(config))
+    except (OSError, subprocess.SubprocessError):
+        return
+    got = done.stdout.decode("utf-8", "replace").strip() if done.returncode == 0 else ""
+    if got and got.rstrip("/") != https_url.rstrip("/"):
+        shown = re.sub(r"//[^/@]*@", "//", got)
+        # stand-in words (picks page)
+        raise JoinError(f"a git setting on this laptop (an address rewrite, `url.<address>.insteadOf`) turns {https_url} into "
+                        f"{shown}, but the GitHub permission kept by {DISPLAY_NAME} works only with the https address. Remove "
+                        "that rewrite for github.com, then run the same join line again. Nothing was made")
+
+
 def check_repo_sign_in(url: str, config=(), app: bool = False) -> None:
     """Before anything is made: this laptop's git (its own sign-in: credential helpers, ssh keys; nothing is printed or
     kept) must reach the repo. A JoinError, one plain line, when it cannot: the first when git has no sign-in that
@@ -820,9 +838,11 @@ def check_repo_sign_in(url: str, config=(), app: bool = False) -> None:
     said = "" if done is None else done.stderr.decode("utf-8", "replace").lower()
     if said and not any(x in said for x in NOT_SIGNED_IN) and any(x in said for x in NOT_ADDED):
         # stand-in words (picks page)
+        org = (f" If the repo belongs to an organisation, the organisation may also need to approve {DISPLAY_NAME} for it."
+               if app else "")
         raise JoinError(f"git on this laptop is signed in, but {url} was not found or was refused for that sign-in: "
                         "you may not have been added to the repo yet. Ask the owner to add you to the repo, then run the "
-                        "same join line again. Nothing was made")
+                        f"same join line again.{org} Nothing was made")
     if app:
         raise JoinError(WORDS["no_app_permission"].format(app=DISPLAY_NAME))
     # stand-in words (picks page)
@@ -889,6 +909,8 @@ def cmd_join(args) -> int:
         git_url = (saved or {}).get("git_url") or git_url   # a rerun keeps the address it first used
         app = None   # (https address, protocol, host) when this home uses the app's kept GitHub permission
         if (args.app_permission and saved is None) or (saved or {}).get("git_permission") == "app":
+            if start.keychain_program() is None:   # a test variable names no usable program: no Keychain, so no permission
+                raise JoinError(WORDS["no_app_permission"].format(app=DISPLAY_NAME))
             app = start.app_permission_target(git_url, also=(code["repo"],))
             if app is not None and saved is None:
                 git_url = app[0]   # the permission is an https one: a GitHub ssh address becomes the same repo's https address
@@ -896,6 +918,8 @@ def cmd_join(args) -> int:
         git_config = (list((saved or {}).get("git_config") or []) if project is None
                       else start.git_settings_step(project, saved))
         git_config_used = git_config + (start.app_git_config(*app) if app is not None else [])   # paths only, never the token
+        if app is not None:
+            check_no_rewrite(app[0], git_config_used)   # git must keep the https address (every run: a rewrite added later cuts the same way)
         if saved is None:   # only the run that makes the copy
             if app is not None and not start.app_permission_present(app[1], app[2]):
                 raise JoinError(WORDS["no_app_permission"].format(app=DISPLAY_NAME))   # signed out or never signed in: nothing is made

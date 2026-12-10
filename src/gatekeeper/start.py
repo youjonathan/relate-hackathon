@@ -745,12 +745,21 @@ def add_git_config(env: dict, config) -> None:
         env["GIT_CONFIG_COUNT"] = str(n0 + len(config))
 
 
+def uses_app_permission(config) -> bool:
+    """Whether these git settings hand git the app's kept GitHub permission (the credential helper is among them)."""
+    return any(k.lower().startswith("credential.") and k.lower().endswith(".helper") and CREDENTIAL_HELPER.name in v
+               for k, _eq, v in (kv.partition("=") for kv in config))
+
+
 def git_env(config=()) -> dict:
     """The environment for the few git commands here: never a prompt, no hooks from a template, the
     person's own ssh command kept (else ssh in batch mode, as the bridge does); `config` (`KEY=VALUE` settings) given
     to git through its environment."""
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="file:https:http:ssh:git")
     add_git_config(env, config)
+    if uses_app_permission(config):   # an empty askpass wins over GIT_ASKPASS, SSH_ASKPASS and core.askPass: git asks nobody once the helper has nothing
+        env["GIT_ASKPASS"] = ""
+        env.pop("SSH_ASKPASS", None)
     if "GIT_SSH_COMMAND" not in env:
         try:
             have = subprocess.run(["git", "config", "--get", "core.sshCommand"], capture_output=True,
@@ -947,17 +956,24 @@ KEYCHAIN_PROGRAM_VAR = "RELATE_TEST_KEYCHAIN_PROGRAM"   # tests only: the stand-
 GITHUB_BASE_VAR = "RELATE_GITHUB_GIT"                   # tests only: replaces https://github.com (honoured here only with the stand-in Keychain)
 
 
-def keychain_program() -> str:
-    """The program the credential helper runs to read the kept GitHub permission: the Mac's own `security`, or in
-    tests the stand-in named by RELATE_TEST_KEYCHAIN_PROGRAM."""
+def keychain_program() -> str | None:
+    """The program the credential helper runs to read the kept GitHub permission: the Mac's own `security`; in tests the
+    stand-in named by RELATE_TEST_KEYCHAIN_PROGRAM. When that variable is set but names no executable file (a path that is
+    not absolute, missing, not executable) there is no Keychain at all (None), never the real program: the same rule as
+    `securityProgram` in desktop/keep.js."""
     test = os.environ.get(KEYCHAIN_PROGRAM_VAR)
-    return test if test and os.path.isabs(test) and os.access(test, os.X_OK) else "/usr/bin/security"
+    if test:
+        return test if os.path.isabs(test) and os.path.isfile(test) and os.access(test, os.X_OK) else None
+    return "/usr/bin/security"
 
 
 def app_permission_target(url: str, also=()) -> tuple[str, str, str] | None:
     """(the repo's https address, protocol, host) the app's kept permission may be handed to, or None. Only a repo on
-    github.com over https (a GitHub ssh address has the same repo's https address); in tests, with the stand-in Keychain
-    set, also an address under RELATE_GITHUB_GIT."""
+    github.com over https (a GitHub ssh address has the same repo's https address); in tests, only while the stand-in
+    Keychain program is the one in use, also an address under RELATE_GITHUB_GIT. None too when there is no Keychain
+    program (see `keychain_program`)."""
+    if keychain_program() is None:
+        return None
     slug = github_slug(url, also)
     if slug is not None:
         return f"https://github.com/{slug}", "https", "github.com"

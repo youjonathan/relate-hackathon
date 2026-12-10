@@ -36,7 +36,7 @@ try:
 except ImportError:
     DISPLAY_NAME = "All-Nighter"
 # git's answer when it was given no credential (the app's kept GitHub permission is gone: the helper answered nothing)
-NO_CREDENTIAL = re.compile(r"could not read (?:username|password)|terminal prompts disabled|authentication failed", re.I)
+NO_CREDENTIAL = re.compile(r"could not read (?:username|password)|terminal prompts disabled|authentication failed|told us to quit", re.I)
 # stand-in words (picks page)
 PERMISSION_GONE = (f"this laptop's GitHub permission is gone (signed out of {DISPLAY_NAME}?): sign in again in {DISPLAY_NAME}; "
                    "nothing was deleted, and work stays local and catches up once you have")
@@ -545,6 +545,7 @@ class GitBridge:
         self.marker = args.push_marker
         self.last_push = {}  # copy -> time.monotonic() when its last push ended (kept in memory only: a new bridge pushes at once)
         self.paced = 0  # pushes held back by the wait in this round
+        self.tried = False  # a push of our own was tried in this round
         self.laptop_cache = {}  # slip blob id -> the copy a machine slip names (or None)
         self.stop = threading.Event()
         self.child = None
@@ -558,6 +559,9 @@ class GitBridge:
             self.env[f"GIT_CONFIG_KEY_{n0 + i}"], self.env[f"GIT_CONFIG_VALUE_{n0 + i}"] = k, v
         if args.git_config:
             self.env["GIT_CONFIG_COUNT"] = str(n0 + len(args.git_config))
+        if self.app_permission:   # git asks no askpass program (GIT_ASKPASS, SSH_ASKPASS, core.askPass) once the helper has nothing: an empty one wins over all three
+            self.env["GIT_ASKPASS"] = ""
+            self.env.pop("SSH_ASKPASS", None)
         self.env.update(GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="file:https:http:ssh:git", GIT_NO_REPLACE_OBJECTS="1",
                         GIT_OPTIONAL_LOCKS="0", GIT_AUTHOR_NAME="relate-bridge", GIT_AUTHOR_EMAIL="noreply@relate.invalid",
                         GIT_COMMITTER_NAME="relate-bridge", GIT_COMMITTER_EMAIL="noreply@relate.invalid")
@@ -1350,6 +1354,7 @@ class GitBridge:
                 raise RuntimeError(f"could not make the commit: {self.err(c)}")
             commit = c.stdout.decode().strip()
             self.git("update-ref", PENDING_REFS + copy, commit)
+            self.tried = True
             try:
                 r = self.git("push", "--force", "-q", "--no-verify", "--", self.url, f"{commit}:refs/heads/relate/{copy}", timeout=120)
             except subprocess.TimeoutExpired:
@@ -1375,6 +1380,7 @@ class GitBridge:
         self.fetched = False
         self.skipped = {}
         self.paced = 0
+        self.tried = False  # a push of our own was tried in this round
         self.checks_left = MAX_SLIP_CHECKS
         try:
             self.state["rounds"] += 1
@@ -1390,7 +1396,9 @@ class GitBridge:
             paused = self.publish_check()
             marked = self.marker_seen()  # a person's change is waiting to go: this round pushes whatever the wait
             pushed = 0 if paused else self.sync_own(valid if listing else None, names, marked is not None)  # our own push comes first and never waits on the reading below
-            if marked is not None and listing and not paused and not any(k.startswith("push ") and v for k, v in self.said.items()):
+            # a person's change skips the wait once: the marker goes after the push was tried, even a failed one (the change itself
+            # goes out at the next paced push, as the folder's content differs from the last push); with no push tried it stays
+            if marked is not None and not paused and (self.tried or (listing and not any(k.startswith("push ") and v for k, v in self.said.items()))):
                 if self.marker_seen() == marked:  # one left meanwhile is for the next round
                     with contextlib.suppress(OSError):
                         os.unlink(self.marker)

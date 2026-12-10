@@ -1100,6 +1100,39 @@ def test_a_persons_change_is_pushed_in_the_next_round_even_in_the_middle_of_the_
         stop_all([proc])
 
 
+def test_a_marker_skips_the_wait_once_and_a_refused_push_goes_back_to_the_pace(world):
+    """A remote that refuses every push (a pre-receive hook, which also counts each attempt): the marker makes one more try, then
+    the bridge keeps to the pace (600 s here), so the attempts do not follow every round."""
+    import time
+    a = world.laptop("alpha")
+    marker = world.tmp / "push-now"
+    tries = world.tmp / "tries.log"
+    hook = world.remote / "hooks" / "pre-receive"
+    hook.write_text(f"#!{sys.executable}\nimport sys\nsys.stdin.read()\nopen({str(tries)!r}, 'a').write('x' + chr(10))\nsys.exit(1)\n")
+    hook.chmod(0o755)
+    count = lambda: len(tries.read_text().splitlines()) if tries.exists() else 0
+    (a["shared"] / "alpha.jsonl").write_text("one\n")
+    proc = start_bridge(world, a, "--push-pace", "600", "--push-marker", str(marker))
+    try:
+        end = time.time() + 30
+        while count() < 1 and time.time() < end:
+            time.sleep(0.1)
+        assert count() == 1   # the first push is never held back; it is refused
+        marker.write_text("now\n")
+        end = time.time() + 15
+        while count() < 2 and time.time() < end:
+            time.sleep(0.05)
+        assert count() == 2, "the marker did not make one more try"
+        end = time.time() + 10
+        while marker.exists() and time.time() < end:
+            time.sleep(0.05)
+        assert not marker.exists()   # the marker goes after the refused try
+        time.sleep(3.0)   # fifteen rounds (0.2 s each) inside the 600 s wait: no further try
+        assert count() == 2, count()
+    finally:
+        stop_all([proc])
+
+
 def test_a_marker_with_nothing_new_pushes_nothing_and_is_removed(world):
     a = world.laptop("alpha")
     marker = world.tmp / "push-now"

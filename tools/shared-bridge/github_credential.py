@@ -6,7 +6,8 @@ the request on its standard input as `key=value` lines. On `get`, and only when 
 the ones named in this helper's own arguments, it runs the Keychain program for the one item (service
 `relate-hackathon-github`, account `repo-permission`), checks the record the way `desktop/keep.js` `validRecord` does and
 prints `username=<login>` and `password=<access token>` to git on standard output. On anything else (another host, no
-item, a record that is not valid or has expired, `store`, `erase`) it prints nothing and exits 0. It never writes or
+item, a record that is not valid or has expired, `store`, `erase`) it prints nothing and exits 0; for its own protocol and
+host with no usable item it prints `quit=1`, so git asks no askpass program and no prompt after it. It never writes or
 deletes the Keychain item, never writes a file, and says nothing on standard error: what it reads goes only to git.
 Standard library only, Python 3.11 or later, like bridge.py.
 """
@@ -110,9 +111,11 @@ def main(argv):
         return 0
     value = read_item(program, service)
     record = decode(value) if value else None
-    if record is None:
-        return 0
-    if "expires_at" in record and moment(record["expires_at"]) <= datetime.datetime.now(datetime.timezone.utc):
+    if record is not None and "expires_at" in record and moment(record["expires_at"]) <= datetime.datetime.now(datetime.timezone.utc):
+        record = None
+    if record is None:   # nothing to give for this host: tell git to ask nobody else (no askpass program, no prompt)
+        sys.stdout.write("quit=1\n")
+        sys.stdout.flush()
         return 0
     sys.stdout.write(f"username={record['login']}\npassword={record['access_token']}\n")
     sys.stdout.flush()

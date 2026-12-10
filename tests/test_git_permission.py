@@ -37,6 +37,9 @@ JONATHAN_TOKEN = "gho_JonathanOwnToken9876543210fedcba"
 MATTHEW_TOKEN = "gho_MatthewOwnToken5555aaaa6666bbbb7777"
 TEST_FOLDERS = []
 
+# the tests that use the stand-in Keychain fail loudly, never fall back to the real program, if it is not executable
+assert STANDIN.is_file() and os.access(STANDIN, os.X_OK), f"{STANDIN} must be an executable file"
+
 try:
     hub.backend_program()
 except hub.Unavailable as e:
@@ -126,13 +129,13 @@ def test_the_helper_answers_nothing_and_never_reads_the_keychain_for_what_is_not
     ("a time of the wrong shape", encode({**record(), "made_at": "yesterday"})),
     ("expired", encode(record(expires_at="2020-01-01T00:00:00.000Z"))),
 ])
-def test_the_helper_answers_nothing_for_no_item_a_bad_record_or_an_expired_one(tmp_path, why, item):
+def test_the_helper_tells_git_to_quit_for_no_item_a_bad_record_or_an_expired_one(tmp_path, why, item):
     kc = tmp_path / "keychain.json"
     kc.write_text("{}")
     if item is not None:
         keep(kc, item)
     done = helper_run(GET, ASK, kc)
-    assert done.returncode == 0 and done.stdout == b"" and done.stderr == b"", why
+    assert done.returncode == 0 and done.stdout == b"quit=1\n" and done.stderr == b"", why   # git is told to ask nobody else
     assert all(c[0] == "find-generic-password" for c in keychain_calls(kc))   # only ever a read
 
 
@@ -152,11 +155,11 @@ def test_the_helper_runs_the_keychain_program_with_a_minimal_environment_and_say
 def test_a_program_that_is_missing_or_fails_is_no_item(tmp_path):
     kc = tmp_path / "keychain.json"
     keep(kc, record())
-    assert helper_run(GET, ASK, kc, program=str(tmp_path / "not-there")).stdout == b""
+    assert helper_run(GET, ASK, kc, program=str(tmp_path / "not-there")).stdout == b"quit=1\n"
     failing = tmp_path / "fails.sh"
     failing.write_text("#!/bin/sh\necho " + encode(record()) + "\nexit 44\n")
     failing.chmod(0o755)
-    assert helper_run(GET, ASK, kc, program=str(failing)).stdout == b""
+    assert helper_run(GET, ASK, kc, program=str(failing)).stdout == b"quit=1\n"
 
 
 # ---- what join gives git ---------------------------------------------------------------------------------------------
@@ -183,8 +186,38 @@ def test_the_settings_hold_paths_only_and_the_target_is_the_https_address_of_a_g
     assert start.app_permission_target("http://127.0.0.1:5555/team/clipboard.git") == (
         "http://127.0.0.1:5555/team/clipboard.git", "http", "127.0.0.1:5555")
     assert start.app_permission_target("http://127.0.0.1:6666/team/clipboard.git") is None
-    monkeypatch.setenv("RELATE_TEST_KEYCHAIN_PROGRAM", "relative/program")
+    # set but unusable: no Keychain at all, never the real program, and the test address does not count
+    for bad in ("relative/program", str(STANDIN) + "-not-there", "/tmp", " "):
+        monkeypatch.setenv("RELATE_TEST_KEYCHAIN_PROGRAM", bad)
+        assert start.keychain_program() is None, bad
+        assert start.app_permission_target("http://127.0.0.1:5555/team/clipboard.git") is None, bad
+        assert start.app_permission_target("https://github.com/team/clipboard.git") is None, bad
+    monkeypatch.setenv("RELATE_TEST_KEYCHAIN_PROGRAM", "")   # empty is unset
     assert start.keychain_program() == "/usr/bin/security"
+
+
+def test_a_mistyped_keychain_variable_gives_no_helper_settings_with_the_real_program_and_a_test_address(tmp_path, monkeypatch):
+    """The real token never goes over plain http to a test address: with a bad RELATE_TEST_KEYCHAIN_PROGRAM and a test address
+    there is no target, so no helper settings are made (only strings are looked at; the real `security` is never run)."""
+    monkeypatch.setenv("RELATE_GITHUB_GIT", "http://127.0.0.1:5555")
+    monkeypatch.setenv("RELATE_TEST_KEYCHAIN_PROGRAM", "relative/program")
+    assert start.app_permission_target("http://127.0.0.1:5555/team/clipboard.git") is None
+    made = []
+    for url in ("http://127.0.0.1:5555/team/clipboard.git", "https://github.com/team/clipboard"):
+        target = start.app_permission_target(url)
+        made += start.app_git_config(*target) if target else []
+    assert made == []
+    assert "/usr/bin/security" not in " ".join(made)
+    # the join line: no Keychain, so the no-permission stop line, before anything is made and without asking git or the server
+    code = join.make_code(keys.generate_keypair()[1], join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest(), "emma-claude",
+                          "ab" * 8, "http://127.0.0.1:5555/team/clipboard.git")
+    home = tmp_path / "emma-home"
+    env = {**os.environ, "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "RELATE_NO_BROWSER": "1",
+           "RELATE_GITHUB_GIT": "http://127.0.0.1:5555", "RELATE_TEST_KEYCHAIN_PROGRAM": "relative/program"}
+    done = subprocess.run([str(JOIN), code, "--home", str(home), "--person", "emma", "--no-project", "--app-permission"],
+                          capture_output=True, text=True, timeout=90, env=env, stdin=subprocess.DEVNULL)
+    assert done.returncode == 1 and "has no GitHub permission kept on this Mac" in done.stdout + done.stderr, done.stdout + done.stderr
+    assert not home.exists()
 
 
 def test_git_reaches_a_private_repo_through_the_helper_and_the_laptops_own_helpers_are_never_asked(tmp_path, monkeypatch):
@@ -226,8 +259,53 @@ def test_git_reaches_a_private_repo_through_the_helper_and_the_laptops_own_helpe
         assert refused.returncode != 0 and b"not found" in refused.stderr.lower()
         forget(kc)
         gone = subprocess.run(["git", "ls-remote", "--heads", "--", url], capture_output=True, env=start.git_env(config) | env, timeout=60)
-        assert gone.returncode != 0 and b"terminal prompts disabled" in gone.stderr
+        assert gone.returncode != 0 and b"told us to quit" in gone.stderr
         assert not calls.exists()
+    finally:
+        server.stop()
+
+
+def askpass_standin(tmp_path, token):
+    """An askpass program that would answer any credential question with `token`, and logs each question's first word."""
+    calls = tmp_path / "askpass.log"
+    script = tmp_path / "askpass.sh"
+    script.write_text(f"#!/bin/sh\necho \"$1\" | cut -d' ' -f1 >> {calls}\ncase \"$1\" in Username*) echo someone;; *) echo {token};; esac\n")
+    script.chmod(0o755)
+    return script, calls
+
+
+def test_signing_out_cuts_access_even_when_git_has_an_askpass_program(tmp_path, monkeypatch):
+    """GIT_ASKPASS, SSH_ASKPASS and core.askPass stand-ins that would answer a credential (a token that is on the repo's list):
+    with the kept permission in use, git is told to quit once the Keychain item is gone and asks none of them."""
+    server = hub.StandinGitServer(tmp_path / "github")
+    bare = tmp_path / "github" / "jonathan" / "clipboard.git"
+    bare.parent.mkdir(parents=True)
+    git("init", "--bare", "-q", str(bare))
+    server.allow("jonathan/clipboard", {EMMA_TOKEN, JONATHAN_TOKEN})
+    server.start()
+    try:
+        script, calls = askpass_standin(tmp_path, JONATHAN_TOKEN)
+        gconf = tmp_path / "global.gitconfig"
+        gconf.write_text(f"[core]\n\taskPass = {script}\n")
+        kc = tmp_path / "keychain.json"
+        keep(kc, record())
+        for k, v in {"HOME": str(tmp_path), "GIT_CONFIG_GLOBAL": str(gconf), "GIT_CONFIG_NOSYSTEM": "1", "RELATE_STANDIN_KEYCHAIN": str(kc),
+                     "RELATE_TEST_KEYCHAIN_PROGRAM": str(STANDIN), "RELATE_GITHUB_GIT": server.url, "GIT_ASKPASS": str(script),
+                     "SSH_ASKPASS": str(script)}.items():
+            monkeypatch.setenv(k, v)
+        url = f"{server.url}/jonathan/clipboard.git"
+        ls = ["git", "ls-remote", "--heads", "--", url]
+        plain = subprocess.run(ls, capture_output=True, env=start.git_env(), timeout=60)
+        assert plain.returncode == 0 and calls.exists()   # the stand-ins do answer a credential when nothing stops them
+        calls.unlink()
+        config = start.app_git_config(url, "http", server.url.split("//")[1])
+        env = start.git_env(config)
+        assert env["GIT_ASKPASS"] == "" and "SSH_ASKPASS" not in env
+        assert subprocess.run(ls, capture_output=True, env=env, timeout=60).returncode == 0 and not calls.exists()
+        forget(kc)
+        gone = subprocess.run(ls, capture_output=True, env=env, timeout=60)
+        assert gone.returncode != 0 and b"told us to quit" in gone.stderr
+        assert not calls.exists(), calls.read_text()   # no askpass program was asked
     finally:
         server.stop()
 
@@ -247,6 +325,48 @@ class EmmaRun(Run):
             finally:
                 os._exit(127)
         self.seen, self.mark, self.eof = "", 0, False
+
+
+LOOKER = r"""
+import base64, json, subprocess, sys
+pid, keychain, out = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+rows = []
+for line in subprocess.run(["ps", "-axwwE", "-o", "pid=,ppid=,command="], capture_output=True, text=True).stdout.splitlines():
+    parts = line.split(None, 2)
+    if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+        rows.append((int(parts[0]), int(parts[1]), parts[2] if len(parts) > 2 else ""))
+by = {p: (pp, c) for p, pp, c in rows}
+bridge, p = None, pid
+while p in by:
+    if "bridge.py" in by[p][1]:
+        bridge = p
+        break
+    p = by[p][0]
+if bridge is None:
+    open(out, "w").write("bridge=false\n")
+    sys.exit(0)
+tree, grew = {bridge}, True
+while grew:
+    grew = False
+    for p, pp, _c in rows:
+        if pp in tree and p not in tree:
+            tree.add(p)
+            grew = True
+token = ""
+for value in json.load(open(keychain)).values():
+    try:
+        token = json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)))["access_token"]
+    except Exception:
+        pass
+raw = token.encode()
+forms = {raw}
+for pad in range(3):
+    for enc in (base64.b64encode, base64.urlsafe_b64encode):
+        forms.add(enc(b"\0" * pad + raw).rstrip(b"=")[4:-4])
+forms = {f.decode() for f in forms if len(f) >= 8}
+text = [c for p, _pp, c in rows if p in tree]
+open(out, "w").write(f"bridge=true processes={len(text)} token_known={bool(forms)} holds_token={any(f in t for t in text for f in forms)}\n")
+"""
 
 
 class Hub(World):
@@ -276,13 +396,19 @@ class Hub(World):
                           f"echo \"$1 $w\" >> {self.global_calls}\nrm -f {self.base}/in.$$\n")
         logger.chmod(0o755)
         self.global_config = self.base / "emma-global.gitconfig"
-        self.global_config.write_text(f"[credential]\n\thelper = {logger}\n")
+        # Emma's laptop also has askpass programs (GIT_ASKPASS, SSH_ASKPASS, core.askPass) that would answer a credential with
+        # Jonathan's token (it is on the repo's list): signing out must still cut access, so none may ever be asked
+        self.askpass, self.askpass_calls = askpass_standin(self.base, token)
+        self.global_config.write_text(f"[credential]\n\thelper = {logger}\n[core]\n\taskPass = {self.askpass}\n")
         self.snapshots = self.base / "snapshots"
         self.snapshots.mkdir()
         self.program = self.base / "keychain-program.sh"
-        # answers as the stand-in does, then takes one snapshot of every process with its environment (`ps -E`), to look at
+        self.looker = self.base / "look.py"
+        self.looker.write_text(LOOKER)
+        # answers as the stand-in does, then looks, in memory, at the argv and environment of the bridge it runs under and what
+        # that started: the one file it leaves holds only true or false per process (nothing of any other process is written)
         self.program.write_text(f"#!/bin/sh\nout=$({sys.executable} {STANDIN} \"$@\")\nrc=$?\n"
-                                f"ps -axwwE -o pid=,ppid=,command= > {self.snapshots}/$$.txt 2>/dev/null\n"
+                                f"{sys.executable} {self.looker} $$ {self.keychain} {self.snapshots}/$$.txt 2>/dev/null\n"
                                 f"printf '%s\\n' \"$out\"\nexit $rc\n")
         self.program.chmod(0o755)
         self.emma_runs = []
@@ -314,7 +440,8 @@ class Hub(World):
                if not k.startswith(("GIT_", "SSH_", "RELATE_STANDIN", "RELATE_TEST_KEYCHAIN", "RELATE_GITHUB"))}
         env.update(HOME=str(self.emma_home), GIT_CONFIG_GLOBAL=str(self.global_config), GIT_CONFIG_NOSYSTEM="1", RELATE_NO_BROWSER="1",
                    DO_NOT_TRACK="1", RELATE_STANDIN_KEYCHAIN=str(self.keychain), RELATE_GITHUB_GIT=self.server.url,
-                   RELATE_TEST_KEYCHAIN_PROGRAM=str(keychain_program or self.program))
+                   RELATE_TEST_KEYCHAIN_PROGRAM=str(keychain_program or self.program),
+                   GIT_ASKPASS=str(self.askpass), SSH_ASKPASS=str(self.askpass))
         return env
 
     def invite_for(self, name):
@@ -385,15 +512,6 @@ def tree_of(rows, root_pid):
                 tree.add(pid)
                 grew = True
     return tree
-
-
-def snapshot_rows(path):
-    rows = []
-    for line in Path(path).read_text(errors="replace").splitlines():
-        parts = line.split(None, 2)
-        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
-            rows.append((int(parts[0]), int(parts[1]), parts[2] if len(parts) > 2 else ""))
-    return rows
 
 
 def owner_admits(w, inv, key_id_file):
@@ -472,9 +590,10 @@ def test_emma_joins_with_the_line_alone_and_the_token_is_nowhere_but_the_keychai
     snaps = sorted(w.snapshots.glob("*.txt"))
     assert snaps, "the keychain program was never run while a bridge was working"
     forms = forms_of(EMMA_TOKEN)
-    for snap in snaps:
-        rows = snapshot_rows(snap)
-        assert rows and not any(f.decode() in text for _p, _pp, text in rows for f in forms if f.isascii()), snap
+    seen = [snap.read_text().strip() for snap in snaps]
+    assert any(x.startswith("bridge=true") and "token_known=True" in x for x in seen), seen   # the look found a bridge and knew the token
+    assert not any("holds_token=True" in x for x in seen), seen
+    assert all(re.fullmatch(r"bridge=(false|true processes=[0-9]+ token_known=(True|False) holds_token=(True|False))", x) for x in seen), seen
     now = subprocess.run(["ps", "-axwwE", "-o", "pid=,ppid=,command="], capture_output=True, text=True, timeout=30).stdout
     now_rows = [(int(a), int(b), c) for a, b, c in (x.split(None, 2) for x in now.splitlines() if len(x.split(None, 2)) == 3) if a.isdigit() and b.isdigit()]
     mine = [text for pid, _pp, text in now_rows if pid in tree_of(now_rows, new_bridge)]
@@ -493,6 +612,7 @@ def test_emma_joins_with_the_line_alone_and_the_token_is_nowhere_but_the_keychai
     assert "sign in again in All-Nighter" in said()[0]
     assert (emma_home.copy / "changes.jsonl").exists() and start.bridge_pid(start.Home(home)) == new_bridge   # nothing deleted, the bridge goes on
     assert len(received_from(w.oh.copy, "emma-claude")) >= 2 and "emma third helper" not in json.dumps(received_from(w.oh.copy, "emma-claude"))
+    assert not w.askpass_calls.exists(), w.askpass_calls.read_text()   # no askpass program was ever asked, before or after signing out
     # signing in again (the item back) puts it right
     keep(w.keychain, record())
     wait_for(lambda: "emma third helper" in json.dumps(received_from(w.oh.copy, "emma-claude")), "the push to catch up", timeout=240, step=1.0)
@@ -571,9 +691,31 @@ def test_a_permission_that_cannot_reach_the_repo_is_the_ask_the_owner_line(clipb
     code_, out = w.emma(code_for(w), home, "--app-permission").finish(timeout=90)
     flat = " ".join(out.split())
     assert code_ == 1 and out.strip().count("\n") == 0 and "is signed in, but" in flat, out
-    assert "Ask the owner to add you to the repo, then run the same join line again. Nothing was made" in flat and "gh auth login" not in flat
+    assert ("Ask the owner to add you to the repo, then run the same join line again. If the repo belongs to an organisation, the "
+            "organisation may also need to approve All-Nighter for it. Nothing was made") in flat and "gh auth login" not in flat
     made_nothing(w, home)
     assert w.server.refused["404"] >= 1 and w.server.by_user == {}
+
+
+def test_without_the_option_the_ask_the_owner_line_has_no_organisation_clause(clipboard):
+    w = clipboard
+    code_, out = w.emma(code_for(w), w.base / "emma-home").finish(timeout=90)
+    assert "organisation" not in out, out   # only the kept permission's line carries it
+
+
+def test_a_global_address_rewrite_stops_join_with_a_line_naming_it(clipboard):
+    w = clipboard
+    with w.global_config.open("a") as f:
+        f.write(f'[url "git@127.0.0.1:"]\n\tinsteadOf = {w.server.url}/\n')
+    home = w.base / "emma-home"
+    code_, out = w.emma(code_for(w), home, "--app-permission").finish(timeout=90)
+    flat = " ".join(out.split())
+    assert code_ == 1 and out.strip().count("\n") == 0, out
+    assert "an address rewrite, `url.<address>.insteadOf`" in flat and "git@127.0.0.1:jonathan/clipboard.git" in flat
+    assert "works only with the https address" in flat and flat.endswith("Nothing was made"), flat
+    assert "no GitHub permission" not in flat
+    made_nothing(w, home)
+    assert w.server.count == 0 and not w.global_calls.exists()
 
 
 def test_without_the_option_the_laptops_own_sign_in_is_used_and_it_has_none(clipboard):
