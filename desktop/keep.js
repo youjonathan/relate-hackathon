@@ -59,13 +59,16 @@ function defaultRun(program, args, stdinText, env) {
     let child;
     try {
       child = spawn(isJs ? process.execPath : program, isJs ? [program, ...args] : args, { stdio: ['pipe', 'pipe', 'ignore'], env: childEnv });
+    // stand-in words (picks page)
     } catch { reject(new KeepError('the Mac\'s Keychain did not answer')); return; }
     let out = '';
     let done = false;
     const finish = (fn, v) => { if (done) return; done = true; clearTimeout(timer); fn(v); };
+    // stand-in words (picks page)
     const timer = setTimeout(() => { try { process.kill(child.pid); } catch { /* already gone */ } finish(reject, new KeepError('the Mac\'s Keychain did not answer')); }, TIMEOUT_MS);
     child.stdout.on('data', (b) => { if (out.length < MAX_OUT) out += b.toString('utf8').slice(0, MAX_OUT - out.length); });
     child.stdin.on('error', () => {});
+    // stand-in words (picks page)
     child.on('error', () => finish(reject, new KeepError('the Mac\'s Keychain did not answer')));
     child.on('close', (code) => finish(resolve, { code, stdout: out }));
     if (stdinText) child.stdin.write(stdinText);
@@ -86,6 +89,7 @@ function createKeptPermission({ service, account = ACCOUNT, program = REAL_SECUR
   const where = ['-s', service, '-a', account];
   const api = {
     async save(record) {
+      // stand-in words (picks page)
       if (!validRecord(record)) throw new KeepError('GitHub\'s permission was not in a form the app can keep');
       const value = encode(record);
       await run(program, ['-i'], `add-generic-password -U -s "${service}" -a "${account}" -w "${value}"\n`, env);

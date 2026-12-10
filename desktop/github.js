@@ -188,12 +188,13 @@ async function finishSignIn({ fetch, api, token, productName, date, saveKey, sav
   const who = await readUser({ fetch, api, token });
   if (keep) {
     // stand-in words (picks page)
-    if (!grantedScopes(grant && grant.scope).has('repo')) throw new SignInError('scope', 'You did not give Relate the repository permission on GitHub, so nothing was kept. Sign in again and allow it.');
+    if (!grantedScopes(grant && grant.scope).has('repo')) throw new SignInError('scope', 'You did not give All-Nighter the repository permission on GitHub, so nothing was kept. Sign in again and allow it.');
     // stand-in words (picks page)
     if (existing && existing.id !== who.id) throw new SignInError('other-account', `This Mac is signed in as ${existing.login}, and you signed in to GitHub as ${who.login}. Sign out of ${existing.login} first (File menu), then sign in again.`);
     try {
       await keep.save(permissionRecord({ who, grant: { ...grant, accessToken: grant.accessToken || token }, date }));
     } catch (e) {
+      // stand-in words (picks page)
       throw new SignInError('keep', e && typeof e.message === 'string' && e.message ? e.message : 'The permission could not be kept on this Mac.');
     }
     if (existing) return existing;
