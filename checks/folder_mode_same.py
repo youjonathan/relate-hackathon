@@ -67,7 +67,7 @@ attempt("refused: no name", lambda: invites.make(home, "  "))
 attempt("refused: a bad name", lambda: invites.make(home, "Not A Name!"))
 attempt("refused: a bad GitHub login", lambda: invites.make(home, "matthew-codex-4" + tag, github="-no-"))
 attempt("refused: a person without a GitHub login", lambda: invites.make(home, "matthew-codex-5" + tag, person="matthew"))
-out["state"] = invites.state(home)
+out["state"] = sorted(invites.state(home), key=lambda d: d["name"])   # state() orders by the second each invite was made in: timing, not code
 print(json.dumps(out, indent=2, sort_keys=True))
 '''
 
