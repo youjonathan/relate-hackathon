@@ -126,7 +126,7 @@ def _parse_fields(kind: str, raw: str, line: str, kinds: Kinds) -> tuple[str, ..
         raise SlipError(f'bad line "{line}": a field is listed twice')
     for n in names:
         if n in RESERVED_FIELDS:
-            raise SlipError(f'bad line "{line}": field "{n}" is set only by the gatekeeper')
+            raise SlipError(f'bad line "{line}": field "{n}" is set only by All-Nighter')
         if n not in kinds.fields[kind]:
             raise SlipError(f'bad line "{line}": {kind} has no field "{n}"')
     return tuple(sorted(names))

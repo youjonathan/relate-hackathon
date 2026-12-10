@@ -448,7 +448,7 @@ class AlwaysOn:
             for action in demotests.testrun_actions(self.copy.name, test.step, result):
                 out = self._submit(action)
                 if out.outcome != "accepted":
-                    raise demotests.DemoTestsError(f"the gatekeeper did not take the result: {out.reason or out.headline}")
+                    raise demotests.DemoTestsError(f"All-Nighter did not take the result: {out.reason or out.headline}")
             recorded = True
         except Exception as e:
             self._file_error = False
@@ -529,7 +529,7 @@ class AlwaysOn:
             return _error(f"unknown op {_shown(request['op'])!r}")
         with self._cond:
             if self._stopping:
-                return _error("the gatekeeper is stopping")
+                return _error("All-Nighter is stopping")
             self._busy += 1
         try:
             return handler(request)

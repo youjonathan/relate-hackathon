@@ -711,7 +711,7 @@ def cmd_join(args) -> int:
     say("")
     say(f"Ready. The machine {name} has joined the team's record for {person}.")
     say(f"  The copy folder: {home.copy}")
-    say(f"  up (gatekeeper): running, process id {up}")
+    say(f"  up (All-Nighter): running, process id {up}")
     say(f"  Hooks:           {have} of {len(rows)} working folders of {project} covered now, in {mode} mode")
     for line in start.uncovered_lines(rows):
         say(line)

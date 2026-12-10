@@ -497,7 +497,7 @@ def _take_copy_lock(copy: Copy, attempts: int, wait: float) -> int:
         raise
     os.close(fd)
     raise GatekeeperError(
-        "another gatekeeper or rebuild is using this copy; wait for it to finish and try again")
+        "another running All-Nighter or a rebuild is using this copy; wait for it to finish and try again")  # stand-in words (picks page)
 
 
 def _drop_copy_lock(fd: int | None) -> None:
@@ -692,7 +692,7 @@ class Gatekeeper:
         if not matches:
             raise GatekeeperError(
                 "the graph does not match the change log (something changed it outside "
-                "the gatekeeper, or a write was not logged); not starting. "
+                "All-Nighter, or a write was not logged); not starting. "
                 "Rebuild the graph from the log.")
         self._next_n = len(entries) + 1
         for e in entries:
@@ -725,7 +725,7 @@ class Gatekeeper:
         fut: Future = Future()
         with self._lock:
             if self._closed:
-                raise GatekeeperError("the gatekeeper is closed")
+                raise GatekeeperError("All-Nighter is closed")
             self._queue.put((fn, fut))
         return fut.result()
 
@@ -894,7 +894,7 @@ class Gatekeeper:
             return out
 
         if self._failed:
-            return no("invalid", "gatekeeper stopped", self._failed)
+            return no("invalid", "All-Nighter stopped", self._failed)
         try:
             same_key = keys.key_id(owner_private_key.public_key()) == self._owner_key_id
         except Exception:
@@ -942,8 +942,8 @@ class Gatekeeper:
             self._append(self.copy.changes_path, own_entry(self._next_n, record))
         except Exception:
             self._failed = ("A change was applied but could not be written to the change log; "
-                            "the gatekeeper has stopped. Restart it and rebuild the graph.")
-            return self._outcome("invalid", OWNER, "gatekeeper stopped", self._failed,
+                            "All-Nighter has stopped. Restart it and rebuild the graph.")
+            return self._outcome("invalid", OWNER, "All-Nighter stopped", self._failed,
                                  item_id=item_id)
         self._next_seq = seq + 1
         self._next_n += 1
@@ -974,7 +974,7 @@ class Gatekeeper:
             return out
 
         if self._failed:
-            return no("invalid", "gatekeeper stopped", self._failed)
+            return no("invalid", "All-Nighter stopped", self._failed)
         try:
             same_key = keys.key_id(owner_private_key.public_key()) == self._owner_key_id
         except Exception:
@@ -1010,18 +1010,18 @@ class Gatekeeper:
                                  self._seen())
             self._append(self.copy.changes_path, own_entry(self._next_n, record))
         except Exception:
-            self._failed = ("A kinds upgrade could not be written to the change log; the "
-                            "gatekeeper has stopped. Restart it.")
-            return self._outcome("invalid", OWNER, "gatekeeper stopped", self._failed)
+            self._failed = ("A kinds upgrade could not be written to the change log; "
+                            "All-Nighter has stopped. Restart it.")
+            return self._outcome("invalid", OWNER, "All-Nighter stopped", self._failed)
         self._next_seq = seq + 1
         self._next_n += 1
         self._own_records.append(record)
         try:
             self._take_kinds(new)
         except Exception:
-            self._failed = ("The kinds upgrade was logged but could not be put in force; the "
-                            "gatekeeper has stopped. Restart it.")
-            return self._outcome("invalid", OWNER, "gatekeeper stopped", self._failed, seq=seq)
+            self._failed = ("The kinds upgrade was logged but could not be put in force; "
+                            "All-Nighter has stopped. Restart it.")
+            return self._outcome("invalid", OWNER, "All-Nighter stopped", self._failed, seq=seq)
         return self._outcome("accepted", OWNER, f"{OWNER}: kinds upgrade",
                              "The newer kinds are in force: "
                              + "; ".join(kindsupgrade.additions(old, new)) + ".", seq=seq)
@@ -1070,7 +1070,7 @@ class Gatekeeper:
     def _decide(self, helper, request) -> Outcome:
         out = self._outcome
         if self._failed:
-            return out("invalid", helper, "gatekeeper stopped", self._failed)
+            return out("invalid", helper, "All-Nighter stopped", self._failed)
         if not isinstance(helper, str) or not HELPER_NAME.fullmatch(helper):
             return out("invalid", helper, "bad helper name",
                        "The helper name is not a valid name like \"cloud-helper\".")
@@ -1153,8 +1153,8 @@ class Gatekeeper:
             self._append(self.copy.changes_path, own_entry(self._next_n, record))
         except Exception:
             self._failed = ("A change was applied but could not be written to the change log; "
-                            "the gatekeeper has stopped. Restart it and rebuild the graph.")
-            return out("invalid", helper, "gatekeeper stopped", self._failed, item_id=item), None
+                            "All-Nighter has stopped. Restart it and rebuild the graph.")
+            return out("invalid", helper, "All-Nighter stopped", self._failed, item_id=item), None
         self._next_seq = seq + 1
         self._next_n += 1
         self._own_records.append(record)
@@ -1318,7 +1318,7 @@ class Gatekeeper:
 
     def _arrive(self, obj) -> ArrivalOutcome:
         if self._failed:
-            return self._stopped(None, "gatekeeper stopped", self._failed)
+            return self._stopped(None, "All-Nighter stopped", self._failed)
         try:
             record = parse_record(obj)
             canonical(record)  # must be writable to the log exactly as it is
@@ -1404,7 +1404,7 @@ class Gatekeeper:
         if result.outcome == "applied":
             entry = received_entry(self._next_n, at, record)
             if not self._log_arrival(entry):
-                return self._stopped(record, "gatekeeper stopped", self._failed)
+                return self._stopped(record, "All-Nighter stopped", self._failed)
             self._ledger.applied(record)
             self._removed(action)
             return done("received", f"{helper}: {result.detail}", f"{result.detail}.",
@@ -1465,7 +1465,7 @@ class Gatekeeper:
                 "invalid", "the change is not valid here", f"{result.detail}.",
                 slip_version=version))
         if not self._log_arrival(received_entry(self._next_n, at, record)):
-            return self._stopped(record, "gatekeeper stopped", self._failed)
+            return self._stopped(record, "All-Nighter stopped", self._failed)
         return done("received", f"{helper}: {result.detail}", f"{result.detail}.",
                     slip_version=version)
 
@@ -1478,14 +1478,14 @@ class Gatekeeper:
                 self._store.close_clashes_on(action.item_id)
             except Exception:
                 self._failed = ("A removal was applied but its clashes could not be closed; "
-                                "the gatekeeper has stopped. Restart it and rebuild the graph.")
+                                "All-Nighter has stopped. Restart it and rebuild the graph.")
                 raise
             self._ledger.removed(action.item_id)
 
     def _stale(self, record, at, current, detail, verdict, done) -> ArrivalOutcome:
         """An edit that changes nothing here: logged as stale, the graph is unchanged."""
         if not self._log_arrival(stale_entry(self._next_n, at, record, current)):
-            return self._stopped(record, "gatekeeper stopped", self._failed)
+            return self._stopped(record, "All-Nighter stopped", self._failed)
         self._ledger.unapplied(record)
         return done("stale", f"{record['helper']}: changed here since it was read",
                     f"{detail}.", slip_version=verdict.slip_version)
@@ -1503,7 +1503,7 @@ class Gatekeeper:
             return self._stale(record, at, current, why, verdict, done)
         if d.kind == "superseded":
             if not self._log_arrival(superseded_entry(self._next_n, at, record, d.clash_id)):
-                return self._stopped(record, "gatekeeper stopped", self._failed)
+                return self._stopped(record, "All-Nighter stopped", self._failed)
             self._ledger.unapplied(record)
             return done("superseded", f"{helper}: the owner settled {action.field} meanwhile",
                         f"{field} was settled in {d.clash_id} by the owner without this "
@@ -1519,7 +1519,7 @@ class Gatekeeper:
                                  f"The clash could not be written ({type(e).__name__}).")
         if d.kind == "update":
             if not self._log_arrival(clash_update_entry(self._next_n, at, record, d.clash_id)):
-                return self._stopped(record, "gatekeeper stopped", self._failed)
+                return self._stopped(record, "All-Nighter stopped", self._failed)
             self._ledger.clash_updated(record, d)
             if d.dissolve:
                 return done("clash_update", f"{helper}: {action.field} now agrees",
@@ -1531,7 +1531,7 @@ class Gatekeeper:
                         "its side of the clash now holds the newer value.",
                         slip_version=version, clash_id=d.clash_id)
         if not self._log_arrival(clash_entry(self._next_n, at, record, d.clash_id, d.base)):
-            return self._stopped(record, "gatekeeper stopped", self._failed)
+            return self._stopped(record, "All-Nighter stopped", self._failed)
         self._ledger.clash_made(record, d)
         return done("clash", f"{helper}: both copies changed {action.field}",
                     f"{field} was changed on {origin} and here while apart; both values are "
@@ -1550,7 +1550,7 @@ class Gatekeeper:
             return self._refuse(record, at, _verdict(
                 "invalid", "the settlement is not valid here", f"{e}."))
         if not self._log_arrival(received_entry(self._next_n, at, record)):
-            return self._stopped(record, "gatekeeper stopped", self._failed)
+            return self._stopped(record, "All-Nighter stopped", self._failed)
         self._ledger.settled(record, set_field)
         return done("received", f"{OWNER}: settled {act['clash_id']}",
                     f"{act['field']} on {act['item_id']} is now {act['value']!r}.",
@@ -1571,11 +1571,11 @@ class Gatekeeper:
             try:
                 self._take_kinds(new)
             except Exception as e:
-                self._failed = ("The kinds upgrade could not be put in force; the gatekeeper has "
+                self._failed = ("The kinds upgrade could not be put in force; All-Nighter has "
                                 "stopped. Restart it and rebuild the graph.")
-                return self._stopped(record, "gatekeeper stopped", f"{self._failed} ({e})")
+                return self._stopped(record, "All-Nighter stopped", f"{self._failed} ({e})")
         if not self._log_arrival(received_entry(self._next_n, at, record)):
-            return self._stopped(record, "gatekeeper stopped", self._failed)
+            return self._stopped(record, "All-Nighter stopped", self._failed)
         if new is None:
             return done("received", f"{OWNER}: kinds upgrade already in force",
                         "The kinds in force here hold everything in this file already; nothing changed.")
@@ -1603,7 +1603,7 @@ class Gatekeeper:
             return self._stopped(record, "could not record the refusal",
                                  f"The refusal could not be written ({type(e).__name__}).")
         if not self._log_arrival(refused_entry(self._next_n, at, record, verdict)):
-            return self._stopped(record, "gatekeeper stopped", self._failed)
+            return self._stopped(record, "All-Nighter stopped", self._failed)
         return ArrivalOutcome("refused", record["copy"], record["seq"], record["helper"],
                               verdict["headline"], verdict["reason"],
                               tuple(verdict["missing"]), verdict["slip_version"],
@@ -1614,7 +1614,7 @@ class Gatekeeper:
             self._append(self.copy.changes_path, entry)
         except Exception:
             self._failed = ("A record was handled but could not be written to the change log; "
-                            "the gatekeeper has stopped. Restart it and rebuild the graph.")
+                            "All-Nighter has stopped. Restart it and rebuild the graph.")
             return False
         self._next_n += 1
         rec = entry["record"]
@@ -1677,7 +1677,7 @@ class Gatekeeper:
             except relate.OperationalError as e:
                 if _is_locked(e):
                     raise GatekeeperError(
-                        "another program holds the store; stop the gatekeeper before rebuilding"
+                        "another program holds the store; stop All-Nighter before rebuilding"
                     ) from None
             except Exception:
                 pass  # a damaged graph is what rebuild is for

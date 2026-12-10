@@ -1315,7 +1315,7 @@ def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str
         f"Ready. The kit is running for {state['person']} on this laptop.",
         "",
         *app,
-        f"  up (gatekeeper): running, process id {up}",
+        f"  up (All-Nighter): running, process id {up}",
         f"  Page server:     running, process id {page}",
         f"  The copy folder: {copy_root}",
         f"  Hooks:           {have} of {len(rows)} working folders of {state['project']} covered now, in {state['mode']} mode",

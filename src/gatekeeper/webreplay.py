@@ -66,10 +66,10 @@ class _Recorder:
         return cursor
 
     def executemany(self, *a, **k):
-        raise WebReplayError("the gatekeeper used executemany on the store; the recording does not follow it")
+        raise WebReplayError("All-Nighter used executemany on the store; the recording does not follow it")
 
     def cursor(self):
-        raise WebReplayError("the gatekeeper used a cursor on the store; the recording does not follow it")
+        raise WebReplayError("All-Nighter used a cursor on the store; the recording does not follow it")
 
     def commit(self):
         out = self._conn.commit()

@@ -352,12 +352,12 @@ def _show_new_slips_in_graph(copy: Copy) -> None:
         with _open_gatekeeper(copy.root, lock_attempts=2, lock_wait=0.1):
             pass
     except GatekeeperError as e:
-        if "another gatekeeper or rebuild is using this copy" in str(e):
+        if "another running All-Nighter or a rebuild is using this copy" in str(e):
             if _up_holds(Path(copy.root)):
-                print("a gatekeeper is running on this copy: it takes the new slip in, and shows "
+                print("All-Nighter is running on this copy: it takes the new slip in, and shows "
                       "it in the graph, within one sync round (no restart)")
             else:
-                print("a gatekeeper is running on this copy: it reads slips only when it starts, "
+                print("All-Nighter is running on this copy: it reads slips only when it starts, "
                       "so restart it for the new slip to count and show in the graph")
         else:
             print(f"the slips are installed, but the graph was not updated ({e})",
@@ -379,7 +379,7 @@ def cmd_serve(args) -> int:
     return _serve(args, Gatekeeper)
 
 
-TAMPERED_BANNER = "DEMO ONLY: this gatekeeper skips the slip check (it still signs)."
+TAMPERED_BANNER = "DEMO ONLY: this All-Nighter skips the slip check (it still signs)."
 
 
 def cmd_tampered_serve(args) -> int:
@@ -559,8 +559,8 @@ def cmd_sync(args) -> int:
     try:
         gk = _open_gatekeeper(args.dir, lock_attempts=4)
     except GatekeeperError as e:
-        if "another gatekeeper" in str(e):
-            raise CliError(f"{args.dir} is in use by a running serve or another gatekeeper; "
+        if "another running All-Nighter" in str(e):
+            raise CliError(f"{args.dir} is in use by a running serve or another All-Nighter; "
                            "stop it, then sync again") from None
         raise
     with gk:
@@ -707,8 +707,8 @@ def cmd_settle(args) -> int:
     try:
         gk = _open_gatekeeper(args.dir, lock_attempts=4)
     except GatekeeperError as e:
-        if "another gatekeeper" in str(e):
-            raise CliError(f"{args.dir} is in use by a running serve or another gatekeeper; "
+        if "another running All-Nighter" in str(e):
+            raise CliError(f"{args.dir} is in use by a running serve or another All-Nighter; "
                            "stop it, then settle again") from None
         raise
     with gk:
@@ -756,8 +756,8 @@ def cmd_kinds_upgrade(args) -> int:
     try:
         gk = _open_gatekeeper(args.dir, lock_attempts=4)
     except GatekeeperError as e:
-        if "another gatekeeper" in str(e):
-            raise CliError(f"{args.dir} is in use by a running up, serve or another gatekeeper; "
+        if "another running All-Nighter" in str(e):
+            raise CliError(f"{args.dir} is in use by a running up, serve or another All-Nighter; "
                            "stop it, then upgrade again") from None
         raise
     with gk:
@@ -1400,8 +1400,8 @@ class _Words(argparse.Action):
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="python -m gatekeeper",
-        description=f"{PRODUCT_NAME}: the gatekeeper for a shared project memory. "
-                    "Helpers never write to the memory; they ask the gatekeeper.")
+        description=f"{PRODUCT_NAME}: the shared project memory. "  # stand-in words (picks page)
+                    "Helpers never write to the memory; they ask All-Nighter.")
     sub = p.add_subparsers(dest="command", required=True, metavar="command")
 
     def add(name, fn, help_text):
@@ -1461,14 +1461,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("files", nargs="+", metavar="FILE")
 
     sp = add("serve", cmd_serve,
-             "run the gatekeeper on a copy: one JSON request per stdin line, "
+             "run All-Nighter on a copy: one JSON request per stdin line, "
              "one outcome per stdout line")
     sp.add_argument("dir")
     sp.add_argument("--helper", required=True,
                     help="who is asking; set by whoever starts the channel, never by a request")
 
     sp = add("up", cmd_up,
-             "keep a copy's gatekeeper running: syncs on a timer and answers a local socket")
+             "keep All-Nighter running on a copy: syncs on a timer and answers a local socket")  # stand-in words (picks page)
     sp.add_argument("dir")
     sp.add_argument("--shared", required=True, help="the shared folder")
     sp.add_argument("--helper", required=True,
@@ -1488,7 +1488,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("dir")
 
     sp = add("tampered-serve", cmd_tampered_serve,
-             "DEMO ONLY: like serve, but the gatekeeper skips the slip check (it still signs)")
+             "DEMO ONLY: like serve, but All-Nighter skips the slip check (it still signs)")
     sp.add_argument("dir")
     sp.add_argument("--helper", required=True)
 
