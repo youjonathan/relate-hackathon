@@ -29,6 +29,7 @@
   function fresh() {
     return { ans: null, loaded: false, idea: null, watch: null, ctx: null, mode: 'read', key: false,
       ed: null, mk: null, seeOpen: false, nextKey: 1,
+      cd: null, cdTimer: null,   // the countdown's anchor ({left, at}: the server's seconds_left and the monotonic reading it came with) and its pending tick
       jc: null,   // the judgment cards of "Before the write-up" (App.judgeCards), made when first needed
       research: null, rw: null,   // GET /api/research's last answer and its watch (only with the research switch on)
       cm: { off: {}, busy: false, foot: null, passkey: false, done: false } };   // the crew's drafted marks: the unticked, a call running, a plain line
@@ -139,7 +140,9 @@
   }
   function readHtml() {
     var a = S.ans, e = a.event, clock = a.clock || {};
-    var h = '<div class="ev-row2"><div class="ev-wrap"><div class="ev-col" id="ev-col"><div class="ev-name">' + esc(e.name) + '</div>';
+    var h = '<div class="ev-row2"><div class="ev-wrap"><div class="ev-col" id="ev-col">' +
+      (S.cd ? '<div class="ev-cd" id="ev-cd" role="timer" aria-live="off"></div>' : '') +   // the countdown on the band: its words are set by the ticker, never by a redraw
+      '<div class="ev-name">' + esc(e.name) + '</div>';
     h += '<div class="ev-dl">' + esc(String(clock.line || 'No deadline is set.').replace(/ \(\d{4}-\d\d-\d\dT[^)]*\)/, '')) + '</div>';
     var side = '<div class="ev-sec">Where the rules came from</div>';   // the right column: where the rules came from, the small print, what this cannot see
     (e.sources || []).forEach(function (s) {
@@ -767,7 +770,53 @@
 
   // ---- drawing ----
   function answerPath() { return '/api/event' + (S && S.idea ? '?idea=' + encodeURIComponent(S.idea) : ''); }
-  function takeAnswer(j) { if (S) { S.ans = j; S.loaded = true; } }
+  // ---- the countdown on the Event page's band ----
+  // It counts from the server's clock: each answer's `clock.seconds_left` and a monotonic reading are kept, and the screen shows
+  // seconds_left minus the time elapsed since. A new answer within a second of where the count already is keeps the count (no jump).
+  function nowMs() { return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); }
+  function secondsLeft(cd, at) { return cd.left - (at - cd.at) / 1000; }
+  function span(n) {   // whole seconds as "30 hr 10 min 5 sec": hours keep counting past 24; no hours or minutes when they are 0 and nothing larger
+    var h = Math.floor(n / 3600), m = Math.floor(n % 3600 / 60), sec = n % 60;
+    return h > 0 ? h + ' hr ' + m + ' min ' + sec + ' sec' : m > 0 ? m + ' min ' + sec + ' sec' : sec + ' sec';
+  }
+  function countdownText(left) {   // time left rounds down, time already past rounds up: "1 sec left", "0 sec left", "Deadline passed 1 sec ago"
+    return left >= 0 ? span(Math.floor(left)) + ' left' : 'Deadline passed ' + span(Math.ceil(-left)) + ' ago';
+  }
+  function anchor(j) {
+    var sl = j && j.clock ? j.clock.seconds_left : null, at = nowMs();
+    if (typeof sl !== 'number' || !isFinite(sl)) { S.cd = null; return; }
+    if (S.cd && Math.abs(secondsLeft(S.cd, at) - sl) <= 1) return;
+    S.cd = { left: sl, at: at };
+  }
+  function stopTimer() {
+    if (S && S.cdTimer != null && typeof window !== 'undefined' && window.clearTimeout) window.clearTimeout(S.cdTimer);
+    if (S) S.cdTimer = null;
+  }
+  function paintTimer(el) {
+    var n = S && S.cd && el && el.querySelector ? el.querySelector('#ev-cd') : null, t;
+    if (!n) return false;
+    t = countdownText(secondsLeft(S.cd, nowMs()));
+    if (n.textContent !== t) n.textContent = t;
+    return true;
+  }
+  function tickTimer(el) {   // one timeout at a time, set for the moment the shown second changes; it touches only the timer's text
+    var owner = S, left, f, wait;
+    if (!owner || owner.cdTimer != null || !owner.cd) return;
+    left = secondsLeft(owner.cd, nowMs());
+    f = left >= 0 ? left - Math.floor(left) : Math.ceil(-left) - (-left);
+    wait = Math.max(50, Math.round((f === 0 || f === 1 ? 1 : f) * 1000));
+    var id = setTimeout(function () {
+      if (owner.cdTimer === id) owner.cdTimer = null;
+      if (S !== owner || !paintTimer(el)) return;
+      tickTimer(el);
+    }, wait);
+    owner.cdTimer = id;
+  }
+  function syncTimer(el) {   // after a draw: show the countdown now and keep it ticking while the band has one
+    if (!paintTimer(el)) { stopTimer(); return; }
+    tickTimer(el);
+  }
+  function takeAnswer(j) { if (S) { S.ans = j; S.loaded = true; anchor(j); } }
   function refresh() {
     App.get(answerPath()).then(function (j) { takeAnswer(j); if (S) render(); }, function () { /* the watch asks again */ });
   }
@@ -907,7 +956,7 @@
         S.research = S.rw.last();
       }
       var out = html();
-      if (el._html === out) return;
+      if (el._html === out) { syncTimer(el); return; }
       var cols = ['.ev-wrap', '.ev-side'], scrolls = cols.map(function (c) { var b = el.querySelector ? el.querySelector(c) : null; return b ? b.scrollTop : 0; });
       var a = typeof document !== 'undefined' ? document.activeElement : null;
       var key = a && a.getAttribute ? a.getAttribute('data-f') : null, s0, s1;
@@ -921,17 +970,21 @@
         var n = el.querySelector('[data-f="' + key + '"]');
         if (n) { n.focus(); try { n.setSelectionRange(s0, s1); } catch (e2) { /* not a text field */ } }
       }
+      stopTimer();   // a redraw makes a new timer node: the old tick ends and a new one starts on it
+      syncTimer(el);
     },
     unmount: function () {
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
       listeners = null;
       pointerMode(false);
+      stopTimer();
       if (S && S.watch) S.watch.stop();
       if (S && S.rw) S.rw.stop();
       S = null;
     },
     // the plain functions, so tests can call them
     state: function () { return S; },
+    countdownText: countdownText,
     payload: function () { return S && S.ed ? payload() : null; },
     found: found, pointsIn: pointsIn, cleanItem: cleanItem, markList: function () { return S && S.mk ? markList() : null; }
   };

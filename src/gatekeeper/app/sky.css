@@ -34,7 +34,7 @@
   --panel:rgba(12,18,34,.6);--raised:rgba(24,32,54,.6);--overlay:rgba(32,42,68,.66)}
 .sky-on .hp-table .th{background:transparent}
 
-/* the Event page's band: the last 30 hours as one night, with the moon where it is now; no text on it */
+/* the Event page's band: the last 30 hours as one night, with the moon where it is now; the only text on it is the countdown (screen-event.css) */
 .sky-on .ev-col:not(:has(.ev-empty))::before{content:"";display:block;height:40px;border-radius:8px;margin-bottom:22px;box-shadow:inset 0 0 0 1px rgba(190,210,255,.10);
   background:linear-gradient(rgba(10,18,46,.15),rgba(10,18,46,.15)),var(--sky-band-moon),
   linear-gradient(90deg in oklab,oklch(0.20 0.05 262) 0%,oklch(0.24 0.05 260) 70%,oklch(0.36 0.06 250) 88%,oklch(0.60 0.10 55) 100%)}
