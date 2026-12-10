@@ -340,7 +340,7 @@
     if (!S.loaded) return S.bad ? '<div class="pn-wrap"><div class="pn-main"><div class="note">' + esc(W.unreadable) + '</div></div></div>' : '';
     var a = S.ans;
     var empty = !list(a.pictures).length && !list(a.pins).length;
-    var h = '<div class="pn-wrap"><div class="pn-main"><h1 class="pn-h1">' + esc(W.heading) + '</h1><div class="pn-lead t2">' + esc(W.lead) + '</div>';
+    var h = '<div class="pn-wrap"><div class="pn-main"><h1 class="pn-h1" style="font-family:var(--font-heading);font-weight:var(--weight-heading)">' + esc(W.heading) + '</h1><div class="pn-lead t2">' + esc(W.lead) + '</div>';
     if (S.bigId) {
       if (canRecord() && S.draft) h += '<div class="pn-add">' + draftHtml(S.draft) + (S.draft.status === 'failed' ? '<div class="pn-foot s12 red" role="status">' + esc(W.uploadFailed + S.draft.why) + '</div>' : '') + '</div>';
       h += bigHtml();
