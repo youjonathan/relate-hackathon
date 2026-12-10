@@ -24,20 +24,20 @@
 .vd-in::placeholder{color:var(--text3)}
 textarea.vd-in{flex:1;resize:vertical}
 .vd-one{flex:1}
-.vd-time{width:120px;flex:none}
+.vd-time{width:150px;flex:none}
 .vd-sel{width:120px;flex:none}
 .vd-line-row{display:flex;align-items:flex-start;gap:10px;margin-top:8px;min-width:0}
-.vd-ln{flex:none;width:28px;font:600 12px/30px var(--font-text);font-variant-numeric:tabular-nums}
+.vd-ln{flex:none;min-width:28px;font:600 12px/30px var(--font-text);font-variant-numeric:tabular-nums}
 .vd-lacts{display:flex;flex-direction:column;gap:4px;flex:none}
 .vd-f,.vd-nf,.vd-rf{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;min-width:0}
 .vd-pick{display:flex;gap:10px;align-items:baseline;margin-top:8px;min-width:0}
 .vd-pick.vd-open .t2{color:var(--attn)}
 .vd-pw{flex:1;min-width:0;overflow-wrap:anywhere}
 .vd-cut{margin-top:12px}
-.vd-video{display:block;width:100%;max-height:420px;background:#000;border:1px solid var(--line);border-radius:6px}
+.vd-video{display:block;width:100%;max-height:420px;background:var(--on-fill);border:1px solid var(--line);border-radius:6px}
 .vd-notes{margin-top:14px;display:flex;flex-direction:column}
 .vd-nh{margin-top:8px;margin-bottom:4px}
-.vd-note{display:flex;align-items:flex-start;gap:12px;padding:10px 0;border-top:1px solid var(--line);cursor:pointer;min-width:0}
+.vd-note{display:flex;align-items:flex-start;gap:12px;padding:10px 0;border-top:1px solid var(--line);min-width:0}
 .vd-at{flex:none;width:44px;font:600 12px/20px var(--font-text);font-variant-numeric:tabular-nums;color:var(--accent)}
 .vd-frame{flex:none;width:128px;height:72px;object-fit:cover;border:1px solid var(--line);border-radius:4px;background:var(--raised)}
 .vd-nb{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
@@ -54,9 +54,12 @@ textarea.vd-in{flex:1;resize:vertical}
 .vd-rule-row{display:flex;align-items:flex-start;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .vd-rw{flex:1;min-width:0;overflow-wrap:anywhere}
 .vd-offrule .vd-rw{opacity:.5}
-[data-vd]{cursor:pointer}
-.btn.off[data-vd]{cursor:default}
-a.btn{text-decoration:none}
+/* every pressable thing of the screen carries .vd-c */
+.vd-c{cursor:pointer}
+.vd-at.vd-c:hover{text-decoration:underline}
+.vd-at.vd-c:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
+.btn.off.vd-c{cursor:default}
+.vd-a{text-decoration:none}
 /* the Demo screen's row and Talk's button */
 .vd-row{margin-top:20px;padding:12px 0 4px;border-top:1px solid var(--line)}
 .vd-rh{font-weight:600;line-height:20px}
