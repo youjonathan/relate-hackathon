@@ -901,7 +901,7 @@ def test_stale_lock_files_in_the_store_are_cleared_at_the_start_of_every_round(w
     a = world.laptop("alpha")
     (a["shared"] / "alpha.jsonl").write_text("one\n")
     args = b.parse_args([str(a["shared"]), world.url, "--mine", "alpha", "--git-store", str(a["store"]), "--home-id", a["home"],
-                         "--owner-pub", str(world.pub), "--python", sys.executable])
+                         "--owner-pub", str(world.pub), "--python", sys.executable, "--push-pace", "0"])  # two pushes in a row: no wait between them
     bridge = b.GitBridge(args, b.Logger(str(a["log"])))
     bridge.check_start()
     assert bridge.round()

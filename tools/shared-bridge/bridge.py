@@ -161,14 +161,17 @@ def parse_args(argv):
         if a.visibility_every <= 0:
             p.error("--visibility-every must be above 0")
         if a.push_pace < 0:
+            # stand-in words (picks page)
             p.error("--push-pace must be 0 or more")
         if a.push_marker:
             a.push_marker = os.path.abspath(a.push_marker)
             shared = os.path.abspath(a.local)
             if a.push_marker == shared or a.push_marker.startswith(shared + os.sep):
+                # stand-in words (picks page)
                 p.error("--push-marker must be outside the shared folder (a marker in it would travel)")
     elif (a.git_store or a.home_id or a.owner_pub or a.python or a.git_config or a.git_config_file or a.publish_file or a.github_repo
           or a.push_marker or a.push_pace != PUSH_PACE):
+        # stand-in words (picks page)
         p.error("--git-store, --home-id, --owner-pub, --python, --git-config, --git-config-file, --publish-file, --github-repo, "
                 "--push-marker and --push-pace go only with a git: REMOTE_SHARED")
     if a.git_config_file:
@@ -789,6 +792,7 @@ class GitBridge:
                         if ok and 0 <= s2 <= MAX_INVITE and len(found["invites"]) < MAX_INVITES:
                             found["invites"][n2] = o2
                         else:
+                            # stand-in words (picks page)
                             self.warn((tag, n2, o2), f"{tag}: invites/{n2} is not a plain file under {MAX_INVITE // 1000} KB; not taken")
                     elif n == "slips" and n2 and GIT_SLIP.fullmatch(n2):
                         if ok and 0 <= s2 <= (MAX_SIG if n2.endswith(".sig") else MAX_SLIP):
@@ -969,6 +973,7 @@ class GitBridge:
                 if os.path.lexists(p):
                     have = self.local_id(p, MAX_INVITE)
                     if have != oid:
+                        # stand-in words (picks page)
                         self.warn(("invitediff", n, oid), f"invites/{n} differs between this folder and a branch; left as it is")
                     continue
                 data = self.blob(oid, MAX_INVITE)
