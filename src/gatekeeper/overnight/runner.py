@@ -1282,7 +1282,7 @@ class Night:
                 try:
                     self.stop_and_end(record, reason if reason in ("stop-time", "cap", "stopped") else "stopped")
                 except Exception as problem:  # one helper's trouble must not leave the others running
-                    log(self.run, f"helper {int(record['n']):02d}: could not be ended cleanly: {problem}")
+                    self.say(f"helper {int(record['n']):02d}: could not be ended cleanly: {problem}")
                     try:
                         self.stop_group_of(record)
                     except Exception:
