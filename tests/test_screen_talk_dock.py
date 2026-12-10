@@ -303,3 +303,15 @@ def test_a_poll_answer_begun_before_a_read_finished_keeps_that_conversation_read
     assert [p for p in posts(out) if p[0] == "/api/talk/chat/read"] == [("/api/talk/chat/read", {"conversation": "team"})]
     assert out["steps"][-1]["value"] == 0   # nothing is held: no second read was begun
     assert dots(out["els"]["td-head"]) == 0
+
+
+def test_in_wide_talk_every_translucent_bubble_and_pill_sits_on_the_glass_colour_so_the_moon_cannot_show_through():
+    # wide Talk hides the dock's host (and its .td::before glass), so the moon layer of the main card lies right under the chat;
+    # a bubble or pill fill with alpha and nothing opaque below it let the moon shine through the words
+    css = (APP / "talk-dock.css").read_text(encoding="utf-8")
+    glass = re.search(r"\.sky-on \.td::before\{[^}]*?(rgb\(\d+,\d+,\d+\))", css).group(1)
+    for sel in (r"\.sky-on \.td-wide-wrap \.tc-b", r"\.sky-on \.td-wide-wrap :is\(\.tc-me,\.tc-other\) \.tc-b",
+                r"\.sky-on \.td-wide-wrap \.tc-pill:not\(\.tc-open\)", r"\.sky-on \.td-wide-wrap \.tc-pill:not\(\.tc-open\):hover"):
+        m = re.search(sel + r"\{background:linear-gradient\([^{}]*\),(rgb\(\d+,\d+,\d+\))\}", css)
+        assert m, sel
+        assert m.group(1) == glass
