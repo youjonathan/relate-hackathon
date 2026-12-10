@@ -7,9 +7,12 @@ branch changed. Each check makes a result (the shapes are in the build's `common
 helper's `record.json` as `checks`). The first half holds the switch, the readers of the report and the results the
 merge's own run and the file comparison make; the second half finds the demo steps that show a part and runs
 their tests inside the pending merge (`StepPlan`); `passed`, `failing_lines` and `count_passed` read a list of
-them."""
+them. The third part is what the runner calls at the one place a part is marked done (`more_for` before the
+merge, `after_merge` after it): it makes the round of results, saves it in the helper's record, and either lets the
+part count as done, sends it back to the same helper once (`send_back`) or gives it back (`give_back`)."""
 from __future__ import annotations
 
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -17,7 +20,7 @@ from pathlib import Path
 
 from gatekeeper import demotests, switches
 
-from . import merge, safety
+from . import claude, codex, layout, merge, procs, safety
 
 SWITCH = "done_checks"
 PATHS_MAX = 200
@@ -298,3 +301,181 @@ def failing_lines(results) -> list[str]:
 def count_passed(results) -> int:
     """How many results of kind `tests` or `step` have `passed` True."""
     return sum(1 for r in results or [] if r.get("kind") in ("tests", "step") and r.get("passed") is True)
+
+
+# ---- the runner's one place: the round made at the merge ------------------------------------
+
+class More:
+    """The `more_checks` callable for one merge (`more_for`): it runs the part's demo steps in the merged tree and
+    keeps what the round needs when it never ran (`files_result`, `plan`). `results` is set once it has run;
+    `log_start` is where the helper's test log was when the merge began."""
+
+    def __init__(self, files_result: dict, plan: StepPlan, log_start: int):
+        self.files_result, self.plan, self.log_start = files_result, plan, log_start
+        self.results: list[dict] | None = None
+
+    def __call__(self, tree, log_path, poll=None) -> list[dict]:
+        self.results = [self.files_result, *self.plan.run(tree, log_path, poll)]
+        return self.results
+
+
+def more_for(night, record: dict) -> More:
+    """What the merge of this helper's branch checks besides the run's test command: the files its last message
+    names against its branch's changes, and the demo steps that show the part. Never raises: a check that cannot
+    be set up is a `note` result."""
+    paths = night.run.helper(int(record["n"]))
+    part_id = str((record.get("part") or {}).get("id") or "")
+    try:
+        files = files_result_of(night, record)
+    except Exception as error:  # the report of a helper that cannot be read must not stop the night
+        files = _note(f"its changes could not be compared with its report ({type(error).__name__})")  # stand-in words (picks page)
+    try:
+        plan = step_plan(night.kit.copy, night.kit.project, part_id, night.settings.get("idea"),
+                         night.settings.get("test"))
+    except Exception as error:
+        plan = StepPlan(notes=[_note(f"the demo steps could not be read ({type(error).__name__})")],  # stand-in words (picks page)
+                        test_cmd=night.settings.get("test"), copy=Path(night.kit.copy))
+    try:
+        log_start = (paths.root / "tests.txt").stat().st_size
+    except OSError:
+        log_start = 0
+    return More(files, plan, log_start)
+
+
+def files_result_of(night, record: dict) -> dict:
+    named = changed_lines(night.last_message(record))
+    start, tip = night.start_of(record), merge.branch_tip(night.kit.project, record["branch"])
+    if named and not (start and tip):
+        return _note("its changes could not be read, so the files its report names were not compared")  # stand-in words (picks page)
+    return files_check(night.kit.project, start, tip, named)
+
+
+def _count_text(n: int) -> str:
+    return f"{n} test passed" if n == 1 else f"{n} tests passed"  # stand-in words (picks page)
+
+
+def after_merge(night, record: dict, result: dict, more: More) -> bool:
+    """Makes the round for a merge just tried, saves it in the record as `checks`, tells the run's log, and decides
+    what happens to the part. Returns True when the helper was sent back (it is running again: the caller returns
+    its record at once), False otherwise."""
+    n, part = int(record["n"]), record.get("part") or {}
+    paths = night.run.helper(n)
+    results: list[dict] = []
+    own = tests_result(result, paths.root / "tests.txt", night.settings.get("test_timeout_min", 20), more.log_start)
+    if own is not None:
+        results.append(own)
+    results += more.results if more.results is not None else [more.files_result, *more.plan.notes]
+    checks = record.setdefault("checks", [])
+    rnd = {"round": len(checks) + 1, "at": layout.utc_now(), "passed": passed(results), "results": results,
+           "failing": failing_lines(results), "then": "merged" if result.get("merged") else "not-merged"}
+    checks.append(rnd)
+    label = f"helper {n:02d} ({part.get('title', '')})"
+    if rnd["passed"]:
+        night.say(f"{label}: checked: {_count_text(count_passed(results))}")  # stand-in words (picks page)
+        layout.write_json(paths.record, record)
+        return False
+    headline = rnd["failing"][0] if rnd["failing"] else "a check failed"
+    night.say(f"{label}: check failed: {headline}")  # stand-in words (picks page)
+    rnd["then"] = "sent-back"
+    if send_back(night, record, rnd):
+        return True
+    rnd["then"] = "given-back"
+    give_back(night, record, rnd)
+    return False
+
+
+def give_back(night, record: dict, rnd: dict) -> None:
+    """The part goes back to the team: it ends `checks-failed` and is not started again tonight. (The note file
+    on its branch, the card for the morning summary and the Talk turn are made here by the next piece.)"""
+    n, part = int(record["n"]), record.get("part") or {}
+    headline = rnd["failing"][0] if rnd.get("failing") else "a check failed"
+    rnd["then"] = "given-back"
+    record["end_reason"] = "checks-failed"
+    night.skipped.add(part.get("id"))
+    layout.write_json(night.run.helper(n).record, record)
+    night.say(f"helper {n:02d} ({part.get('title', '')}): given back: {headline}")  # stand-in words (picks page)
+
+
+def resume_message(failing: list[str]) -> str:
+    lines = ["The run checked your part before counting it done, and this did not pass:"]  # stand-in words (picks page)
+    lines += [f"- {line}" for line in failing]
+    lines.append("Fix it in this same folder, then end as before: the DONE-WHEN lines when your part has a list, "  # stand-in words (picks page)
+                 "and one CHANGED: <path> line for each file you changed. "  # stand-in words (picks page)
+                 "The run sends a part back only once: if a check fails again, the part goes back to the team.")  # stand-in words (picks page)
+    return "\n".join(lines)
+
+
+def claude_resume_argv(argv: list[str], message: str) -> list[str] | None:
+    """The record's own argument list with the message in place of the prompt and `--resume` in place of
+    `--session-id` (same session, model, sandbox settings, deny list and turn limit); None when it has no `-p`."""
+    out = list(argv)
+    if "-p" not in out or out.index("-p") + 1 >= len(out):
+        return None
+    out[out.index("-p") + 1] = message
+    out = ["--resume" if a == "--session-id" else a for a in out]
+    return out if "--resume" in out else None
+
+
+def codex_resume_argv(argv: list[str], thread: str, message: str) -> list[str] | None:
+    """`codex exec resume <thread> <flags> <message>` from the first start's argument list: `resume` takes
+    neither `-s` nor `-C`, so those two go and the same sandbox comes back as `-c sandbox_mode="workspace-write"`;
+    every other flag stays (the no-network setting, the hook trust, the model, a check's stand-in model)."""
+    if "exec" not in argv:
+        return None
+    at = argv.index("exec")
+    flags, skip = [], False
+    for word in argv[at + 1:-1]:  # the last word is the prompt (a placeholder in the record)
+        if skip:
+            skip = False
+        elif word in ("-s", "-C"):
+            skip = True
+        else:
+            flags.append(word)
+    return [*argv[:at], "exec", "resume", thread, *flags, "-c", 'sandbox_mode="workspace-write"', message]
+
+
+def send_back(night, record: dict, rnd: dict) -> bool:
+    """Resumes the same helper once with the failing lines. Only for the first round, while the run is not
+    stopping, in the run's own runner (a `stop` on a dead run or a page server never starts a process), and for
+    a helper whose program can be resumed. Returns False when it did not (the caller gives the part back)."""
+    if rnd.get("round") != 1 or night.data.get("runner_pid") != os.getpid():
+        return False
+    night.look_for_stop()
+    if night.stop_reason is not None:
+        return False
+    n, part = int(record["n"]), record.get("part") or {}
+    paths = night.run.helper(n)
+    message = resume_message(rnd["failing"])
+    worktree = Path(record["worktree"])
+    try:
+        if record.get("program") == "codex":
+            thread = record.get("session") or codex.thread_id(paths)
+            if not thread:
+                return False
+            argv = codex_resume_argv(list(record.get("argv") or []), thread, message)
+            env = codex.helper_env(night.environ)
+        else:
+            if not record.get("session"):
+                return False
+            argv = claude_resume_argv(list(record.get("argv") or []), message)
+            env = claude.helper_env(night.environ, night.settings.get("claude_cmd") or "claude")
+        if argv is None or not worktree.is_dir():
+            return False
+        (paths.root / "prompt-2.md").write_text(message + "\n", encoding="utf-8")
+        old = paths.root / "exit-1.json"  # the new process's end is read from a fresh exit.json
+        if paths.exit.exists():
+            os.replace(paths.exit, old)
+        try:
+            pid = procs.spawn_stamped(argv, worktree, env, paths)
+        except Exception:
+            if old.exists() and not paths.exit.exists():
+                os.replace(old, paths.exit)
+            raise
+    except Exception:  # a helper that cannot be resumed is given back, never a stopped night
+        return False
+    shown = [("(the prompt: prompt-2.md)" if a == message else a) for a in argv] if record.get("program") == "codex" else argv
+    record.update(pid=pid, ended_at=None, end_reason=None, exit_code=None, argv=shown, resumed_at=layout.utc_now())
+    layout.write_json(paths.record, record)
+    night.say(f"helper {n:02d} ({part.get('title', '')}): sent back once: "  # stand-in words (picks page)
+              f"{rnd['failing'][0] if rnd['failing'] else 'a check failed'}")
+    return True

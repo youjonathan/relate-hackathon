@@ -23,6 +23,8 @@ PERSON_LIST = [
     "14. How heavy a confirm is: the person decides the call, and deciding must not cost more than a click.",
 ]
 
+CHANGED_LINE = ("In your last message, also write one line for each file you changed: `CHANGED: <path>`, with the path "  # stand-in words (picks page)
+                "from the top of this folder. The run checks these lines against your changes before it counts the part done.")  # stand-in words (picks page)
 NEEDS_PREFIX = "NEEDS A PERSON:"
 NEEDS_MAX = 200
 
@@ -96,9 +98,13 @@ def helper_prompt(part: dict, version: dict, program: str, claim_command: str | 
             "Before you end, check each item. In your last message write one line per item: "
             "`DONE-WHEN <k>: PASS - <proof>` or `DONE-WHEN <k>: FAIL - <what is missing>`. "
             "The proof is a command and its output, a file, or a test. An item with no line counts as failed."]
+        if part.get("checks"):
+            lines.append(CHANGED_LINE)
     else:
         lines += [
             "", "This part has no 'done when' list. If you can say what must be true for it to be finished, "
             "write it in your last message as lines of the form `DONE-WHEN DRAFT: <item>`, one per item. "
             "A person reads the draft and accepts it or not."]
+        if part.get("checks"):
+            lines.append(CHANGED_LINE)
     return "\n".join(lines) + "\n"

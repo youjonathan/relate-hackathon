@@ -28,7 +28,7 @@ from gatekeeper import hooks
 from gatekeeper import start as gk_start
 from gatekeeper.launcher import LAUNCHER, LAUNCHER_PATH
 
-from . import cards, claude, codex, donewhen, layout, merge, plan, power, procs, prompt, safety, summary, usage, workspace
+from . import cards, checks, claude, codex, donewhen, layout, merge, plan, power, procs, prompt, safety, summary, usage, workspace
 from .layout import (DISPLAY, HelperContext, Kit, OvernightError, RunPaths, append_jsonl, find_kit, log,
                      new_run_id, open_run, parse_utc, read_json, run_root, utc_now, write_json)
 
@@ -370,7 +370,8 @@ def cmd_start(args) -> int:
         "test_timeout_min": timeout_min, "codex": want_codex, "helpers": int(getattr(args, "helpers", 2)),
         "model": getattr(args, "model", None) or claude.DEFAULT_MODEL, "idea": getattr(args, "idea", None),
         "claude_cmd": claude_cmd, "codex_cmd": codex_cmd, "modal": False, "claude": use_claude,
-        "done_when": {p["id"]: items for p in picked if (items := donewhen.accepted_items(kit.home, p["id"]))}}
+        "done_when": {p["id"]: items for p in picked if (items := donewhen.accepted_items(kit.home, p["id"]))},
+        "checks": checks.on(kit.copy)}
     data = {
         "id": run_id, "display_name": DISPLAY, "project": str(kit.project), "home": str(kit.home),
         "copy": str(kit.copy), "mode": kit.mode, "person": kit.person, "settings": settings,
@@ -610,7 +611,8 @@ class Night:
         ctx = HelperContext(
             kit=self.kit, run=self.run, n=n,
             part={"id": part["id"], "title": part["title"], "note": part.get("note", ""),
-                  "done_when": (self.settings.get("done_when") or {}).get(part["id"], [])},
+                  "done_when": (self.settings.get("done_when") or {}).get(part["id"], []),
+                  "checks": bool(self.settings.get("checks"))},
             version={"id": version.get("id"), "sentence": version.get("sentence"), "signer": version.get("signer")},
             worktree=worktree, branch=made["branch"], settings=self.settings, environ=self.environ)
         digest = self.hooks_digest(worktree) if program == "codex" else None
@@ -812,7 +814,7 @@ class Night:
         paths = self.run.helper(n)
         part = record.get("part") or {}
         done = read_json(paths.exit) or {}
-        ended_before = bool(record.get("ended_at"))
+        ended_before = bool(record.get("ended_at")) or bool(record.get("resumed_at"))  # a helper sent back keeps its first commit
         if leftovers:
             self.stop_leftovers(record)
         record["end_reason"] = reason
@@ -855,10 +857,11 @@ class Night:
         write_json(paths.record, record)
         self.say(f"helper {n:02d} ({part.get('title', '')}): ended, {reason}")
         if reason == "finished":
+            more = checks.more_for(self, record) if self.settings.get("checks") else None
             result = merge.try_merge(Path(self.data["integration_worktree"]), record["branch"], self.settings.get("test"),
                                      self.settings.get("test_timeout_min", 20), paths.root / "tests.txt",
                                      start=self.start_of(record), expected_token=self.token_expected(),
-                                     poll=self.stop_check, copy=self.kit.copy)
+                                     poll=self.stop_check, copy=self.kit.copy, more_checks=more)
             at = utc_now()
             append_jsonl(self.run.merges, {"n": n, "branch": record["branch"], "merged": result["merged"],
                                            "commit": result["commit"], "tests_passed": result["tests_passed"],
@@ -870,6 +873,8 @@ class Night:
                 record["merge"] = {"commit": result["commit"], "at": at, "tests_passed": result["tests_passed"]}
             write_json(paths.record, record)
             self.say(f"helper {n:02d}: " + ("merged" if result["merged"] else "not merged") + f": {result['reason']}")
+            if more is not None and checks.after_merge(self, record, result, more):
+                return record  # sent back to the same helper: it is running again
             if result["merged"] and worktree.is_dir():
                 removed, text = workspace.remove_worktree(self.kit, worktree)
                 self.say(text)
