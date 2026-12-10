@@ -250,7 +250,7 @@ def test_way2_github_sign_in_alone_finds_the_invite_requests_waits_for_the_owner
     req = w.app_run("way2-request", code=found[0]["code"], github=LOGIN, person=found[0]["person"], requestOnly=True)
     assert req.finish() == 0, req.out_path.read_text()
     assert req.names() == ["key_id", "requested"], req.lines()
-    key = req.lines()[0]
+    key = next(e for e in req.lines() if e["event"] == "key_id")
     assert start.up_pid(w.jh.copy) is None and not list((w.jh.copy / "slips").glob("*helper*"))
     w.bridge()
 
@@ -294,7 +294,7 @@ def test_way2_an_invite_planted_with_another_owner_key_never_gets_a_slip(eworld,
 
     req = w.app_run("attack", code=planted, github=LOGIN, person=PERSON, requestOnly=True)
     assert req.finish() == 0, req.out_path.read_text()
-    shown_id = req.lines()[0]["key_id"]
+    shown_id = next(e for e in req.lines() if e["event"] == "key_id")["key_id"]
     w.bridge()
     request = json.loads((w.oh.shared / "joins" / f"{GH_COPY}.json").read_text())
     assert request["key_id"] == shown_id
