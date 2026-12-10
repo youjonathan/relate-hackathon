@@ -221,6 +221,14 @@ fields = ["at", "laptop", "by", "why", "brief"]
 [kinds.Room]
 fields = ["tool", "reading", "left", "at"]
 
+# one laptop saying it is taking work: `at` (UTC, set by the gatekeeper when it is written) and `until` (UTC, the time
+# the saying holds to). A running runner writes one when it starts and again every few minutes; when it stops it writes
+# one whose `until` is now, which ends it. A laptop is taking work while its newest one's `until` is later than now.
+# It never holds a sign-in, token, key or path. A helper's record, written through the gatekeeper by the laptop's
+# helper identity: the team's word, not a person's signature
+[kinds.Taking]
+fields = ["at", "until"]
+
 # a person's message to one named agent, sent from the talk box after the person's click: when (`at`, UTC),
 # who clicked (`by`) and the words (`words`, 1 to 500 characters). A helper's record, written through the
 # gatekeeper by the laptop's helper identity: the team's word, not a person's signature. It changes no plan
@@ -313,6 +321,7 @@ RESTS_ON      = [["TalkTurn", "Version"], ["TalkTurn", "Choice"], ["TalkTurn", "
                  ["TalkTurn", "ScoringLine"], ["TalkTurn", "RequiredItem"], ["TalkTurn", "TalkTurn"]]
 HANDS         = [["Handout", "Choice"]]
 READ_ROOM     = [["Agent", "Room"]]
+TAKES         = [["Agent", "Taking"]]
 SENT_TO       = [["Message", "Agent"]]
 ASKED_IN      = [["Message", "TalkTurn"]]
 FOR           = [["TalkTurn", "Person"]]

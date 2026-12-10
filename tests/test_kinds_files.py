@@ -213,6 +213,7 @@ TEAM_LINKS = {
     "ADDED": {("Work", "Dependency")},
     "CREATED": {("Work", "File")},
     "READ_ROOM": {("Agent", "Room")},
+    "TAKES": {("Agent", "Taking")},
     "RAISES": {("Raised", "SaidBack")},
     "RAISED_ON": {("Raised", "Work")},
     "ASKED_FROM": {("Question", "Raised")},

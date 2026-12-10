@@ -1,0 +1,157 @@
+"""Taking work: which laptops are taking work now, so each runner hands out the plan's open parts among them
+(docs/kinds.md, "Taking work").
+
+A laptop says it is taking work with a `Taking` item (`at`, `until`) and a `TAKES` link from its own Agent (the talk box's),
+written through the running gatekeeper by the laptop's helper, the way `handout.record` writes a Handout. A running runner
+writes one when it starts and a fresh one every `EVERY_SECONDS`, each saying "until now plus `FOR_SECONDS`" (the caller keeps
+it no later than the run's stop time); when it stops it writes one whose `until` is now, which ends it. A laptop counts as
+taking work while its newest `Taking`'s `until` is later than now, so a crashed runner stops counting once its last `until`
+passes. Records only add, so the newest per laptop (by `at`, which the gatekeeper sets, then by item id) is the one that counts.
+No sign-in, token, key or path is ever in a `Taking`.
+
+This module imports nothing heavy at load: a hook run imports `hooks`, which reads `SLIP_LINES` from here
+(tests/test_fast_hooks.py). Everything else is imported inside the functions that need it."""
+
+import re
+import secrets
+from datetime import datetime, timezone
+from pathlib import Path
+
+KIND = "Taking"
+FIELDS = ("at", "until")
+LINK = "TAKES"
+
+# the slip lines the laptop's helper needs to record that it is taking work
+SLIP_LINES = (
+    f"add {KIND} ({', '.join(FIELDS)})",
+    f"link Agent {LINK} {KIND}")
+
+EVERY_SECONDS = 300  # a running runner refreshes at most this often
+FOR_SECONDS = 900    # each refresh says "taking work until now + 15 minutes" (the caller caps it at the run's stop time)
+
+NO_KINDS = "This copy's kinds have no taking-work records yet; ./start offers the upgrade."  # stand-in words (picks page)
+NO_SLIP = "This laptop's helper slip does not allow taking work yet; ./start offers a newer one."  # stand-in words (picks page)
+NOT_UP = "The gatekeeper is not running, so nothing was recorded."  # stand-in words (picks page)
+BAD_UNTIL = "The time must be UTC text like 2026-12-08T17:00:00Z, so nothing was recorded."  # stand-in words (picks page)
+
+_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+
+NEWEST = ("MATCH (a:Agent)-[:TAKES]->(t:Taking) RETURN a.id AS agent, t.id AS id, t.at AS at, t.until AS until")
+
+
+class TakingError(Exception):
+    """A plain reason taking work cannot be recorded."""
+
+
+def _parse(value):
+    """A timezone-aware UTC datetime from `2026-12-08T17:00:00Z` text, or None."""
+    if not isinstance(value, str) or not _TIME.fullmatch(value):
+        return None
+    try:
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def _kinds_allow(kinds) -> bool:
+    return (KIND in kinds.fields and set(FIELDS) <= set(kinds.fields[KIND])
+            and (("Agent", KIND) in kinds.links.get(LINK, ())))
+
+
+def may_record(copy_dir) -> tuple[bool, str]:
+    """Whether this copy's kinds and the laptop's helper slip allow recording that the laptop is taking work: (True, "")
+    or (False, the plain reason)."""
+    from . import research, slips, talkrecords
+    from .copy import Copy, load_slipbook
+    copy = Path(copy_dir)
+    kinds = research._kinds_in_force(copy)
+    if not _kinds_allow(kinds):
+        return False, NO_KINDS
+    helper = talkrecords._helper_name(copy)
+    if helper is None:
+        return False, NOT_UP
+    try:
+        book, _ = load_slipbook(Copy.open(copy))
+    except Exception:
+        return False, NO_SLIP
+    slip = book.current(helper)
+    if slip is None:
+        return False, NO_SLIP
+    held = {g.line() for g in slip.grants}
+    try:
+        if all(slips.parse_grant(line, kinds).line() in held for line in SLIP_LINES):
+            return True, ""
+    except ValueError:
+        pass
+    return False, NO_SLIP
+
+
+def record(copy_dir, until: str) -> str:
+    """Record that this laptop is taking work until `until` (UTC text like `2026-12-08T17:00:00Z`; a time already past
+    ends it): a `Taking` item and its `TAKES` link from the laptop's own Agent, through the running gatekeeper as the
+    laptop's helper. Returns the item's id; raises TakingError, one plain line, with nothing recorded when `up` is not
+    running, the kinds have no Taking, the slip lacks the lines or `until` is not that form."""
+    from . import actions, client, decided, hooks, research, talkrecords
+    copy = Path(copy_dir)
+    if _parse(until) is None:
+        raise TakingError(BAD_UNTIL)
+    name = client.copy_name(copy)
+    if name is None:
+        raise TakingError(f"{copy} is not a copy folder")
+    if not _kinds_allow(research._kinds_in_force(copy)):
+        raise TakingError(NO_KINDS)
+    ctx = talkrecords._Gate(copy)
+    try:
+        answer = ctx.gate.call({"op": "ping"})
+    except hooks.Abandon:
+        raise TakingError("the gatekeeper was asked but did not answer in time; nothing was recorded") from None  # stand-in words (picks page)
+    if ctx.gate.down or answer is None or not answer.get("ok"):
+        raise TakingError(NOT_UP)
+    ok, reason = may_record(copy)
+    if not ok:
+        raise TakingError(reason)
+    try:
+        agent = decided.talkbox_agent(copy)
+    except decided.DecidedError as e:
+        raise TakingError(str(e)) from None
+    tid = f"{actions.id_prefix(KIND, name)}{secrets.token_hex(8)}"
+    steps = [("taking", {"action": "add_item", "kind": KIND, "item_id": tid, "fields": {"until": until}}),
+             research._link_step(LINK, agent, tid)]
+    try:
+        research._run(ctx, steps, True, "taking record")
+    except research.ResearchError as e:
+        raise TakingError(str(e)) from None
+    return tid
+
+
+def newest(data) -> list[dict]:
+    """The newest `Taking` of each laptop, `[{"copy", "until", "at"}]` in the order of copy name: newest by `at`, ties by
+    the larger item id. The laptop is the copy that made the Agent (`decided.laptop_of`). A copy whose kinds have no
+    `Taking` gives []. Reads only."""
+    if not _kinds_allow(data.kinds):
+        return []
+    from . import decided
+
+    def ask():
+        best: dict[str, tuple] = {}
+        for r in data._rows(NEWEST):
+            copy = decided.laptop_of(r["agent"])
+            if copy is None:
+                continue
+            at = r["at"] if isinstance(r["at"], str) else ""
+            rank = (at, r["id"])
+            if copy not in best or rank > best[copy][0]:
+                best[copy] = (rank, {"copy": copy, "until": r["until"], "at": at})
+        return [best[c][1] for c in sorted(best)]
+    return data._read(ask)
+
+
+def live(rows, now: datetime) -> list[str]:
+    """The sorted copy names whose newest row's `until` is later than `now` (a timezone-aware UTC time); a row with a bad
+    `until` does not count."""
+    out = set()
+    for row in rows:
+        until = _parse(row.get("until"))
+        if until is not None and until > now:
+            out.add(row["copy"])
+    return sorted(out)
