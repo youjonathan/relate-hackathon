@@ -436,7 +436,7 @@ def test_app_js_asks_bloom_to_clear_its_own_area_and_never_empties_it():
 
 def test_the_graph_names_the_signer_and_the_program_by_the_display_rules():
     card = run_app({"verAt": "2026-11-28T12:00:40Z"})["els"]["props"]
-    assert '<span class="av">M</span>Jonathan at 12:00' in card and "jonathan at" not in card
+    assert '<span class="av">J</span>Jonathan at 12:00' in card and "jonathan at" not in card
     late = run_app()["els"]["props"]   # the late helper's panel: matthew's helper runs claude-code on matthew-laptop
     assert "Claude Code, on matthew-laptop" in late and "claude-code" not in late
 
@@ -527,7 +527,7 @@ def test_the_screen_gets_every_ctx_key_and_the_util_rules(probe):
     assert got["programs"] == ["Claude Code", "Codex", "OpenCode", "other-tool"]
     assert got["number"] == [1, None, 3]
     assert got["mine"] == [False, False, True, True, False]   # jonathan's helper; a helper with no person on this laptop
-    assert got["owner"] == ["matthew", None, None] and got["letter"] == "TZ"
+    assert got["owner"] == ["matthew", None, None] and got["letter"] == "MZ"
 
 
 def test_app_watch_fetches_now_and_on_its_time_and_stops_when_the_screen_is_left(probe):
@@ -678,7 +678,7 @@ def test_each_stub_shows_the_frame_its_top_bar_and_the_not_built_line(STUBS):
 
 def test_the_foot_row_shows_the_person_above_the_synced_line_or_nothing():
     out = run_app({"person": "jonathan"})
-    me = '<div class="me"><span class="av">M</span>Jonathan<span class="st">you</span></div>'
+    me = '<div class="me"><span class="av">J</span>Jonathan<span class="st">you</span></div>'
     assert me in out["sb"] and out["sb"].index(me) < out["sb"].index("Synced across")
     assert 'class="me"' not in run_app()["sb"]
     assert "Matthew" in run_app({"person": "matthew"})["sb"] and "you</span>" in run_app({"person": "matthew"})["sb"]
