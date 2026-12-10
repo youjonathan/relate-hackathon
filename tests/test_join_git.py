@@ -248,17 +248,105 @@ def test_join_in_a_clone_of_another_repo_is_one_plain_line_and_nothing_is_made(w
     assert not world.jh.root.exists() and out.strip().count("\n") == 0
 
 
-@pytest.mark.parametrize("extra", [[], ["--no-project"]])
-def test_a_git_code_outside_a_clone_stops_in_one_plain_line_and_says_nothing_about_no_project_folder_before_it(world, extra):
-    private, public = keys.generate_keypair()
-    code = join.make_code(public, join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest(), NEW_COPY,
-                          "ab" * 8, world.url)
-    elsewhere = world.base / "not-a-repo"
-    elsewhere.mkdir()
-    code_, out = world.join(code, *extra, cwd=elsewhere).finish(timeout=60)
-    assert code_ == 1 and out.strip().count("\n") == 0
-    assert "this code is for a repo, so run join in a clone of it" in out and "joins with no project folder" not in out
-    assert not world.jh.root.exists()
+NO_SIGN_IN = "git@github.example: Permission denied (publickey).\nfatal: Could not read from remote repository.\n"
+NOT_ADDED_YET = "ERROR: Repository not found.\nfatal: Could not read from remote repository.\n"
+SSH_REPO = "ssh://git@github.example/team/clipboard.git"
+
+
+def ssh_says(world, text, code=255):
+    """The laptop's own git settings (in the test HOME) name an ssh stand-in that prints `text`, as ssh and git do, and
+    exits at once: no network. Returns nothing; the stand-in never reads or prints a credential."""
+    script = world.base / "ssh-stand-in.sh"
+    script.write_text(f"#!/bin/sh\ncat >&2 <<'EOF'\n{text}EOF\nexit {code}\n")
+    script.chmod(0o755)
+    (world.fake_home / ".gitconfig").write_text(f"[core]\n\tsshCommand = {script}\n")
+
+
+def ssh_code(world):
+    _private, public = keys.generate_keypair()
+    return join.make_code(public, join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest(), NEW_COPY, "ab" * 8, SSH_REPO)
+
+
+def made_nothing(world):
+    assert not world.jh.root.exists() and sorted(p.name for p in world.fake_home.iterdir()) == [".gitconfig"]
+    assert not processes_naming([world.jh.root, world.fake_home])
+
+
+@pytest.mark.parametrize("no_project", [False, True])
+@pytest.mark.parametrize("case", ["no-sign-in", "not-added", "missing-path"])
+def test_each_sign_in_stop_line_appears_once_exit_1_and_nothing_is_made(world, case, no_project):
+    if case == "missing-path":   # a repo that is not there at all reads as one that is not found for this sign-in
+        repo = f"file://{world.base}/not-there.git"
+        _private, public = keys.generate_keypair()
+        code = join.make_code(public, join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest(), NEW_COPY, "ab" * 8, repo)
+        (world.fake_home / ".gitconfig").write_text("")
+    else:
+        repo, code = SSH_REPO, ssh_code(world)
+        ssh_says(world, NO_SIGN_IN if case == "no-sign-in" else NOT_ADDED_YET)
+    where = world.base / "not-a-repo"
+    where.mkdir()
+    if no_project:
+        extra, cwd = ["--no-project"], where
+    else:
+        git("remote", "set-url", "origin", repo, cwd=world.joiner_project)
+        extra, cwd = [], world.joiner_project
+    code_, out = world.join(code, *extra, cwd=cwd).finish(timeout=90)
+    flat = " ".join(out.split())
+    assert code_ == 1 and out.strip().count("\n") == 0 and repo in flat and flat.endswith("Nothing was made"), out
+    if case == "no-sign-in":
+        assert "has no sign-in that reaches" in flat and "`gh auth login`" in flat and "run the same join line again" in flat
+        assert "Ask the owner" not in flat
+    else:
+        assert "is signed in, but" in flat and "Ask the owner to add you to the repo" in flat and "run the same join line again" in flat
+        assert "gh auth login" not in flat
+    made_nothing(world)
+
+
+def test_a_stop_line_is_the_error_event_of_join_events(world):
+    ssh_says(world, NOT_ADDED_YET)
+    where = world.base / "not-a-repo"
+    where.mkdir()
+    done = subprocess.run([sys.executable, "-m", "gatekeeper.join", ssh_code(world), "--home", str(world.jh.root), "--person",
+                           "emma", "--no-project", "--events"], cwd=where, capture_output=True, text=True, timeout=90,
+                          stdin=subprocess.DEVNULL, env={**os.environ, "HOME": str(world.fake_home), "PYTHONPATH": str(REPO / "src")})
+    events = [json.loads(x) for x in done.stdout.splitlines()]
+    errors = [e for e in events if e["event"] == "error"]
+    assert done.returncode == 1 and len(errors) == 1 and [e["event"] for e in events] == ["error"], done.stdout
+    assert "Ask the owner to add you to the repo" in errors[0]["text"] and SSH_REPO in errors[0]["text"]
+    made_nothing(world)
+
+
+def test_a_git_code_with_no_project_folder_joins_the_whole_way_over_a_local_remote_and_installs_no_hooks(world):
+    passkey = passkeys.SoftwarePasskey()
+    world.first_run(passkey)
+    inv = world.invite()
+    code = world.code_of(inv)
+    assert code.startswith("rj2.")
+    where = world.base / "not-a-repo"   # no clone and no project folder: only the code's own address
+    where.mkdir()
+    jn = world.join(code, "--no-project", cwd=where)
+    jn.expect("Tell the owner this machine's key id: ")
+    jn.expect("Started the bridge to ")
+    jn.expect("Waiting for the owner to admit")
+    state = json.loads((world.jh.root / "join.json").read_text())
+    assert state["project"] is None and state["share"] == "git" and state["git_url"] == world.url and state["git_config"] == []
+    assert "--git-config-file" not in start.command_of(start.bridge_pid(world.jh)) and not (world.jh.root / "bridge-git.conf").exists()
+    request = json.loads((world.jh.shared / "joins" / f"{NEW_COPY}.json").read_text())
+    inv.expect("Does it? (yes/no)", timeout=240)
+    assert f"should show the key id {join.group4(request['key_id'])}." in inv.flat()
+    inv.send("yes")
+    inv.expect("Owner key passphrase")
+    inv.send(PASSPHRASE)
+    code_, out = inv.finish(timeout=120)
+    assert code_ == 0, out
+    jn.expect("Ready.", timeout=240)
+    code_, out = jn.finish(timeout=120)
+    assert code_ == 0 and "joined with no project folder" in out and "Bridge (git):" not in out and "Hooks:" not in out, out
+    assert {OWNER_COPY + "-helper", NEW_COPY + "-helper"} <= slip_names(world.jh.copy)
+    assert not (world.joiner_project / ".claude").exists() and not any(world.base.joinpath("not-a-repo").iterdir())
+    assert "joins/maya-m2.json" in world.branch_files(NEW_COPY)
+    add_agent(world.jh.copy, "joiner helper")
+    wait_for(lambda: received_from(world.oh.copy, NEW_COPY), "the joiner's record to reach the owner", timeout=240, step=1.0)
 
 
 def test_join_with_the_same_owner_and_repo_at_another_host_shows_both_and_goes_on_only_on_a_typed_yes(world):
@@ -277,7 +365,7 @@ def test_join_with_the_same_owner_and_repo_at_another_host_shows_both_and_goes_o
     r.expect("Are they the same repo? Type yes to carry on:", timeout=60)
     r.send("yes")
     code_, out = r.finish(timeout=120)
-    assert code_ == 1 and "cannot reach" in out and not world.jh.root.exists(), out
+    assert code_ == 1 and "`gh auth login`" in out and not world.jh.root.exists(), out
 
 
 def test_join_shows_a_copy_name_another_home_claims_and_a_no_makes_nothing(world):
@@ -291,16 +379,6 @@ def test_join_shows_a_copy_name_another_home_claims_and_a_no_makes_nothing(world
     code_, out = r.finish(timeout=60)
     assert code_ == 1 and "by another home" in " ".join(out.split()) and "nothing was made" in out
     assert not world.jh.root.exists() and not processes_naming([world.jh.root])
-
-
-def test_join_with_an_unreachable_remote_is_one_plain_line_and_nothing_is_made(world):
-    _private, public = keys.generate_keypair()
-    missing = f"file://{world.base}/not-there.git"
-    git("remote", "set-url", "origin", missing, cwd=world.joiner_project)
-    code = join.make_code(public, join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest(), NEW_COPY, "ab" * 8, missing)
-    code_, out = world.join(code).finish(timeout=90)
-    assert code_ == 1 and out.strip().count("\n") == 0 and "cannot reach" in out and "nothing was made" in out, out
-    assert not world.jh.root.exists()
 
 
 # ---- the collaborator rule for a person admitted by `join invite` ---------------------------------------------
