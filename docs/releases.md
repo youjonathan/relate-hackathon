@@ -47,4 +47,14 @@ The app's updater fetches the release into the kit folder and checks it out, the
 
 The app replaces its own running copy: the updater quits the app before the copy step replaces the app in the apps folder, and opens it again after `UPDATE DONE`.
 
-Tests: `tests/test_release.py`, `tests/test_install_sh.py`.
+## The team's release
+An invite names the owner's release (`docs/join.md`, "Joining on another release"), and each laptop tells the team which release it runs, so a laptop that is behind knows.
+
+- **The marker.** `start`, `join` and `up` (when it starts) write `release/<copy>.json` in the shared folder: `{"copy", "release", "at", "helper", "sig"}`. `release` is `release.ref_of()` of this kit; `sig` is the copy's helper key's signature over the canonical text of `copy`, `release` and `at` (`teamrelease.write_marker`). A marker that already names this release is left alone, so nothing new is pushed. In git mode the file travels with that copy's other files on its records branch.
+- **Reading it.** `teamrelease.read_marker` takes a laptop's marker only when its signature checks against the key in that laptop's helper slip (the owner signed the slip; the reader's copy holds it); a file that is not JSON, is over 4 KB, names another copy, or names a release that is not a tag or a 40-character commit id is ignored. Nothing else is ever passed to git or an installer.
+- **The owner laptop.** An owner's home knows it by its own copy (`start.json`); a joiner's by the owner copy name in the code (`join.json` `owner_copy`). A home made from a code with no release has no owner copy, so no team release.
+- **`python -m gatekeeper.desktop release HOME`** prints `{"team": "<ref>" or null, "have": "<ref>", "behind": bool, "quiet": bool, "words": "Your team is on ...: Update" or ""}`: `behind` is team set and different from `have`; `words` is empty when not behind.
+- **Quiet.** `quiet` is true when no AI helper is mid-step on this laptop: none of the hook session files in the project's working folder (`hooks.session_files`, one per session, saved at every hook run, that is every tool call) changed in the last 120 seconds. A home with no project folder, or no session file, is quiet.
+- **Records from a newer release wait.** See `docs/sync.md`, "A copy that is behind".
+
+Tests: `tests/test_release.py`, `tests/test_install_sh.py`, `tests/test_team_release.py`, `tests/test_team_release_e2e.py`, `tests/test_team_release_waiting.py`.
