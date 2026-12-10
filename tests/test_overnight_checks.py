@@ -221,7 +221,7 @@ def test_a_check_that_moves_head_or_the_index_is_refused_like_the_test_command(t
 
     got = merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log", more_checks=moves_head)
     assert got["merged"] is False and got["reason"] == "a demo step test changed the integration branch's git state"
-    assert got["question"] == merge.CHECKS_CHANGED_STATE_QUESTION
+    assert got["card_question"] == merge.CHECKS_CHANGED_STATE_QUESTION
     assert git("rev-parse", "HEAD", cwd=repo).strip() == before and git("status", "--porcelain", cwd=repo).strip() == ""
 
     def adds(tree, log_path, poll):
