@@ -335,6 +335,18 @@ test('main: the judge path runs only `gatekeeper.judgepath make`, answers only t
   const doShow = MAIN.slice(MAIN.indexOf('async function doShow()'), MAIN.indexOf('async function selfTest()'));
   assert.match(doShow, /if \(lib\.needsPersonCheck\(home, identity, skipped\)\)/);
   assert.match(doShow, /await win\.loadURL\(lib\.homeUrl\(s\.port, home\)\);/);
+  assert.match(doShow, /if \(lib\.judgeServerServes\(server, home, win\.webContents\.getURL\(\), .*\)\) return;\n  try \{\n    const s = await startServer\(home\);/);
+});
+
+test('lib: a judge copy already on screen is not started again by a second show', () => {
+  const server = { copy: '/h/judge-x/copy', port: 8802 };
+  const judge = { kind: 'judge', copy_dir: '/h/judge-x/copy' };
+  assert.equal(lib.judgeServerServes(server, judge, 'http://localhost:8802/#/product', true), true);
+  assert.equal(lib.judgeServerServes(server, judge, 'http://localhost:8802/#/product', false), false);   // the server is gone
+  assert.equal(lib.judgeServerServes(server, judge, 'file:///x/pages/none.html', true), false);         // the window is elsewhere
+  assert.equal(lib.judgeServerServes(server, { kind: 'start', copy_dir: '/h/judge-x/copy' }, 'http://localhost:8802/', true), false);   // only a judge's home
+  assert.equal(lib.judgeServerServes(server, { ...judge, copy_dir: '/h/other/copy' }, 'http://localhost:8802/', true), false);
+  assert.equal(lib.judgeServerServes(null, judge, 'http://localhost:8802/', true), false);
 });
 
 test('lib: the judge path’s pure parts', () => {

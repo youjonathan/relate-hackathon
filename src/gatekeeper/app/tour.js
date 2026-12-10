@@ -22,7 +22,7 @@
     { go: 'research', title: 'Research', text: 'What helpers read for the project, and how the event’s scoring lines stand.', only: 'research' },
     { go: 'helpers', title: 'AI helpers', text: 'Each coding helper, what it is working on, and whether it has heard the latest change.' },
     { go: 'demo', title: 'Demo', text: 'The steps of the demo, and whether each still works after the latest changes.' },
-    { go: 'talk', title: 'Now build on it', text: 'Ask Talk what to build next, then open the Clipboard folder in Claude Code and start.', only: 'talk', last: true }
+    { go: 'talk', title: 'Now build on it', text: 'Talk shows what the team still has to settle; to build on it, open the Clipboard folder in Claude Code and start.', only: 'talk', last: true }
   ];
   var RING_MS = 500;
 

@@ -303,6 +303,7 @@ async function doShow() {
     }
     home = { ...home, person: appPerson };
   }
+  if (lib.judgeServerServes(server, home, win.webContents.getURL(), server && server.child.exitCode === null && !server.child.killed)) return;
   try {
     const s = await startServer(home);
     win.setTitle(lib.windowTitle(DISPLAY, home.project));

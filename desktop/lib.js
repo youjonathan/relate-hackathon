@@ -337,5 +337,12 @@ function homeUrl(port, home) {
   return `http://localhost:${port}/` + (home && home.kind === 'judge' ? '#/product' : '');
 }
 
-module.exports = { JUDGE_WORDS, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
+// A judge's home that its page server already serves, with the window on that page: a second show() (the no-copy page's
+// own look every 4 seconds, beside the judge button's) must not stop that server and load the page again half way.
+function judgeServerServes(server, home, windowUrl, alive) {
+  return Boolean(server && alive && home && home.kind === 'judge' && server.copy === home.copy_dir
+    && String(windowUrl).startsWith(`http://localhost:${server.port}/`));
+}
+
+module.exports = { judgeServerServes, JUDGE_WORDS, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, productNameFrom, displayNameFrom };
