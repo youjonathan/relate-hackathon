@@ -337,7 +337,8 @@ def build_start(me, base: Path) -> None:
             raise _Stop()
         return real_sign(self, statement)
 
-    allow = list(me.HELPER_ALLOW) + [l for l in hooks.SLIP_LINES if l not in me.HELPER_ALLOW]
+    shelf = set(me.research.SHELF_SLIP_LINES)   # the story ends before the first report, so its slip leaves the shelf's lines out (it keeps the file small)
+    allow = [l for l in me.HELPER_ALLOW if l not in shelf] + [l for l in hooks.SLIP_LINES if l not in me.HELPER_ALLOW and l not in shelf]
     REC.watch(base / CAST.jonathan)
     with mock.patch.object(me, "HELPER_ALLOW", allow), mock.patch.object(me.Script, "__init__", init), \
             mock.patch.object(me.Script, "do", do), mock.patch.object(me.Script, "sign", sign), \
