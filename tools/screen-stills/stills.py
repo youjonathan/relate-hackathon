@@ -521,10 +521,10 @@ def run_assistant(args):
             wait_until(lambda: play.poll() is not None, "the play to end", 60, 0.2)
             wait_until(lambda: len(get_json(port, "/api/changes")["changes"]) == 2, "version 2 in /api/changes", 120, 0.3)
             # Talk and Notes record through a running gatekeeper under a helper's slip (the same setup as tools/talk-check/check.py)
-            made = subprocess.run([os.path.join(REPO, ".venv/bin/python"), os.path.join(REPO, "tools/screen-stills/prepare_copy.py"), copy, "stills-helper"],
+            made = subprocess.run([os.path.join(REPO, ".venv/bin/python"), os.path.join(REPO, "tools/talk-check/make_helper.py"), copy, "stills-helper"],
                                   cwd=REPO, env=dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", TZ="UTC"), capture_output=True, text=True)
             if made.returncode:
-                raise Failure("prepare_copy.py failed: " + made.stderr[-300:])
+                raise Failure("make_helper.py failed: " + made.stderr[-300:])
             shared = tempfile.mkdtemp(prefix="screen-stills-shared-", dir=os.environ.get("TMPDIR") or "/tmp")
             folders.append(shared)
             up = start("gatekeeper (up) on the assistant copy",

@@ -49,8 +49,8 @@ NOTES_WHO = ["People who copy several things on an iPhone and paste them later, 
 NOTES_UNDECIDED = ["How long a copy is kept without a pin: the helpers chose 8 hours; the team has not.",
                    "Whether images are saved at all."]
 NOTES_SAID = "Wrote who it is for and two open questions from what Jonathan pasted."
-TALK_SAID = "Noted. Nothing in the signed product changes, so nothing waits for a signature."
-TALK_DRAFT_SAID = "A change is drafted from what you said. Nothing changes until a person signs it."
+TALK_SAID = "Noted. Nothing in the signed product changes, so nothing waits to be confirmed."
+TALK_DRAFT_SAID = "A change is drafted from what you said. Nothing changes until a person confirms it."
 DRAFTS = "paste earlier copies from the keyboard"   # the words of the chat that changes the product
 
 
