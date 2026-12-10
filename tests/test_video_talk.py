@@ -16,8 +16,8 @@ from gatekeeper.pagedata import PageData
 from gatekeeper.video import check, make, rules, talkbits
 from talk_standin import StandIn
 from test_always_on import wait_for
-from test_changes import MAYA
-from test_talk_facts import AFTER_MAYA_BEFORE_THEO, played_until
+from test_talk_facts import played_until
+from test_video_routes import PLAYED_TO
 from test_talk_routes import FAKE_KEY, Live
 from test_video_check import no_real_claude  # noqa: F401  (autouse: no test starts a real claude)
 from test_video_make import standin  # noqa: F401  (fixture)
@@ -35,7 +35,7 @@ NOTES = [*({"at": float(n), "rule": "R16", "says": f"a flash at the cut number {
 
 @pytest.fixture(scope="module")
 def example(tmp_path_factory):
-    return played_until(tmp_path_factory.mktemp("example"), AFTER_MAYA_BEFORE_THEO)
+    return played_until(tmp_path_factory.mktemp("example"), PLAYED_TO)
 
 
 @pytest.fixture(autouse=True)
@@ -200,7 +200,7 @@ def team_page(example, tmp_path, monkeypatch):
         asked.append((question, offers))
         return talk_answer(talk.schema_for(facts, state, first, offers), facts, True), facts, set()
     monkeypatch.setattr(talk, "ask_looking_back", canned)
-    page = Page(example, project, person=MAYA)
+    page = Page(example, project, person=example.name)
     page.asked = asked
     yield page
     page.stop()

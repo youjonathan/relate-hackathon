@@ -13,6 +13,7 @@ first, because Playwright's Chromium cannot play H.264; the page reads them from
 Exit 0 with the file written; 1 with one line on standard error.
 """
 
+# stand-in words (picks page): every error line in this file that reaches a person
 import argparse
 import json
 import subprocess

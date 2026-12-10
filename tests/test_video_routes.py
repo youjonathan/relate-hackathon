@@ -19,12 +19,15 @@ from gatekeeper import crew, pageserver
 from gatekeeper.video import check, make, rules
 from test_always_on import wait_for
 from test_demo_state import clock, world  # noqa: F401  (fixtures)
-from test_talk_facts import AFTER_MAYA_BEFORE_THEO, played_until
+from test_talk_facts import played_until
 from test_video_check import no_real_claude  # noqa: F401  (autouse: no test starts a real claude)
 from test_video_make import CLAUDE, THREE, standin, team, tones  # noqa: F401  (fixtures and the stand-in's command)
 
 pytestmark = pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")),
                                 reason="ffmpeg and ffprobe are not installed here, so the video routes have nothing to run")
+
+
+PLAYED_TO = "2026-11-28T11:05:00Z"     # the saved example's records up to this time
 
 
 @pytest.fixture(autouse=True)
@@ -114,7 +117,7 @@ def page(team):  # noqa: F811
 @pytest.fixture(scope="module")
 def example(tmp_path_factory):
     """The saved example played to 11:05: a plan with a product statement and parts (the seeded team above has none)."""
-    return played_until(tmp_path_factory.mktemp("example"), AFTER_MAYA_BEFORE_THEO)
+    return played_until(tmp_path_factory.mktemp("example"), PLAYED_TO)
 
 
 @pytest.fixture

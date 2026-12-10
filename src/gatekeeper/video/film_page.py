@@ -12,6 +12,7 @@ the clip as H.264 mp4 (`ffmpeg` converts Playwright's recording) and a still of 
 line on standard error naming the address and what went wrong.
 """
 
+# stand-in words (picks page): every error line in this file that reaches a person
 import argparse
 import json
 import subprocess

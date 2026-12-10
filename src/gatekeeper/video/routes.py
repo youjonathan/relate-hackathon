@@ -253,6 +253,7 @@ class VideoRoutes:
         folder = self._folder_of(folder_id)
         path = self._found(folder, name) if folder else None
         if path is None:
+            # stand-in words (picks page)
             h._json(404, {"ok": False, "reason": "not found"})
             return
         picks = path.name == "picks.html" and path.parent == folder and folder.parent == make.makes_dir(self.root)
@@ -272,6 +273,7 @@ class VideoRoutes:
                 end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
                 code = 206 if start <= end and start < size else 416
         if code == 416:
+            # stand-in words (picks page)
             h._json(416, {"ok": False, "reason": "the range is not in the file"}, extra={"Content-Range": f"bytes */{size}"})
             return
         from ..pageserver import log
@@ -309,6 +311,7 @@ class VideoRoutes:
             elif len(parts) == 6 and parts[3] == "file":
                 self._send_file(h, unquote(parts[4]), unquote(parts[5]))
             else:
+                # stand-in words (picks page)
                 h._json(404, {"ok": False, "reason": "not found"})
         except WriteError as e:
             h._json(e.status, {"ok": False, "reason": e.reason})
@@ -332,6 +335,7 @@ class VideoRoutes:
             if len(parts) == 3 and parts[0] == "file" and parts[2] == "pick":
                 folder = self._folder_of(unquote(parts[1]))
                 if folder is None or folder.parent != make.makes_dir(self.root):
+                    # stand-in words (picks page)
                     raise WriteError(404, "there is no such make")
                 return self.pick(body, folder)
             if parts == ["voice"]:
@@ -346,6 +350,7 @@ class VideoRoutes:
                 return self.note_part(parts[1], body)
         except (make.MakeError, rules_mod.RulesError, helpers.HelperError, check.CheckError, media.MediaError) as e:
             raise _refuse(e) from None
+        # stand-in words (picks page)
         raise WriteError(404, "not found")
 
     def _spawn(self, what: str, argv: list[str]) -> tuple[int, dict]:
@@ -670,10 +675,12 @@ class VideoRoutes:
         import secrets
         checkout = self._need_checkout()
         if not NOTE_ID.fullmatch(note_id):
+            # stand-in words (picks page)
             raise WriteError(404, "there is no such note")
         try:
             note = helpers.find_note(helpers.load_notes(checkout), note_id)
         except helpers.HelperError:
+            # stand-in words (picks page)
             raise WriteError(404, "there is no such note") from None
         state = talk.state_for(self.data)
         if state is None:
@@ -690,6 +697,7 @@ class VideoRoutes:
         try:
             change = assistant.validate(raw, state, f"{at} {note['words']}")
         except assistant.SuggestionError as e:
+            # stand-in words (picks page)
             raise WriteError(422, f"the note cannot be drafted as a part: {e}") from None
         now = datetime.now(timezone.utc)
         sid = f"suggestion-{now:%Y%m%d%H%M%S}-{secrets.token_hex(4)}"

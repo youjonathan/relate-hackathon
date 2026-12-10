@@ -170,6 +170,7 @@ def _changed(project, script: dict, mk: Path | None) -> None:
     script.update(approved=False, approved_by="", approved_at="", sha256="")
     save_script(project, script)
     if mk:
+        # stand-in words (picks page)
         set_step(mk, "script", "needs a person", "the lines changed: approve them again")
 
 
@@ -227,6 +228,7 @@ def approve(project, person: str, mk: Path | None = None) -> dict:
     script.update(approved=True, approved_by=person, approved_at=_now(), sha256=lines_hash(script["lines"]))
     save_script(project, script)
     if mk:
+        # stand-in words (picks page)
         set_step(mk, "script", "done", f"approved by {person}")
     return script
 
@@ -503,6 +505,7 @@ def film(project, mk: Path, address_base: str | None = None) -> list[dict]:
         save_film(project, entries)
     try:
         if not entries:
+            # stand-in words (picks page)
             set_step(mk, "film", "done", "no moment shows a screen")
             return entries
         if any(not e["address"] for e in entries):
@@ -539,6 +542,7 @@ def film(project, mk: Path, address_base: str | None = None) -> list[dict]:
     except (MakeError, media.MediaError) as e:
         set_step(mk, "film", "failed", str(e))
         raise
+    # stand-in words (picks page)
     set_step(mk, "film", "done", f"{len(entries)} clips")
     return entries
 
@@ -547,10 +551,12 @@ def film_state(mk: Path, project, moments: dict) -> dict:
     """The film step as the files say it is (used by `refresh`); a recorded failure stays until the next try."""
     entries = load_film(project)
     if not entries:
+        # stand-in words (picks page)
         return {"state": "done", "reason": "no moment shows a screen"}
     if any(not e["address"] for e in entries):
         return {"state": "needs a person", "reason": _film_note()}
     if all(clip_of(mk, e).is_file() for e in entries):
+        # stand-in words (picks page)
         return {"state": "done", "reason": f"{len(entries)} clips"}
     failed = load_state(mk)["steps"]["film"]
     return failed if failed["state"] == "failed" else {"state": "not started", "reason": ""}
@@ -694,12 +700,14 @@ def refresh(mk: Path, project) -> dict:
     steps = data["steps"]
     script = load_script(project)
     if is_approved(script):
+        # stand-in words (picks page)
         steps["script"] = {"state": "done", "reason": f"approved by {script['approved_by']}"}
     elif script is not None and steps["script"]["state"] != "failed":
         # stand-in words (picks page)
         steps["script"] = {"state": "needs a person", "reason": steps["script"].get("reason") or "the lines need your approval"}
     moments = load_moments(project)
     if moments and script and moments["script_sha256"] == script["sha256"] and is_approved(script):
+        # stand-in words (picks page)
         steps["moments"] = {"state": "done", "reason": f"{len(moments['moments'])} moments"}
         steps["film"] = film_state(mk, project, moments)
         choices = open_choices(moments)
@@ -913,6 +921,7 @@ def render(copy, project, mk: Path, *, claude: str, first_options: bool = False,
     data["cuts"].append(out.name)
     data["check"] = report["id"]
     save_state(mk, data)
+    # stand-in words (picks page)
     set_step(mk, "render", "done", f"{out.name}, {total:.1f} seconds", cut=out.name, check=report["id"])
     return {**info, "json": f"cut-{n}.json", "path": str(out), "check": report}
 

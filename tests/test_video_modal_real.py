@@ -8,6 +8,8 @@ from unittest import mock
 
 import pytest
 
+from test_video_check import no_real_claude  # noqa: F401  (autouse: no test here may start a real claude)
+
 REPO = Path(__file__).resolve().parent.parent
 
 _fake = mock.MagicMock()
