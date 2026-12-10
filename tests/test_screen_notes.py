@@ -82,6 +82,15 @@ def posts(out, path):
     return [json.loads(p["body"]) for p in out["posted"] if p["path"] == path]
 
 
+def group(html, heading, sub):
+    """The lines of one signed group (`sub` is its small label) under a heading of the changes."""
+    sec = section(html, heading)
+    start = sec.index('<div class="nt-sub">' + sub + "</div>")
+    nxt = sec.find('<div class="nt-sub">', start + 10)
+    chunk = sec[start:] if nxt < 0 else sec[start:nxt]
+    return lines("<div class=\"nt-h\">X</div>" + chunk, "X")
+
+
 def bar(html):
     m = re.search(r'<div class="nt-bar">.*?</div>', html, re.S)
     return m.group(0) if m else ""
@@ -106,13 +115,13 @@ def test_notes_has_no_place_to_type_and_no_paste_box_hint_or_send():
 
 
 def test_the_read_only_line_title_and_the_sections_in_order():
-    s = run(with_notes(notes()))["screen"]
+    s = run(with_notes(notes(pending=[pending()])))["screen"]
     assert "Only the assistant writes here. People read it, and confirm what changes the product." in s
     assert "<span>Updated 11:02</span>" in s and '<div class="nt-t">Clipboard</div>' in s
     heads = [text(h) for h in re.findall(r'<div class="nt-h[^"]*">.*?</div>', s)]
-    names = [re.sub(r"(confirmed, v\d|from Talk|Needs a signature).*", "", h).strip() for h in heads]
-    assert names == ["What it is", "Who it is for", "What is in it", "What was dropped, and why", "Not decided yet", "Where this came from"]
-    assert s.index('<div class="nt-t">') < s.index('<div class="nt-bar">') < s.index("What it is")
+    names = [re.sub(r"(from Talk|Needs a signature).*", "", h).strip() for h in heads]
+    assert names == ["Who it is for", "Waiting for a signature", "Not decided yet", "Where this came from"]
+    assert s.index('<div class="nt-t">') < s.index('<div class="nt-bar">') < s.index("Who it is for")
 
 
 # ---- B2: the assistant's sections ----
@@ -128,12 +137,11 @@ def test_added_lines_carry_the_plus_removed_lines_the_minus_and_every_line_its_s
     assert "Needs a signature" not in s
 
 
-def test_the_sources_are_listed_under_where_this_came_from_by_number():
+def test_only_the_sources_of_the_assistants_lines_are_listed_under_where_this_came_from():
     s = run(with_notes(notes()))["screen"]
     sec = section(s, "Where this came from")
     assert re.search(r'<div class="nt-src nt-srcn"><span class="src nt-chip">1</span><span>a pasted chat, 9 lines, Jonathan at 11:03</span></div>', sec)
-    got = re.findall(r'<div class="nt-src"><span class="tag">(v\d)</span><span class="lk" data-go="([^"]*)">([^<]*)</span></div>', sec)
-    assert got == [("v2", "#/change/" + V2, "the change Jonathan made at 11:02"), ("v1", "#/change/" + V1, "the change Jonathan made at 11:00")]
+    assert 'class="tag"' not in sec and "#/change/" not in s                         # the list of versions is Product's
 
 
 def test_a_section_with_no_lines_says_the_assistant_writes_it_from_talk():
@@ -145,61 +153,28 @@ def test_a_section_with_no_lines_says_the_assistant_writes_it_from_talk():
     assert bar(s) == ""
 
 
-# ---- the signed sections ----
-def test_the_signed_sections_are_drawn_from_the_version_with_nothing_marked_when_seen():
-    n = notes(sections={"who": [], "undecided": []}, removed={"who": [], "undecided": []})
-    s = run(with_notes(n))["screen"]
-    what = section(s, "What it is")
-    assert '<span class="sg">confirmed, v2</span>' in what and PRODUCT_V2 in what and "Needs a signature" not in what
-    got = lines(s, "What is in it")
-    assert [g[1] for g in got] == ["Keyboard row", "Laptop link", "History", "Pins", "Groundwork"]   # Product's order
-    assert all(g[0] == "" for g in got)
-    assert got[0][2] == "A row above the keyboard shows your latest copies; tap one to paste it."
-    drops = lines(s, "What was dropped, and why")
-    assert [g[1] for g in drops] == ["Background saver", "Copy alerts", "Account sign-in"] and all(g[0] == "" for g in drops)
-    assert drops[0][2] == "iOS does not let an app read the clipboard in the background, so it missed most copies. “The saver goes too”"
-    assert 'data-mark' not in s and bar(s) == ""
-
-
-def test_nested_parts_sit_under_their_parent_and_a_first_version_has_no_drops():
-    n = notes(seen={"edit": E1, "version": V1, "at": ""}, sections={"who": [], "undecided": []}, removed={"who": [], "undecided": []})
-    s = run(with_notes(n, answers_first()))["screen"]
-    got = lines(s, "What is in it")
-    assert [g[1] for g in got] == ["Account sign-in", "Laptop link", "Background saver", "Copy alerts", "History", "Pins", "Groundwork"]
-    assert 'class="n nt-nm" style="padding-left:8px" title="Copy alerts"' in s
-    assert "What was dropped" not in s and '<span class="sg">confirmed, v1</span>' in s
-
-
-def test_what_it_is_is_left_out_without_a_product():
-    a = with_notes(notes(), answers_after(product=None))
-    s = run(a)["screen"]
-    assert "What it is" not in s and "What is in it" in s
-
-
-def test_what_is_in_it_waits_for_the_graph_and_then_comes_in_order():
-    a = with_notes(notes())
-    good = a["/api/graph?version=" + V2]
-    a["/api/graph?version=" + V2] = [{"$status": 500, "$body": {}}, good]
-    out = run(a, steps=[{"interval": True}, {"fire": 1000}, {"interval": True}])   # the frame asks again after 1 s
-    early = out["steps"][0]["screen"]
-    assert "What is in it" not in early and "What was dropped, and why" in early and "Clipboard" in early
-    assert [g[1] for g in lines(out["screen"], "What is in it")] == ["Keyboard row", "Laptop link", "History", "Pins", "Groundwork"]
+# ---- the signed product is Product's: Notes draws it only as a change ----
+def test_the_unchanged_signed_sections_are_not_drawn_and_a_line_points_to_product():
+    s = run(with_notes(notes()))["screen"]
+    for gone in ["What it is", "What is in it", "What was dropped", "confirmed, v2", "Waiting for a signature", "Changed since you last looked"]:
+        assert gone not in s, gone
+    assert PRODUCT_V2 not in s and "Keyboard row" not in s
+    assert 'The product as confirmed is on <span class="lk" data-go="#/product">Product</span>.' in s
+    out = run(with_notes(notes()), steps=[{"click": "#/product"}])
+    assert out["hash"] == "#/product"
+    assert "The product as confirmed is on" in run(answers_after())["screen"]          # also with no notes answer
 
 
 # ---- B3: a Talk draft that waits for a signature ----
-def test_a_pending_draft_draws_as_a_diff_with_the_pill_and_a_review_link():
+def test_a_pending_draft_draws_as_a_diff_under_waiting_for_a_signature_with_the_pill_and_a_review_link():
     s = run(with_notes(notes(pending=[pending()], sections={"who": [], "undecided": []}, removed={"who": [], "undecided": []})))["screen"]
-    what = section(s, "What it is")
-    assert lines(s, "What it is") == [("del", "", PRODUCT_V2), ("add", "", pending()["product"])]
-    assert what.count('<span class="pill attn"><span class="dot hollow attn"></span>Needs a signature</span>') == 1
-    init = lines(s, "What is in it")
-    assert ("del", "Pins", "Copies you pin stay at the top and are never cleared.") in init   # struck in place, not removed from the list
-    assert init[-1] == ("add", "Pinned row", "A short row of copies you pinned.")
-    assert [g[0] for g in init].count("") == 4
-    assert section(s, "What is in it").count("Needs a signature") == 1
-    assert ("add", "Pins", "Pinned copies move into the row itself.") in lines(s, "What was dropped, and why")
-    assert section(s, "What was dropped, and why").count("Needs a signature") == 1
-    assert s.count("Needs a signature") == 3
+    sec = section(s, "Waiting for a signature")
+    assert sec.count('<span class="pill attn"><span class="dot hollow attn"></span>Needs a signature</span>') == 1 and s.count("Needs a signature") == 1
+    assert group(s, "Waiting for a signature", "What it is") == [("del", "", PRODUCT_V2), ("add", "", pending()["product"])]
+    assert group(s, "Waiting for a signature", "What is in it") == [
+        ("del", "Pins", "Copies you pin stay at the top and are never cleared."), ("add", "Pinned row", "A short row of copies you pinned.")]
+    assert group(s, "Waiting for a signature", "What was dropped, and why") == [("add", "Pins", "Pinned copies move into the row itself.")]
+    assert "The product as confirmed is on" not in s and "Keyboard row" not in s       # unchanged parts are not drawn
     assert 'data-go="#/new/suggested/suggestion-jonathan-0007">Review the change</span>' in s
 
 
@@ -214,32 +189,34 @@ def test_the_review_link_goes_to_the_draft():
 
 
 # ---- B4: the signed words since the person last looked ----
-def test_signed_lines_new_since_the_seen_version_are_added_and_gone_ones_struck():
+def test_signed_lines_new_since_the_seen_version_are_added_and_gone_ones_struck_with_no_pill():
     n = notes(seen={"edit": E1, "version": V1, "at": ""}, sections={"who": [], "undecided": []}, removed={"who": [], "undecided": []})
     s = run(with_notes(n))["screen"]
-    assert [g[0] for g in lines(s, "What it is")] == ["del", "add"] and "Needs a signature" not in s
-    init = lines(s, "What is in it")
+    assert "Needs a signature" not in s and "Waiting for a signature" not in s and "The product as confirmed is on" not in s
+    what = group(s, "Changed since you last looked", "What it is")
+    assert [g[0] for g in what] == ["del", "add"] and what[1][2] == PRODUCT_V2
+    init = group(s, "Changed since you last looked", "What is in it")
     assert init[0] == ("add", "Keyboard row", "A row above the keyboard shows your latest copies; tap one to paste it.")
     assert init[1:3] == [("del", "Laptop link", "What you copy on the laptop shows up on the phone."),
                          ("add", "Laptop link", "What you copy on the laptop shows up on the phone, with no account.")]
-    assert [g[0] for g in init[3:6]] == ["", "", ""]
-    assert sorted(g[1] for g in init if g[0] == "del" and g[1] not in ("Laptop link",)) == ["Account sign-in", "Background saver", "Copy alerts"]
-    assert [g[0] for g in lines(s, "What was dropped, and why")] == ["add", "add", "add"]
+    assert sorted(g[1] for g in init[3:]) == ["Account sign-in", "Background saver", "Copy alerts"] and all(g[0] == "del" for g in init[3:])
+    assert "History" not in s and "Pins" not in s                                     # unchanged parts are not drawn
+    assert [g[0] for g in group(s, "Changed since you last looked", "What was dropped, and why")] == ["add", "add", "add"]
 
 
 def test_with_no_seen_mark_the_drawn_version_is_compared_with_the_one_before_it():
     n = notes(seen=None, sections={"who": [], "undecided": []}, removed={"who": [], "undecided": []})
     s = run(with_notes(n))["screen"]
-    assert "Keyboard row" in "".join(g[1] for g in lines(s, "What is in it") if g[0] == "add")
-    assert [g[0] for g in lines(s, "What it is")] == ["del", "add"]
-    n = notes(seen=None, sections={"who": [], "undecided": []}, removed={"who": [], "undecided": []})
+    assert "Keyboard row" in "".join(g[1] for g in group(s, "Changed since you last looked", "What is in it") if g[0] == "add")
     s = run(with_notes(n, answers_first()))["screen"]                  # a first version has nothing before it
-    assert "data-mark" not in s
+    assert "data-mark" not in s and "Changed since you last looked" not in s and "The product as confirmed is on" in s
 
 
-def test_nothing_in_the_signed_sections_is_marked_when_the_seen_version_is_the_drawn_one():
-    s = run(with_notes(notes()))["screen"]
-    assert "data-mark" not in section(s, "What it is") + section(s, "What is in it") + section(s, "What was dropped, and why")
+def test_a_draft_and_a_signed_change_show_under_their_own_headings():
+    n = notes(seen={"edit": E1, "version": V1, "at": ""}, pending=[pending()], sections={"who": [], "undecided": []}, removed={"who": [], "undecided": []})
+    s = run(with_notes(n))["screen"]
+    assert s.index("Waiting for a signature") < s.index("Changed since you last looked")
+    assert s.count("Needs a signature") == 1
 
 
 # ---- B5: the bar ----
@@ -348,22 +325,22 @@ def test_the_panel_when_not_connected_has_the_existing_lines_and_the_new_change_
 def test_the_panel_for_no_kinds_shows_the_reason_and_the_document_has_no_assistant_sections():
     out = run(with_notes(notes(no_kinds=True, reason="This copy cannot keep Notes yet: update it.")))
     assert '<div class="note nt-warn">This copy cannot keep Notes yet: update it.</div>' in panel(out)
-    assert "Who it is for" not in out["screen"] and "What it is" in out["screen"] and 'class="nt-bar"' not in out["screen"]
+    assert "Who it is for" not in out["screen"] and "The product as confirmed is on" in out["screen"] and 'class="nt-bar"' not in out["screen"]
 
 
 def test_the_panel_when_the_switch_is_off_is_only_the_read_only_line():
     out = run(with_notes({"off": True}))
     p = panel(out)
     assert "Only the assistant writes Notes" in p and 'class="msg' not in p and "nt-warn" not in p and "needs Claude Code" not in p
-    assert "Who it is for" not in out["screen"] and "Not decided yet" not in out["screen"] and "What it is" in out["screen"]
+    assert "Who it is for" not in out["screen"] and "Not decided yet" not in out["screen"] and "The product as confirmed is on" in out["screen"]
 
 
-def test_a_failed_or_missing_answer_draws_the_signed_sections_and_the_read_only_line():
+def test_a_failed_or_missing_answer_draws_the_title_the_product_line_and_the_read_only_line():
     for a in (answers_after(), with_notes({"$status": 404, "$body": {}}), with_notes({"$fail": True})):
         out = run(a)
         s = out["screen"]
-        assert "Only the assistant writes here." in s and "What it is" in s and "What is in it" in s and "Where this came from" in s
-        assert "Who it is for" not in s and "data-mark" not in s and 'class="nt-bar"' not in s and "Only the assistant writes Notes" in panel(out)
+        assert "Only the assistant writes here." in s and '<div class="nt-t">Clipboard</div>' in s and "The product as confirmed is on" in s
+        assert "Who it is for" not in s and "Where this came from" not in s and "data-mark" not in s and 'class="nt-bar"' not in s and "Only the assistant writes Notes" in panel(out)
         assert out["errors"] == []
 
 
@@ -411,7 +388,8 @@ def test_the_empty_state():
 # ---- redraw and leaving ----
 def test_every_link_of_the_screen():
     s = run(with_notes(notes(pending=[pending()])))["screen"]
-    assert sorted(re.findall(r'data-go="([^"]*)"', s)) == sorted(["#/change/" + V2, "#/change/" + V1, "#/new/suggested/suggestion-jonathan-0007"])
+    assert re.findall(r'data-go="([^"]*)"', s) == ["#/new/suggested/suggestion-jonathan-0007"]
+    assert re.findall(r'data-go="([^"]*)"', run(with_notes(notes()))["screen"]) == ["#/product"]
 
 
 def test_a_redraw_with_nothing_changed_leaves_the_html_alone():

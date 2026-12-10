@@ -103,7 +103,7 @@
       '<span class="c">' + text + '</span></div>';
   }
   function headHtml(title, tag, pill) {
-    return '<div class="nt-h">' + esc(title) + '<span class="sg">' + esc(tag) + '</span>' + (pill ? needsSig() : '') + '</div>';
+    return '<div class="nt-h">' + esc(title) + (tag ? '<span class="sg">' + esc(tag) + '</span>' : '') + (pill ? needsSig() : '') + '</div>';
   }
   // The design's pill for a signed section a Talk draft would change.
   function needsSig() { return U.pill('attn', 'Needs a signature'); }   // stand-in words (picks page)
@@ -228,20 +228,15 @@
     return older.filter(function (v) { return v.id === seen.version; })[0] || null;
   }
 
-  function cameFromHtml(ctx, ver, notes) {
-    var list = ctx.versions.filter(function (v) { return sameIdea(v, ver); });
+  // Where this came from: the numbered sources of the assistant's own lines (the versions are on Product).
+  function cameFromHtml(notes) {
+    var list = (notes && notes.sources) || [];
+    if (!list.length) return '';
     var h = '<div class="nt-h nt-from">Where this came from</div>';
-    ((notes && notes.sources) || []).forEach(function (s) {
+    list.forEach(function (s) {
       var by = s.by ? personName(s.by) : '', at = s.at ? clockTime(s.at) : '';
       h += '<div class="nt-src nt-srcn"><span class="src nt-chip">' + esc(s.n) + '</span><span>' + esc((s.from || 'what the team said in Talk') +
         (by ? ', ' + by : '') + (at ? ' at ' + at : '')) + '</span></div>';
-    });
-    list.forEach(function (v) {
-      var n = U.versionNumber(ctx.versions, v.id);
-      var signer = v.signer ? personName(v.signer) : '';
-      var how = 'the change' + (signer ? ' ' + signer : '') + (signer ? ' made' : ' confirmed') + (v.at ? ' at ' + clockTime(v.at) : '');
-      h += '<div class="nt-src">' + (n != null ? '<span class="tag">v' + n + '</span>' : '') +
-        '<span class="lk" data-go="#/change/' + enc(v.id) + '">' + esc(how) + '</span></div>';
     });
     return h;
   }
@@ -265,9 +260,18 @@
       '<span class="btn sm ghost" data-nt="seen">Mark as seen</span></div>';
   }
 
+  // The signed product is Product's; Notes draws it only as a change: rows of one pass that are marked, in groups.
+  function changeGroups(passes) {
+    var h = '';
+    [['What it is', 'what'], ['What is in it', 'init'], ['What was dropped, and why', 'dropped']].forEach(function (g) {
+      var rows = [];
+      passes.forEach(function (p) { if (p[g[1]]) rows = rows.concat(p[g[1]].rows.filter(function (r) { return r.k !== 'same'; })); });
+      if (rows.length) h += '<div class="nt-sub">' + esc(g[0]) + '</div>' + rows.map(rowHtml).join('');
+    });
+    return h;
+  }
+
   function docHtml(ctx, ver, notes) {
-    var n = U.versionNumber(ctx.versions, ver.id);
-    var tag = 'confirmed' + (n != null ? ', v' + n : '');
     var live = !!(notes && !notes.off && !notes.no_kinds);
     var C = { added: 0, replaced: 0, removed: 0, notes: 0 };
     var seenHere = live && cleared && cleared.edit === (notes.newest || '') && cleared.version === ver.id;
@@ -279,14 +283,20 @@
     h += '<div class="nt-t">' + esc(ver.idea || '') + '</div>';
     var who = live ? unsignedRows(seenHere ? { sections: noMarks(notes.sections) } : notes, 'who', C) : [];
     var undecided = live ? unsignedRows(seenHere ? { sections: noMarks(notes.sections) } : notes, 'undecided', C) : [];
-    var what = whatRows(ver, base, pend, C), init = inItRows(ctx, ver, base, pend, C), dropped = droppedRows(ver, base, pend, C);
+    function passOf(b, p) {   // the signed product's lines for one comparison, counted into C
+      return { what: whatRows(ver, b, p, C), init: inItRows(ctx, ver, b, p, C), dropped: droppedRows(ver, b, p, C) };
+    }
+    var waiting = pend ? changeGroups([passOf(null, pend)]) : '';
+    var since = base ? changeGroups([passOf(base, null)]) : '';
     h += live ? barHtml(C, pend, notes) : '';
-    if (what.rows.length) h += headHtml('What it is', tag, what.pill) + what.rows.map(rowHtml).join('');
     if (live) h += unsignedHtml('Who it is for', who);
-    if (init && init.rows.length) h += headHtml('What is in it', tag, init.pill) + init.rows.map(rowHtml).join('');
-    if (dropped.rows.length) h += headHtml('What was dropped, and why', tag, dropped.pill) + dropped.rows.map(rowHtml).join('');
+    if (waiting) h += headHtml('Waiting for a signature', '', true) + waiting;
+    if (since) h += headHtml('Changed since you last looked', '', false) + since;
+    if (!waiting && !since) {
+      h += '<div class="nt-quiet nt-prod">The product as confirmed is on <span class="lk" data-go="#/product">Product</span>.</div>';   // stand-in words (picks page)
+    }
     if (live) h += unsignedHtml('Not decided yet', undecided);
-    return h + cameFromHtml(ctx, ver, live ? notes : null) + '</div>';
+    return h + cameFromHtml(live ? notes : null) + '</div>';
   }
   function noMarks(sections) {   // the person marked it seen: the lines stay, nothing is marked
     var out = {};
