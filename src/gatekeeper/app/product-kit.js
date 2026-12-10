@@ -131,6 +131,31 @@
     return out;
   }
 
+  // outsideSpot: the last resort when a tag has no free spot on the screen and no strip may be opened: a spot clear of the screen
+  // (never over content), at the screen's edge nearest the region and inside `stage` when one fits there, else just past the stage's
+  // edge. `placed` are the tags already placed. Always answers.
+  function outsideSpot(it, bounds, stage, placed) {
+    var r = it.region, g = 4, c = [], i, k;
+    var cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    var ty = Math.max(0, Math.min(cy - it.h / 2, stage.h - it.h)), tx = Math.max(0, Math.min(cx - it.w / 2, stage.w - it.w));
+    c.push({ x: bounds.x + bounds.w + g, y: ty, side: 'out-right' }, { x: bounds.x - g - it.w, y: ty, side: 'out-left' },
+           { x: tx, y: bounds.y + bounds.h + g, side: 'out-below' }, { x: tx, y: bounds.y - g - it.h, side: 'out-above' });
+    function clear(o) {
+      var box = { x: o.x, y: o.y, w: it.w, h: it.h };
+      if (overlap(box, bounds, 0)) return false;
+      for (k = 0; k < placed.length; k++) if (overlap(box, placed[k], 2)) return false;
+      return true;
+    }
+    function inStage(o) { return o.x >= 0 && o.y >= 0 && o.x + it.w <= stage.w && o.y + it.h <= stage.h; }
+    for (i = 0; i < c.length; i++) if (inStage(c[i]) && clear(c[i])) return { id: it.id, x: c[i].x, y: c[i].y, w: it.w, h: it.h, side: c[i].side };
+    var y = ty;
+    for (var n = 0; n < 40; n++, y += it.h + g) {   // past the stage's right edge, below the tags already there
+      var o = { x: Math.max(stage.w, bounds.x + bounds.w) + g, y: y, side: 'out-right' };
+      if (clear(o)) return { id: it.id, x: o.x, y: o.y, w: it.w, h: it.h, side: o.side };
+    }
+    return { id: it.id, x: stage.w + g, y: 0, w: it.w, h: it.h, side: 'out-right' };
+  }
+
   // nearestFree: when no strip may be opened (it would push content out of the frame), the closest free spot of the tag's size to its
   // region: scanned on a grid inside `bounds`, clear of every atom and every tag in `placed`. Null when the frame has none.
   function nearestFree(it, atoms, bounds, placed, step) {
@@ -579,7 +604,7 @@
         res.forEach(function (r) {
           if (r.gap && noGap) {   // a strip would push content out of the frame: the nearest free spot instead
             var it = items.filter(function (x) { return x.id === r.id; })[0];
-            var f = nearestFree(it, atoms, bounds, placedNow, 4) || { x: Math.max(bounds.x + 2, Math.min(it.region.x, bounds.x + bounds.w - it.w - 2)), y: Math.max(bounds.y + 2, it.region.y - it.h - 6), side: 'near' };
+            var f = nearestFree(it, atoms, bounds, placedNow, 4) || outsideSpot(it, bounds, { w: rr.width, h: rr.height }, placedNow);
             placedNow.push({ x: f.x, y: f.y, w: it.w, h: it.h });
             px(tagEls[r.id], { left: Math.round(f.x), top: Math.round(f.y) });
             tagEls[r.id].setAttribute('data-side', f.side);
@@ -688,7 +713,7 @@
     return h;
   }
 
-  var kit = { FRAMES: FRAMES, TYPES: TYPES, render: render, placeTags: placeTags, nearestFree: nearestFree, clean: function (t) { return clean(t, 0, { n: 0 }); } };
+  var kit = { FRAMES: FRAMES, TYPES: TYPES, render: render, placeTags: placeTags, nearestFree: nearestFree, outsideSpot: outsideSpot, clean: function (t) { return clean(t, 0, { n: 0 }); } };
   if (typeof module !== 'undefined' && module.exports) module.exports = kit;
   if (root && typeof root === 'object') {
     root.App = root.App || {};

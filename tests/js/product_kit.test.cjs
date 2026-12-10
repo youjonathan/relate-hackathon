@@ -207,6 +207,18 @@ test('placeTags: no placed tag ever covers an atom, another tag, or leaves the b
   }
 });
 
+test('outsideSpot: with no free spot on the screen a tag goes outside it, never over content, and never on another tag', () => {
+  const screen = R(40, 40, 200, 400), stage = { w: 400, h: 480 };
+  const it = { id: 'a', region: R(60, 100, 100, 30), w: 70, h: 20 };
+  const o = kit.outsideSpot(it, screen, stage, []);
+  assert.ok(!hit(o, screen), 'clear of the screen');
+  assert.ok(inside(o, R(0, 0, stage.w, stage.h)), 'inside the stage when it fits there');
+  const o2 = kit.outsideSpot(it, screen, stage, [o]);
+  assert.ok(!hit(o2, screen) && !hit(o2, o), 'clear of the screen and of the tag already there');
+  const full = kit.outsideSpot(it, R(0, 0, 400, 480), stage, []);   // the screen fills the stage: just past its edge
+  assert.ok(!hit(full, R(0, 0, 400, 480)) && full.x >= 400);
+});
+
 test('nearestFree: the closest free spot, clear of content and tags, inside the bounds', () => {
   const bounds = R(0, 0, 300, 200), atoms = [R(0, 0, 300, 90), R(0, 120, 300, 80)];
   const it = { id: 'a', region: R(100, 95, 80, 20), w: 70, h: 20 };
