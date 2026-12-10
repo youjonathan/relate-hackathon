@@ -454,7 +454,8 @@ def test_the_picture_route_records_a_picture_and_refuses_what_does_not_fit(world
     status, _, answer = post({"version": V1, "picture": pic, "regions": [box]})
     assert status == 200 and answer["drawing"].startswith("productdrawing-laptop-"), answer
     got = page.request("GET", f"/api/product/drawing?version={V1}")[2]
-    assert got["shows"] == "picture" and got["regions"] == [box] and got["picture"]["url"].startswith("/api/pictures/")
+    assert got["shows"] == "picture", got
+    assert got["regions"] == [box] and got["picture"]["url"].startswith("/api/pictures/")
     assert states(got)[top[0]] == "live" and states(got)[top[1]] == "not-placed"
     status, _, answer = page.request("POST", "/api/product/drawing/frame", {"version": V1, "frame": "phone"})
     assert status == 422 and "no frame" in answer["reason"]
