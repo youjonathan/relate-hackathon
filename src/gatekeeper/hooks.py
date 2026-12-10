@@ -1240,6 +1240,17 @@ def ask_team_statement(copy_dir, session: str) -> str:
             "the team's answer is shown to the helper at a later step, once someone answers: " + ask_team_command(copy_dir, session))
 
 
+def give_back_statement(copy_dir, session: str, part: str | None = None) -> str:
+    """The sentence of the session opening on the give-back command (the switch `work_list`): when to use it, where the
+    state note goes, and the command."""
+    from . import giveback
+    path = giveback.note_path(part or "PART_ID")
+    return (f"If this helper cannot finish its part (its sign-in is near its limit, or it must stop), first write a short "   # stand-in words (picks page)
+            f"state note at {path} (what is finished, what is left in order, and where the work is) and commit it on "   # stand-in words (picks page)
+            "this branch, then give the part back to the team by running the command below (--reason near, ended or "   # stand-in words (picks page)
+            "cap): " + give_back_command(copy_dir, session))   # stand-in words (picks page)
+
+
 NOTE_STATEMENT = ("Something read for this project (a page, a thread, a talk, another team's entry) is saved "
                   "for the whole team as a research note, with what it supports, contradicts or concerns, "
                   "by running the command below. Pasted or copied text is saved to a file first and the file passed "
@@ -1328,6 +1339,34 @@ class Run:
             # an inner helper works on the session's current task, which several Agents may take
             add_link(self.gate, "TOOK", self.agent_id, work["id"])
             ag["took"].append(work["id"])  # when down it is noted, once
+
+    def register_signin(self) -> None:
+        """With the switch `work_list` on, once per session and only for a session's main Agent whose own record is in
+        the plan: find the sign-in this session runs under (`signins.find`: the tool's folder in this session's own
+        environment matched against the laptop's signins file, in the kit home, the copy folder's parent) and record the
+        SignIn item and `RUNS_UNDER` from this Agent. A session that matches no sign-in records nothing and says
+        nothing, and a failure (no kinds, no slip, the gatekeeper down, an unreadable file) never reaches the helper:
+        it is tried again at the next `SessionStart` or claim. Nothing is read from a token or a key."""
+        ag = self.st.agent(self.key)
+        if self.inner or ag.get("signin") in ("done", "none") or not ag.get("registered"):
+            return
+        if not switches.is_on(SWITCH_WORK_LIST, self.copy):
+            return
+        tool = SIGNIN_TOOL.get(self.program)
+        if tool is None:
+            return
+        try:
+            from . import signins
+            entry = signins.find(Path(self.copy).parent, tool, os.environ)
+            if entry is None:
+                ag["signin"] = "none"
+                return
+            signins.runs_under(self.copy, self.agent_id, signins.ensure(self.copy, tool, entry["label"]))
+            ag["signin"] = "done"
+        except Abandon:
+            raise
+        except Exception:  # a sign-in that cannot be recorded must never stop a helper
+            return
 
     def register_session(self, ag: dict) -> None:
         """The session's own record (a Session item and the REGISTERED link), once per session and
@@ -1646,6 +1685,8 @@ class Run:
             parts[0] += f"\n{asked}" if asked else ""
         if parts and not self.inner and not stop_mode_stopped and talk_on(self.copy) and self.may_ask_team():  # one sentence on asking the team (the `talk` switch, and a copy and slip that take it)
             parts[0] += "\n" + ask_team_statement(self.copy, self.session)
+        if parts and not self.inner and not stop_mode_stopped and switches.is_on(SWITCH_WORK_LIST, self.copy):
+            parts[0] += "\n" + give_back_statement(self.copy, self.session, (self.st.data.get("work") or {}).get("choice"))
         used = len(parts[0]) if parts else 0
         told, told_o = [], []
         clash = None
@@ -3369,6 +3410,9 @@ def handle(run: Run) -> dict | None:
         return None
     with contextlib.suppress(Abandon):
         run.register()
+    if ev == "SessionStart":
+        with contextlib.suppress(Abandon):
+            run.register_signin()
     if ev == "PostToolUse":
         if run.late_ids:
             run.shell_start = run.take_shell_start()
@@ -3735,6 +3779,7 @@ def claim_in(st, copy: Path, name: str, choice: str, title: str, base: Path, ses
             if not found:
                 raise HooksError(f"no part has the id {choice}; the task was not recorded")
         run.register()
+        run.register_signin()
         work_id = f"{actions.id_prefix('Work', name)}{secrets.token_hex(4)}"
         outcomes = [add_item(gate, "Work", work_id, {"title": title}),
                     add_link(gate, "SERVES", work_id, choice),
@@ -5040,6 +5085,12 @@ def main(argv=None) -> int:
     a.add_argument("--session")
     a.add_argument("--folder")
     a.add_argument("words")
+    gb = sub.add_parser("give-back", help="give this helper's part back to the open list, with its committed state note (switch work_list)")
+    gb.add_argument("--copy", required=True)
+    gb.add_argument("--reason", required=True, choices=("near", "ended", "cap"))
+    gb.add_argument("--note", help="the state note's path (it must be the part's note path in this working folder)")
+    gb.add_argument("--session")
+    gb.add_argument("--folder")
     research.add_arguments(sub)
     i = sub.add_parser("install", help="write the hook entries into each working folder of the repo")
     i.add_argument("folder")
@@ -5106,6 +5157,10 @@ def main(argv=None) -> int:
             return 0
         if args.cmd == "ask-team":
             for out_line in ask_team(args.copy, args.words, args.folder, args.session):
+                print(out_line)
+            return 0
+        if args.cmd == "give-back":
+            for out_line in give_back(args.copy, args.reason, args.note, args.folder, args.session):
                 print(out_line)
             return 0
         if args.cmd == "decide":

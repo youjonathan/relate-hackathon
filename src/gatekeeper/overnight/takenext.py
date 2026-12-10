@@ -164,8 +164,11 @@ def mine(the_plan: dict, tonight: dict, held: dict, me: str, merged=None) -> dic
     if not found:
         return None
     _, _, part, h = min(found, key=lambda f: f[:2])
-    return {"part": part, "handout": h["handout"], "why": h["why"], "by": h["by"], "brief": h["brief"],
-            "took": h["by"] == ""}
+    out = {"part": part, "handout": h["handout"], "why": h["why"], "by": h["by"], "brief": h["brief"],
+           "took": h["by"] == ""}
+    if h.get("signin"):   # handed to one of this laptop's sign-ins (switch `work_list`)
+        out["signin"] = h["signin"]
+    return out
 
 
 def _taking_names(data, me: str, now) -> set:
@@ -214,6 +217,9 @@ def next_for(copy_dir, the_plan: dict, tonight: dict, running_parts, now, home=N
     me = client.copy_name(copy)
     if me is None:
         raise handout.HandoutError(f"{copy} is not a copy folder")
+    mine_signins = _my_signins(copy, me, home)
+    if mine_signins is not None:
+        return _next_for_signins(copy, me, mine_signins, the_plan, tonight, running_parts, now, home)
     got = _read_all(copy, me, the_plan, tonight, running_parts, now, True, home)
     if got["first"] is not None:
         return got["first"]
@@ -227,6 +233,135 @@ def next_for(copy_dir, the_plan: dict, tonight: dict, running_parts, now, home=N
     part = mine_now["part"]
     hid = handout.record(copy, part, me, mine_now["why"], by="", replaces=got["lapse"].get(part))
     return {"part": by_id[part], "handout": hid, "why": mine_now["why"], "by": "", "brief": "", "took": True}
+
+
+# ---- the work list: one taker for each sign-in (switch `work_list`, docs/work-list.md) -------------------
+
+def _my_signins(copy: Path, me: str, home) -> list | None:
+    """This laptop's sign-ins (`signins.load`) when the work list applies here: the switch `work_list` is on, the file has
+    at least one and the kinds hold sign-ins; else None, and every call below behaves as it always did."""
+    from .. import research, signins, switches
+    if not switches.is_on("work_list", copy):
+        return None
+    try:
+        mine = signins.load(home or copy.parent)
+    except signins.SignInError as e:
+        from .. import handout
+        raise handout.HandoutError(str(e)) from None
+    if not mine or not signins.kinds_allow(research._kinds_in_force(copy)):
+        return None
+    return [{**e, "id": signins.signin_id(me, e["tool"], e["label"])} for e in mine]
+
+
+def files_by_agents(data, the_plan: dict) -> dict:
+    """{part id: [Agent ids]} whose Work changed a File that the part's own Work, or some other Work serving it, changed
+    (the two queries `files_by` reads, kept by Agent so a sign-in can be told). Reads only."""
+    ids = {p["id"] for p in the_plan["parts"]}
+    out: dict[str, set] = {}
+    for r in data._read(lambda: data._rows(FILES) + data._rows(OWN_FILES)):
+        if r["part"] in ids:
+            out.setdefault(r["part"], set()).add(r["agent"])
+    return {part: sorted(agents) for part, agents in out.items()}
+
+
+def _taker_entries(data, the_plan, me, mine_signins, running_parts, now, copy, held):
+    """Everyone `assign` may give a part to, keyed by sign-in id (this laptop's and other laptops' sign-ins) or by copy
+    name (a laptop taking work with no SignIn): {key: facts}. A sign-in of this laptop that holds as many parts as its
+    `helpers` is left out."""
+    from .. import handout, signins
+    rows = signins.rows(data)
+    by_agent = signins.agents(data)
+    taken_under: dict[str, set] = {}
+    for p in the_plan["parts"]:
+        taken = p.get("taken_by")
+        sid = by_agent.get(taken["agent"]) if taken else None
+        if sid:
+            taken_under.setdefault(sid, set()).add(p["id"])
+    handed: dict[str, set] = {}
+    for part, h in held.items():
+        if h.get("signin"):
+            handed.setdefault(h["signin"], set()).add(part)
+
+    def holds(sid):
+        return sorted(handed.get(sid, set()) | taken_under.get(sid, set()))
+    seen = {r["id"]: r for r in rows}
+    readings = signins.for_assign([r for r in rows if r["copy"] == me])
+    out = {}
+    for e in mine_signins:
+        mine_holds = holds(e["id"])
+        if len(mine_holds) >= e["helpers"]:
+            continue   # every helper of this sign-in has a part
+        facts = readings.get(e["id"]) or signins.for_assign([{"id": e["id"]}])[e["id"]]
+        out[e["id"]] = {**facts, "holds": mine_holds}
+    others = laptops(data, the_plan, me, running_parts, now, copy)
+    for name in sorted(others):
+        if name == me:
+            continue
+        theirs = [r for r in rows if r["copy"] == name]
+        if not theirs:
+            out[name] = others[name]
+            continue
+        for r in theirs:
+            out[r["id"]] = {**signins.for_assign([r])[r["id"]], "holds": holds(r["id"])}
+    return out
+
+
+def _next_for_signins(copy: Path, me: str, mine_signins: list, the_plan: dict, tonight: dict, running_parts, now, home):
+    """`next_for` for a laptop with sign-ins: the same choice, with one taker for each sign-in."""
+    from .. import decided, giveback, handout, signins
+    from ..pagedata import PageData, PageDataError
+    ids = {e["id"]: e for e in mine_signins}
+    try:
+        for e in mine_signins:
+            signins.ensure(copy, e["tool"], e["label"])
+    except signins.SignInError as e:
+        raise handout.HandoutError(str(e)) from None
+    try:
+        data = PageData(copy)
+    except PageDataError as e:
+        raise handout.HandoutError(f"the plan could not be read ({e}), so nothing was handed out") from None
+    try:
+        try:
+            held = handout.current(data)
+            acted = acted_on(data, me)
+            names = _taking_names(data, me, now)
+            first = mine(the_plan, tonight, held, me, merged_parts(home or copy.parent))
+            opens = open_parts(the_plan, tonight, held, names, acted)
+            lapse = lapsed(held, names, acted)
+            carried = giveback.carried(data)
+            if first is not None:
+                sid = first.get("signin")
+                return {**first, "signin": ids.get(sid), "carries": carried.get(first["handout"])}
+            if not opens:
+                return None
+            takers = _taker_entries(data, the_plan, me, mine_signins, running_parts, now, copy, held)
+            by_agent = signins.agents(data)
+            files = {}
+            for part, agents in files_by_agents(data, the_plan).items():
+                files.setdefault(part, set()).update(by_agent.get(a) or decided.laptop_of(a, me) or "" for a in agents)
+            for p in the_plan["parts"]:   # a part whose needs this run merged tonight goes first to this laptop's sign-ins
+                if p["needs"] and all(n in tonight.get("merged", ()) for n in p["needs"]):
+                    files.setdefault(p["id"], set()).update(ids)
+            files = {part: sorted(v - {""}) for part, v in files.items()}
+            waiting = giveback.open_givebacks(data)
+        except PageDataError as e:
+            raise handout.HandoutError(f"the plan could not be read ({e}), so nothing was handed out") from None
+    finally:
+        data.close()
+    by_id = {p["id"]: p for p in the_plan["parts"]}
+    titles = {p["id"]: p["title"] for p in the_plan["parts"]}
+    given = handout.assign(opens, takers, titles, files)
+    winners = sorted((k for k in ids if given.get(k, {}).get("part")),
+                     key=lambda k: (*handout.rank_key(takers[k]), k))
+    if not winners:
+        return None
+    sid = winners[0]
+    part, why = given[sid]["part"], given[sid]["why"]
+    back = waiting.get(part)
+    hid = handout.record(copy, part, me, why, by="", replaces=lapse.get(part), signin=sid,
+                         carries=back["id"] if back else None)
+    return {"part": by_id[part], "handout": hid, "why": why, "by": "", "brief": "", "took": True,
+            "signin": ids[sid], "carries": back["id"] if back else None}
 
 
 def anything_left(copy_dir, the_plan: dict, tonight: dict, running_parts, now, home=None) -> bool:

@@ -55,6 +55,24 @@ def may_hear_here(copy_dir) -> bool:
         return False
 
 
+# the work list's reads (switch `work_list`): the sign-in a Handout names, the one an Agent runs under, and the give-back a
+# Handout carries on with who gave it back
+_TO_SIGNIN = "MATCH (h:Handout)-[:TO_SIGNIN]->(s:SignIn) RETURN h.id AS id, s.id AS signin"
+_RUNS_UNDER = "MATCH (a:Agent {id: $a})-[:RUNS_UNDER]->(s:SignIn) RETURN s.id AS id"
+_CARRIES = ("MATCH (h:Handout)-[:CARRIES]->(g:GiveBack) OPTIONAL MATCH (a:Agent)-[:GAVE_BACK]->(g) "
+            "RETURN h.id AS handout, g.id AS id, g.note AS note, g.branch AS branch, a.id AS agent, a.name AS helper")
+
+
+def _work_list(copy_dir):
+    """(give-backs read, sign-ins read): what the work list may read here. Both False with the switch `work_list` off, so
+    nothing about a hand-off changes; each True when the kinds in force hold it."""
+    from . import giveback, research, signins, switches
+    if not switches.is_on("work_list", copy_dir):
+        return False, False
+    kinds = research._kinds_in_force(Path(copy_dir))
+    return giveback.kinds_allow(kinds), signins.kinds_allow(kinds)
+
+
 def _helpers(conn, laptop: str, copy_dir) -> list[dict]:
     """The Agents of `laptop` in the shape `talkchat.unclaimed_laptops` reads: `{"id", "laptop", "tool", "works":
     [{"id", "at", "choices": [{"id"}]}]}`. The works come from the queries the Team page's helper list reads
@@ -87,16 +105,25 @@ def handouts_to(conn, agent_id: str, copy_dir) -> list[dict]:
     the laptop, only while no helper of the laptop has claimed the part since (`talkchat.unclaimed_laptops`).
     An inner helper never hears one: the hook asks for none (`Run.handout_news`). Reads only; a copy whose kinds
     lack Handout gives []."""
-    from . import handout, sessions, sorting, talkchat
+    from . import giveback, handout, sessions, sorting, talkchat
     laptop = sessions.laptop_of(agent_id)
     if not laptop:
         return []
     try:
+        back, with_signins = _work_list(copy_dir)
         rows = sorting.run(conn, handout._HANDOUTS)
         replaced = {r["id"] for r in sorting.run(conn, handout._REPLACED)}
-        mine = in_force_for(rows, replaced, laptop)
+        gone = {r["id"] for r in sorting.run(conn, giveback.RETURNED)} if back else frozenset()
+        mine = in_force_for(rows, replaced, laptop, gone)
         if not mine:
             return []
+        to_signin = {r["id"]: r["signin"] for r in sorting.run(conn, _TO_SIGNIN)} if with_signins else {}
+        under = {r["id"] for r in sorting.run(conn, _RUNS_UNDER, {"a": agent_id})} if with_signins else set()
+        carried = {}
+        if back:
+            for r in sorting.run(conn, _CARRIES):
+                carried[r["handout"]] = {"id": r["id"], "note": r["note"], "branch": r["branch"], "agent": r["agent"],
+                                         "helper": r["helper"]}
         heard = {r["id"] for r in sorting.run(conn, _HEARD, {"a": agent_id})}
         named = sorting.run(conn, _AGENT, {"a": agent_id})
         name = str((named[0].get("name") if named else "") or agent_id)
@@ -110,26 +137,38 @@ def handouts_to(conn, agent_id: str, copy_dir) -> list[dict]:
     for part, h in mine.items():
         if h["handout"] in heard or part not in live:
             continue
+        if under and to_signin.get(h["handout"]) and to_signin[h["handout"]] not in under:
+            continue   # it goes to a helper under another sign-in; a helper under none hears as before
         tapped = talkchat.TAKE_WHY_RE.match(h["why"])
         if tapped:
             if tapped.group(1) != name:
                 continue   # the tap named another helper on this laptop
         elif not talkchat.unclaimed_laptops(helpers, {part: h}, set(live)):
             continue   # a helper of this laptop has claimed the part since
-        out.append({"id": h["handout"], "at": h["at"], "by": h["by"], "part": part, "title": live[part]["title"] or part,
-                    "version": live[part]["version"]})
+        entry = {"id": h["handout"], "at": h["at"], "by": h["by"], "part": part, "title": live[part]["title"] or part,
+                 "version": live[part]["version"]}
+        if h["handout"] in carried:
+            entry["carries"] = carried[h["handout"]]
+        out.append(entry)
     return sorted(out, key=lambda h: (h["at"], h["id"]))[:200]
 
 
-def in_force_for(rows: list, replaced: set, laptop: str) -> dict:
-    """The hand-offs in force that go to `laptop`: {part id: the entry}."""
+def in_force_for(rows: list, replaced: set, laptop: str, returned=frozenset()) -> dict:
+    """The hand-offs in force that go to `laptop`: {part id: the entry}. `returned` is the Handouts a GiveBack RETURNS."""
     from . import handout
-    return {p: h for p, h in handout.in_force(rows, replaced).items() if h["laptop"] == laptop}
+    return {p: h for p, h in handout.in_force(rows, replaced, returned).items() if h["laptop"] == laptop}
 
 
 def line_text(h: dict) -> str:
     """The fixed line, nothing the hand-off carries but the three things: `<Person> handed you “<part>” (version
-    <id>).` (`The program` when nobody asked), the person's name and the version as the helper's other lines give them."""
-    from . import hooks
+    <id>).` (`The program` when nobody asked), the person's name and the version as the helper's other lines give them.
+    A hand-off that carries a give-back (`h["carries"]`, the switch `work_list`) is `giveback.carry_line`'s line instead."""
+    from . import giveback, hooks
     who = hooks.person_name(h["by"]) if hooks.plain(h.get("by")) else "The program"
-    return f"{who} handed you “{hooks.plain(h.get('title'))}” (version {hooks.plain(h.get('version'), 64)})."
+    part = f"“{hooks.plain(h.get('title'))}” (version {hooks.plain(h.get('version'), 64)})"
+    back = h.get("carries")
+    if back:   # a part carried on after a give-back: the one fixed line of `giveback.carry_line`, the note's path and no more
+        agent = back.get("agent") or ""
+        helper = "The program" if not agent or agent.endswith("-talkbox") else hooks.plain(back.get("helper") or "a helper")
+        return giveback.carry_line(who, part, helper, hooks.plain(back.get("note"), 200), hooks.plain(back.get("branch"), 200))
+    return f"{who} handed you {part}."

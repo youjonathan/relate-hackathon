@@ -24,7 +24,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from gatekeeper import handout, hooks, switches, taking
+from gatekeeper import client, giveback, handout, hooks, signins, switches, taking
 from gatekeeper import start as gk_start
 from gatekeeper.launcher import LAUNCHER, LAUNCHER_PATH
 
@@ -35,6 +35,9 @@ from .layout import (DISPLAY, HelperContext, Kit, OvernightError, RunPaths, appe
 
 STAMP = "gatekeeper.overnight.stamp"
 SWITCH_NEXT = "runner_next"
+SWITCH_WORK_LIST = "work_list"   # the shared work list: a part a helper could not finish goes back to open (docs/work-list.md)
+MAX_GIVE_BACKS = 2       # a part given back this many times in one run is not carried on again that night (a helper that dies at once must not be started on it for ever)
+GIVE_BACK_REASONS = {"cap": "cap", "error": "ended"}   # a helper's end reason -> the give-back's reason (a stop by the person or at the stop time is not one)
 MAX_HOURS = 24
 STOP_WAIT = 60          # seconds `stop` waits for the runner to finish
 LIVE_EVERY = 60         # seconds between checks that a running helper's part is still in the plan
@@ -579,6 +582,11 @@ class Night:
 
     def tonight(self, records: list[dict]) -> dict:
         running, finished, merged, skipped, sessions = set(), set(), set(), set(self.skipped), set()
+        gave: dict[str, int] = {}   # parts a helper's end gave back to the open list (the work list): not skipped while they may still be carried on
+        for record in records:
+            if record.get("gave_back"):
+                pid = (record.get("part") or {}).get("id")
+                gave[pid] = gave.get(pid, 0) + 1
         for record in records:
             pid = (record.get("part") or {}).get("id")
             if record.get("session"):
@@ -589,6 +597,8 @@ class Night:
                 merged.add(pid)
                 finished.add(pid)
             elif record.get("ended_at") and not record.get("hooks_check_failed"):
+                if record.get("gave_back") and gave.get(pid, 0) <= MAX_GIVE_BACKS:
+                    continue   # given back: open again for another sign-in, as the plan says
                 skipped.add(pid)
                 if record.get("end_reason") in ("finished", "needs-person"):
                     finished.add(pid)
@@ -694,16 +704,160 @@ class Night:
         self.skip_lines[part["id"]] = line
         self.note(f"{part['title']} is skipped tonight: {line}")
 
+    # -- the shared work list (switch `work_list`, takes-next runs only)
+
+    def work_list_on(self) -> bool:
+        return self.takes_next and switches.is_on(SWITCH_WORK_LIST, self.kit.copy)
+
+    def signin_for(self, taken: dict | None) -> dict | None:
+        """The sign-in entry (`signins.load`'s shape) a part was handed to, when this run can start a helper under it: the
+        switch is on, `taken` carries a `signin` of a tool this run starts (claude or codex, and not switched off
+        tonight) with a folder. None otherwise, and a sign-in that cannot be used is a run-log line, once."""
+        entry = (taken or {}).get("signin")
+        if not self.work_list_on() or not isinstance(entry, dict):
+            return None
+        tool = entry.get("tool")
+        if tool not in ("claude", "codex") or not entry.get("folder") or not entry.get("label"):
+            line = f"the sign-in the part was handed to ({entry.get('label')}) is not one a helper starts under here"   # stand-in words (picks page)
+        elif tool not in self.programs():
+            line = f"the sign-in {entry['label']} is for {tool}, which does not start tonight, so its part starts on the usual program"   # stand-in words (picks page)
+        else:
+            return entry
+        if line not in self.handout_said:
+            self.handout_said.add(line)
+            self.note(line)
+        return None
+
+    def carried_from(self, taken: dict | None) -> dict | None:
+        """Where a part carried on starts: `{"giveback", "branch", "tip"}` for the branch it was given back on, when the
+        part's `taken["carries"]` names a GiveBack (its row, or its id), that branch is here in the project's repository,
+        and the same two checks the merge runs find nothing wrong with it (they read everything on it since the run's own
+        start commit, which the new branch keeps as its `start_commit`). None otherwise: the part then starts from the
+        run's own commit as any part does, and a branch that was refused is one run-log line."""
+        carries = (taken or {}).get("carries")
+        if not self.work_list_on() or not carries:
+            return None
+        try:
+            row = carries
+            if isinstance(carries, str):
+                from gatekeeper.pagedata import PageData
+                data = PageData(self.kit.copy)
+                try:
+                    row = next((g for g in giveback.every(data) if g["id"] == carries), None)
+                finally:
+                    data.close()
+            branch = row.get("branch") if isinstance(row, dict) else None
+            if not isinstance(branch, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,200}", branch) or ".." in branch:
+                return None
+            try:
+                tip = workspace.git(self.kit.project, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}^{{commit}}")
+            except OvernightError:
+                return None   # the branch is not on this laptop: the part starts from the run's own commit
+            shallow = self.run.shallow_at_start
+            reason, checked = merge.unsafe_check(
+                self.kit.project, branch, self.data.get("integration_branch") or "", self.data.get("base_commit"),
+                start=workspace.recorded_commit(self.run), expected_token=self.token_expected(),
+                shallow_file=str(shallow) if shallow.is_file() else None)
+            if reason:
+                self.note(f"{branch} was not used to carry the part on: {reason}")   # stand-in words (picks page)
+                return None
+            return {"giveback": row.get("id"), "branch": branch, "tip": checked}
+        except Exception as error:   # a branch that cannot be read or checked is not used; the part still starts
+            self.note(f"the branch a part was given back on could not be used ({error}); the part starts from the run's own commit")   # stand-in words (picks page)
+            return None
+
+    def note_blob(self, ref: str, part_id: str) -> str | None:
+        """The id of the state note's file at `ref` (read in the project's own folder), None when it is not there."""
+        try:
+            return workspace.git(self.kit.project, "rev-parse", "--verify", "--quiet", f"{ref}:{giveback.note_path(part_id)}")
+        except OvernightError:
+            return None
+
+    def give_back_part(self, record: dict, reason: str) -> str:
+        """The work list's end-of-helper step. Returns the helper's end reason (`reason`, or `given-back`).
+
+        A part that already has a GiveBack since the helper started (the helper gave it back itself with
+        `hooks give-back`) is marked in the record (`gave_back`), so it is open again tonight; a helper that gave its
+        part back and then finished is ended `given-back` and its branch is not merged (the part is not done).
+
+        A helper that ended unmerged because its run stopped it at the cap (`cap`) or its process died (`error`) and has
+        no GiveBack since it started: the part goes back to the open list. A note the helper committed itself on its
+        branch (one it wrote after it started: a carried part's earlier note does not count) is recorded as the
+        helper's; else the program writes the note from the record (`giveback.program_note`) in the helper's folder,
+        commits it on the branch and records it as the program's. Never raises and never stops the night: one note line
+        for the give-back, or one saying why there is none."""
+        n, part, branch = int(record["n"]), record.get("part") or {}, record.get("branch")
+        pid, title = part.get("id"), part.get("title") or ""
+        if not pid or not branch or record.get("merge") or not self.work_list_on():
+            return reason
+        given = GIVE_BACK_REASONS.get(reason)
+
+        def fail(why: str) -> str:
+            if given is not None:   # a helper that ended another way had nothing to give back: its read failing is no news
+                self.note(f"Helper {n}'s part, {title}, could not be given back: {why}")   # stand-in words (picks page)
+            return reason
+        try:
+            from gatekeeper.pagedata import PageData
+            started = record.get("started_at") or ""
+            data = PageData(self.kit.copy)
+            try:
+                found = [g for g in giveback.every(data) if g["part"] == pid and (g["at"] or "") >= started]
+            finally:
+                data.close()
+            if found:   # given back already: by the helper itself, or by the program in an earlier end of this record
+                g = found[-1]
+                record["gave_back"] = {"id": g["id"], "reason": g["reason"], "by": g["by"], "note": g["note"]}
+                return "given-back" if reason == "finished" else reason
+            if given is None:
+                return reason
+            ok, why = giveback.may_record(self.kit.copy)
+            if not ok:
+                return fail(why)
+            worktree = Path(record["worktree"])
+            paths = self.run.helper(n)
+            head = workspace.git(self.kit.project, "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}")
+            carried = (record.get("carried_from") or {}).get("tip")
+            blob = self.note_blob(head, pid)
+            own = blob is not None and (not carried or blob != self.note_blob(carried, pid))
+            tests = ""
+            try:
+                lines = [x for x in paths.root.joinpath("tests.txt").read_text(encoding="utf-8", errors="replace").splitlines() if x.strip()]
+                tests = lines[-1].strip()[:giveback.TESTS_MAX] if lines else ""
+            except OSError:
+                pass
+            path = giveback.note_path(pid)
+            if own:
+                by, commit, agent = "helper", head, None
+                if record.get("session"):
+                    agent = hooks.agent_item_id(client.copy_name(self.kit.copy) or "", record["session"])
+            else:
+                if not worktree.is_dir():
+                    return fail("its working folder is gone, so no state note could be written")   # stand-in words (picks page)
+                text = giveback.program_note(title, pid, given, branch, head, tests, f"helper {n:02d}")
+                commit = giveback.write_note(worktree, pid, text, f"{DISPLAY}: state note for {title} (given back, {given})")
+                by, agent = "program", None
+            gid = giveback.record(self.kit.copy, pid, given, path, branch, commit, tests, by=by, agent=agent)
+        except Exception as error:   # GiveBackError, a git failure, a gatekeeper that is down: the night goes on
+            return fail(str(error) or type(error).__name__)
+        record["gave_back"] = {"id": gid, "reason": given, "by": by, "note": path}
+        self.note(f"Helper {n} gave {title} back ({giveback.REASON_WHY[given]}); its state note is {path} on {branch}.")   # stand-in words (picks page)
+        return reason
+
     def start_helper(self, the_plan: dict, part: dict, program: str, taken: dict | None = None) -> dict | None:
         """The same steps for the loop and for `start_one`: a worktree, the hooks, the helper. Returns the
         helper's record, None when the part was skipped before a helper existed. `taken` is `takenext.next_for`'s answer
         when the run took the part itself: its hand-off's brief goes into the helper's prompt and the part is kept in
         `took`."""
+        signin = self.signin_for(taken)   # the work list: the sign-in a part was handed to, and the branch it was given back on
+        if signin:
+            program = signin["tool"]
+        carried = self.carried_from(taken)
         n = self.claim_number()
         folder = self.run.helper(n).root
         try:
             made = workspace.make_helper_worktree(self.kit, self.run, self.data["id"],
-                                                  self.data["integration_branch"], n, part)
+                                                  self.data["integration_branch"], n, part,
+                                                  from_commit=carried["tip"] if carried else None)
         except OvernightError as error:
             folder.rmdir()
             self.skip(part, str(error))
@@ -730,7 +884,8 @@ class Night:
                   "done_when": (self.settings.get("done_when") or {}).get(part["id"], []), "rights": rights,
                   "brief": (taken or {}).get("brief") or ""},
             version={"id": version.get("id"), "sentence": version.get("sentence"), "signer": version.get("signer")},
-            worktree=worktree, branch=made["branch"], settings=self.settings, environ=self.environ)
+            worktree=worktree, branch=made["branch"], settings=self.settings,
+            environ={**self.environ, **signins.environ_for(signin)} if signin else self.environ)
         digest = self.hooks_digest(worktree) if program == "codex" else None
         git_digest = self.git_file_digest(worktree) if program == "codex" else None
         record = (codex if program == "codex" else claude).start(ctx)
@@ -738,6 +893,12 @@ class Night:
             record = self.add_to_record(n, record, given_done_when=list(ctx.part["done_when"]))
         if start_commit:  # where its branch started: the safety checks start there, not at a branch it can move
             record = self.add_to_record(n, record, start_commit=start_commit)
+        if signin:   # the label and id only: never the folder
+            record = self.add_to_record(n, record, signin={"id": signins.signin_id(client.copy_name(self.kit.copy) or "", signin["tool"], signin["label"]),
+                                                           "label": signin["label"]})
+        if carried:
+            record = self.add_to_record(n, record, carried_from={"giveback": carried["giveback"], "branch": carried["branch"],
+                                                                 "tip": carried["tip"]})
         if digest and not record.get("end_reason"):
             record = self.add_to_record(n, record, hooks_json_sha256=digest, git_file_sha256=git_digest)
         if record.get("end_reason") and record.get("pid"):  # it did start: the run's stop ended it while the Start was still adding to its record
@@ -976,6 +1137,7 @@ class Night:
         if reason == "finished" and self.hook_tampered(record):
             reason = record["end_reason"] = "stopped"
             self.tampered_card(record)
+        reason = record["end_reason"] = self.give_back_part(record, reason)   # the work list: a part the cap or a dead process stopped goes back to open, with its note
         reason = self.check_done_when(record, reason)
         write_json(paths.record, record)
         self.say(f"helper {n:02d} ({part.get('title', '')}): ended, {reason}")

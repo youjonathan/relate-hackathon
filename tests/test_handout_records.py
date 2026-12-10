@@ -110,8 +110,8 @@ def test_the_slip_lines_are_the_design_lines_and_a_slip_may_hold_each():
     assert "Handout" not in kinds.signed_kinds and not any("Handout" in l for l in kinds.signed_links)
     n = len(talkrecords.SLIP_LINES) - 10   # the message lines, FOR, MENTIONS and the three newer links follow the handout lines
     assert talkrecords.SLIP_LINES[n - 3:n] == handout.SLIP_LINES
-    from gatekeeper import alreadybuilt, demotests, room, taking   # the demo test lines, the already-built lines and then the room lines come last
-    assert hooks.SLIP_LINES[:-len(alreadybuilt.SLIP_LINES) - len(demotests.SLIP_LINES) - len(room.SLIP_LINES) - len(taking.SLIP_LINES)][-len(talkrecords.SLIP_LINES):][n - 3:n] == handout.SLIP_LINES
+    from gatekeeper import alreadybuilt, demotests, giveback, room, signins, taking   # the demo test lines, the already-built lines, the room lines and the work list's come last
+    assert hooks.SLIP_LINES[:-len(alreadybuilt.SLIP_LINES) - len(demotests.SLIP_LINES) - len(room.SLIP_LINES) - len(taking.SLIP_LINES) - len(signins.SLIP_LINES) - len(giveback.SLIP_LINES)][-len(talkrecords.SLIP_LINES):][n - 3:n] == handout.SLIP_LINES
 
 
 def test_ids_start_as_a_team_copy_wants_and_never_repeat():

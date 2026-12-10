@@ -213,37 +213,52 @@ def _s(value) -> str:
 
 
 def current(data) -> dict:
-    """{part id: {"handout", "laptop", "by", "why", "at", "brief"}} for every part that has a Handout: the one in
-    force. A Handout another one REPLACES is not in force; of the rest for one part (two laptops wrote before
+    """{part id: {"handout", "laptop", "by", "why", "at", "brief", "signin"}} for every part that has a Handout: the one in
+    force. `signin` is the SignIn id the Handout's `TO_SIGNIN` names, or "" (also for a copy whose kinds have no sign-ins).
+    A Handout another one REPLACES is not in force, and neither is one a GiveBack RETURNS (the part is open again;
+    read only when the kinds hold give-backs); of the rest for one part (two laptops wrote before
     their graphs were in step) a person's (`by` not empty) wins over the program's, then the earliest `at`,
     then the smaller laptop name. Read through `data`'s own read-only connection; a copy whose kinds have no
     Handout gives {}."""
     from . import research
     if not _kinds_allow(research._kinds_in_force(Path(data.root))):
         return {}
+    from . import giveback, signins
     rows = data._read(lambda: data._rows(_HANDOUTS))
     replaced = {r["id"] for r in data._read(lambda: data._rows(_REPLACED))}
-    return in_force(rows, replaced)
+    back = giveback.returned(data) if giveback.kinds_allow(data.kinds) else set()
+    chosen = {}
+    if signins.kinds_allow(data.kinds):
+        chosen = {r["id"]: r["signin"] for r in data._read(lambda: data._rows(TO_SIGNIN))}
+    return in_force(rows, replaced, back, chosen)
 
 
-def in_force(rows: list, replaced: set) -> dict:
-    """`current`'s rule on rows read already (`_HANDOUTS`' columns) and the ids that another Handout REPLACES: the
-    same answer wherever the rows were read."""
+TO_SIGNIN = "MATCH (h:Handout)-[:TO_SIGNIN]->(s:SignIn) RETURN h.id AS id, s.id AS signin ORDER BY s.id"
+
+
+def in_force(rows: list, replaced: set, returned=frozenset(), signins=None) -> dict:
+    """`current`'s rule on rows read already (`_HANDOUTS`' columns), the ids that another Handout REPLACES and the ids a
+    GiveBack RETURNS (`returned`, none by default): the same answer wherever the rows were read. `signins` is {Handout
+    id: SignIn id}; when it is given every entry also holds `signin` ("" for a Handout it does not name)."""
     best: dict[str, tuple] = {}
     for r in rows:
-        if r["id"] in replaced or not isinstance(r.get("part"), str):
+        if r["id"] in replaced or r["id"] in returned or not isinstance(r.get("part"), str):
             continue
         entry = {"handout": r["id"], "laptop": _s(r.get("laptop")), "by": _s(r.get("by")),
                  "why": _s(r.get("why")), "at": _s(r.get("at")), "brief": _s(r.get("brief"))}
+        if signins is not None:
+            entry["signin"] = _s(signins.get(r["id"]))
         rank = (entry["by"] == "", entry["at"], entry["laptop"], entry["handout"])
         if r["part"] not in best or rank < best[r["part"]][0]:
             best[r["part"]] = (rank, entry)
     return {part: best[part][1] for part in sorted(best)}
 
 
-def record(copy_dir, part, laptop, why, by="", replaces=None, brief="") -> str:
+def record(copy_dir, part, laptop, why, by="", replaces=None, brief="", signin=None, carries=None) -> str:
     """Record a Handout through the running gatekeeper as the laptop's helper: the item, `HANDS` to the part
-    and, when `replaces` names an earlier Handout of the same part, `REPLACES` to it. `laptop` is a copy name
+    and, when `replaces` names an earlier Handout of the same part, `REPLACES` to it. `signin` (a SignIn of `laptop`
+    that is in the plan) adds `TO_SIGNIN`, and `carries` (a GiveBack of that part) adds `CARRIES`; both need the
+    switch `work_list` on, the kinds and the slip lines, and with both None nothing differs. `laptop` is a copy name
     the plan knows, or "" for "taken back from every laptop"; `by` is "" when the program chose it, else the
     person who asked; `brief` is the helper's brief (at most `BRIEF_MAX` characters, "" for none). Returns the Handout's id; raises HandoutError with one plain line when nothing was
     recorded."""
@@ -260,6 +275,8 @@ def record(copy_dir, part, laptop, why, by="", replaces=None, brief="") -> str:
         raise HandoutError(f"{copy} is not a copy folder")
     if not _kinds_allow(research._kinds_in_force(copy)):
         raise HandoutError(NO_KINDS)
+    if signin is not None or carries is not None:
+        _check_work_list(copy, signin, carries, laptop)
     ctx = talkrecords._Gate(copy)
     try:
         answer = ctx.gate.call({"op": "ping"})
@@ -279,6 +296,14 @@ def record(copy_dir, part, laptop, why, by="", replaces=None, brief="") -> str:
             parts = _plan(data)
             known = data.copies()
             every = {r["id"]: r["part"] for r in data._read(lambda: data._rows(_HANDOUTS))}
+            if signin is not None:
+                from . import signins
+                if signin not in {r["id"] for r in signins.rows(data)}:
+                    raise HandoutError(f"{signin} is not a sign-in in the plan, so nothing was recorded.")   # stand-in words (picks page)
+            if carries is not None:
+                from . import giveback
+                if not any(g["id"] == carries and g["part"] == part for g in giveback.every(data)):
+                    raise HandoutError(f"{carries} is not a give-back of the part {part}, so nothing was recorded.")   # stand-in words (picks page)
         except PageDataError as e:
             raise HandoutError(f"the plan could not be read ({e}), so nothing was recorded") from None
     finally:
@@ -294,12 +319,45 @@ def record(copy_dir, part, laptop, why, by="", replaces=None, brief="") -> str:
     steps = [("handout", {"action": "add_item", "kind": KIND, "item_id": hid,
                           "fields": {"laptop": laptop, "by": by, "why": why, "brief": brief}}),
              research._link_step("HANDS", hid, part),
-             *([research._link_step("REPLACES", hid, replaces)] if replaces else [])]
+             *([research._link_step("REPLACES", hid, replaces)] if replaces else []),
+             *([research._link_step("TO_SIGNIN", hid, signin)] if signin is not None else []),
+             *([research._link_step("CARRIES", hid, carries)] if carries is not None else [])]
     try:
         research._run(ctx, steps, True, "handout")
     except research.ResearchError as e:
         raise HandoutError(str(e)) from None
     return hid
+
+
+def _check_work_list(copy, signin, carries, laptop) -> None:
+    """The checks a Handout for a sign-in or one that carries a give-back needs beyond a plain one: the switch, the kinds
+    and the helper's slip lines for the links it adds, and a sign-in that belongs to the laptop."""
+    from . import giveback, research, signins, switches, talkrecords
+    from .copy import Copy, load_slipbook
+    if not switches.is_on("work_list", copy):
+        raise HandoutError(giveback.OFF)
+    kinds = research._kinds_in_force(copy)
+    lines = []
+    if signin is not None:
+        if not signins.kinds_allow(kinds):
+            raise HandoutError(signins.NO_KINDS)
+        if not isinstance(signin, str) or signins.laptop_of(signin) != laptop:
+            raise HandoutError(f"{signin} is not a sign-in of {laptop or 'no laptop'}, so nothing was recorded.")   # stand-in words (picks page)
+        lines.append("link Handout TO_SIGNIN SignIn")
+    if carries is not None:
+        if not giveback.kinds_allow(kinds):
+            raise HandoutError(giveback.NO_KINDS)
+        if not isinstance(carries, str):
+            raise HandoutError("The give-back must be an id, so nothing was recorded.")   # stand-in words (picks page)
+        lines.append("link Handout CARRIES GiveBack")
+    try:
+        book, _ = load_slipbook(Copy.open(copy))
+        helper = talkrecords._helper_name(copy)
+        slip = book.current(helper) if helper else None
+    except Exception:
+        slip = None
+    if slip is not None and not talkrecords._slip_allows(slip, kinds, lines):
+        raise HandoutError(NO_SLIP)
 
 
 def hand_out(copy_dir, open_parts, laptops, names=None, files_by=None):
