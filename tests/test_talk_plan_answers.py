@@ -250,7 +250,7 @@ def test_the_switches_decide_whether_anything_runs(world, ups, standin, monkeypa
     # the page server's switch: both `talk` and `talk_answers`
     for names, want in (("talk", False), ("talk_answers", True), ("talk,talk_answers", True)):
         monkeypatch.setenv("RELATE_SWITCHES_ON", names)
-        assert pageserver.answers_on(world.laptop) is want, names
+        assert pageserver.answers_on() is want, names   # no copy folder: `up`'s own run file is not read
 
 
 def test_the_shipped_switch_is_off_and_talk_off_turns_it_off_too(off, monkeypatch):
@@ -261,6 +261,7 @@ def test_the_shipped_switch_is_off_and_talk_off_turns_it_off_too(off, monkeypatc
 
 
 def test_the_page_server_starts_the_check_and_stops_it(world, ups, standin):
+    asked(world, ups)
     page = Live(world.laptop)
     try:
         assert page.server.answers.person == MAYA and page.server.answers._thread is not None

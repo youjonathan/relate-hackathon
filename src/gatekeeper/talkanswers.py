@@ -86,8 +86,12 @@ def plan_lines(data) -> list[dict]:
     add(v["id"], v["sentence"], WHERE_VERSION.format(n=n))
     add(f'{v["id"]}:idea', v.get("idea"), WHERE_IDEA.format(n=n))
     add(f'{v["id"]}:product', v.get("product"), WHERE_PRODUCT.format(n=n))
-    for note in v["part_notes"]:
-        add(note["part"], note["text"] or note["name"], WHERE_PART.format(name=_one_line(note["name"]), n=n))
+    try:
+        parts = assistant.build_state(data, v["id"])["parts"]   # every part live under the version, as Talk's state holds them
+    except assistant.SuggestionError:
+        parts = []
+    for part in parts:
+        add(part["id"], part["description"] or part["name"], WHERE_PART.format(name=_one_line(part["name"]), n=n))
     return out
 
 
