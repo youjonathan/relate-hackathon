@@ -176,18 +176,19 @@ def test_a_third_browser_step_waits_for_a_slot_and_starts_when_one_frees(tmp_pat
     assert start_three >= end_one
 
 
-def test_a_crashed_holder_frees_its_slot(tmp_path):
+def test_a_slot_lasts_as_long_as_its_step_and_frees_when_the_step_ends(tmp_path):
     slots.write_settings(tmp_path, {"test_runs": 1})
     gate = tmp_path / "gate"
     gate.write_text("")
     holder = _slot_cli(tmp_path, "test", sys.executable, "-c", STEP, str(tmp_path / "log"), "held", str(gate))
     wait_for(lambda: _started(tmp_path / "log") == ["held"], "the stand-in", timeout=30)
-    holder.kill()   # the slot command itself dies: the kernel frees its lock (its step never held the lock's file)
+    holder.kill()   # the slot command dies on its own: its step still runs, so the slot is still taken
     holder.wait(30)
-    got = slots.take(tmp_path, "test")
-    assert got is not None and not got.waited
+    assert slots.take(tmp_path, "test", timeout=0.5) is None
+    gate.unlink()   # the step ends (a crash of it too): the kernel frees the lock
+    got = slots.take(tmp_path, "test", timeout=30)
+    assert got is not None
     got.release()
-    gate.unlink()
     holder.communicate(timeout=60)
 
 
