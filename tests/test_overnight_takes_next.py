@@ -51,7 +51,8 @@ def taking_rows(root):
         rows = data._read(lambda: data._rows("MATCH (t:Taking) RETURN t.id AS id, t.at AS at, t.until AS until, t.free AS free"))
     finally:
         data.close()
-    return sorted(rows, key=lambda r: (r["at"], r["id"]))
+    # oldest first; within one second the ending record (earliest `until`) counts as the newer, as taking.newest reads them
+    return sorted(rows, key=lambda r: (r["at"], [-ord(c) for c in r["until"]], r["id"]))
 
 
 def handouts(root):
