@@ -3,7 +3,7 @@
     /opt/miniconda3/bin/modal run tools/research-check/modal_check.py --out DIR [--size 1440x900] [--scale 1]
 
 The container (Debian, Python 3.12, the repo's requirements, Playwright's Chromium) holds the tracked files of the
-checked-out commit only (commit first), links `.venv/bin/python` to its own Python and runs the check there. The check's
+checked-out commit only (commit first), runs `./setup` (the repo's .venv and the relate program) and runs the check there with the image's Python (which holds Playwright). The check's
 pictures and `research-check.log` come back into DIR; the check's last lines are printed and the exit code follows it.
 
 Uses only the signed-in Modal client; no token is read, printed or written here.
@@ -44,11 +44,12 @@ def run_check(size: str, scale: str):
 
     shutil.copytree("/stage", BOX, symlinks=True, dirs_exist_ok=True)
     os.chdir(BOX)
-    os.makedirs(".venv/bin", exist_ok=True)
-    if not os.path.exists(".venv/bin/python"):
-        os.symlink(sys.executable, ".venv/bin/python")
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     env.update(DO_NOT_TRACK="1", HOME="/root", TMPDIR="/tmp")
+    os.chmod("setup", 0o755)
+    setup = subprocess.run(["./setup"], env=env, capture_output=True, text=True)   # the repo's .venv and the real relate program, as the test run does
+    if setup.returncode:
+        return 1, "setup failed:\n" + (setup.stdout + setup.stderr)[-2500:], "", {}
     r = subprocess.run([sys.executable, "tools/research-check/check.py", "/tmp/out", "--size", size, "--scale", scale],
                        env=env, capture_output=True, text=True)
     files = {p.name: p.read_bytes() for p in Path("/tmp/out").glob("*") if p.is_file()}
