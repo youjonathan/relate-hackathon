@@ -212,28 +212,47 @@ def command_env(temp: Path, boxed: bool) -> dict:
 
 
 def _run_tests(test_cmd: str, cwd: Path, timeout_min, log_path: Path, argv: list | None = None,
-               temp: Path | None = None, poll=None) -> bool | None:
+               temp: Path | None = None, poll=None, extra_env: dict | None = None) -> bool | None:
     """True passed, False failed, None ran past the limit. Its own process group; the output goes to the log.
     With `argv` (`safety.sandboxed_command`) that list runs instead of the bare shell command. `poll` is called
-    about once a second while the command runs: the runner's stop-time and cap checks, which must not wait for it."""
+    about once a second while the command runs: the runner's stop-time and cap checks, which must not wait for it.
+    `extra_env` (a dict) is added to the command's environment after `command_env`, so it wins."""
     log_path = Path(log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     own = temp is None
     temp = temp or temp_folder_for(log_path)
     try:
-        return _run_in(test_cmd, cwd, timeout_min, log_path, argv, temp, poll)
+        return _run_in(test_cmd, cwd, timeout_min, log_path, argv, temp, poll, extra_env)
     finally:
         if own:
             shutil.rmtree(temp, ignore_errors=True)
 
 
+def run_boxed(command: str, tree: Path, timeout_min, log_path: Path, poll=None, copy=None,
+              extra_env: dict | None = None) -> bool | None:
+    """Runs `command` in `tree` the way the merge runs the test command: its own temporary folder (removed after),
+    under `sandbox-exec` when this computer has it (bare when not), its own process group, the time limit, its
+    output appended to `log_path` after a `$ command` line. True when it exits 0, False when it fails, None when
+    it ran past `timeout_min`. `extra_env` is added to its environment. It never raises for a command that fails."""
+    temp = temp_folder_for(log_path)
+    try:
+        argv = safety.sandboxed_command(str(command), Path(tree), temp=temp, copy=copy)
+        return _run_tests(str(command), Path(tree), timeout_min, log_path, argv, temp, poll, extra_env)
+    except OSError:
+        return False
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)
+
+
 def _run_in(test_cmd: str, cwd: Path, timeout_min, log_path: Path, argv: list | None, temp: Path,
-            poll=None) -> bool | None:
+            poll=None, extra_env: dict | None = None) -> bool | None:
     with open(log_path, "ab") as log:
         log.write(f"$ {test_cmd}\n".encode())
         log.flush()
         # the helpers' code runs here: with no git or GitHub login, as for the helpers themselves
         env = command_env(temp, bool(argv))
+        if extra_env:
+            env.update(extra_env)
         proc = subprocess.Popen(argv or test_cmd, shell=argv is None, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL, start_new_session=True, env=env)
         pgid = proc.pid
@@ -565,7 +584,7 @@ def _recover_half_merge(tree: Path) -> str | None:
 
 def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path,
               locked: bool = False, start: str | None = None, expected_token: bool | None = None,
-              shallow_file: str | None = None, poll=None, copy=None) -> dict:
+              shallow_file: str | None = None, poll=None, copy=None, more_checks=None) -> dict:
     """`_try_merge` under `merge_lock` (blocking, held for the whole merge), so two merges into one run's
     branch (the runner's and the app's Merge click) never overlap. With `locked=True` the caller already
     holds `merge_lock` for that worktree and it is not taken again. Once the lock is held, a merge left half
@@ -575,7 +594,8 @@ def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, tim
     `shallow_file` (the project's shallow file as the run saved it at its start) is read from there too
     (`saved_shallow`) when not given. `poll` is called about once a second while the test command runs. `copy` (the run's kit copy) is where the
     sandbox and the log scrub find the kit's keys; when not given the project's kit file names it. When the
-    test command has ended, `log_path` is rewritten with key text as `[key]` and the token as `[token]`."""
+    test command has ended, `log_path` is rewritten with key text as `[key]` and the token as `[token]`.
+    `more_checks` (see `_try_merge`) is passed through."""
     tree = Path(integration_worktree)
     saved = saved_start(log_path)
     start = start or saved[0]
@@ -589,7 +609,7 @@ def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, tim
             return moved
         try:
             result = _try_merge(tree, branch, test_cmd, timeout_min, log_path, start, bool(expected_token), shallow_file,
-                                poll, copy)
+                                poll, copy, more_checks)
         finally:  # the test log is a file a helper can read
             if log_path:
                 safety.hide_in_file(log_path, copy or safety._kit_copy(tree))
@@ -607,7 +627,8 @@ def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, tim
 
 
 def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path,
-               start: str | None = None, expected_token: bool = False, shallow_file: str | None = None, poll=None, copy=None) -> dict:
+               start: str | None = None, expected_token: bool = False, shallow_file: str | None = None, poll=None, copy=None,
+               more_checks=None) -> dict:
     """Merges `branch` (the commit it points at when the checks begin: it is looked up by name once, that commit
     is checked, and that same commit, never the name again, is merged) with --no-ff --no-commit, runs `test_cmd` (through the shell, in its own process
     group, with the time limit, under macOS's `sandbox-exec` when this computer has it; output to `log_path`),
@@ -627,9 +648,16 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
     command ran without `sandbox-exec` (then the reason says so), plus "card_question" and "card_why" when
     the refusal is one a person must look at: "card_why" is the line of `prompt.PERSON_LIST` that applies
     (the token or a key in the history: line 11) or "a call the run does not let a helper make" (the hooks' own
-    files changed), and "card_question" is one plain question."""
+    files changed), and "card_question" is one plain question.
+
+    `more_checks(tree, log_path, poll) -> list[dict]` runs only while the merge is pending, after the test
+    command passed (when there is one), so it sees the merged code. The merge's own git state is checked again
+    after it. A result with `passed` False aborts the merge (`checks_failed` True, the reason the first failed
+    result's line); a check that raises aborts it too. Every return then carries `"checks"`. With no test
+    command the checks still run, and the merge is always aborted (the reason stays `NO_TEST`)."""
     tree = Path(integration_worktree)
-    if not test_cmd or not str(test_cmd).strip():
+    have_test = bool(test_cmd and str(test_cmd).strip())
+    if not have_test and more_checks is None:
         return {"merged": False, "commit": None, "tests_passed": None, "reason": NO_TEST}
     start = start or "HEAD"
     try:
@@ -673,46 +701,75 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
         _abort(tree)
         return {"merged": False, "commit": None, "tests_passed": None,
                 "reason": "git began a merge of another commit than the one checked, so nothing was merged"}
-    temp = temp_folder_for(log_path)
     staged = _tree_id(tree)
-    argv = safety.sandboxed_command(str(test_cmd), tree, temp=temp, copy=copy)
-    unboxed = {} if argv else {"tests_sandboxed": False}
-    note = "" if argv else " (the test command ran without sandbox-exec, which this computer does not have)"
-    try:
-        log_start = Path(log_path).stat().st_size
-    except OSError:
-        log_start = 0
-    try:
-        result = _run_tests(test_cmd, tree, timeout_min, log_path, argv, temp, poll)
-    finally:
-        shutil.rmtree(temp, ignore_errors=True)
-    if not _git_state_kept(tree, branch_ref, before, merge_head, tip, staged):
-        _restore(tree, branch_ref, before)
-        return {**_refused("the test command changed the integration branch's git state", CHANGED_STATE_QUESTION,
-                           NOT_A_HELPER_CALL), "tests_passed": result, **unboxed}
-    if result is None:
-        _abort(tree)
-        _clean(tree)
-        return {"merged": False, "commit": None, "tests_passed": None,
-                "reason": f"the tests ran past {timeout_min} minutes" + note, **unboxed}
-    if not result:
-        _abort(tree)
-        _clean(tree)
-        why = "the tests failed"
-        if argv and _refused_in_log(log_path, log_start):
-            why += f"; the sandbox refused a write or a network call (see {log_path})"
-        return {"merged": False, "commit": None, "tests_passed": False, "reason": why + note, **unboxed}
+    argv = None
+    unboxed: dict = {}
+    note = ""
+    if have_test:
+        temp = temp_folder_for(log_path)
+        argv = safety.sandboxed_command(str(test_cmd), tree, temp=temp, copy=copy)
+        unboxed = {} if argv else {"tests_sandboxed": False}
+        note = "" if argv else " (the test command ran without sandbox-exec, which this computer does not have)"
+        try:
+            log_start = Path(log_path).stat().st_size
+        except OSError:
+            log_start = 0
+        try:
+            result = _run_tests(test_cmd, tree, timeout_min, log_path, argv, temp, poll)
+        finally:
+            shutil.rmtree(temp, ignore_errors=True)
+        if not _git_state_kept(tree, branch_ref, before, merge_head, tip, staged):
+            _restore(tree, branch_ref, before)
+            return {**_refused("the test command changed the integration branch's git state", CHANGED_STATE_QUESTION,
+                               NOT_A_HELPER_CALL), "tests_passed": result, **unboxed}
+        if result is None:
+            _abort(tree)
+            _clean(tree)
+            return {"merged": False, "commit": None, "tests_passed": None,
+                    "reason": f"the tests ran past {timeout_min} minutes" + note, **unboxed}
+        if not result:
+            _abort(tree)
+            _clean(tree)
+            why = "the tests failed"
+            if argv and _refused_in_log(log_path, log_start):
+                why += f"; the sandbox refused a write or a network call (see {log_path})"
+            return {"merged": False, "commit": None, "tests_passed": False, "reason": why + note, **unboxed}
+    tests_passed = True if have_test else None
+    results = None
+    if more_checks is not None:
+        try:
+            results = list(more_checks(tree, log_path, poll))
+        except Exception as error:  # a check that could not be made: nothing merges, and the worktree is not left mid-merge
+            _restore(tree, branch_ref, before)
+            return {"merged": False, "commit": None, "tests_passed": tests_passed, "checks": [], **unboxed,
+                    "reason": f"the run's checks could not be made ({type(error).__name__}), so nothing was merged"}  # stand-in words (picks page)
+        if not _git_state_kept(tree, branch_ref, before, merge_head, tip, staged):
+            _restore(tree, branch_ref, before)
+            return {**_refused("the test command changed the integration branch's git state", CHANGED_STATE_QUESTION,
+                               NOT_A_HELPER_CALL), "tests_passed": tests_passed, "checks": results, **unboxed}
+        if not have_test:  # a check-only try: nothing merges without a test command
+            _abort(tree)
+            _clean(tree)
+            return {"merged": False, "commit": None, "tests_passed": None, "reason": NO_TEST, "checks": results}
+        failed = [r for r in results if r.get("passed") is False]
+        if failed:
+            _abort(tree)
+            _clean(tree)
+            return {"merged": False, "commit": None, "tests_passed": True, "reason": failed[0].get("line", ""),
+                    "checks": results, "checks_failed": True, **unboxed}
     made = _git(tree, "-c", "commit.gpgsign=false", "commit", "--no-verify", "-q", "-m",
                 f"{layout.DISPLAY}: merge {branch} (tests passed)", identity=True)
     if made.returncode != 0:
         _abort(tree)
         lines = (made.stderr or made.stdout).strip().splitlines()
         return {"merged": False, "commit": None, "tests_passed": True, **unboxed,
-                "reason": "the tests passed but the merge could not be saved: " + (lines[-1] if lines else "git failed")}
+                "reason": "the tests passed but the merge could not be saved: " + (lines[-1] if lines else "git failed"),
+                **({} if results is None else {"checks": results})}
     commit = _head(tree)
     _git(tree, "reset", "-q", "--hard", "HEAD")  # drop anything the tests changed in tracked files
     _git(tree, "clean", "-fdq")  # and the files they left: the next merge's tests start from the committed tree
-    return {"merged": True, "commit": commit, "tests_passed": True, "reason": "the tests passed" + note, **unboxed}
+    return {"merged": True, "commit": commit, "tests_passed": True, "reason": "the tests passed" + note, **unboxed,
+            **({} if results is None else {"checks": results})}
 
 
 def undo_line(integration_branch: str, merge_commit: str) -> str:
