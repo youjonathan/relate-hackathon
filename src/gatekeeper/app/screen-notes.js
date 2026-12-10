@@ -259,9 +259,8 @@
       from = ', from ' + esc(whose + String(src.from || 'words').replace(/^an? /, '')) + ' in Talk' + (src.at ? ' at ' + esc(clockTime(src.at)) : '');
     }
     var counts = plural(C.added, 'line', 'lines') + ' added, ' + C.replaced + ' replaced' + (C.removed ? ', ' + C.removed + ' removed' : '');
-    // stand-in words (picks page)
     return '<div class="nt-bar"><span class="nt-bt"><b>' + counts + '</b>' + from + '.' +
-      (pend ? ' Some change the product and wait for a signature.' : '') + '</span><span class="grow"></span>' +
+      (pend ? ' Some change the product and wait for a signature.' : '') + '</span><span class="grow"></span>' +   // stand-in words (picks page)
       (pend ? '<span class="btn sm" data-go="#/new/suggested/' + enc(pend.id) + '">Review the change</span>' : '') +
       '<span class="btn sm ghost" data-nt="seen">Mark as seen</span></div>';
   }
