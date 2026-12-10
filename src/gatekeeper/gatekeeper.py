@@ -1208,7 +1208,7 @@ class Gatekeeper:
         that follows says why when it does not."""
         try:
             rights.check_facts(st, rights.facts(self._store, st), self.copy.name)
-        except demo.DemoError:
+        except changes.ChangeError:  # a DemoError is one; the id and copy checks raise the plain kind
             return False
         return True
 
