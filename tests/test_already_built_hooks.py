@@ -157,7 +157,7 @@ def test_two_libraries_of_one_kind_are_heard_by_both_once(world, ups):
     assert a.prompt() is None and b.prompt() is None
 
 
-def test_two_helpers_on_different_parts_with_no_overlap_hear_nothing_new(world, ups, monkeypatch):
+def test_two_helpers_on_different_parts_with_no_overlap_hear_nothing_new(world, ups, monkeypatch, no_double_take_off):
     def scenario(tag):
         c, d = Helper(world, f"c{tag}", LAPTOPLINK), Helper(world, f"d{tag}", HISTORY)
         answers = [c.run("SessionStart", {"source": "startup"}), d.run("SessionStart", {"source": "startup"})]
@@ -167,7 +167,7 @@ def test_two_helpers_on_different_parts_with_no_overlap_hear_nothing_new(world, 
                     c.prompt(), d.prompt(), c.create(f"src/more{tag}.py", "z\n"), d.prompt()]
         return c, d, answers
     team(world, ups)
-    monkeypatch.delenv("RELATE_SWITCHES_ON")
+    monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     *_, off = scenario("Off")
     monkeypatch.setenv("RELATE_SWITCHES_ON", "built")
     c, d, on = scenario("On")
@@ -190,7 +190,7 @@ def test_a_cap_of_four_lines_and_one_more_line_then_nothing(world, ups):
     assert listener.prompt() is None and listener.prompt() is None
 
 
-def test_switched_off_the_answers_equal_those_with_the_hook_side_doing_nothing(world, ups, monkeypatch):
+def test_switched_off_the_answers_equal_those_with_the_hook_side_doing_nothing(world, ups, monkeypatch, no_double_take_off):
     asked = []
     real = client.call
 
@@ -209,7 +209,7 @@ def test_switched_off_the_answers_equal_those_with_the_hook_side_doing_nothing(w
         return [json.dumps(o).replace(a.agent_name, "A").replace(b.agent_name, "B")
                 .replace(a.session, "SA").replace(b.session, "SB") for o in out]
     team(world, ups)
-    monkeypatch.delenv("RELATE_SWITCHES_ON")
+    monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     monkeypatch.setattr(client, "call", counting)
     real_record, real_hear = alreadybuilt.record, alreadybuilt.hear
     monkeypatch.setattr(alreadybuilt, "record", lambda run: None)
