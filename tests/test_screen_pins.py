@@ -259,7 +259,7 @@ def test_not_about_one_part_is_an_explicit_choice_sends_no_parts_and_says_no_hel
 def test_an_unrouted_answer_shows_the_same_line_on_the_pin():
     saved = answer([pin("pin-new")])
     out = run(answer(), [mark(), field("words", "x"), press("save-pin")], hash_="#/pins/" + PICTURE,
-              extra={"/api/pins": [answer(), {**saved, "pin": "pin-new", "n": 1, "to": [], "unrouted": True}, saved]})
+              extra={"/api/pins": [answer(), {**saved, "pin": "pin-new", "n": 1, "to": [], "unrouted": True}]})
     assert "No helper hears this until someone takes a part" in text(out["screen"])
     quiet = run(answer([pin("pin-a")]))
     assert "No helper hears" not in text(quiet["screen"])
