@@ -65,7 +65,7 @@ def test_a_step_with_no_result_says_so_and_the_tests_part_counts_nothing(tworld,
         "A test says what its command returned on that laptop's checkout at that commit, and no more: it is only as good as the test.",
         "A result from another laptop was run on that laptop's checkout, which this laptop cannot see.",
         "Uncommitted work, and work in a commit whose files no task recorded under the step, does not mark a step to test again.",
-        "A program on a laptop that can reach that laptop's gatekeeper can record a result it did not get, as for every helper record."]}
+        "A program on a laptop that can reach that laptop's All-Nighter can record a result it did not get, as for every helper record."]}
     assert demostate.test_lines(a["steps"][0]) == ["No test result yet."]
 
 
