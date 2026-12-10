@@ -479,6 +479,7 @@ def test_an_edit_that_synced_in_while_the_model_worked_keeps_its_lines(team):
     standin.notes_reply = slow
     team_turn(page, "Something new.")
     notes = settled(page, 3)
+    print("DEBUG", [(e["at"], e["who"][-1]) for e in edits(world.laptop)])
     assert [l["text"] for l in notes["sections"]["who"]] == [*other_who, "From the model."]
     assert [l["text"] for l in notes["sections"]["undecided"]] == NOTES_UNDECIDED[1:]
     assert len(edits(world.laptop)) == 3
