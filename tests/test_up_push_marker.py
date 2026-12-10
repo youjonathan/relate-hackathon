@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from test_always_on import ENV, Up, add_agent, ups, wait_for  # noqa: F401  (ups is the fixture)
-from test_changes import World, first, L, MAYA
+from test_changes import World, first, L, JONATHAN
 
 
 @pytest.fixture
@@ -35,7 +35,7 @@ def files_under(root):
 
 def sign_change(world, up):
     text = first()
-    return up.call({"op": "change", "person": MAYA, "statement": text,
+    return up.call({"op": "change", "person": JONATHAN, "statement": text,
                     "assertion": world.sign(text), "credential": world.credential()})
 
 
@@ -46,7 +46,7 @@ def test_up_leaves_the_marker_after_a_persons_accepted_change_only(world, tmp_pa
         assert add_agent(up, 1)["outcome"] == "accepted"  # a helper's request is not a person's change
         time.sleep(1.5)
         assert not marker.exists()
-        bad = up.call({"op": "change", "person": MAYA, "statement": first(), "assertion": {}, "credential": "x"})
+        bad = up.call({"op": "change", "person": JONATHAN, "statement": first(), "assertion": {}, "credential": "x"})
         assert not (bad["ok"] and bad["outcome"]["outcome"] == "accepted")  # a refused one leaves nothing
         time.sleep(1.0)
         assert not marker.exists()
