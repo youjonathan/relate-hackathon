@@ -1107,8 +1107,7 @@ class GitBridge:
                 except OSError:
                     pass
 
-    @staticmethod
-    def push_failure(copy, r):
+    def push_failure(self, copy, r):
         why = GitBridge.err(r)
         text = r.stderr.decode("utf-8", "replace")
         if re.search(r"cannot lock ref|exists; cannot create|directory/file|file exists", text, re.I):
