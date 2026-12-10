@@ -65,3 +65,31 @@ Notes with the team's chat in the paste box, before Send. From a stand-in for An
 ![New change filled in from a suggestion](new-suggested-standin.png)
 
 New change filled from a suggestion, one row accepted. From a stand-in for Anthropic, taken before the one real model call.
+
+![Pins: two open pins and a helper's reply](pins-screen.png)
+
+The Pins screen.
+
+![A pin dropped on the Paste button](pins-drop.png)
+
+A pin dropped on the Paste button, the card open.
+
+![The pinned picture](pins-picture.png)
+
+The big picture with a point and a box.
+
+![The drawn copy](pins-drawn-copy.png)
+
+The drawn copy a helper opens.
+
+![A pin with a helper's reply](pins-reply.png)
+
+One pin's row after the helper heard it and replied.
+
+![Graph with the count of open pins](pins-graph.png)
+
+The Graph, Keyboard row with "2 pins".
+
+![Talk with a line for each pin](pins-talk.png)
+
+Talk, Team.
