@@ -139,7 +139,7 @@ TEAM_KINDS = {
     "Pin": ["at", "by", "n", "x", "y", "w", "h", "words", "drawn"],
     "PinReply": ["at", "by", "words"],
     "PinState": ["at", "by", "state"],
-    "ProductDrawing": ["at", "by", "source", "hash", "ext", "regions"],
+    "ProductDrawing": ["at", "by", "source", "frame", "hash", "ext", "regions"],
     "Raised": ["options", "at"],
 }
 
