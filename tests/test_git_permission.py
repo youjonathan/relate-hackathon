@@ -327,31 +327,75 @@ class EmmaRun(Run):
         self.seen, self.mark, self.eof = "", 0, False
 
 
-LOOKER = r"""
-import base64, json, subprocess, sys
+# One reader of the bridge's own process tree, for the looker (run by another Python, so it is a string) and for the test body.
+# macOS: `ps -axwwE` (BSD ps; E adds the environment). Linux: procps ps does not take that line (nothing on stdout), so the
+# folder /proc is read: stat for the parent, cmdline and environ (NUL-separated) for argv and environment, and only for the
+# bridge's own tree. Nothing of any process is written anywhere by it.
+PROC_READER = r"""
+import os, subprocess, sys
+
+def look(start, root=None, proc=None):
+    # -> (status, bridge pid, texts of the bridge and what it started); status: ok, nobridge, unreadable
+    if proc is None and not sys.platform.startswith("linux"):
+        rows = []
+        for line in subprocess.run(["ps", "-axwwE", "-o", "pid=,ppid=,command="], capture_output=True, text=True).stdout.splitlines():
+            parts = line.split(None, 2)
+            if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+                rows.append((int(parts[0]), int(parts[1]), parts[2] if len(parts) > 2 else ""))
+        table = {p: (pp, c) for p, pp, c in rows}
+        env = None
+    else:
+        proc, table, env = proc or "/proc", {}, True
+        for name in os.listdir(proc):
+            if not name.isdigit():
+                continue
+            try:
+                stat = open(f"{proc}/{name}/stat", "rb").read().decode("utf-8", "replace")
+                argv = open(f"{proc}/{name}/cmdline", "rb").read().decode("utf-8", "replace")
+            except OSError:
+                continue   # gone, or not readable
+            table[int(name)] = (int(stat[stat.rindex(")") + 2:].split()[1]), argv.replace("\0", " ").strip())
+    if start not in table and root not in table:
+        return "unreadable", None, []
+    bridge, p = root, start
+    while bridge is None and p in table:
+        if "bridge.py" in table[p][1]:
+            bridge = p
+        p = table[p][0]
+    if bridge is None:
+        return "nobridge", None, []
+    tree, grew = {bridge}, True
+    while grew:
+        grew = False
+        for p, (pp, _c) in table.items():
+            if pp in tree and p not in tree:
+                tree.add(p)
+                grew = True
+    texts = []
+    for p in sorted(tree):
+        text = table[p][1]
+        if env:
+            try:
+                text += " " + open(f"{proc}/{p}/environ", "rb").read().decode("utf-8", "replace").replace("\0", " ")
+            except OSError:
+                if p == bridge:
+                    return "unreadable", bridge, []   # the bridge's own environment cannot be read: nothing can be said
+        texts.append(text)
+    if not table[bridge][1]:
+        return "unreadable", bridge, []
+    return "ok", bridge, texts
+"""
+_reader = {}
+exec(PROC_READER, _reader)
+look_at_bridge = _reader["look"]
+
+LOOKER = PROC_READER + r"""
+import base64, json
 pid, keychain, out = int(sys.argv[1]), sys.argv[2], sys.argv[3]
-rows = []
-for line in subprocess.run(["ps", "-axwwE", "-o", "pid=,ppid=,command="], capture_output=True, text=True).stdout.splitlines():
-    parts = line.split(None, 2)
-    if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
-        rows.append((int(parts[0]), int(parts[1]), parts[2] if len(parts) > 2 else ""))
-by = {p: (pp, c) for p, pp, c in rows}
-bridge, p = None, pid
-while p in by:
-    if "bridge.py" in by[p][1]:
-        bridge = p
-        break
-    p = by[p][0]
-if bridge is None:
-    open(out, "w").write("bridge=false\n")
+status, bridge, text = look(pid)
+if status != "ok":
+    open(out, "w").write(f"bridge={'unreadable' if status == 'unreadable' else 'false'}\n")
     sys.exit(0)
-tree, grew = {bridge}, True
-while grew:
-    grew = False
-    for p, pp, _c in rows:
-        if pp in tree and p not in tree:
-            tree.add(p)
-            grew = True
 token = ""
 for value in json.load(open(keychain)).values():
     try:
@@ -364,7 +408,6 @@ for pad in range(3):
     for enc in (base64.b64encode, base64.urlsafe_b64encode):
         forms.add(enc(b"\0" * pad + raw).rstrip(b"=")[4:-4])
 forms = {f.decode() for f in forms if len(f) >= 8}
-text = [c for p, _pp, c in rows if p in tree]
 open(out, "w").write(f"bridge=true processes={len(text)} token_known={bool(forms)} holds_token={any(f in t for t in text for f in forms)}\n")
 """
 
@@ -504,17 +547,6 @@ def files_holding(root, forms, skip=()):
     return found
 
 
-def tree_of(rows, root_pid):
-    tree, grew = {root_pid}, True
-    while grew:
-        grew = False
-        for pid, ppid, _ in rows:
-            if ppid in tree and pid not in tree:
-                tree.add(pid)
-                grew = True
-    return tree
-
-
 def owner_admits(w, inv, key_id_file):
     inv.expect("Does it? (yes/no)", timeout=240)
     request = json.loads(Path(key_id_file).read_text())
@@ -524,6 +556,41 @@ def owner_admits(w, inv, key_id_file):
     inv.send(PASSPHRASE)
     code, out = inv.finish(timeout=120)
     assert code == 0, out
+
+
+def fake_proc(root, pid, ppid, comm, argv, environ=None):
+    d = root / str(pid)
+    d.mkdir(parents=True)
+    (d / "stat").write_text(f"{pid} ({comm}) S {ppid} {pid} {pid} 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 5 1000 10 0\n")
+    (d / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + b"\0")
+    if environ is not None:
+        (d / "environ").write_bytes(b"\0".join(e.encode() for e in environ) + b"\0")
+
+
+def test_the_linux_process_reader_follows_the_bridges_tree_through_a_proc_folder(tmp_path):
+    proc = tmp_path / "proc"
+    fake_proc(proc, 1, 0, "init", ["/sbin/init"], ["A=1"])
+    fake_proc(proc, 50, 1, "bridge.py (x) y", ["python3", "/k/bridge.py", "--home", "/h"], ["BRIDGE_ENV=one", "TOKEN=abcdefgh12345"])
+    fake_proc(proc, 51, 50, "git", ["git", "fetch"], ["CHILD=two"])
+    fake_proc(proc, 52, 51, "sh", ["sh", "-c", "look"], ["GRAND=three"])
+    fake_proc(proc, 60, 1, "other", ["python3", "other.py"], ["SECRET=nottobeseen"])
+    (proc / "self").mkdir()
+    status, bridge, texts = look_at_bridge(52, proc=str(proc))
+    assert (status, bridge) == ("ok", 50) and len(texts) == 3
+    assert "TOKEN=abcdefgh12345" in texts[0] and "/k/bridge.py --home /h" in texts[0] and "CHILD=two" in texts[1] and "GRAND=three" in texts[2]
+    assert not any("nottobeseen" in t for t in texts)       # only the bridge's own tree is read for its environment
+    assert look_at_bridge(60, proc=str(proc))[0] == "nobridge"
+    assert look_at_bridge(52, root=50, proc=str(proc))[:2] == ("ok", 50)
+
+
+def test_the_linux_process_reader_fails_loudly_when_it_can_read_nothing_of_the_bridge(tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert look_at_bridge(99, proc=str(empty)) == ("unreadable", None, [])
+    proc = tmp_path / "proc"
+    fake_proc(proc, 50, 1, "bridge", ["python3", "/k/bridge.py"])        # no environ file: the bridge's environment is unreadable
+    fake_proc(proc, 51, 50, "sh", ["sh"], ["A=1"])
+    assert look_at_bridge(51, proc=str(proc))[0] == "unreadable"
 
 
 def test_emma_joins_with_the_line_alone_and_the_token_is_nowhere_but_the_keychain(clipboard):
@@ -592,13 +659,13 @@ def test_emma_joins_with_the_line_alone_and_the_token_is_nowhere_but_the_keychai
     assert snaps, "the keychain program was never run while a bridge was working"
     forms = forms_of(EMMA_TOKEN)
     seen = [snap.read_text().strip() for snap in snaps]
+    assert not any(x.startswith("bridge=unreadable") for x in seen), f"a look could read no process (or not the bridge's own argv and environment) on this system: {seen}"
     assert any(x.startswith("bridge=true") and "token_known=True" in x for x in seen), seen   # the look found a bridge and knew the token
     assert not any("holds_token=True" in x for x in seen), seen
     assert all(re.fullmatch(r"bridge=(false|true processes=[0-9]+ token_known=(True|False) holds_token=(True|False))", x) for x in seen), seen
-    now = subprocess.run(["ps", "-axwwE", "-o", "pid=,ppid=,command="], capture_output=True, text=True, timeout=30).stdout
-    now_rows = [(int(a), int(b), c) for a, b, c in (x.split(None, 2) for x in now.splitlines() if len(x.split(None, 2)) == 3) if a.isdigit() and b.isdigit()]
-    mine = [text for pid, _pp, text in now_rows if pid in tree_of(now_rows, new_bridge)]
-    assert mine and any("bridge.py" in t for t in mine) and not any(f.decode() in t for t in mine for f in forms), "the bridge's tree holds the token"
+    status, _b, mine = look_at_bridge(os.getpid(), root=new_bridge)
+    assert status == "ok" and mine, f"the process listing is empty or unreadable on this system ({status}), so the bridge's tree could not be looked at"
+    assert any("bridge.py" in t for t in mine) and not any(f.decode() in t for t in mine for f in forms), "the bridge's tree holds the token"
     assert files_holding(w.base, forms, skip=(w.keychain,)) == [], "the token is in a file"
     assert encode(record()) in w.keychain.read_text()   # and the Keychain's own data does hold it, so the search can find it
 

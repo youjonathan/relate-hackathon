@@ -924,7 +924,7 @@ def test_stop_up_says_how_to_carry_on_when_the_process_is_not_that_up(tmp_path):
 def test_run_restarts_a_running_up_only_when_a_slip_was_installed_in_the_run():
     import inspect
     src = inspect.getsource(start.run)
-    assert "if up is not None and jobs:" in src and src.index("stop_up(home)") < src.index("start_up(home, copy, helper, project)")
+    assert "if up is not None and jobs:" in src and src.index("stop_up(home)") < src.index("start_up(home, copy, helper, project")
 
 
 def test_a_bigger_file_the_copy_took_from_a_teammate_is_nothing_to_do_in_start(tmp_path, monkeypatch):
