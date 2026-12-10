@@ -1244,7 +1244,7 @@ def give_back_statement(copy_dir, session: str, part: str | None = None) -> str:
     """The sentence of the session opening on the give-back command (the switch `work_list`): when to use it, where the
     state note goes, and the command."""
     from . import giveback
-    path = giveback.note_path(part or "PART_ID")
+    path = giveback.note_path(part if isinstance(part, str) and part.startswith("choice-") else "PART_ID")   # a part of the plan, never an option
     return (f"If this helper cannot finish its part (its sign-in is near its limit, or it must stop), first write a short "   # stand-in words (picks page)
             f"state note at {path} (what is finished, what is left in order, and where the work is) and commit it on "   # stand-in words (picks page)
             "this branch, then give the part back to the team by running the command below (--reason near, ended or "   # stand-in words (picks page)

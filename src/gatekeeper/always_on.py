@@ -827,6 +827,12 @@ class AlwaysOn:
         content is ever written to the plan."""
         from datetime import datetime, timezone
         from . import signins, talkrecords
+        try:
+            entries = signins.load(self.copy.root.parent)
+        except signins.SignInError as e:
+            return self._room_say_once(f"the sign-ins could not be read: {e}", "_signin_said")   # stand-in words (picks page)
+        if not entries:   # a laptop with no sign-ins of its own: nothing to read, nothing to say
+            return None
         kinds = self.gk.copy.kinds
         if room.KIND not in kinds.fields or room.LINK not in kinds.links or not signins.kinds_allow(kinds):
             return self._room_say_once(SIGNIN_NO_KINDS, "_signin_said")
@@ -834,10 +840,6 @@ class AlwaysOn:
         if not (talkrecords._slip_allows(slip, kinds, room.SLIP_LINES)
                 and talkrecords._slip_allows(slip, kinds, signins.SLIP_LINES)):
             return self._room_say_once(room.NO_SLIP, "_signin_said")
-        try:
-            entries = signins.load(self.copy.root.parent)
-        except signins.SignInError as e:
-            return self._room_say_once(f"the sign-ins could not be read: {e}", "_signin_said")   # stand-in words (picks page)
         now = datetime.now(timezone.utc)
         only_claude = sum(1 for e in entries if e["tool"] == "claude") == 1
         for entry in entries:
