@@ -2,7 +2,9 @@
 `Stop` write an Ended item and the ENDED link from the inner Agent, with no Session item and no REGISTERED link,
 and print nothing. Hook JSON fed to `run` against a real running `up`; no real Claude Code or OpenCode runs here."""
 
-from gatekeeper import hooks
+import time
+
+from gatekeeper import endings, hooks
 from test_changes import second
 from test_hooks import CHOICE_DRAG, claim, context, folder_of, hook, rows, sign, write_tool
 from test_hooks import world  # noqa: F401
@@ -98,4 +100,31 @@ def test_an_opencode_child_stop_records_its_end_and_returns_none(world, ups):
     out, _, _ = ohook(world, "Stop", extra={"stop_hook_active": False})  # the parent's own Stop is unchanged
     assert out is None or out["decision"] == "block"
     assert top.exists()
+    up.stop()
+
+
+def finished_now(world):
+    return endings.finished_in(lambda statement, params: rows(world, statement, **params))
+
+
+def test_a_resumed_subagent_is_told_and_not_finished_until_it_ends_again(world, ups):
+    up = begin(world, ups)
+    assert claim(world, CHOICE_DRAG, "drag handles").returncode == 0
+    inner_works(world)
+    sign(world, up, second())
+    time.sleep(1.1)                                     # the times are whole seconds: the activity must come after the end
+    hook(world, "SubagentStop", extra=INNER)
+    sub = agent(inner="sub-1")
+    assert set(finished_now(world)) == {sub}
+    assert [e["item"] for e in ended_of(world)] == [hooks.ended_item_id("laptop", sub)]
+    time.sleep(1.1)
+    out = inner_works(world, "inner2.py")               # resumed: a moment other than its end
+    assert "stop:" in context(out) or "Volunteers sign up" in context(out)   # still told, as a running sub-helper is
+    assert finished_now(world) == {}                    # its end is before its latest activity
+    assert hook(world, "SubagentStop", extra=INNER)[0] is None
+    got = ended_of(world)
+    assert sorted(e["item"] for e in got) == sorted([hooks.ended_item_id("laptop", sub), hooks.ended_item_id("laptop", sub, 1)])
+    assert set(finished_now(world)) == {sub}            # finished again, by the newer end
+    assert hook(world, "SubagentStop", extra=INNER)[0] is None
+    assert len(ended_of(world)) == 2                    # a repeated end with nothing in between writes nothing
     up.stop()
