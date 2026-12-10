@@ -162,7 +162,7 @@ def test_main_wrong_sha256_is_one_stderr_line_and_exit_1(tmp_path, monkeypatch, 
 
 def _clone(tmp_path, requirements="pytest==9.2.0\n"):
     work = _work(tmp_path)
-    (work / "requirements.txt").write_text(requirements)
+    (work / "requirements.txt").write_bytes(requirements.encode())   # bytes: write_text makes CRLF on Windows and changes the hash
     return work
 
 
