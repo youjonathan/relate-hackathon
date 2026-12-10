@@ -568,7 +568,7 @@ def run_assistant(args):
             # a chat that changes the product: Talk drafts the change and opens it in New change
             page.evaluate("(h) => { location.hash = h; }", "#/product")
             settled(page, {"sel": [".pr-lists"]}, "product (for the draft)")
-            page.click(".td-opener")
+            talk_dock(page, True)   # the chat is open already after the first ask; this opens it only if a screen change folded it away
             wait_until(lambda: page.query_selector("#td-in") is not None, "the chat to open again", 20, 0.2)
             before = len(page.query_selector_all(".td a.tc-open"))
             ask(paste, "A change is drafted from what you said", "Talk's drafted change")
