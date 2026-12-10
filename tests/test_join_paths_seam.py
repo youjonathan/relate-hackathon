@@ -250,6 +250,19 @@ def test_parse_join_line_refuses(label, text):
     assert str(e.value) and "\n" not in str(e.value)   # one plain line
 
 
+@pytest.mark.parametrize("label,text,flag,says", [
+    ("github with no value before person", f"{JOIN} {CODE} --github --person {PERSON}", "--github", "needs a value"),
+    ("person with no value at the end", f"{JOIN} {CODE} --github {LOGIN} --person", "--person", "needs a value"),
+    ("github twice", f"{JOIN} {CODE} --github {LOGIN} --github {LOGIN} --person {PERSON}", "--github", "twice"),
+    ("person twice, = form", f"{JOIN} {CODE} --github {LOGIN} --person={PERSON} --person={PERSON}", "--person", "twice"),
+])
+def test_parse_join_line_names_the_flag_with_no_value_or_repeated(label, text, flag, says):
+    with pytest.raises(JoinError) as e:
+        invitecodes.parse_join_line(text)
+    assert str(e.value).startswith(flag) and says in str(e.value) and "more than one code" not in str(e.value)
+    assert "does not know" not in str(e.value) and "\n" not in str(e.value)
+
+
 def test_parse_join_line_wrong_check_gives_parse_codes_own_message():
     with pytest.raises(JoinError) as want:
         invitecodes.parse_code(BAD_CHECK)

@@ -104,10 +104,18 @@ WORDS = {
     # stand-in words (picks page)
     "sentences_create": "Create the file and add {what} to {path}?",
     # stand-in words (picks page)
-    "bad_answer": "--answer takes opencode=yes, opencode=no, sentences=yes or sentences=no, not {given}; nothing was made",
+    "bad_answer": "--answer takes opencode, sentences or sentences_agents, each =yes or =no, not {given}; nothing was made",
+    # stand-in words (picks page)
+    "opencode_file": "It writes the file {path} in the project's main folder; you commit it yourself.",
+    # stand-in words (picks page)
+    "agents_only_if": "This applies only if the OpenCode plugin is written too.",
+    # stand-in words (picks page)
+    "wrote_plugin": "Wrote the OpenCode plugin to {path}. Commit that file so every working folder gets it; nothing is committed for you.",
+    # stand-in words (picks page)
+    "wrote_sentences": "Added {what} to {path}. Commit that file so helpers in other working folders see it; nothing is committed for you.",
 }
 
-ANSWER_KEYS = ("opencode", "sentences")
+ANSWER_KEYS = ("opencode", "sentences", "sentences_agents")
 
 
 class StoppedWaiting(StartError):
@@ -681,11 +689,12 @@ def join_opencode(project: Path, home: JoinHome, state: dict, person: str, mode:
         # stand-in words (picks page)
         say(f"{main / hooks.OPENCODE_PLUGIN_PATH} is a file that is not ours, so the OpenCode plugin was not written.")
         return False
+    given = (answers or {}).get("opencode")
+    answered_now = state.get("opencode_hooks") != "yes"   # written because of an answer this run, not a kept one
     if state.get("opencode_hooks") != "yes":
         why = start.opencode_found(project)
         if why is None:
             return False
-        given = (answers or {}).get("opencode")
         if given is None and not (sys.stdin.isatty() and sys.stdout.isatty()):
             # (`hooks install --shared` would rewrite the files the owner committed, which join never does: join, run
             # again in a terminal, asks and writes only the plugin file)
@@ -693,7 +702,9 @@ def join_opencode(project: Path, home: JoinHome, state: dict, person: str, mode:
             say(f"Not asked (no terminal): OpenCode was found in this project ({why}). To be asked, and to install "
                 f"the plugin for OpenCode, run this again in a terminal: {again or 'the join command you ran'}")
             if offers is not None:
-                offers.append({"kind": "opencode", "text": WORDS["opencode_question"].format(why=why), "why": why})
+                path = str(main / hooks.OPENCODE_PLUGIN_PATH)
+                offers.append({"key": "opencode", "kind": "opencode", "why": why, "file": path,
+                               "text": WORDS["opencode_question"].format(why=why) + " " + WORDS["opencode_file"].format(path=path)})
             return False
         answer = given if given is not None else ask(WORDS["opencode_question"].format(why=why) + " (yes/no) ")
         state["opencode_hooks"] = "yes" if answer.lower() in ("yes", "y") else "no"
@@ -703,12 +714,17 @@ def join_opencode(project: Path, home: JoinHome, state: dict, person: str, mode:
     if wrote:
         # stand-in words (picks page)
         say(f"Wrote the OpenCode plugin. {start.commit_note(main, [hooks.OPENCODE_PLUGIN_PATH])[0]}")
+        if answered_now:
+            path = str(main / hooks.OPENCODE_PLUGIN_PATH)
+            event("wrote", text=WORDS["wrote_plugin"].format(path=path), files=[path])
     return True
 
 
-def sentences_not_asked(project: Path, state: dict, filename: str, suffix: str = "") -> dict | None:
-    """The `offer` event for the standing sentences of `filename` that `start.offer_sentences` could not ask
-    (no terminal) and so left unanswered in `state`; None when none is left or the file cannot be read."""
+def sentences_not_asked(project: Path, state: dict, filename: str, suffix: str = "", key: str = "sentences",
+                        note: str = "") -> dict | None:
+    """The `offer` event (answered by `--answer KEY=...`) for the standing sentences of `filename` that
+    `start.offer_sentences` could not ask (no terminal) and so left unanswered in `state`; None when none is left
+    or the file cannot be read. `note` is added to the text."""
     todo = [item for item in start.SENTENCES if not state.get(item[0] + suffix)]
     path = project / filename
     try:
@@ -720,24 +736,43 @@ def sentences_not_asked(project: Path, state: dict, filename: str, suffix: str =
         return None
     what = "these sentences" if len(todo) > 1 else "this sentence"
     words = WORDS["sentences_add" if path.exists() else "sentences_create"].format(what=what, path=path)
-    return {"kind": "sentences", "text": words, "file": str(path), "sentences": [item[1] for item in todo]}
+    return {"key": key, "kind": "sentences", "text": f"{words} {note}".strip(), "file": str(path),
+            "sentences": [item[1] for item in todo]}
+
+
+def sentences_in_file(project: Path, state: dict, filename: str, suffix: str, key: str, answers: dict | None,
+                      offers: list | None) -> bool:
+    """`start.offer_sentences` for one file, answered only by its own `--answer KEY` (`sentences` for `CLAUDE.md`,
+    `sentences_agents` for `AGENTS.md`); with no terminal and no answer the sentences not asked go to `offers`.
+    A file the sentences were written to because of the answer is told as a `wrote` event."""
+    given = (answers or {}).get(key)
+    before = {item[0]: state.get(item[0] + suffix) for item in start.SENTENCES}
+    changed = start.offer_sentences(project, state, start.SENTENCES, filename, suffix, answer=given)
+    if given is None and offers is not None and (item := sentences_not_asked(project, state, filename, suffix, key)):
+        offers.append(item)
+    added = [item[1] for item in start.SENTENCES if before[item[0]] != "added" and state.get(item[0] + suffix) == "added"]
+    if added:
+        path = str(project / filename)
+        what = "the sentences" if len(added) > 1 else "the sentence"
+        event("wrote", text=WORDS["wrote_sentences"].format(what=what, path=path), files=[path])
+    return changed
 
 
 def join_sentences(project: Path, state: dict, answers: dict | None = None, offers: list | None = None) -> bool:
-    """The standing sentences join offers, as start does: `CLAUDE.md`, and `AGENTS.md` when OpenCode is in
-    place (our plugin committed, or wanted here) and the project has one. An `--answer sentences=...` answers
-    for both files; with no terminal and no answer each file's sentences not asked are added to `offers`.
-    True when `state` changed."""
-    given = (answers or {}).get("sentences")
-    changed = start.offer_sentences(project, state, answer=given)
-    if given is None and offers is not None and (item := sentences_not_asked(project, state, "CLAUDE.md")):
-        offers.append(item)
+    """The standing sentences join offers, as start does: `CLAUDE.md` (answer `sentences`), and `AGENTS.md`
+    (answer `sentences_agents`) when OpenCode is in place (our plugin committed, or wanted here) and the project
+    has one. Each answer applies only to its own file. With no terminal and no answer each file's sentences not
+    asked are added to `offers`; the `AGENTS.md` ones too when the OpenCode question was offered and a yes to it
+    would make `AGENTS.md` wanted, so the person can answer both in one go. True when `state` changed."""
+    changed = sentences_in_file(project, state, "CLAUDE.md", "", "sentences", answers, offers)
     main = hooks.worktrees(project)[0]
     opencode = state.get("opencode_hooks") == "yes" or hooks.opencode_plugin_state(main) in ("current", "older")
     if start.agents_offer_wanted(project, {"opencode_hooks": "yes" if opencode else state.get("opencode_hooks")}):
-        changed = start.offer_sentences(project, state, start.SENTENCES, "AGENTS.md", "_agents", answer=given) or changed
-        if given is None and offers is not None and (item := sentences_not_asked(project, state, "AGENTS.md", "_agents")):
-            offers.append(item)
+        changed = sentences_in_file(project, state, "AGENTS.md", "_agents", "sentences_agents", answers, offers) or changed
+    elif (offers is not None and any(o["key"] == "opencode" for o in offers) and "sentences_agents" not in (answers or {})
+          and start.agents_offer_wanted(project, {"opencode_hooks": "yes"})
+          and (item := sentences_not_asked(project, state, "AGENTS.md", "_agents", "sentences_agents", WORDS["agents_only_if"]))):
+        offers.append(item)
     return changed
 
 

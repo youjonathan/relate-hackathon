@@ -17,12 +17,22 @@ if (mode === 'ready') {
   out({ event: 'say', text: 'Made the copy.' }); out(keyId); out({ event: 'waiting' }); out({ event: 'admitted' });
   out({ event: 'ready', copy_dir: '/h/no-project/copy', up_pid: 4242, project: null });
 } else if (mode === 'offer') {
-  // a join in a project: with no --answer it offers the plugin and the standing sentences before `ready`; with --answer it just goes ready
+  // a join in a project: with no --answer it offers the plugin and the standing sentences (CLAUDE.md, AGENTS.md) before `ready`;
+  // with --answer it says what it wrote for each yes (a `wrote` event) and goes ready with no offer
   out(keyId); out({ event: 'waiting' }); out({ event: 'admitted' });
+  const answers = {};
+  process.argv.forEach((a, i) => { if (a === '--answer') { const [k, v] = String(process.argv[i + 1]).split('='); answers[k] = v; } });
   if (!process.argv.includes('--answer')) {
-    out({ event: 'offer', kind: 'opencode', text: 'Add the OpenCode plugin to this project?', why: 'OpenCode was found on this laptop.' });
-    out({ event: 'offer', kind: 'sentences', text: 'Add these sentences to /p/clipboard/CLAUDE.md?', file: '/p/clipboard/CLAUDE.md',
+    out({ event: 'offer', key: 'opencode', kind: 'opencode', text: 'Add the OpenCode plugin to this project? It writes the file /p/clipboard/.opencode/plugins/relate.ts in the project\'s main folder; you commit it yourself.',
+      why: 'OpenCode was found on this laptop.', file: '/p/clipboard/.opencode/plugins/relate.ts' });
+    out({ event: 'offer', key: 'sentences', kind: 'sentences', text: 'Add these sentences to /p/clipboard/CLAUDE.md?', file: '/p/clipboard/CLAUDE.md',
       sentences: ['Ask the person before you change a shared file.', 'Say what you did in one line.'] });
+    out({ event: 'offer', key: 'sentences_agents', kind: 'sentences', text: 'Add these sentences to /p/clipboard/AGENTS.md? This applies only if the OpenCode plugin is written too.',
+      file: '/p/clipboard/AGENTS.md', sentences: ['Ask the person before you change a shared file.', 'Say what you did in one line.'] });
+  } else {
+    if (answers.opencode === 'yes') out({ event: 'wrote', text: 'Wrote the OpenCode plugin to /p/clipboard/.opencode/plugins/relate.ts. Commit that file.', files: ['/p/clipboard/.opencode/plugins/relate.ts'] });
+    if (answers.sentences === 'yes') out({ event: 'wrote', text: 'Added the sentences to /p/clipboard/CLAUDE.md. Commit that file.', files: ['/p/clipboard/CLAUDE.md'] });
+    if (answers.sentences_agents === 'yes' && answers.opencode === 'yes') out({ event: 'wrote', text: 'Added the sentences to /p/clipboard/AGENTS.md. Commit that file.', files: ['/p/clipboard/AGENTS.md'] });
   }
   out({ event: 'ready', copy_dir: '/h/clipboard/copy', up_pid: 4242, project: '/p/clipboard' });
 } else if (mode === 'request') {

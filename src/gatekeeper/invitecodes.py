@@ -389,6 +389,10 @@ LINE_WORDS = {
     # stand-in words (picks page)
     "unknown_flag": "That line has a part this does not know ({flag}). Paste it again as the owner sent it.",
     # stand-in words (picks page)
+    "no_value": "{flag} needs a value after it, and the line has none. Paste it again as the owner sent it.",
+    # stand-in words (picks page)
+    "repeated_flag": "{flag} is in that line twice. Paste it again as the owner sent it.",
+    # stand-in words (picks page)
     "pair": "A GitHub login and a person name go together; the line has only one of them.",
     # stand-in words (picks page)
     "login": "{login!r} is not a GitHub login.",
@@ -454,10 +458,14 @@ def parse_join_line(text: str) -> dict:
             codes.append(token)
             continue
         flag, equals, value = token.partition("=")
-        if flag not in ("--github", "--person") or flag in flags:
+        if flag not in ("--github", "--person"):
             raise _line_error("unknown_flag", flag=flag)
+        if flag in flags:
+            raise _line_error("repeated_flag", flag=flag)
         if not equals:
             value = next(rest, "")
+            if not value or value.startswith("--"):   # the next flag is not this flag's value
+                raise _line_error("no_value", flag=flag)
         flags[flag] = value
     if len(codes) != 1:
         raise _line_error("two_codes" if codes else "not_join")
