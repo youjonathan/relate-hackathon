@@ -101,6 +101,38 @@ def test_a_sheet_is_a_jpeg_five_across_with_the_times_written(tmp_path):
     assert (big["width"], big["height"]) == (1920, 488)
 
 
+@pytest.mark.parametrize("length, names", [
+    (20.37, ["sheet-0000-0010.jpg", "sheet-0010-0020.jpg", "sheet-0020-0021.jpg"]),
+    (10.0, ["sheet-0000-0010.jpg"]),
+    (0.5, ["sheet-0000-0001.jpg"]),
+])
+def test_the_tail_of_a_video_never_fails_a_sheet(tmp_path, length, names):
+    import subprocess
+    from gatekeeper.video import media
+    clip = tmp_path / "tail.mp4"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                    f"testsrc=s=320x180:r=30:d={length}", "-pix_fmt", "yuv420p", str(clip)], check=True, timeout=120)
+    seconds = media.probe(clip)["seconds"]
+    assert all(a < seconds and b > a for a, b in sheets.windows(seconds))
+    assert sheets.windows(seconds)[-1][1] >= seconds
+    got = sheets.make_sheets(clip, tmp_path / "sheets", seconds)
+    assert got == names
+    # the every-second frames and a cut after the last picture: nothing raises, the rest stand
+    frames = media.sample_frames(clip, tmp_path / "frames", seconds, [seconds - 0.001])
+    assert min(frames) == 0.0 and all(t < seconds for t in frames)
+    assert int(seconds) in frames or seconds == int(seconds)
+
+
+def test_a_slice_that_gives_no_picture_is_skipped_not_an_error(tmp_path):
+    clip = tmp_path / "short.mp4"
+    import subprocess
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=320x180:r=30:d=2",
+                    "-pix_fmt", "yuv420p", str(clip)], check=True, timeout=120)
+    assert sheets.make_sheet(clip, tmp_path / "sheets", 30, 31) is None
+    assert sheets.make_sheets(clip, tmp_path / "sheets", 12.0) == ["sheet-0000-0010.jpg"]
+    assert sheets.windows(0) == [] and sheets.windows(10.0001)[-1] == (10, 11)
+
+
 # ---- the calls ------------------------------------------------------------------------------------
 
 def test_batches_folders_and_what_a_helper_may_see(team, clips, words, standin):

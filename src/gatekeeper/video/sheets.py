@@ -41,7 +41,9 @@ def windows(seconds: float) -> list[tuple[int, int]]:
     """`[(start, end)]` every `SPAN` seconds up to the video's length."""
     out, a = [], 0
     while a < seconds:
-        out.append((a, int(min(a + SPAN, seconds + 0.999))))
+        b = min(a + SPAN, int(seconds) + (0 if seconds == int(seconds) else 1))
+        if b > a:
+            out.append((a, b))
         a += SPAN
     return out
 
@@ -64,29 +66,31 @@ def label_picture(start: int, count: int = COLUMNS * ROWS) -> bytes:
     return f"P5\n{width} {height}\n255\n".encode() + bytes(pixels)
 
 
-def make_sheet(path, folder: Path, a: int, b: int) -> Path:
-    """One sheet, `sheet-AAAA-BBBB.jpg`, of the seconds `a` up to `b`."""
+def make_sheet(path, folder: Path, a: int, b: int) -> Path | None:
+    """One sheet, `sheet-AAAA-BBBB.jpg`, of the seconds `a` up to `b`; `None` when ffmpeg finds no picture there (the
+    last stretch of a video can be shorter than a frame step; `fps=1` rounds up so a short tail still gives its frame)."""
     folder.mkdir(parents=True, exist_ok=True)
     out = folder / sheet_name(a, b)
     label = folder / f".label-{a:04d}.pgm"
     label.write_bytes(label_picture(a, b - a))
     try:
-        graph = (f"[0:v]fps=1,scale={CELL_W}:{CELL_H}:force_original_aspect_ratio=decrease,"
+        graph = (f"[0:v]fps=1:round=up,scale={CELL_W}:{CELL_H}:force_original_aspect_ratio=decrease,"
                  f"pad={CELL_W}:{CELL_H + STRIP}:(ow-iw)/2:0:black,tile={COLUMNS}x{ROWS}:padding=0,format=rgb24[s];"
                  f"[1:v]format=rgb24[l];[s][l]blend=all_mode=lighten,format=yuvj420p")
         r = media._ffmpeg(["-y", "-ss", str(a), "-t", str(b - a), "-i", str(path), "-i", str(label), "-filter_complex",
                            graph, "-frames:v", "1", "-q:v", "3", str(out)], SHEET_TIMEOUT)
     finally:
         label.unlink(missing_ok=True)
-    if r.returncode != 0 or not out.exists():
-        # stand-in words (picks page)
-        raise media.MediaError(f"cannot make the contact sheet for {a} to {b} seconds from {Path(path).name}")
+    if r.returncode != 0 or not out.exists() or out.stat().st_size == 0:
+        out.unlink(missing_ok=True)
+        return None
     return out
 
 
 def make_sheets(path, folder, seconds: float) -> list[str]:
-    """Every sheet of the video in `folder`; the file names, in order."""
-    return [make_sheet(path, Path(folder), a, b).name for a, b in windows(seconds)]
+    """Every sheet of the video in `folder`; the file names, in order. A stretch that gives no picture is skipped."""
+    made = (make_sheet(path, Path(folder), a, b) for a, b in windows(seconds))
+    return [m.name for m in made if m is not None]
 
 
 def link_or_copy(src: Path, dst: Path) -> None:

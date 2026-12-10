@@ -116,7 +116,14 @@ def sample_times(seconds: float, cuts: list[float]) -> list[float]:
 
 def sample_frames(path, folder, seconds: float, cuts: list[float]) -> dict[float, str]:
     """`{time: file name}` of the frames saved in `folder`: every second and each cut."""
-    return {t: save_frame(path, t, folder).name for t in sample_times(seconds, cuts)}
+    out = {}
+    for t in sample_times(seconds, cuts):
+        try:
+            out[t] = save_frame(path, t, folder).name
+        except MediaError:
+            if t < seconds - 1:      # only the last second can lie past the last picture; skip it, keep the rest
+                raise
+    return out
 
 
 def gray(path, t: float) -> bytes:
