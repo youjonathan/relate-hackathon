@@ -3,6 +3,7 @@ switches `orchestrator_decides` and `talk`: the pick and its rank, one laptop re
 as a done thing, hearing by the named helper only, and two real copies that sync. No model is asked."""
 
 import threading
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -23,9 +24,11 @@ BOTH_ON = "orchestrator_decides,talk"
 
 @pytest.fixture(autouse=True)
 def fresh():
-    handoutauto._RECENT.clear()
+    for d in (handoutauto._RECENT, handoutauto._SEEN, handoutauto._WAIT):
+        d.clear()
     yield
-    handoutauto._RECENT.clear()
+    for d in (handoutauto._RECENT, handoutauto._SEEN, handoutauto._WAIT):
+        d.clear()
 
 
 @pytest.fixture
@@ -38,7 +41,7 @@ def switch_on(monkeypatch):
 class Plan:
     """What a tick reads and writes, in memory: the hand-offs in force, and a `record` that adds one."""
 
-    def __init__(self, monkeypatch, tmp_path, me, helpers, ev=None, rooms=None, held=None):
+    def __init__(self, monkeypatch, tmp_path, me, helpers, ev=None, rooms=None, held=None, quiet=()):
         self.me, self.helpers, self.ev, self.rooms = me, helpers, ev or event(["a", "b", "c"], LINES), rooms
         self.held, self.calls, self.pinned_seen = dict(held or {}), [], []
         plan = self
@@ -50,6 +53,11 @@ class Plan:
             def rooms(self):
                 return plan.rooms or []
 
+            def copies(self):   # every other laptop wrote a record a minute ago, except the quiet ones
+                return {"others": [{"copy": h["laptop"], "newest_record_at": "2000-01-01T00:00:00Z" if h["laptop"] in quiet
+                                    else (datetime.now(timezone.utc) - timedelta(seconds=60)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+                                   for h in plan.helpers if h["laptop"] != plan.me]}
+
             def close(self):
                 pass
 
@@ -58,7 +66,7 @@ class Plan:
         monkeypatch.setattr(handout, "current", lambda data: dict(plan.held))
         monkeypatch.setattr(handout, "record", self.record)
         monkeypatch.setattr(client, "copy_name", lambda d: plan.me)
-        self.dir = tmp_path
+        self.dir = tmp_path / me   # a laptop's own folder: the picks it saw at its last tick are its own
 
     def record(self, copy_dir, part, laptop, why, by="", replaces=None, brief=""):
         hid = f"handout-{laptop}-{len(self.calls):016x}"
@@ -66,8 +74,9 @@ class Plan:
         self.held[part] = {"handout": hid, "laptop": laptop, "by": by, "why": why, "at": "2026-12-10T10:00:00Z", "brief": brief}
         return hid
 
-    def tick(self):
-        return handoutauto.tick(self.dir, "now")
+    def tick(self, times=2):
+        """`times` ticks: a pick is recorded at the second tick it holds."""
+        return [h for _ in range(times) for h in handoutauto.tick(self.dir, "now")]
 
 
 def three(tmp_path, monkeypatch, me, **kw):
@@ -137,19 +146,86 @@ def test_a_part_a_helper_already_builds_is_not_handed_out(tmp_path, monkeypatch,
     assert p.tick() == [] and p.calls == []
 
 
-def test_the_pins_hook_is_none_here_and_a_value_it_gives_is_passed_through_to_take_part(tmp_path, monkeypatch, switch_on):
+def test_the_pins_hook_is_none_here_and_a_value_it_gives_is_passed_through_when_take_part_takes_it(tmp_path, monkeypatch, switch_on):
     assert handoutauto.pinned(object()) is None
-    p = three(tmp_path, monkeypatch, "one")
-    seen = []
     real = talkchat.take_part
-    monkeypatch.setattr(talkchat, "take_part", lambda *a, **k: seen.append(k) or real(*a))
-    p.tick()
-    assert seen and all(set(k) == {"held"} for k in seen)   # no `pinned` while the hook gives None
+    seen = []
+
+    def with_pins(helpers, event, handouts, versions, held=None, pinned=None):
+        seen.append(pinned)
+        return real(helpers, event, handouts, versions, held)
+
+    monkeypatch.setattr(talkchat, "take_part", with_pins)
+    three(tmp_path, monkeypatch, "one").tick()
+    assert seen and set(seen) == {None}   # the hook gives None: nothing is passed
     seen.clear()
     monkeypatch.setattr(handoutauto, "pinned", lambda data: {"b": ["Jonathan"]})
+    three(tmp_path, monkeypatch, "one").tick()
+    assert seen and all(x == {"b": ["Jonathan"]} for x in seen)
+
+
+def test_a_take_part_without_the_pinned_keyword_is_never_given_it(tmp_path, monkeypatch, switch_on):
+    real = talkchat.take_part
+    monkeypatch.setattr(talkchat, "take_part", lambda helpers, event, handouts, versions, held=None: real(helpers, event, handouts, versions, held))
+    monkeypatch.setattr(handoutauto, "pinned", lambda data: {"b": ["Jonathan"]})
     p = three(tmp_path, monkeypatch, "one")
-    p.tick()
-    assert seen and all(k.get("pinned") == {"b": ["Jonathan"]} and k["held"] == {} for k in seen)
+    assert len(p.tick()) == 1   # no TypeError, and the choice is made without pins
+
+
+def test_a_pick_seen_once_is_not_recorded_and_one_seen_twice_is(tmp_path, monkeypatch, switch_on):
+    p = three(tmp_path, monkeypatch, "one")
+    assert p.tick(times=1) == [] and p.calls == []
+    assert len(p.tick(times=1)) == 1 and len(p.calls) == 1
+    q = three(tmp_path / "x", monkeypatch, "one")   # a pick that changes between ticks starts the count again
+    q.tick(times=1)
+    q.helpers = [helper("w", laptop="one"), *q.helpers]
+    assert q.tick(times=1) == [] and len(q.tick(times=1)) == 1
+
+
+def test_a_reading_younger_than_two_minutes_does_not_count_toward_the_rank():
+    now = datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc)
+    rows = [{"copy": "a", "tool": "claude", "reading": "room", "left": 50, "at": "2026-12-10T11:59:00Z"},
+            {"copy": "b", "tool": "claude", "reading": "room", "left": 40, "at": "2026-12-10T11:57:00Z"},
+            {"copy": "c", "tool": "claude", "reading": "room", "left": 30, "at": "t"}]
+    assert [r["copy"] for r in handoutauto.settled_rooms(rows, now)] == ["b", "c"]
+
+
+def test_a_laptop_that_shows_no_life_is_left_out_of_the_pick(tmp_path, monkeypatch, switch_on):
+    quiet = three(tmp_path, monkeypatch, "two", quiet={"one"})
+    quiet.tick()
+    assert [(c["part"], c["laptop"]) for c in quiet.calls] == [("b", "two")]   # one's up is closed: two takes the part its x would have had
+    alive = three(tmp_path / "a", monkeypatch, "two")
+    assert alive.tick() == []   # one shows life, so it is one's to hand
+    # a laptop shows life by a step of one of its helpers too
+    hs = [{**helper("x", laptop="one"), "last_seen": (datetime.now(timezone.utc) - timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%M:%SZ")},
+          helper("y", laptop="two")]
+    p = Plan(monkeypatch, tmp_path / "s", "two", hs, quiet={"one"})
+    assert p.tick() == []
+    now = datetime.now(timezone.utc)
+    assert handoutauto.alive_laptops("two", {"others": [{"copy": "one", "newest_record_at": "2000-01-01T00:00:00Z"}]}, [], now) == {"two"}
+    assert handoutauto.alive_laptops("two", {"others": []}, [{"laptop": "one", "last_seen": "2000-01-01T00:00:00Z"}], now) == {"two"}
+
+
+def test_a_pick_that_never_hands_the_part_is_left_out_after_120_seconds_plus_60_for_each_place_in_the_rank(tmp_path, monkeypatch, switch_on):
+    clock = [1000.0]
+    monkeypatch.setattr(handoutauto, "_clock", lambda: clock[0])
+    result = {}
+    for me, wait in (("two", 180), ("three", 240)):
+        p = three(tmp_path, monkeypatch, me)
+        clock[0] = 1000.0
+        p.tick(times=1)
+        clock[0] = 1000.0 + wait - 1
+        assert p.tick(times=1) == [] and p.calls == []   # not yet
+        clock[0] = 1000.0 + wait + 1
+        p.tick(times=1)                                    # past the wait: the pick is seen once ...
+        assert p.calls == []
+        clock[0] += 1
+        assert len(p.tick(times=1)) == 1                   # ... and held at the next tick
+        result[me] = (p.calls[0]["laptop"], p.calls[0]["part"])
+    assert result == {"two": ("two", "b"), "three": ("three", "b")}   # each hands the part to its own best free helper
+    first = three(tmp_path / "f", monkeypatch, "one")      # the pick's own laptop never waits
+    clock[0] = 5000.0
+    assert len(first.tick()) == 1
 
 
 def test_with_either_switch_off_a_tick_reads_nothing_and_records_nothing(tmp_path, monkeypatch):
@@ -290,7 +366,11 @@ def run_both(world, monkeypatch, rooms=None):
     monkeypatch.setattr(handoutauto, "_helpers_event", lambda data, project: (HELPERS, plan_event()))
     if rooms is not None:
         monkeypatch.setattr(PageData, "rooms", lambda self: rooms)
-    return {"laptop": handoutauto.tick(world.laptop, "now"), "cloud": handoutauto.tick(world.cloud, "now")}
+    out = {"laptop": [], "cloud": []}
+    for _ in range(2):   # a pick is recorded at the second tick it holds
+        out["laptop"] += handoutauto.tick(world.laptop, "now")
+        out["cloud"] += handoutauto.tick(world.cloud, "now")
+    return out
 
 
 def test_two_copies_each_running_the_tick_record_exactly_one_handout_by_the_picks_laptop(records_world, ups, monkeypatch, switch_on):  # noqa: F811

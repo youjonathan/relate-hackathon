@@ -140,24 +140,21 @@ def _brief_of(title: str) -> str:
 
 
 def _pick(ordered: list, me: str, part: str, waited: dict) -> tuple | None:
-    """The `(helper, reading)` this laptop is to hand `part` to, or None. The first of `ordered` on a laptop that is not
-    skipped; when that is another laptop's, this laptop waits for it, and once the part has stood unhanded with that pick for
-    `WAIT_BASE` plus `WAIT_STEP` times this laptop's place in the laptops' rank order, it leaves that laptop out and tries again."""
-    skipped = set()
-    while True:
-        cands = [(f, r) for f, r in ordered if f["laptop"] not in skipped]
-        if not cands:
-            return None
-        if cands[0][0]["laptop"] == me:
-            return cands[0]
-        order = list(dict.fromkeys(f["laptop"] for f, _ in cands))
-        if me not in order:
-            return None
-        key = (part, cands[0][0]["laptop"])
-        first = waited.setdefault(key, _clock())
-        if _clock() - first <= WAIT_BASE + WAIT_STEP * order.index(me):
-            return None
-        skipped.add(cands[0][0]["laptop"])
+    """The `(helper, reading)` this laptop is to hand `part` to, or None. The first of `ordered`; when that is on another
+    laptop, this laptop waits for it, and once the part has stood unhanded with that pick for `WAIT_BASE` plus `WAIT_STEP`
+    times this laptop's place in the laptops' rank order, it leaves the laptops ahead of it out and takes its own best
+    free helper (the places differ, so two laptops rarely fall back at once)."""
+    if not ordered:
+        return None
+    if ordered[0][0]["laptop"] == me:
+        return ordered[0]
+    order = list(dict.fromkeys(f["laptop"] for f, _ in ordered))
+    if me not in order:
+        return None
+    first = waited.setdefault((part, ordered[0][0]["laptop"]), _clock())
+    if _clock() - first <= WAIT_BASE + WAIT_STEP * order.index(me):
+        return None
+    return next(x for x in ordered if x[0]["laptop"] == me)
 
 
 def tick(copy_dir, now=None, project=None) -> list[str]:
