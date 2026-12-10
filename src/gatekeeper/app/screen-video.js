@@ -330,9 +330,11 @@
     else if (a === 'step-render') send('cut', '/api/video/make', { step: 'render' });
     else if (a === 'voice') {
       var p = (S.rf.voice || '').trim();
+      if (!p) return;
       send('voice', '/api/video/voice', /\.[A-Za-z0-9]{2,5}$/.test(p) ? { take: p } : { clips: p });
     } else if (a === 'another') {
       var v = (S.rf.another || '').trim();
+      if (!v) return;
       send('another', '/api/video/check', /^https?:\/\//i.test(v) ? { url: v } : { file: v }, function () { S.rf.another = ''; });
     } else if (a === 'note-add') {
       var at = S.noteAt.trim(), t = timeNow();
@@ -344,6 +346,7 @@
     else if (a === 'keep-no') send('note:' + note, '/api/video/keep', { note: note, no: true });
     else if (a === 'rule-toggle') send('rules', '/api/video/rules', { action: n.getAttribute('data-on') === '1' ? 'off' : 'on', id: id });
     else if (a === 'rule-save') {
+      if (!S.rule.words.trim() || !S.rule.why.trim()) return;
       send('rules', '/api/video/rules', { action: 'add', words: S.rule.words.trim(), why: S.rule.why.trim(), check: S.rule.check }, function () { S.rule = { open: false, words: '', why: '', check: 'frames' }; });
     }
   }
