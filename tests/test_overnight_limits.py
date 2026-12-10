@@ -421,6 +421,12 @@ def hand_helper(run, n, seconds=120):
     paths = run.helper(n)
     paths.root.mkdir(parents=True, exist_ok=True)
     pid = procs.spawn_stamped(["/bin/sleep", str(seconds)], run.root, dict(os.environ), paths)
+    # wait until the wrapper is ready: its pump threads open the stream file only after it has set its SIGTERM
+    # handler, so a stop before that (a slow machine) would kill it with no exit note
+    ready_by = time.monotonic() + 30
+    while not paths.stream.exists() and time.monotonic() < ready_by:
+        time.sleep(0.05)
+    assert paths.stream.exists(), "the stamp wrapper never got ready"
     record = {"n": n, "part": {"id": f"p{n}", "title": f"P {n}"}, "program": "claude", "session": f"s{n}",
               "branch": f"overnight/{HAND_RUN}/{n:02d}", "worktree": str(run.root / "worktrees" / f"{n:02d}"),
               "pid": pid, "started_at": layout.utc_now()}
