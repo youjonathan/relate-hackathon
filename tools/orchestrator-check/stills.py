@@ -95,7 +95,7 @@ SIDE = """() => ({
   items: [...document.querySelectorAll('.ni')].map(n => n.textContent.replace(/\\s+/g, ' ').trim()),
   act: [...document.querySelectorAll('.ni.act')].map(n => n.textContent.replace(/\\s+/g, ' ').trim()),
   hash: location.hash,
-  main: (document.querySelector('.main') || {innerText: ''}).innerText,
+  main: (() => { const m = document.querySelector('.main'); if (!m) return ''; const c = m.cloneNode(true); c.querySelectorAll('.td').forEach(d => d.remove()); return c.innerText || c.textContent; })(),   // the screen, not the Talk dock beside it
 })"""
 
 RESEARCH = """() => {
