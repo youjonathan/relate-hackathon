@@ -187,7 +187,12 @@ test('a running website: the drawn frame with an empty screen holds a sandboxed 
   const screen = first(s.el, 'pk-screen');
   screen.clientWidth = 402; screen.clientHeight = 874;
   s.again();
-  assert.strictEqual(page.style.transform, 'scale(' + Math.round(Math.min(402 / 393, 874 / 852) * 10000) / 10000 + ')');
+  // the page gets the area a phone browser gives it: below the 54px status bar, above the home indicator (21px), letterboxed in it
+  const ah = 874 - 54 - 21, sc = Math.round(Math.min(402 / 393, ah / 852) * 10000) / 10000;
+  assert.strictEqual(page.style.transform, 'scale(' + sc + ')');
+  assert.strictEqual(page.style.top, Math.round(54 + (ah - 852 * sc) / 2) + 'px');
+  assert.ok(parseInt(page.style.top, 10) >= 54, 'the page starts under the status bar, clear of the camera island');
+  assert.ok(parseInt(page.style.top, 10) + 852 * sc <= 874 - 21 + 1, 'and ends above the home indicator');
   assert.strictEqual(first(s.el, 'pd-shows-t').textContent, 'Live: website');
   assert.deepStrictEqual(buttons(s.el), ['Show the drawing', 'Show parts', 'Stop']);
   assert.strictEqual(s.el.all((e) => e.tagName === 'SELECT').length, 0, 'the live frame has no frame menu');
@@ -462,4 +467,19 @@ test('texts from the server stay text: a hostile reason, tool name and part titl
   const s = await show(cliAnswer({ found: f, error: EVIL }));
   assert.ok(s.el.textContent.includes(EVIL));
   assert.ok(!s.el.all((e) => e.tagName === 'IMG' || e.tagName === 'SCRIPT').length);
+});
+
+test('the foot: the line stays on one row, the buttons come after it, slice 1\'s note keeps its own row', async () => {
+  reset();
+  const s = await show(liveAnswer({ frame: 'phone', size: { w: 393, h: 852 } }));
+  const foot = first(s.el, 'pd-foot');
+  assert.ok(foot.className.split(' ').includes('pl-foot'));
+  const shows = first(s.el, 'pd-shows'), acts = first(s.el, 'pd-acts');
+  assert.ok(shows.className.split(' ').includes('pl-line') && acts.className.split(' ').includes('pl-acts'));
+  assert.deepStrictEqual(foot.children.slice(0, 2), [shows, acts], 'the line first, then the buttons');
+  const css = require('node:fs').readFileSync(path.join(__dirname, '../../src/gatekeeper/app/product-live.css'), 'utf8');
+  assert.match(css, /\.pl-foot>\.pl-line\{[^}]*white-space:nowrap/);
+  assert.match(css, /\.pl-foot\{[^}]*flex-wrap:wrap/);
+  assert.match(css, /\.pl-foot>\.pl-acts\{[^}]*min-width:262px/);
+  assert.match(css, /\.pl-foot \.pd-why-not\{[^}]*flex:1 0 100%/);
 });

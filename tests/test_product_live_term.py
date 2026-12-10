@@ -103,6 +103,20 @@ class Page:
         self.server.server_close()
 
 
+def rfc_accept(key):
+    # RFC 6455 section 1.3: SHA-1 of the key and the fixed GUID, base64; the GUID is written out here, not taken from liveterm
+    import hashlib
+    return base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")).digest()).decode()
+
+
+def test_accept_value_is_the_one_in_rfc_6455():
+    assert rfc_accept("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    assert liveterm.GUID == "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+    import hashlib
+    got = base64.b64encode(hashlib.sha1(("dGhlIHNhbXBsZSBub25jZQ==" + liveterm.GUID).encode("ascii")).digest()).decode()
+    assert got == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+
+
 class Client:
     def __init__(self, page, protocols=None, origin="default", host="default", token=None):
         self.sock = socket.create_connection(("127.0.0.1", page.port), timeout=10)
@@ -110,8 +124,9 @@ class Client:
         protocols = protocols if protocols is not None else ["an-live", f"an-token.{token}"]
         origin = f"http://localhost:{page.port}" if origin == "default" else origin
         host = f"localhost:{page.port}" if host == "default" else host
+        key = base64.b64encode(os.urandom(16)).decode()
         lines = ["GET /api/product/live/term HTTP/1.1", f"Host: {host}", "Upgrade: websocket", "Connection: Upgrade",
-                 "Sec-WebSocket-Key: " + base64.b64encode(os.urandom(16)).decode(), "Sec-WebSocket-Version: 13"]
+                 "Sec-WebSocket-Key: " + key, "Sec-WebSocket-Version: 13"]
         if origin:
             lines.append(f"Origin: {origin}")
         if protocols:
@@ -126,6 +141,9 @@ class Client:
         head, _, self.buf = self.buf.partition(b"\r\n\r\n")
         self.head = head.decode()
         self.upgraded = self.head.startswith("HTTP/1.1 101")
+        if self.upgraded:   # a browser refuses a wrong accept value, so every upgrade here checks it the way a browser does
+            got = [ln.split(":", 1)[1].strip() for ln in self.head.split("\r\n") if ln.lower().startswith("sec-websocket-accept:")]
+            assert got == [rfc_accept(key)], f"Sec-WebSocket-Accept {got} is not {rfc_accept(key)}"
         self.msgs = []
 
     def send_frame(self, opcode, payload, fin=True):

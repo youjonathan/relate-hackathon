@@ -16,3 +16,8 @@
 .pl-term{flex:1;min-width:0;min-height:0;overflow:hidden;background:#0e1013}
 .pl-term .xterm{height:100%;padding:0}
 .pl-term .xterm-viewport{background:#0e1013 !important}
+/* the foot under the live frame: the line on one row (it ellipsizes only when the foot is too narrow), the buttons after it, slice 1's note wrapping onto its own row */
+.pl-foot{flex-wrap:wrap;row-gap:6px}
+.pl-foot>.pl-line{flex:0 1 auto;min-width:0;max-width:100%;flex-direction:row;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl-foot>.pl-acts{flex:1 1 0;min-width:262px;flex-wrap:wrap;justify-content:flex-end}
+.pl-foot .pd-why-not{flex:1 0 100%;max-width:none;text-align:right}

@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 
 from . import demotests, productlive
 
-GUID = "258EAF5A-E914-47DA-95CA-C5AB0DC85B11"
+GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_FRAME = 1024 * 1024        # a frame or a joined message over this is refused with close 1009
 BATCH_SECONDS = 0.015          # output is sent in batches of this age ...
 BATCH_BYTES = 16 * 1024        # ... or this size

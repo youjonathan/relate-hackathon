@@ -213,16 +213,21 @@
     var w = s && Number(s.w) > 0 ? Number(s.w) : 1280, h = s && Number(s.h) > 0 ? Number(s.h) : 800;
     return { w: w, h: h };
   }
+  // the part of a touch frame's screen a phone browser gives a page: below the drawn status bar, above the home indicator (product-kit.css:
+  // .pk-status is 54px high, 36px on the tablet; .pk-home is 5px high at 8px (9px on the Android phone) from the bottom, plus a gap)
+  var INSETS = { phone: { top: 54, bottom: 21 }, android: { top: 54, bottom: 22 }, tablet: { top: 36, bottom: 21 } };
   function fit(st) {
     if (!st.screenEl) return;
     if (st.pageEl) {
       var z = sizeOf(st), sw = st.screenEl.clientWidth || 0, sh = st.screenEl.clientHeight || 0;
-      var s = sw && sh ? Math.min(sw / z.w, sh / z.h) : 1;
+      var ins = INSETS[st.frameName] || { top: 0, bottom: 0 };
+      var ah = sh ? Math.max(0, sh - ins.top - ins.bottom) : 0;
+      var s = sw && ah ? Math.min(sw / z.w, ah / z.h) : 1;
       st.pageEl.style.width = z.w + 'px';
       st.pageEl.style.height = z.h + 'px';
       st.pageEl.style.transform = 'scale(' + round4(s) + ')';
       st.pageEl.style.left = sw ? Math.round((sw - z.w * s) / 2) + 'px' : '0px';
-      st.pageEl.style.top = sh ? Math.round((sh - z.h * s) / 2) + 'px' : '0px';
+      st.pageEl.style.top = sh ? Math.round(ins.top + (ah - z.h * s) / 2) + 'px' : '0px';
       fitOver(st);
     }
     if (st.T && st.T.term) fitTerm(st);
@@ -536,6 +541,9 @@
     else if (mode === 'term') text = pictureLine(a.capture && a.capture.at);
     else text = o && o.base != null ? o.base : '';
     var reason = f.missing || a.error || st.runError || (a.elsewhere && !active ? W.elsewhere : '') || (st.measureFailed ? W.measureFailed : '');
+    line.className = (line.className + ' pl-line').trim();   // the live foot keeps its line on one row, the buttons after it (product-live.css)
+    if (line.parentNode) line.parentNode.className = (line.parentNode.className + ' pl-foot').trim();
+    if (acts) acts.className = (acts.className + ' pl-acts').trim();
     el('span', 'pd-shows-t', text, line);
     if (reason) el('span', 'pd-shows-t pl-why', ' · ' + reason, line);
     var canRun = !f.missing && !active && !a.starting && (a.needs_click || st.runPosted || a.elsewhere || cli);
