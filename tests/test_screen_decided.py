@@ -81,18 +81,21 @@ def test_the_feed_is_headed_with_how_many_since_the_person_last_looked_and_lists
     s = out["screen"]
     assert "/api/decided" in out["fetched"]
     assert "AI decided, 2 since you last looked" in text(s)
-    assert s.index("Left out: the calendar link") < s.index("Chose plain files")
+    assert s.index("Left out</span> the calendar link") < s.index("Chose plain files")
     t = text(s)
-    assert "Left out: the calendar link. Why: Reminders go out by text only. Asked for: Reminders by text and calendar link." in t
-    assert "project 1a2b3c4d · reminder texts" in t and "Chose plain files. Why: Nothing to install. Over: a database." in t
-    assert "project 1a2b3c4d · no task" in t
+    assert "Left out the calendar link. Why: Reminders go out by text only. Asked for: Reminders by text and calendar link." in t
+    assert "Left out: " not in t   # the tag says it once
+    assert "Claude Code · reminder texts" in t and "Chose plain files. Why: Nothing to install. Over: a database." in t
+    assert "no task" not in t and "project 1a2b3c4d" not in t   # no task: left out; a bare id never shows as the helper's name
 
 
 def test_works_with_no_choice_logged_come_after_quietly():
     s = go(feed())["screen"]
     t = text(s)
-    assert t.index("Chose plain files") < t.index("No choices logged") < t.index("dashboard · project 1a2b3c4d · 3 files")
-    assert 'class="pr-dq s12 t3"' in s
+    assert t.index("Chose plain files") < t.index("Work with no choice logged") < t.index("dashboard", t.index("Work with no choice logged"))
+    assert 'class="pr-dq"' in s and "3 files" in t
+    row = re.search(r'<div class="pr-dqr s12 t3">(.*?)</div>', s).group(1)
+    assert re.findall(r"<span class=\"(pr-dq\w+)\"", row) == ["pr-dqp", "pr-dqh2", "pr-dqf", "pr-dqt"]   # part, helper, files, time
 
 
 def test_the_feed_sits_between_the_statement_and_the_parts():
@@ -126,7 +129,8 @@ def test_each_line_offers_overturn_and_it_opens_a_small_box_with_confirm_and_no_
     out = go(feed(), steps=[open_(LEFT["id"])], files=[stub])
     before, after = go(feed(), files=[stub])["screen"], out["screen"]
     assert before.count('data-ov="open"') == 2
-    assert after.count('data-ov="open"') == 1 and 'maxlength="300"' in after and ">Confirm</span>" in after and ">Cancel</span>" in after
+    assert after.count('data-ov="open"') == 1 and 'maxlength="300"' in after and ">Confirm</button>" in after and ">Cancel</button>" in after
+    assert '<button type="button" class="btn sm" data-ov="open"' in before
     assert 'class="btn sm pri off"' in after   # nothing typed: Confirm waits
     feed_html = after[after.index('class="pr-dec"'):after.index('class="o1h"')]
     assert "dialog" not in feed_html and "modal" not in feed_html.lower() and "sign" not in text(feed_html).lower()

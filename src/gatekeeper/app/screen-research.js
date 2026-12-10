@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var U = App.util;
+  var U = App.util, pointerMode = U.pointerMode, onPointer = U.onPointer, onAnyKey = U.onAnyKey;
   var esc = U.esc, ico = U.ico, ICON = U.ICON;
 
   var EVERY_MS = 3000;       // the answer is read again this often while the screen is shown
@@ -503,7 +503,7 @@
       var mine = S;
       S.watch = App.watch('/api/research', EVERY_MS, function (json) { if (S === mine) S.ans = json; });
       S.ans = S.watch.last();
-      listeners = [['click', onClick], ['input', onInput]];
+      listeners = [['click', onClick], ['input', onInput], ['pointerdown', onPointer], ['keydown', onAnyKey]];
       listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
     },
     draw: function (el, ctx) {
@@ -529,6 +529,7 @@
     unmount: function () {
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
       listeners = null;
+      pointerMode(false);
       if (S && S.watch) S.watch.stop();
       S = null;
     },

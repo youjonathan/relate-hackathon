@@ -653,10 +653,8 @@ def test_every_side_bar_row_is_a_data_go_link():
 def test_top_rights_new_change_goes_to_new_on_every_screen(STUBS):
     for hash_ in ("#/graph", "#/product", "#/change/v", "#/helpers", "#/notes"):
         out = run_app({"hash": hash_}, *STUBS)
-        assert '<span class="btn" data-go="#/new">' in out["tb"] and "New change<kbd>C</kbd>" in out["tb"], hash_
-        assert "searchbox inert" in out["tb"] and "ib inert" in out["tb"], hash_   # search and braces do nothing
-    assert "Find in graph" in run_app({"hash": "#/graph"})["tb"]
-    assert "Find a helper" in run_app({"hash": "#/helpers"}, *STUBS)["tb"]
+        assert '<span class="btn" data-go="#/new" role="link" tabindex="0">' in out["tb"] and "New change<kbd>C</kbd>" in out["tb"], hash_
+        assert "searchbox" not in out["tb"] and "ib inert" not in out["tb"] and "<kbd>/</kbd>" not in out["tb"], hash_   # no search box, no braces button
     out = run_app({"hash": "#/graph", "steps": [{"click": "#/new"}]}, *STUBS)
     assert out["hash"] == "#/new" and lit(out) == ["#/notes"] and "Notes" in out["tb"] and "New change" in out["tb"]
 

@@ -141,7 +141,7 @@ class TalkChatWrites:
         return talkchat.Inputs(
             rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
             person=self.person, turns=turns, state=cstate, found=found, news=news,
-            take=talkchat.take_part(helpers, event, held, versions), handed=talkchat.handed_of(held, titles),
+            take=talkchat.take_part(helpers, event, held, versions, cstate["held"]), handed=talkchat.handed_of(held, titles),
             people=self._team_people(), decided=self._decided(data), asks=asks, invites=listed), helpers, held, nstate
 
     def _feed(self):
