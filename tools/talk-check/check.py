@@ -281,7 +281,6 @@ def run(args):
             check(r["links"] == ["Edit brief", "Reassign"], "row: the quiet links are 'Edit brief' and 'Reassign' (%s)" % r["links"])
             check(r["edits"] == 0 and r["briefAny"] == 0, "row: the brief box stays shut until 'Edit brief' (%d boxes)" % r["edits"])
             shoot(page, out, "talk-after-opened", "Product, the line opened and its first row opened: the brief, Edit brief, Reassign")
-            ob = js(page, "() => { const b = document.querySelector('.tc-steps').getBoundingClientRect(); const x = document.querySelector('.td').getBoundingClientRect(); return {steps: [b.left, b.top, b.right, b.bottom], dock: [x.left, x.top, x.right, x.bottom]}; }")
             boxes["opened"] = js(page, DOCK_BOX)
 
             # 2d. Reassign puts its words in the Talk box
@@ -293,7 +292,7 @@ def run(args):
 
             # 2e. Go on: the next item's full question
             page.click('.tc-pill[data-tc-reply]:has-text("Go on")')
-            S.wait_until(lambda: any("Who takes Groundwork" in b for b in js(page, PROBE)["says"]), "the Groundwork question", 40, 0.2)
+            S.wait_until(lambda: js(page, PROBE)["buttons"] == ["matthew-codex-1", "Not yet"], "the Groundwork question's buttons", 40, 0.2)
             S.nap(1.0)
             g = js(page, PROBE)
             check(g["buttons"] == ["matthew-codex-1", "Not yet"], "next: Go on shows the full question with matthew-codex-1 and Not yet only (%s)" % g["buttons"])
@@ -429,6 +428,19 @@ def run(args):
             check(dr["hash"].startswith("#/new/suggested/") and dr["accept"] and dr["review"] and "Pins" in dr["text"] and after == before,
                   "draft: the drafted cut of Pins waits in New change, Accept all and Review there, nothing confirmed (%s; versions %d, then %d)" % (dr["hash"], before, after))
             shoot(page, out, "talk-draft", "New change holding the change Talk drafted, not confirmed")
+            context.close()
+
+            # a cold open of #/talk and of the dock on a new page: nothing above the first message
+            context, page = new_page(port)
+            page.evaluate("(h) => { location.hash = h; }", "#/talk")
+            S.wait_until(lambda: js(page, "() => document.body.classList.contains('td-wide')"), "#/talk to open wide (cold)", 30, 0.2)
+            settle_chat(page, "wide, cold")
+            page.click('.td-tab[data-tab="team"]')
+            S.nap(1.2)
+            gc = js(page, GAP)
+            S.say("   measured, cold open of #/talk, Team: %s" % json.dumps(gc))
+            check(gc and gc["gap"] <= 60, "cold: no large empty space above the first message when #/talk is opened first (starts %s px under the top edge)" % (gc and gc["gap"]))
+            shoot(page, out, "talk-wide-cold", "#/talk opened cold, Team")
             context.close()
 
             # the switch off
