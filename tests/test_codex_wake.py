@@ -473,7 +473,7 @@ def test_a_call_that_times_out_counts_as_sent_and_is_not_repeated(world, ups, fa
     up.stop()
 
 
-def test_stopping_up_does_not_wait_for_the_next_call_of_the_round(world, ups, fake, monkeypatch):
+def test_stopping_up_does_not_wait_for_the_next_call_of_the_round(world, ups, fake, monkeypatch, no_double_take_off):
     wake_on(monkeypatch, LIMIT=10.0)
     up = begun(world, ups)
     out, code, err = chook(world, "SessionStart", session=CS2, extra={"source": "startup"})  # a second session, with a task

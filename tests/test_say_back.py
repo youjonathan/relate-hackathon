@@ -273,7 +273,7 @@ def test_a_helper_that_never_writes_a_line_is_told_and_stopped_as_before(world, 
     assert heard_versions(world)[-1] == V2 and every_saidback(world) == []
 
 
-def test_a_helpers_line_never_reaches_another_helper(world, ups):
+def test_a_helpers_line_never_reaches_another_helper(world, ups, no_double_take_off):
     marker = "zq7-marker-5d1e"
     up, _ = started(world, ups)  # helper A (SESSION), version 1 signed
     assert claim(world, CHOICE_DRAG, "alert handles").returncode == 0

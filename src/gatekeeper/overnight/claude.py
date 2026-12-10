@@ -174,8 +174,13 @@ def is_standin(claude_cmd: str) -> bool:
     return name == "standin_claude.py" or (name.startswith("standin_") and name.endswith(".py"))
 
 
-def helper_env(environ: dict, claude_cmd: str) -> dict:
+def helper_env(environ: dict, claude_cmd: str, signin: dict | None = None) -> dict:
     """The scrubbed environment for a Claude helper, with the stored token. Returns a new dict.
+
+    A helper started under one of the laptop's Claude sign-ins (`signin`, an entry of its signins file) gets no stored
+    token: `CLAUDE_CODE_OAUTH_TOKEN` beats `CLAUDE_CONFIG_DIR`, so with it the helper would spend the stored token's
+    account whatever the sign-in. It gets `CLAUDE_CONFIG_DIR` set to the sign-in's folder instead, and Claude Code uses
+    that folder's own login (docs/work-list.md, "Sign-ins in the overnight run").
 
     Every way of logging in is removed (`helper.child_env`), git's and GitHub's logins too
     (`safety.scrub_logins`), the token from the Keychain is put in, and no browser opens. A stand-in
@@ -187,6 +192,10 @@ def helper_env(environ: dict, claude_cmd: str) -> dict:
         env.pop(name, None)
     env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = "1"  # Claude Code takes the token out of its commands' and hooks' environment
     env["RELATE_NO_BROWSER"] = "1"
+    if signin:
+        env.pop(helper.KEEP, None)   # kept by `dropped_names`; a sign-in's helper must not carry the stored token's account
+        env["CLAUDE_CONFIG_DIR"] = str(signin["folder"])
+        return env
     if is_standin(claude_cmd):
         return env
     token = safety.stored_token()  # read once and kept for the run, so the safety checks have it too
@@ -316,7 +325,7 @@ def start(ctx: HelperContext) -> dict:
               "wip_commit": None, "merge": None}
     paths.root.mkdir(parents=True, exist_ok=True)
     try:  # the token is read first: nothing is claimed when no helper can start
-        env = helper_env(ctx.environ, claude_cmd)
+        env = helper_env(ctx.environ, claude_cmd, ctx.signin if ctx.signin and ctx.signin.get("tool") == "claude" else None)
     except OvernightError as error:
         record.update(ended_at=utc_now(), end_reason="error", claim_line=str(error))
         write_json(paths.record, record)
@@ -340,7 +349,7 @@ def start(ctx: HelperContext) -> dict:
     text = prompt.helper_prompt(ctx.part, ctx.version, "claude", None, settings.get("test"))
     paths.prompt.write_text(text, encoding="utf-8")
     argv = build_argv(claude_cmd, text, session, model, str(ctx.kit.copy / "gatekeeper.sock"), ctx.worktree,
-                      groups, safety.key_folders(ctx.kit.copy))
+                      groups, safety.key_folders(ctx.kit.copy, ctx.kit.home))
     record["pid"] = procs.spawn_stamped(argv, ctx.worktree, env, paths)
     record["argv"] = argv
     write_json(paths.record, record)
