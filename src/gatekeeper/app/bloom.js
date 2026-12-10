@@ -213,7 +213,7 @@
       n.f = n.type === 'helper' ? 1 : ringFraction(L, ring[n.id], VARIANTS[variant].one);
     });
     model.rings = L;
-    // a crowded ring lets its marks stand a little nearer or further than the ring (df), by up to a third of the way to the next
+    // a crowded ring lets its marks stand a little nearer or further than the ring (df), by up to two fifths of the way to the next
     // ring on either side, so a path still moves outward at every step
     var fs = [];
     list.forEach(function (n) { if (fs.indexOf(n.f) < 0) fs.push(n.f); });
