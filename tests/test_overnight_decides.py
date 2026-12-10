@@ -116,6 +116,7 @@ def test_a_chosen_stop_time_out_of_range_is_refused(kitchen, decides, capsys, mo
 # ---- the usage line of each account -------------------------------------------------------------------------
 
 def room_night(tmp_path, monkeypatch, lefts, claude_hours=0.0, codex_hours=0.0, codex_on=True):
+    tmp_path.mkdir(parents=True, exist_ok=True)
     run, proj, home = hand_run(tmp_path)
     data = layout.read_json(run.run_json)
     data["settings"].update(claude=True, codex=codex_on, cap={"kind": "room", "keep": 10, "hours": 6.0, "tools": {}})
