@@ -68,3 +68,4 @@ textarea.vd-in{flex:1;resize:vertical}
 .vd-why{overflow-wrap:anywhere}
 .vd-link{cursor:pointer}
 .vd-offer{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.vd-line-row .vd-pw{line-height:30px}
