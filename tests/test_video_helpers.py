@@ -141,7 +141,7 @@ def test_batches_folders_and_what_a_helper_may_see(team, clips, words, standin):
     set_script({})
     report = _run(team, clips / "clean.mp4", transcript=words)
     asked = _asked(project, True)
-    calls = read_log()
+    calls = sorted(read_log(), key=lambda c: int(c["batch"]))     # the batches run side by side and reach the log in finishing order
     assert len(asked) == 16 and [len(re.findall(r"^- R\d+ \(", c["prompt"], flags=re.M)) for c in calls] == [6, 6, 4]
     folder = check.checks_dir(copy) / report["id"]
     seen = []

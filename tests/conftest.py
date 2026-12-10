@@ -221,6 +221,13 @@ def all_nighter_tests_never_read_the_real_keychain(request, monkeypatch):
 
 
 @pytest.fixture
+def no_double_take_off(monkeypatch, tmp_path_factory):
+    """The `no_double_take` switch off (a second claim on a held part is recorded as before), every other switch as the
+    shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "no_double_take")
+
+
+@pytest.fixture
 def wake_off(monkeypatch, tmp_path_factory):
     """The `wake` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
     _switches_off(monkeypatch, tmp_path_factory, "wake")
@@ -295,3 +302,9 @@ def pytest_collection_modifyitems(config, items):
     if len(kept) != len(items):
         config.hook.pytest_deselected(items=[i for i in items if i not in kept])
         items[:] = kept
+
+
+@pytest.fixture
+def work_list_off(monkeypatch, tmp_path_factory):
+    """The `work_list` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "work_list")
