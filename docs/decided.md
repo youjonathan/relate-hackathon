@@ -63,7 +63,7 @@ agent = decided.talkbox_agent(copy_dir)
 decided.record(copy_dir, agent, "Answered in the box, not a new page", "The question was one line")
 ```
 
-`talkbox_agent` finds the copy and talks to `up` as `record` does. The Agent already being there counts as success, so it can be called at every start, and two calls at once both return the id with one Agent in the graph. It raises `decided.DecidedError` with one plain line when `<folder> is not a copy folder`, when `up` is not running ("The gatekeeper is not running, so the talk box's Agent was not added."), when the gatekeeper does not answer in time, or when it refuses ("the gatekeeper did not take the talk box's Agent: <headline>: <reason>", for example a helper slip without `add Agent (name, tool)`).
+`talkbox_agent` finds the copy and talks to `up` as `record` does. The Agent already being there counts as success, so it can be called at every start, and two calls at once both return the id with one Agent in the graph. It raises `decided.DecidedError` with one plain line when `<folder> is not a copy folder`, when `up` is not running ("All-Nighter is not running, so the talk box's Agent was not added."), when the gatekeeper does not answer in time, or when it refuses ("All-Nighter did not take the talk box's Agent: <headline>: <reason>", for example a helper slip without `add Agent (name, tool)`).
 
 The talk box's Agent is no helper: every read that lists helpers or counts who has heard a version (the sorting, the helpers table, the "N of M have heard" counts, the Graph) leaves out Agents whose tool is "talk box", as it does the crew's (`sorting.NON_HELPER_TOOLS`).
 

@@ -345,9 +345,9 @@ def test_other_refusals_show_their_reason(tmp_path, status):
 
 def test_a_preview_refusal_stays_on_step_one(tmp_path):
     text, posts = drafted(statement())
-    posts["/api/drafts/" + statement()["version"] + "/preview"] = {"status": 503, "body": {"ok": False, "reason": "the gatekeeper is not running"}}
+    posts["/api/drafts/" + statement()["version"] + "/preview"] = {"status": 503, "body": {"ok": False, "reason": "All-Nighter is not running"}}
     out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
-    assert "the gatekeeper is not running" in out["screen"] and "You are about to confirm" not in out["screen"]
+    assert "All-Nighter is not running" in out["screen"] and "You are about to confirm" not in out["screen"]
 
 
 def test_an_empty_sentence_or_reason_is_not_sent(tmp_path):
@@ -474,9 +474,9 @@ def test_a_409_from_the_gatekeeper_shows_its_headline_and_reason_and_stays(tmp_p
 
 
 def test_a_503_from_the_server_shows_its_reason(tmp_path):
-    text, spec = signing_spec(statement(), sign_reply={"status": 503, "body": {"ok": False, "reason": "the gatekeeper is not running"}})
+    text, spec = signing_spec(statement(), sign_reply={"status": 503, "body": {"ok": False, "reason": "All-Nighter is not running"}})
     out = run(spec, tmp_path)
-    assert "the gatekeeper is not running" in out["screen"] and out["hash"] == "#/new"
+    assert "All-Nighter is not running" in out["screen"] and out["hash"] == "#/new"
 
 
 def test_a_cancelled_passkey_prompt_is_a_plain_line(tmp_path):

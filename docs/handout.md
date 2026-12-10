@@ -88,7 +88,7 @@ and `talkrecords.SLIP_LINES` ends with them, so `./start` offers a newer helper 
 
 `record(copy_dir, part, laptop, why, by="", replaces=None)` writes the Handout through `up`'s socket as the laptop's helper, the way `talkrecords.record_turn` writes a turn: the item (with its brief), `HANDS`, and `REPLACES` when `replaces` is given. It returns the Handout's id (`handout-<copy>-<16 hex>`). It raises `HandoutError`, one plain line, when:
 
-- `up` is not running ("The gatekeeper is not running, so nothing was recorded.");
+- `up` is not running ("All-Nighter is not running, so nothing was recorded.");
 - the kinds in force have no `Handout` ("This copy's kinds have no handouts yet; ./start offers the upgrade.");
 - the laptop's slip lacks the lines ("This laptop's helper slip does not allow handouts yet; ./start offers a newer one.");
 - the part is not a part in the plan now (live under a current version);

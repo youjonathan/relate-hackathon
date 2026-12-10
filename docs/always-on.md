@@ -107,7 +107,7 @@ waiting      the records the last sync left waiting: [{"copy", "seq", "waits_for
 notes        counts of notes taken in, refused and unreadable since start, rising as each note is taken in
 taking_notes true while a pending file is being taken in (the counts above are rising), false otherwise
 wake         {"on": whether the switch `wake` is on, "codex": the path of `codex` found at the last round or null, "woken": records woken for, "calls": `codex queue` calls made, "last": {"at", "agent", "thread", "records"} of the last success or null, "last_error": the last failure (with its time) or null}
-demo_tests   only with the switch `demo_tests` on and `--project` given: {"on": true, "project": the folder (the resolved path from the command line), "running": the step id whose test runs now or null, "last": {"step", "result" ("passed", "failed" or "timed out"), "at" (UTC), "recorded" (false when the gatekeeper did not take the result)} of the last re-run or null, "error": the last trouble (an unreadable tests file, a result not recorded) or null}
+demo_tests   only with the switch `demo_tests` on and `--project` given: {"on": true, "project": the folder (the resolved path from the command line), "running": the step id whose test runs now or null, "last": {"step", "result" ("passed", "failed" or "timed out"), "at" (UTC), "recorded" (false when All-Nighter did not take the result)} of the last re-run or null, "error": the last trouble (an unreadable tests file, a result not recorded) or null}
 ```
 A state file with `"up": true` whose process is gone belongs to a run that was killed; check the process id.
 

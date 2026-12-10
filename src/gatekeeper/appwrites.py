@@ -166,10 +166,10 @@ class AppWrites:
         try:
             return client.call(self.root, request, timeout=timeout)
         except GatekeeperDown:
-            raise WriteError(503, "no gatekeeper (up) is running on this copy, so nothing can "
+            raise WriteError(503, "All-Nighter (up) is not running on this copy, so nothing can "  # stand-in words (picks page)
                                   "be previewed or confirmed; start it and try again") from None
         except NoAnswer as e:
-            raise WriteError(504, f"the gatekeeper gave no answer ({e}); it may have applied "
+            raise WriteError(504, f"All-Nighter gave no answer ({e}); it may have applied "
                                   "the request, so look at the changes before trying again") from None
 
     def _draft_path(self, draft_id: str, prefixes=("version-",)) -> Path:
@@ -502,7 +502,7 @@ class AppWrites:
         draft = self._draft(draft_id)
         answer = self._call({"op": "preview", "statement": draft.text}, PREVIEW_WAIT)
         if not answer.get("ok"):
-            raise WriteError(422, str(answer.get("error", "the gatekeeper refused the preview")))
+            raise WriteError(422, str(answer.get("error", "All-Nighter refused the preview")))
         breaks, breaks_note = self._breaks(draft.statement)
         out = {"ok": True, "id": draft.id, "preview": answer["preview"], "breaks": breaks,
                "note": "nothing was saved"}
@@ -564,7 +564,7 @@ class AppWrites:
         """Ask `up` whether a demo statement still fits, before any passkey is asked for."""
         answer = self._call({"op": "check_statement", "statement": draft.text}, PREVIEW_WAIT)
         if not answer.get("ok"):
-            raise WriteError(409, str(answer.get("error", "the gatekeeper refused the statement")))
+            raise WriteError(409, str(answer.get("error", "All-Nighter refused the statement")))
 
     def _check_ask_waiting(self, draft) -> None:
         """An `ask answer` draft whose Ask was answered since (or is not in the record) is not signed: 404, as the draft route says."""
@@ -634,7 +634,7 @@ class AppWrites:
                        "assertion": assertion, "credential": slip.credential}
         answer = self._call(request, SIGN_WAIT)
         if not answer.get("ok"):
-            raise WriteError(422, str(answer.get("error", "the gatekeeper refused the change")))
+            raise WriteError(422, str(answer.get("error", "All-Nighter refused the change")))
         out = answer["outcome"]
         if out.get("outcome") == "accepted":
             return 200, {"ok": True, "outcome": "accepted", "id": draft.id, "seq": out.get("seq")}
