@@ -16,7 +16,7 @@ body[data-rp-mode="try"] .rp-ctl,body[data-rp-mode="try"] #rp-switch{display:non
 /* the confirm card: the drafted change's own page is not in this page, so its card opens here */
 #tr-card{position:fixed;z-index:30;left:50%;top:50%;transform:translate(-50%,-50%);width:min(520px,92vw);padding:16px 18px;
   border:1px solid var(--line2);border-radius:10px;background:var(--raised);box-shadow:0 24px 64px rgba(0,0,0,.6);color:var(--text);font:13px/18px var(--font-text)}
-#tr-card h2{margin:0 0 8px;font:700 15px/20px var(--font-heading, var(--font-text))}
+#tr-card h2{margin:0 0 8px;font:var(--weight-heading) 15px/20px var(--font-heading, var(--font-text))}
 .tr-shows{margin:0 0 10px;padding-left:18px}
 .tr-small{margin:8px 0 4px;color:var(--text3);font-size:12px;line-height:16px}
 .tr-statement{margin:0 0 12px;padding:8px 10px;border-left:2px solid var(--line2);background:var(--bg);color:var(--text2);font-size:12px;line-height:17px}

@@ -58,9 +58,9 @@ FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-scre
     "fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-var.woff2": "font/woff2",
     "fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Italic-var.woff2": "font/woff2",
     "fonts/atkinson-hyperlegible-next/OFL.txt": "text/plain",
-    "fonts/fraunces/Fraunces-var.woff2": "font/woff2", "fonts/fraunces/OFL.txt": "text/plain",
-    "fonts/doto/Doto-var.woff2": "font/woff2", "fonts/doto/OFL.txt": "text/plain",
-    "fonts/shantell-sans/ShantellSans-latin-var.woff2": "font/woff2", "fonts/shantell-sans/OFL.txt": "text/plain"}
+    "fonts/pt-serif-caption/PTSerifCaption-Regular.woff2": "font/woff2",
+    "fonts/pt-serif-caption/PTSerifCaption-Italic.woff2": "font/woff2", "fonts/pt-serif-caption/LICENSE.txt": "text/plain",
+    "fonts/doto/Doto-var.woff2": "font/woff2", "fonts/doto/OFL.txt": "text/plain"}
 APP_FILES = {"index.html": "text/html", "look.css": "text/css", "invite.js": "text/javascript", "invite.css": "text/css",
              "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES, **SKY_FILES, **FONT_FILES,
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
