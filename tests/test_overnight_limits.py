@@ -817,3 +817,66 @@ def test_the_error_note_is_kept_in_run_json_when_the_log_cannot_be_written(tmp_p
     monkeypatch.setattr(runner, "log", full_disk)
     night.finish("error", error="boom")  # does not raise
     assert "the run stopped with an error: boom" in layout.read_json(run.run_json)["notes"]
+
+
+def test_a_helper_with_a_card_is_recorded_as_ended_when_the_log_cannot_be_written(tmp_path, monkeypatch, quiet_finish):
+    """`end_helper` logs the card line before it saves the ended record: a log that raises there must not leave the
+    record running."""
+    run, proj, home = hand_run(tmp_path)
+    record = hand_helper(run, 1, seconds=60)
+    try:
+        night = runner.Night(run)
+
+        def full_disk(run, line):
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(runner, "log", full_disk)
+        monkeypatch.setattr(runner.cards, "from_claude", lambda stream, part, n: ["card"])
+        monkeypatch.setattr(runner.cards, "save", lambda run, found: list(found))
+        night.finish("stop-time")  # does not raise
+        assert layout.read_json(run.run_json)["stopped_at"]
+        assert layout.read_json(run.helper(1).record)["end_reason"] == "stop-time"
+        assert not procs.any_left(record["pid"])
+    finally:
+        reap(record["pid"])
+
+
+def test_a_group_left_running_is_logged_without_stopping_the_loop_when_the_log_cannot_be_written(tmp_path, monkeypatch):
+    run, proj, home = hand_run(tmp_path)
+    night = runner.Night(run)
+
+    def full_disk(run, line):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(runner, "log", full_disk)
+    monkeypatch.setattr(runner, "GROUP_WAIT", 0.2)
+    monkeypatch.setattr(runner.procs, "stop_group", lambda pid, stamp, **k: False)
+    monkeypatch.setattr(runner.procs, "any_left", lambda pid: True)
+    night.stop_group_of({"n": 1, "pid": 4242})  # does not raise
+
+
+def test_the_stopping_mark_problem_is_logged_once_across_the_checker_and_finish(tmp_path, monkeypatch, quiet_finish):
+    run, proj, home = hand_run(tmp_path)
+    night = runner.Night(run)
+    night.set_stop_reason("stopped")
+
+    def no_room(self, reason):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(runner.Night, "mark_stopping", no_room)
+    night.look_for_stop()  # the checker logs it
+    night.finish("stopped")  # finish does not log it again
+    assert run.log.read_text().count("the stopping mark could not be written") == 1
+
+
+def test_end_helper_drops_an_earlier_wip_commit_for_a_record_not_ended_before(tmp_path, monkeypatch):
+    run, proj, home = hand_run(tmp_path)
+    night = runner.Night(run)
+    record = {"n": 1, "part": {"id": "p1", "title": "P 1"}, "program": "claude", "session": "s1", "branch": None,
+              "worktree": str(run.root / "worktrees" / "01"), "wip_commit": "abc123", "started_at": layout.utc_now()}
+    run.helper(1).root.mkdir(parents=True, exist_ok=True)
+    layout.write_json(run.helper(1).record, record)
+    ended = night.end_helper(dict(record), "stopped", leftovers=False)
+    assert ended["wip_commit"] is None
+    again = night.end_helper(dict(ended, wip_commit="abc123"), "stopped", leftovers=False)  # ended before: keeps it
+    assert again["wip_commit"] == "abc123"

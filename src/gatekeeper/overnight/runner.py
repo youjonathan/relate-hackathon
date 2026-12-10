@@ -670,7 +670,7 @@ class Night:
             time.sleep(0.1)
         if procs.any_left(pid):
             if not matched:  # the leader's command line was not the stamp wrapper's: the id may be another program's
-                log(self.run, f"helper {int(record['n']):02d}: process group {pid} was left running: its leader is "
+                self.say(f"helper {int(record['n']):02d}: process group {pid} was left running: its leader is "
                               "gone or is not this helper's wrapper, so it was not signalled")
                 return
             try:
@@ -712,14 +712,14 @@ class Night:
             return
         before, now = self.data.get("boot_at_start"), power.boot_time()
         if not isinstance(before, (int, float)) or now is None or abs(now - before) > power.BOOT_TOLERANCE:
-            log(self.run, f"helper {n:02d}: process group {pid} was left running: the laptop restarted since the "
+            self.say(f"helper {n:02d}: process group {pid} was left running: the laptop restarted since the "
                           "run started (or the boot time is unknown), so it may not be this helper's")
             return
         if not self.group_names_helper(record):
-            log(self.run, f"helper {n:02d}: process group {pid} was left running: no process in it names this "
+            self.say(f"helper {n:02d}: process group {pid} was left running: no process in it names this "
                           "helper's folder, so it was not signalled")
             return
-        log(self.run, f"helper {n:02d}: left processes running in its group {pid}; stopping them")
+        self.say(f"helper {n:02d}: left processes running in its group {pid}; stopping them")
         for sig, wait in ((signal.SIGTERM, 10.0), (signal.SIGKILL, 5.0)):
             try:
                 os.killpg(pid, sig)
@@ -770,7 +770,7 @@ class Night:
     def tampered_card(self, record: dict) -> None:
         n, part = int(record["n"]), record.get("part") or {}
         text = f"Helper {n} changed the hook launcher in its folder, so it was stopped; its branch is not merged."
-        log(self.run, f"helper {n:02d} ({part.get('title', '')}): {text}")
+        self.say(f"helper {n:02d} ({part.get('title', '')}): {text}")
         cards.save(self.run, [cards._card(part, n, text, "`.relate-hook`, `.codex/hooks.json` or `.git` in the helper's "
                                           f"folder changed: {record.get('worktree')}", cards.NOT_ALLOWED,
                                           "refused-call", None)])
@@ -822,9 +822,9 @@ class Night:
             found = (cards.from_codex if record.get("program") == "codex" else cards.from_claude)(paths.stream, part, n)
             new = cards.save(self.run, found)
             if new:
-                log(self.run, f"helper {n:02d}: {len(new)} card{'' if len(new) == 1 else 's'} for a person")
+                self.say(f"helper {n:02d}: {len(new)} card{'' if len(new) == 1 else 's'} for a person")
         except Exception as error:  # cards are a help; a stream that cannot be read must not stop the night
-            log(self.run, f"helper {n:02d}: cards could not be made: {error}")
+            self.say(f"helper {n:02d}: cards could not be made: {error}")
         worktree = Path(record["worktree"])
         held: list[str] = []
         failed: list[str] = []
@@ -833,18 +833,18 @@ class Night:
             worktree, f"{DISPLAY}: {part.get('title', '')} (helper {n}, {reason})", held,
             failed, keyed) if worktree.is_dir() else None) or (record.get("wip_commit") if ended_before else None)  # an end done twice keeps the first one's commit
         if failed:
-            log(self.run, f"helper {n:02d}: its work could not be committed: {failed[0]}")
+            self.say(f"helper {n:02d}: its work could not be committed: {failed[0]}")
             self.note(f"Helper {n}'s work could not be committed ({failed[0]}); it stays uncommitted in its folder, "
                       f"{worktree}.")
         if held:
             names = ", ".join(sorted(set(held)))
-            log(self.run, f"helper {n:02d}: files holding the Claude token were not committed: {names}")
+            self.say(f"helper {n:02d}: files holding the Claude token were not committed: {names}")
             cards.save(self.run, [cards._card(
                 part, n, f"Helper {n} wrote the Claude token into {names}; they were not committed. Delete them.",
                 f"files left uncommitted in {worktree}: {names}", prompt.PERSON_LIST[10], "refused-call", None)])
         if keyed:
             names = ", ".join(sorted(set(keyed)))
-            log(self.run, f"helper {n:02d}: files holding a private key of the kit were not committed: {names}")
+            self.say(f"helper {n:02d}: files holding a private key of the kit were not committed: {names}")
             cards.save(self.run, [cards._card(
                 part, n, f"Helper {n} wrote a private key of the kit into {names}; they were not committed. Delete them.",
                 f"files left uncommitted in {worktree}: {names}", prompt.PERSON_LIST[10], "refused-call", None)])
@@ -853,7 +853,7 @@ class Night:
             self.tampered_card(record)
         reason = self.check_done_when(record, reason)
         write_json(paths.record, record)
-        log(self.run, f"helper {n:02d} ({part.get('title', '')}): ended, {reason}")
+        self.say(f"helper {n:02d} ({part.get('title', '')}): ended, {reason}")
         if reason == "finished":
             result = merge.try_merge(Path(self.data["integration_worktree"]), record["branch"], self.settings.get("test"),
                                      self.settings.get("test_timeout_min", 20), paths.root / "tests.txt",
@@ -869,10 +869,10 @@ class Night:
             if result["merged"]:
                 record["merge"] = {"commit": result["commit"], "at": at, "tests_passed": result["tests_passed"]}
             write_json(paths.record, record)
-            log(self.run, f"helper {n:02d}: " + ("merged" if result["merged"] else "not merged") + f": {result['reason']}")
+            self.say(f"helper {n:02d}: " + ("merged" if result["merged"] else "not merged") + f": {result['reason']}")
             if result["merged"] and worktree.is_dir():
                 removed, text = workspace.remove_worktree(self.kit, worktree)
-                log(self.run, text)
+                self.say(text)
         if not record.get("merge") and record.get("branch"):
             self.check_unsafe(record, part, worktree)
         return record
@@ -1019,13 +1019,17 @@ class Night:
             try:
                 self.mark_stopping(reason)
             except Exception as problem:  # the mark must never keep the checker from stopping the helpers; the next check tries it again
-                kind = getattr(problem, "errno", None) or type(problem).__name__  # not the text: it holds each thread's own temporary file name
-                if self.mark_problem != kind:
-                    self.mark_problem = kind
-                    try:
-                        log(self.run, f"the stopping mark could not be written: {problem}")
-                    except Exception:
-                        pass
+                self.say_mark_problem(problem)
+
+    def say_mark_problem(self, problem: Exception) -> None:
+        """Logs that the stopping mark could not be written, once per kind of problem: the checker thread and
+        `finish` both come here."""
+        kind = getattr(problem, "errno", None) or type(problem).__name__  # not the text: it holds each thread's own temporary file name
+        with self.reason_lock:
+            if self.mark_problem == kind:
+                return
+            self.mark_problem = kind
+        self.say(f"the stopping mark could not be written: {problem}")
 
     def set_stop_reason(self, reason: str, cause: str | None = None) -> str:
         """The one place the run's stop reason is set: the first reason stays (the checker thread, the signal
@@ -1308,7 +1312,7 @@ class Night:
         try:
             self.mark_stopping(reason)  # no lock: a Start already building its helper is waited for below
         except Exception as problem:  # the mark must never keep the helpers from being stopped and the summary written
-            self.say(f"the stopping mark could not be written: {problem}")
+            self.say_mark_problem(problem)
         tried: set[int] = set()
         self.end_running(reason, tried)
         try:
