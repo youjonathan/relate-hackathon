@@ -199,3 +199,152 @@ def test_windows_record_path_has_forward_slashes(tmp_path):
     assert oscompat.record_path(root, root) == "."
     assert oscompat.record_path(root / ".." / "x", root) == "../x"
     assert oscompat.local_path("sub/f.txt", root) == root / "sub" / "f.txt"
+
+
+# -- the pipe, the link helpers, process groups --
+
+def test_ipc_address_posix_is_the_path_and_the_pipe_name_is_per_path(tmp_path):
+    p = tmp_path / "gatekeeper.sock"
+    if os.name != "nt":
+        assert oscompat.ipc_address(p) == str(p)
+    a, b = oscompat._pipe_name(p), oscompat._pipe_name(tmp_path / "other" / "gatekeeper.sock")
+    assert a.startswith("\\\\.\\pipe\\relate-hackathon-") and len(a.rsplit("-", 1)[1]) == 16
+    int(a.rsplit("-", 1)[1], 16)
+    assert a != b and a == oscompat._pipe_name(str(p))
+    assert oscompat._pipe_name(str(p).upper()) == a   # case-folded
+
+
+@POSIX
+def test_posix_has_no_pipe_and_the_flags_are_the_real_ones(tmp_path):
+    with pytest.raises(RuntimeError):
+        oscompat.IpcServer("x")
+    with pytest.raises(RuntimeError):
+        oscompat.ipc_call("x", b"{}\n", 1.0, 100)
+    assert oscompat.O_NONBLOCK == os.O_NONBLOCK and oscompat.O_NOFOLLOW == os.O_NOFOLLOW
+    (tmp_path / "t").write_text("x")
+    os.symlink(tmp_path / "t", tmp_path / "l")
+    oscompat.refuse_link(tmp_path / "l")   # no-op: O_NOFOLLOW does it
+
+
+@POSIX
+def test_posix_group_functions_are_the_system_calls(monkeypatch):
+    import signal
+    import subprocess
+    seen = []
+
+    class Fake:
+        pid = 4242
+
+    def popen(argv, **kw):
+        seen.append(("popen", argv, kw))
+        return Fake()
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    assert oscompat.popen_group(["x", "y"], stdin=3).pid == 4242
+    assert seen == [("popen", ["x", "y"], {"start_new_session": True, "stdin": 3})]
+    monkeypatch.setattr(os, "killpg", lambda pgid, sig: seen.append(("killpg", pgid, sig)))
+    oscompat.kill_group(7, signal.SIGTERM)
+    assert seen[-1] == ("killpg", 7, signal.SIGTERM)
+    assert oscompat.group_alive(7) is True and seen[-1] == ("killpg", 7, 0)
+
+    def gone(pgid, sig):
+        raise ProcessLookupError
+
+    def denied(pgid, sig):
+        raise PermissionError
+
+    monkeypatch.setattr(os, "killpg", gone)
+    assert oscompat.group_alive(7) is False
+    monkeypatch.setattr(os, "killpg", denied)
+    assert oscompat.group_alive(7) is True
+    monkeypatch.setattr(os, "getpgid", lambda pid: 99)
+    assert oscompat.group_id(5) == 99
+
+
+@POSIX
+def test_posix_real_group_is_stopped_whole():
+    import signal
+    proc = oscompat.popen_group(["sleep", "30"])
+    assert oscompat.group_alive(proc.pid)
+    oscompat.kill_group(proc.pid, signal.SIGKILL)
+    proc.wait(timeout=10)
+    assert oscompat.group_alive(proc.pid) is False
+
+
+@WINDOWS
+def test_windows_pipe_exchanges_a_line_and_a_missing_pipe_fails_fast(tmp_path):
+    address = oscompat.ipc_address(tmp_path / "gatekeeper.sock")
+    assert address.startswith("\\\\.\\pipe\\relate-hackathon-")
+    started = time.monotonic()
+    with pytest.raises(FileNotFoundError):
+        oscompat.ipc_call(address, b'{"op":"x"}\n', 5.0, 1000)
+    assert time.monotonic() - started < 2
+    server = oscompat.IpcServer(address)
+
+    def serve():
+        while True:
+            try:
+                conn = server.accept()
+            except OSError:
+                return
+            with conn:
+                conn.settimeout(5)
+                raw = conn.readline(1000)
+                if raw.startswith(b"silent"):
+                    time.sleep(2)
+                    continue
+                conn.sendall(b'{"echo":' + raw.strip() + b'}\n')
+
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+    try:
+        assert oscompat.ipc_call(address, b'"hi"\n', 5.0, 1000) == b'{"echo":"hi"}\n'
+        assert oscompat.ipc_call(address, b'"again"\n', 5.0, 1000) == b'{"echo":"again"}\n'
+        with pytest.raises(TimeoutError):
+            oscompat.ipc_call(address, b"silent\n", 0.5, 1000)
+    finally:
+        server.close()
+    t.join(10)
+    assert not t.is_alive()
+    with pytest.raises(OSError):
+        oscompat.ipc_call(address, b'"x"\n', 1.0, 1000)
+
+
+@WINDOWS
+def test_windows_refuse_link(tmp_path):
+    (tmp_path / "t").write_text("x")
+    oscompat.refuse_link(tmp_path / "t")
+    try:
+        os.symlink(tmp_path / "t", tmp_path / "l")
+    except OSError:
+        pytest.skip("no symlink right on this machine")
+    with pytest.raises(OSError):
+        oscompat.refuse_link(tmp_path / "l")
+
+
+@WINDOWS
+def test_windows_job_stops_the_grandchild_too():
+    import subprocess
+    import sys
+    code = ("import subprocess,sys;"
+            "c=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']);"
+            "print(c.pid,flush=True);import time;time.sleep(60)")
+    proc = oscompat.popen_group([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    try:
+        grandchild = int(proc.stdout.readline())
+        assert oscompat.group_alive(proc.pid) is True
+        oscompat.kill_group(proc.pid, 0)
+        oscompat.kill_group(proc.pid, 15)
+        proc.wait(timeout=10)
+        deadline = time.monotonic() + 10
+        while oscompat.group_alive(proc.pid) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert oscompat.group_alive(proc.pid) is False
+        with pytest.raises(ProcessLookupError):
+            oscompat.kill_group(proc.pid, 0)
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {grandchild}", "/NH"], capture_output=True, text=True).stdout
+        assert str(grandchild) not in out
+    finally:
+        proc.stdout.close()
+        if proc.poll() is None:
+            proc.kill()
