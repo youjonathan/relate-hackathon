@@ -12,6 +12,7 @@ import pytest
 from test_install_sh import INSTALL, ROOT, SYSTEM_PATH
 
 CODE = "rj1.abc-DEF_12.xyz"
+GIT_CODE_SHAPE = "rj2.abc-DEF_12.xyz:git:aHR0cHM6Ly9leGFtcGxlLmludmFsaWQvdGVhbS9jbGlwYm9hcmQuZ2l0"   # the shape only: its check is join's
 
 # What `bash install.sh --dry` printed before --join existed ({dir} is the project folder, {s} the seconds counter).
 DRY_BEFORE = 'Dry run: every step is listed, nothing is done.\n\nStep 1 of 9 ({s} s so far): Checking this is a Mac that can run the app.\n  (dry run: not done)\n\nStep 2 of 9 ({s} s so far): Checking git is installed (macOS may open a window: click Install, then Agree).\n  (dry run: not done)\n\nStep 3 of 9 ({s} s so far): Getting the project into {dir} (or updating it; a project you ran this from is used as it is).\n  (dry run: not done)\n\nStep 4 of 9 ({s} s so far): Checking uv (a small tool that fetches Python) is installed.\n  (dry run: not done)\n\nStep 5 of 9 ({s} s so far): Getting Python 3.12 and running ./setup.\n  (dry run: not done)\n\nStep 6 of 9 ({s} s so far): Checking Node.js 22.12 or newer is available for the build (downloading it into {dir}/.tools/node if not).\n  (dry run: not done)\n\nStep 7 of 9 ({s} s so far): Building the app (about 20 seconds on a fast connection, more on a slow one; no window or password appears).\n  (dry run: not done)\n\nStep 8 of 9 ({s} s so far): Copying the app into Applications (an app of ours with the same name is replaced).\n  (dry run: not done)\n\nStep 9 of 9 ({s} s so far): Done.\n  (dry run: nothing was changed.)\n'
@@ -213,11 +214,72 @@ def test_the_real_join_accepts_the_flags_install_passes(world):
     assert sorted(p.name for p in world.home.rglob("*")) == []
 
 
+# ---- git mode: an rj2 code (the repo address is in the code) ---------------------------------------------
+
+def git_code(repo):
+    """A real rj2 code carrying `repo` (install.sh reads the address out of it; the stand-in join checks nothing else)."""
+    from gatekeeper import join, keys
+    _private, public = keys.generate_keypair()
+    code = join.make_code(public, "ab" * 32, "emma-claude", "0123456789abcdef", repo)
+    assert code.startswith("rj2.") and ":" in code
+    return code
+
+
+def clone_of(world, name, origin):
+    proj = git_project(world.tmp / name)
+    subprocess.run(["git", "-C", str(proj), "remote", "add", "origin", origin], check=True,
+                   env={"PATH": SYSTEM_PATH, "HOME": str(world.tmp), "GIT_CONFIG_GLOBAL": "/dev/null"})
+    return proj
+
+
+def test_an_rj2_code_joins_in_a_clone_of_the_codes_repo_in_that_folder_even_at_another_address_form(world):
+    code = git_code("https://github.com/Team/Clipboard.git")
+    for origin in ("https://github.com/team/clipboard", "git@github.com:team/clipboard.git", "ssh://git@github.com/team/clipboard.git/"):
+        proj = clone_of(world, "proj-" + str(abs(hash(origin))), origin)
+        (proj / "src").mkdir()
+        r = join_team(world, proj / "src", code=code)
+        assert r.returncode == 0, r.stderr
+        rec = recorded(world)
+        assert rec["arg"] == [code] and Path(rec["cwd"]) == proj.resolve(), origin
+
+
+def test_an_rj2_code_joins_with_no_project_from_a_plain_folder_a_clone_of_another_repo_or_a_project_with_no_origin(world):
+    code = git_code("https://github.com/team/clipboard.git")
+    for folder in (world.plain, clone_of(world, "other", "https://github.com/team/another-repo.git"), git_project(world.tmp / "no-origin")):
+        r = join_team(world, folder, code=code)
+        assert r.returncode == 0, r.stderr
+        rec = recorded(world)
+        assert rec["arg"] == [code, "--no-project"] and Path(rec["cwd"]) == folder.resolve()
+
+
+def test_an_rj2_code_with_github_and_person_passes_them_through_and_a_dry_run_lists_ten_steps(world):
+    code = git_code("https://github.com/team/clipboard.git")
+    r = join_team(world, world.plain, code=code, github="Emma-GH", person="emma")
+    assert r.returncode == 0, r.stderr
+    assert recorded(world)["arg"] == [code, "--no-project", "--github", "Emma-GH", "--person", "emma"]
+    world.record.unlink()
+    r = run_main(world, "--dry", "--join", code, "--github", "emma-gh", "--person", "emma")
+    assert r.returncode == 0, r.stderr
+    assert "Step 10 of 10" in r.stdout and not world.record.exists()
+
+
+def test_an_rj2_code_goes_through_a_good_run_to_the_join_step(world):
+    code = git_code("https://github.com/team/clipboard.git")
+    r = run_main(world, "--join", code)
+    assert r.returncode == 0, r.stderr
+    assert recorded(world)["arg"] == [code, "--no-project"]
+
+
 # ---- T3: option shapes --------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("args", [
     ["--join", "nope"],
-    ["--join", "rj2.abc"],
+    ["--join", "rj3.abc"],
+    ["--join", "rj1.a:b"],
+    ["--join", "rj2."],
+    ["--join", "rj2.ab/c"],
+    ["--join", "rj2.ab c"],
+    ["--join", "rj2.ab@c"],
     ["--join", "rj1."],
     ["--join", "rj1.ab c"],
     ["--join", "rj1.ab/c"],
@@ -252,7 +314,7 @@ def test_bad_option_shapes_stop_before_step_1_with_one_stopped_line(tmp_path, ar
 def test_good_option_shapes_including_the_equals_form_pass(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
-    for args in (["--join", CODE], [f"--join={CODE}", "--github=Emma-GH", "--person=emma-2"],
+    for args in (["--join", CODE], ["--join", GIT_CODE_SHAPE], [f"--join={CODE}", "--github=Emma-GH", "--person=emma-2"],
                  ["--join", CODE, "--github", "a" * 39, "--person", "a1-b2"]):
         r = subprocess.run(["bash", str(INSTALL), "--dry", *args], capture_output=True, text=True, cwd=tmp_path,
                            env={"HOME": str(home), "PATH": SYSTEM_PATH})

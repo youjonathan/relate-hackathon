@@ -437,7 +437,7 @@ def cmd_up(args) -> int:
         project = Path(args.project).expanduser().resolve()
         if not project.is_dir():
             raise CliError(f"--project {args.project} is not a folder")
-    return always_on.run(args.dir, args.shared, args.helper, args.every, project)
+    return always_on.run(args.dir, args.shared, args.helper, args.every, project, args.push_marker)
 
 
 def cmd_rebuild(args) -> int:
@@ -1480,6 +1480,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="the team's project folder on this laptop: with the switch demo_tests on, a demo step's "
                          "test (the checkout's demo-tests/tests.toml) is run again after a change under it; with the switch "
                          "room on, it is where the room reading looks for Claude Code's transcripts")
+    sp.add_argument("--push-marker", metavar="FILE",
+                    help="git mode only, given by `start` and `join`: a file outside the shared folder that `up` writes after an "
+                         "accepted person's change has been shared, so the bridge pushes at once")
 
     sp = add("rebuild", cmd_rebuild, "rebuild a copy's graph from its change log")
     sp.add_argument("dir")
