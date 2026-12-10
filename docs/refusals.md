@@ -12,7 +12,7 @@ These live in `schema.SYSTEM_KINDS` and `schema.SYSTEM_LINKS`, outside `KINDS` a
 
 `Clash` and `ClashValue` (with `ON`, `OFFERS`, `WRITTEN_BY`, `WON`) are system kinds and links too: `docs/clashes.md`.
 
-Any action whose item is of a system kind is invalid ("system items are written only by the gatekeeper").
+Any action whose item is of a system kind is invalid ("system items are written only by All-Nighter").
 
 ## Ids
 

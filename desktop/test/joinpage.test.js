@@ -162,17 +162,17 @@ test('Way 1: a line without --github is refused in one line that says to ask for
 
 test('Way 1: the GitHub login must be the app’s own (case does not matter); not signed in offers the sign-in; another login is refused', async () => {
   let r = await onePage(ME);
-  await paste(r.page, '~/Relate/join rj1.abc --github Jonathan-GH --person jonathan-opencode');
+  await paste(r.page, '~/All-Nighter/join rj1.abc --github Jonathan-GH --person jonathan-opencode');
   assert.equal(r.page.els.joinmsg.hidden, true);
-  assert.deepEqual(r.started, [{ line: '~/Relate/join rj1.abc --github Jonathan-GH --person jonathan-opencode', project: null }]);
+  assert.deepEqual(r.started, [{ line: '~/All-Nighter/join rj1.abc --github Jonathan-GH --person jonathan-opencode', project: null }]);
   r = await onePage(ME);
-  await paste(r.page, '~/Relate/join rj1.abc --github emma-gh --person emma-claude');
+  await paste(r.page, '~/All-Nighter/join rj1.abc --github emma-gh --person emma-claude');
   assert.match(r.page.els.joinmsg.textContent, /emma-gh/);
   assert.match(r.page.els.joinmsg.textContent, /signed in as jonathan-gh/);
   assert.equal(r.page.els.signin.hidden, true);
   assert.deepEqual(r.started, []);
   r = await onePage(null);
-  await paste(r.page, '~/Relate/join rj1.abc --github jonathan-gh --person jonathan-opencode');
+  await paste(r.page, '~/All-Nighter/join rj1.abc --github jonathan-gh --person jonathan-opencode');
   assert.match(r.page.els.joinmsg.textContent, /Sign in to GitHub in this app as jonathan-gh/);
   assert.equal(r.page.els.signin.hidden, false);
   r.page.els.signin.onclick();

@@ -94,12 +94,12 @@ def talkbox_agent(copy_dir) -> str:
         outcome = gate.submit({"action": "add_item", "kind": "Agent", "item_id": agent,
                                "fields": {"name": TALKBOX_NAME, "tool": sorting.TALKBOX_TOOL}}, note=False)
     except hooks.Abandon:
-        raise DecidedError("the gatekeeper was asked but did not answer in time; the talk box's Agent may or may "
+        raise DecidedError("All-Nighter was asked but did not answer in time; the talk box's Agent may or may "
                            "not be added. Check again before asking twice") from None
     if outcome is None:
-        raise DecidedError("The gatekeeper is not running, so the talk box's Agent was not added.")
+        raise DecidedError("All-Nighter is not running, so the talk box's Agent was not added.")
     if not (hooks.settled(outcome) or "taken" in str(outcome.get("reason"))):
-        raise DecidedError(f"the gatekeeper did not take the talk box's Agent: {outcome.get('headline')}: {outcome.get('reason')}")
+        raise DecidedError(f"All-Nighter did not take the talk box's Agent: {outcome.get('headline')}: {outcome.get('reason')}")
     return agent
 
 
@@ -124,7 +124,7 @@ def record(copy_dir, agent_id: str, chose: str, why: str, over: str = "", left_o
     kind = LEFT_OUT if left_out else CHOICE
     did = hooks.decided_item_id(name, agent_id, kind, chose, why, over)
     gate = hooks.Gate(copy)
-    down = "The gatekeeper is not running, so the choice was not recorded."
+    down = "All-Nighter is not running, so the choice was not recorded."
     try:
         answer = gate.call({"op": "may_decide", "agent": agent_id})
         if gate.down:
@@ -133,7 +133,7 @@ def record(copy_dir, agent_id: str, chose: str, why: str, over: str = "", left_o
             allowed = hooks.decide_allowed(copy)  # an older `up`: the disk says, and so does the record
             agent_there = _exists(copy, "Agent", agent_id) if allowed else None
         elif answer is None or not answer.get("ok"):
-            raise DecidedError(f"the gatekeeper could not say whether a choice may be recorded: {(answer or {}).get('error')}")
+            raise DecidedError(f"All-Nighter could not say whether a choice may be recorded: {(answer or {}).get('error')}")
         else:
             allowed, agent_there = bool(answer.get("decided")), answer.get("agent_exists")
         if allowed and agent_there is False:
@@ -155,7 +155,7 @@ def record(copy_dir, agent_id: str, chose: str, why: str, over: str = "", left_o
             outcome = step()
             if outcome is None:
                 raise DecidedError(down if n == 0 else
-                                   "the gatekeeper stopped answering part way, so the choice may be only partly recorded; nothing was noted. "
+                                   "All-Nighter stopped answering part way, so the choice may be only partly recorded; nothing was noted. "
                                    "Run the command again to finish it")
             if outcome.get("outcome") == "accepted":
                 if n:
@@ -163,7 +163,7 @@ def record(copy_dir, agent_id: str, chose: str, why: str, over: str = "", left_o
             elif n == 0 and "taken" in str(outcome.get("reason")):
                 item_there = True
             elif not (n and hooks.settled(outcome)):
-                raise DecidedError(f"the gatekeeper did not take the choice: {outcome.get('headline')}: {outcome.get('reason')}")
+                raise DecidedError(f"All-Nighter did not take the choice: {outcome.get('headline')}: {outcome.get('reason')}")
         if item_there and not made:
             return "This choice is already recorded for this helper; it stays as it was (nothing new was recorded)."
         if item_there and made == ["ABOUT"]:
@@ -172,7 +172,7 @@ def record(copy_dir, agent_id: str, chose: str, why: str, over: str = "", left_o
             return (f"Finished the choice that was only partly recorded: the {' and '.join(made)} link was missing "
                     "and is made now; the choice already there stays as it was")
     except hooks.Abandon:
-        raise DecidedError("the gatekeeper was asked but did not answer in time; the choice may or may not be "
+        raise DecidedError("All-Nighter was asked but did not answer in time; the choice may or may not be "
                            "recorded, and nothing was noted. Check again before asking twice") from None
     said = f'"{chose}" because "{why}"' + (f', over "{over}"' if over else "")
     return f"Recorded {'what was left out' if left_out else 'the choice'}: {said} ({len(steps)} of {len(steps)} steps accepted)"

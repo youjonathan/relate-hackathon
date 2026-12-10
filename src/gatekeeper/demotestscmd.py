@@ -134,9 +134,9 @@ def _main(args) -> int:
         try:
             client.call(copy_dir, {"op": "ping"}, timeout=5)
         except client.GatekeeperDown:
-            raise DemoTestsError("the gatekeeper is not running, so no test was run (start it with ./start)") from None
+            raise DemoTestsError("All-Nighter is not running, so no test was run (start it with ./start)") from None
         except client.NoAnswer:
-            raise DemoTestsError("the gatekeeper did not answer, so no test was run") from None
+            raise DemoTestsError("All-Nighter did not answer, so no test was run") from None
     steps = _current_steps(copy_dir, args.idea)
     if args.init:
         _init(checkout, steps)

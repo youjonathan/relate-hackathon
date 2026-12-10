@@ -217,9 +217,9 @@ def test_a_turn_that_was_never_written_is_not_asked_about_again_once_failed():
 
 
 def test_a_turn_kept_on_this_laptop_only_says_so_with_its_reason():
-    t = turn(shared=False, shared_reason="the gatekeeper is not running")
+    t = turn(shared=False, shared_reason="All-Nighter is not running")
     s = text(go(talk(t))["screen"])
-    assert "Kept on this laptop only: the gatekeeper is not running" in s
+    assert "Kept on this laptop only: All-Nighter is not running" in s
     assert "Kept on this laptop only" not in text(go(talk(turn()))["screen"])
 
 
@@ -292,7 +292,7 @@ def test_every_text_from_the_server_is_escaped():
 
 
 def test_no_word_signed_is_on_the_screen():
-    t = turn(drafted="Drop Background saver", draft={"id": "suggestion-1", "status": "ready"}, shared=False, shared_reason="the gatekeeper is not running")
+    t = turn(drafted="Drop Background saver", draft={"id": "suggestion-1", "status": "ready"}, shared=False, shared_reason="All-Nighter is not running")
     for source in ("key", "none"):
         out = go(talk(t, source=source), steps=[click("sentence", turn=TID, i="0")])
         for s in (out["screen"], out["steps"][0]["screen"], out["sb"], out["tb"]):
@@ -474,8 +474,8 @@ def hand_refused(tmp_path, status, body):
 
 
 def test_a_503_shows_the_reason_and_keeps_the_button_a_409_shows_it_and_removes_it(tmp_path):
-    s = hand_refused(tmp_path, 503, {"ok": False, "reason": "The gatekeeper is not running."})
-    assert "The gatekeeper is not running." in text(s) and 'data-tk="handout"' in s and "Handing it over…" not in text(s)
+    s = hand_refused(tmp_path, 503, {"ok": False, "reason": "All-Nighter is not running."})
+    assert "All-Nighter is not running." in text(s) and 'data-tk="handout"' in s and "Handing it over…" not in text(s)
     s = hand_refused(tmp_path, 409, {"ok": False, "reason": "That was already handed over."})
     assert "That was already handed over." in text(s) and 'data-tk="handout"' not in s
     assert "Hand “Background saver” to emma&#39;s laptop." in s
@@ -574,7 +574,7 @@ def msg_refused(tmp_path, status, body):
 def test_a_409_shows_the_reason_and_removes_the_button_a_422_and_a_503_keep_it(tmp_path):
     s = msg_refused(tmp_path, 409, {"ok": False, "reason": "That was already sent."})
     assert "That was already sent." in text(s) and 'data-tk="message"' not in s and "Sending…" not in text(s)
-    for status, why in ((422, "Those words are too long."), (503, "The gatekeeper is not running.")):
+    for status, why in ((422, "Those words are too long."), (503, "All-Nighter is not running.")):
         s = msg_refused(tmp_path, status, {"ok": False, "reason": why})
         assert why in text(s) and 'data-tk="message"' in s and "Sending…" not in text(s)
 

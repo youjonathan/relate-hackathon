@@ -73,8 +73,8 @@ def test_slip_install_while_a_gatekeeper_holds_the_copy_says_so(two, home, tmp_p
     with Gatekeeper.open(two / "laptop", lock_attempts=2, lock_wait=0.05) as gk:
         r = run(home, "slip-install", two / "laptop", f)
         assert r.returncode == 0, r.stderr
-        lines = [ln for ln in r.stdout.splitlines() if "gatekeeper" in ln]
-        assert lines == ["a gatekeeper is running on this copy: it reads slips only when it starts, "
+        lines = [ln for ln in r.stdout.splitlines() if "All-Nighter" in ln]
+        assert lines == ["All-Nighter is running on this copy: it reads slips only when it starts, "
                          "so restart it for the new slip to count and show in the graph"]
         gk.reload_slips()
     assert "cloud-helper (slip version 2) may:" in run(home, "may", two / "laptop",
@@ -92,8 +92,8 @@ def test_slip_install_while_up_holds_the_copy_says_no_restart(two, home, tmp_pat
         with Gatekeeper.open(copy_root, lock_attempts=2, lock_wait=0.05):
             r = run(home, "slip-install", copy_root, f)
         assert r.returncode == 0, r.stderr
-        lines = [ln for ln in r.stdout.splitlines() if "gatekeeper" in ln]
-        assert lines == ["a gatekeeper is running on this copy: it takes the new slip in, and shows "
+        lines = [ln for ln in r.stdout.splitlines() if "All-Nighter" in ln]
+        assert lines == ["All-Nighter is running on this copy: it takes the new slip in, and shows "
                          "it in the graph, within one sync round (no restart)"]
     finally:
         proc.kill()

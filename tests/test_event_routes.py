@@ -302,7 +302,7 @@ def test_an_event_that_up_refuses_is_a_409_with_the_plain_reason_before_any_pass
     before = app.saved_event_files()
     assert app.up.stop() == 0
     status, answer = app.page.post("/api/event/drafts", good_body())
-    assert status == 503 and "no gatekeeper" in answer["reason"], answer
+    assert status == 503 and "All-Nighter (up) is not running" in answer["reason"], answer
     assert app.saved_event_files() == before
 
 

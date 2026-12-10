@@ -46,7 +46,7 @@ TESTS_CANNOT_SEE = (
     "A result from another laptop was run on that laptop's checkout, which this laptop cannot see.",
     "Uncommitted work, and work in a commit whose files no task recorded under the step, does not mark a step "
     "to test again.",
-    "A program on a laptop that can reach that laptop's gatekeeper can record a result it did not get, as for "
+    "A program on a laptop that can reach that laptop's All-Nighter can record a result it did not get, as for "
     "every helper record.",
 )
 FILE_TIME_SOURCE = "on this laptop, by the file's modification time"

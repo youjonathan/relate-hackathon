@@ -307,9 +307,9 @@ def _check_new_fields(action: AddItem | AddIfAbsent, kinds: Kinds) -> None:
         raise InvalidAction(f"unknown kind {action.kind!r}")
     for name, value in action.fields.items():
         if name in RESERVED_FIELDS:
-            raise InvalidAction(f"field {name!r} is set only by the gatekeeper")
+            raise InvalidAction(f"field {name!r} is set only by All-Nighter")
         if name == AT_FIELD and kinds.add_only:
-            raise InvalidAction(f"field {name!r} is set only by the gatekeeper, from the "
+            raise InvalidAction(f"field {name!r} is set only by All-Nighter, from the "
                                 "time the record is signed")
         if name not in kinds.fields[action.kind]:
             raise InvalidAction(f"{action.kind} has no field {name!r}")
@@ -328,8 +328,8 @@ def validate(action: Action, kinds: Kinds = SHOP, origin: str | None = None) -> 
             _check_id(action.item_id)
             if action.item_id.startswith(SYSTEM_ID_PREFIXES):
                 raise InvalidAction(
-                    f"ids starting {', '.join(SYSTEM_ID_PREFIXES)} belong to items only the "
-                    "gatekeeper writes")
+                    f"ids starting {', '.join(SYSTEM_ID_PREFIXES)} belong to items only "
+                    "All-Nighter writes")
             _check_new_fields(action, kinds)
             if action.kind in kinds.named_by:
                 raise InvalidAction(f"{action.kind} items are named by their "
@@ -348,15 +348,15 @@ def validate(action: Action, kinds: Kinds = SHOP, origin: str | None = None) -> 
                                     f"{action.kind} is not")
             if action.item_id.startswith(SYSTEM_ID_PREFIXES):
                 raise InvalidAction(
-                    f"ids starting {', '.join(SYSTEM_ID_PREFIXES)} belong to items only the "
-                    "gatekeeper writes")
+                    f"ids starting {', '.join(SYSTEM_ID_PREFIXES)} belong to items only "
+                    "All-Nighter writes")
             if action.item_id != named_item_id(action.kind, action.fields, kinds):
                 raise InvalidAction("the item's id is not the one its "
                                     f"{kinds.named_by[action.kind]} gives")
         case EditField():
             _check_id(action.item_id)
             if action.field in RESERVED_FIELDS:
-                raise InvalidAction(f"field {action.field!r} is set only by the gatekeeper")
+                raise InvalidAction(f"field {action.field!r} is set only by All-Nighter")
             if not any(action.field in f for f in kinds.fields.values()):
                 raise InvalidAction(f"no kind has a field {action.field!r}")
             if not is_value(action.value):
@@ -396,9 +396,9 @@ def validate(action: Action, kinds: Kinds = SHOP, origin: str | None = None) -> 
 def validate_with_facts(action: Action, facts: Facts, kinds: Kinds = SHOP) -> None:
     """Checks that need what the store says about the items touched."""
     if isinstance(action, (AddItem, AddIfAbsent)) and action.kind in SYSTEM_KINDS:
-        raise InvalidAction("system items are written only by the gatekeeper")
+        raise InvalidAction("system items are written only by All-Nighter")
     if any(k in SYSTEM_KINDS for k in (facts.target_kind, facts.from_kind, facts.to_kind)):
-        raise InvalidAction("system items are written only by the gatekeeper")
+        raise InvalidAction("system items are written only by All-Nighter")
     match action:
         case ChangeOfMind():
             pass  # checked against the graph by `changes.check_facts`

@@ -106,11 +106,11 @@ def call(copy_dir, request: dict, timeout: float = 2.0) -> dict:
             with socket_address(Path(copy_dir) / SOCKET_NAME) as address:
                 sock.connect(address)
         except OSError:
-            raise GatekeeperDown("no gatekeeper is listening on this copy") from None
+            raise GatekeeperDown("All-Nighter is not listening on this copy") from None
         try:
             sock.sendall(data)
         except OSError:
-            raise GatekeeperDown("the gatekeeper closed the channel before the request "
+            raise GatekeeperDown("All-Nighter closed the channel before the request "
                                  "was sent") from None
         try:
             buf = b""
@@ -121,15 +121,15 @@ def call(copy_dir, request: dict, timeout: float = 2.0) -> dict:
                 sock.settimeout(left)
                 chunk = sock.recv(65536)
                 if not chunk:
-                    raise NoAnswer("the gatekeeper closed the channel without answering")
+                    raise NoAnswer("All-Nighter closed the channel without answering")
                 buf += chunk
                 if len(buf) > 8 * MAX_LINE:
-                    raise NoAnswer("the gatekeeper's answer is too long")
+                    raise NoAnswer("All-Nighter's answer is too long")
             return json.loads(buf.split(b"\n", 1)[0].decode("utf-8"))
         except (TimeoutError, socket.timeout):
-            raise NoAnswer(f"the gatekeeper did not answer within {timeout} seconds") from None
+            raise NoAnswer(f"All-Nighter did not answer within {timeout} seconds") from None
         except (OSError, ValueError):
-            raise NoAnswer("the gatekeeper's answer could not be read") from None
+            raise NoAnswer("All-Nighter's answer could not be read") from None
     finally:
         sock.close()
 
