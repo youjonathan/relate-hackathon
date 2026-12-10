@@ -55,7 +55,8 @@ SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs
 SWITCHES_ENV = switch_file.ENV          # comma-separated names switched on for this run, over the file
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "rights", "research", "question", "video")
 FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css", "talk-record.js": "text/javascript", "talk-record.css": "text/css",
-               "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css"}   # the queue panel and the talk box (docs/app-screens.md)
+               "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css",
+               "people.js": "text/javascript", "people.css": "text/css"}   # the queue panel and the talk box, and the people's colours (docs/research-shelf.md) (docs/app-screens.md)
 SKY_FILES = {"sky.js": "text/javascript", "sky.css": "text/css"}   # the night sky behind the app (docs/app-screens.md)
 FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-screens.md, "The type")
     "fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-var.woff2": "font/woff2",
