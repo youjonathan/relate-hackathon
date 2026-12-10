@@ -689,7 +689,7 @@ def test_update_runs_the_steps_and_ends_with_one_update_done_line(tmp_path):
     _stub(bin_ / "node", 'echo v24.0.0\n')
     _stub(bin_ / "npm", 'case "$*" in *run*build*) mkdir -p desktop/out/Thing.app/Contents; cp "$PLIST" desktop/out/Thing.app/Contents/Info.plist ;; esac\nexit 0\n')
     plist = tmp_path / "Info.plist"
-    plist.write_text('<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>local.thing.desktop</string></dict></plist>\n')
+    plist.write_text('<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>local.oldname.desktop</string></dict></plist>\n')
     apps = tmp_path / "Apps"
     env = {"HOME": str(home), "PATH": f"{bin_}:{SYSTEM_PATH}", "PLIST": str(plist), "RELATE_APPS_DIR": str(apps),
            "RELATE_REPO_URL": f"file://{tmp_path}/nothing.git", "GIT_CONFIG_GLOBAL": "/dev/null"}
