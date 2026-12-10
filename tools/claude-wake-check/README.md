@@ -1,6 +1,6 @@
 # claude-wake-check: does an idle Claude Code hear a signed change by itself?
 
-The switch `wake` (`src/gatekeeper/app/switches.json`, off) installs a background "waiting hook" on Claude Code's `Stop` and `SessionStart` (`python -m gatekeeper.hooks wait`, `"asyncRewake": true`, `"timeout": 21600`). When the idle session has a change it has not heard, the waiter prints the facts on stderr and exits 2, which should start a turn in the idle session. `docs/hooks.md`, "Waking an idle session". This check runs that against a **real Claude Code** with a **stand-in model**: no model use, no key, no token. Codex's half was shown with the real `codex` on 2026-12-06 (`docs/always-on.md`, "The wake (Codex)").
+The switch `wake` (`src/gatekeeper/app/switches.json`, on since this check) installs a background "waiting hook" on Claude Code's `Stop` and `SessionStart` (`python -m gatekeeper.hooks wait`, `"asyncRewake": true`, `"timeout": 21600`). When the idle session has a change it has not heard, the waiter prints the facts on stderr and exits 2, which starts a turn in the idle session (shown below). `docs/hooks.md`, "Waking an idle session". This check runs that against a **real Claude Code** with a **stand-in model**: no model use, no key, no token. Codex's half was shown with the real `codex` on 2026-12-06 (`docs/always-on.md`, "The wake (Codex)").
 
 It runs on Modal only. Never start Claude Code on the laptop for this.
 
