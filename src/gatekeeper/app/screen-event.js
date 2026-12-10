@@ -695,7 +695,7 @@
     var waiting = mine ? mine.length : asked.filter(function (l) { return l.waiting; }).length;
     var first = mine && mine.length ? mine[0].line.id : (asked.filter(function (l) { return l.waiting; })[0] || {}).id;
     var link = App.switchOn('talk') && first ? ' <span class="lk ev-link" data-go="#/talk/ask/' + esc(encodeURIComponent(first)) + '">' + (waiting === 1 ? 'Answer it' : 'Answer them') + '</span>' : '';
-    return '<div class="ev-sec" id="ev-write">Before the write-up</div><div class="ev-ptr">' +   // stand-in words (scores in Talk)
+    return '<div class="ev-sec" id="ev-write">Before the write-up</div><div class="ev-ptr">' +   // stand-in words (picks page)
       (waiting ? esc(plural(waiting, 'question waits', 'questions wait')) + ' for you in Talk\u2019s waiting things.' + link : 'Nothing is waiting for you. Every answer is above, beside its line.') + '</div>';
   }
 

@@ -10,9 +10,11 @@
   var esc = U.esc, ico = U.ico;
 
   var EVERY_MS = 3000;          // the answer is read again this often while the screen is shown
-  var READING_MS = 30000;       // an open report's reading is posted again this often
-  var READING_HOLD_MS = 90000;  // and each reading holds this long past its post
+  var READING_MS = 300000;      // an open report's reading is posted again this often (5 minutes)
+  var READING_HOLD_MS = 360000; // and each reading holds this long past its post (6 minutes); a closing reading holds to now
+  var HIT_MS = 3000;            // a footnote a note's address names is lit this long
   var NEW_FLAG_MS = 3000;       // a flag on a quote that is new since the last draw shows this long
+  var STANCE_WORD = { supports: 'supports', contradicts: 'contradicts', concerns: 'is about' };
   var KEY_FOLDED = 'relate.research.shelf-folded';
   var MARK = /\[\^([^\]\s]+)\]/g;
 
@@ -21,7 +23,7 @@
 
   function fresh() {
     return { ans: null, watch: null, root: null, picks: [], folded: readFolded(), sel: null, lit: null,
-      seen: null, fresh: {}, readFor: null, readTimer: null, openId: null, scrolled: null };
+      seen: null, fresh: {}, readFor: null, readTimer: null, openId: null, scrolled: null, hidden: false, hit: null, hitKey: null };
   }
 
   // ---- the shelf's fold, remembered on this laptop ----
@@ -112,6 +114,19 @@
   }
 
   // ---- the open report as writing ----
+  function hitClass(n) { return S && S.hit && S.hit.n === n && S.hit.until > Date.now() ? ' rs-hit' : ''; }
+  function shortHtml(r) {   // the short version as text, its footnote marks as the same superscript numbers the sections use
+    var nums = {}, raw = String(r.short == null ? '' : r.short), out = '', at = 0, m;
+    (r.sources || []).forEach(function (s) { nums[s.note_id] = s.n; });
+    MARK.lastIndex = 0;
+    while ((m = MARK.exec(raw))) {
+      out += esc(raw.slice(at, m.index));
+      at = m.index + m[0].length;
+      var num = nums[m[1]];
+      if (num) out += '<sup class="rs-fn' + hitClass(num) + '" role="link" tabindex="0" data-rs="fn" data-n="' + num + '" aria-label="Source ' + num + '">' + num + '</sup>';
+    }
+    return out + esc(raw.slice(at));
+  }
   function pieces(sec, quotes, marksIn) {   // a section's paragraphs, each cut into text, footnote marks and quoted passages by raw offsets
     var raw = String(sec.text == null ? '' : sec.text), n = raw.length, marks = [], m, paras = [], pm;
     MARK.lastIndex = 0;
@@ -135,7 +150,7 @@
         marks.forEach(function (k) { if (k.s === a && k.e === b) mk = k; });
         if (mk) {
           var num = marksIn(mk.id);
-          if (num) h += '<sup class="rs-fn" role="link" tabindex="0" data-rs="fn" data-n="' + num + '" data-s="' + a + '" data-e="' + b + '" aria-label="Source ' + num + '">' + num + '</sup>';
+          if (num) h += '<sup class="rs-fn' + hitClass(num) + '" role="link" tabindex="0" data-rs="fn" data-n="' + num + '" data-s="' + a + '" data-e="' + b + '" aria-label="Source ' + num + '">' + num + '</sup>';
           continue;
         }
         var cov = qs.filter(function (x) { return x.s <= a && x.e >= b; });
@@ -159,7 +174,7 @@
     var isNew = S.fresh[q.id] > Date.now();
     return '<div class="rs-note' + (S.lit === q.id ? ' rs-lit' : '') + (isNew ? ' rs-new' : '') + '" style="' + pc(q.by) + '" data-q="' + esc(q.id) + '">' +
       '<div class="rs-nh"><b>' + esc(U.personName(q.by)) + '</b><span class="rs-nt">' + esc(whenWord(q.at)) + '</span></div>' +
-      '<div class="rs-nw">' + (q.words ? esc(q.words) : '<span class="rs-nq">quoted this passage</span>') + '</div></div>';   // stand-in words (research shelf)
+      '<div class="rs-nw">' + (q.words ? esc(q.words) : '<span class="rs-nq">quoted this passage</span>') + '</div></div>';   // stand-in words (picks page)
   }
   function sectionHtml(r, sec) {
     var nums = {};
@@ -187,27 +202,34 @@
     }
     return h;
   }
-  function peopleHere(r) {   // who has it open now (a ring), and who only asked or quoted (faded)
+  function peopleHere(r) {   // who has it open now (a ring), who has read it (a Reading of theirs), and who only asked or quoted
     var out = [], seen = {};
-    (r.readers || []).forEach(function (x) { if (!seen[x.by]) { seen[x.by] = 1; out.push({ by: x.by, open: !!x.open }); } });
+    (r.readers || []).forEach(function (x) { if (!seen[x.by]) { seen[x.by] = 1; out.push({ by: x.by, role: x.open ? 'open' : 'read' }); } });
+    var quoted = {};
+    (r.quotes || []).forEach(function (q) { if (q.by) quoted[q.by] = true; });
     var others = [r.asked_by].concat((r.quotes || []).map(function (q) { return q.by; }));
-    others.forEach(function (by) { if (by && !seen[by]) { seen[by] = 1; out.push({ by: by, open: false }); } });
+    others.forEach(function (by) {
+      if (!by || seen[by]) return;
+      seen[by] = 1;
+      out.push({ by: by, role: by === r.asked_by ? (quoted[by] ? 'asked and quoted' : 'asked') : 'quoted' });
+    });
     return out;
   }
   function avatarsHtml(r) {
     var ps = peopleHere(r);
     if (!ps.length) return '';
+    var WORDS = { open: 'has this open now', read: 'has read it' };   // stand-in words (picks page)
     return '<div class="rs-avs">' + ps.map(function (p) {
-      var name = U.personName(p.by);
-      return '<span class="rs-av ' + (p.open ? 'rs-av-open' : 'rs-av-read') + '" style="' + pc(p.by) + '" title="' + esc(name + (p.open ? ' has this open now' : ' has read it')) + '">' +
-        '<span aria-hidden="true">' + esc(name.charAt(0).toUpperCase()) + '</span><span class="rs-sr">' + esc(name + (p.open ? ', open now' : ', has read it')) + '</span></span>';
+      var name = U.personName(p.by), says = WORDS[p.role] || p.role, cls = p.role === 'open' ? 'rs-av-open' : (p.role === 'read' ? 'rs-av-read' : 'rs-av-ask');
+      return '<span class="rs-av ' + cls + '" style="' + pc(p.by) + '" title="' + esc(name + ' ' + says) + '">' +
+        '<span aria-hidden="true">' + esc(name.charAt(0).toUpperCase()) + '</span><span class="rs-sr">' + esc(name + (p.role === 'open' ? ', open now' : ', ' + says)) + '</span></span>';
     }).join('') + '</div>';
   }
   function sourcesHtml(r) {
     if (!r.sources || !r.sources.length) return '';
     return '<div class="rs-sources">' + r.sources.map(function (s) {
       var link = safeLink(s.address), where = U.sourceName(s.address, ''), t = esc(s.title || s.note_id);
-      return '<span class="rs-source" id="rs-src-' + s.n + '"><span class="rs-sn">' + s.n + '</span> ' + (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">' + t + '</a>' : t) +
+      return '<span class="rs-source' + hitClass(s.n) + '" id="rs-src-' + s.n + '"><span class="rs-sn">' + s.n + '</span> ' + (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">' + t + '</a>' : t) +
         (where ? ' <span class="rs-where">(' + esc(where) + ')</span>' : '') + '</span>';
     }).join('') + '</div>';
   }
@@ -215,35 +237,56 @@
     var kick = (r.asked_by ? 'Asked by ' + esc(U.personName(r.asked_by)) + ' in Talk' : 'Written by the crew') + ' · ' + esc(whenWord(r.at));   // the final mock's words
     var h = '<article class="rs-art" id="rs-art"><div class="rs-top"><div class="rs-kick">' + kick + '</div>' + avatarsHtml(r) + '</div>' +
       '<h1 class="rs-h1">' + esc(r.title) + '</h1>' + originHtml(r, reports);
-    if (r.short) h += '<div class="rs-short"><span class="rs-k">THE SHORT VERSION</span>' + esc(r.short) + '</div>';   // the final mock's words
+    if (r.short) h += '<div class="rs-short"><span class="rs-k">THE SHORT VERSION</span>' + shortHtml(r) + '</div>';   // the final mock's words
     (r.sections || []).slice().sort(function (a, b) { return (+a.order || 0) - (+b.order || 0); }).forEach(function (sec) { h += sectionHtml(r, sec); });
     return h + sourcesHtml(r) + '</article>';
   }
   function emptyHtml() {
     return '<div class="rs-empty"><div class="emptyst"><span class="ic">' + ico('<path d="M2.5 4h9M2.5 7h9M2.5 10h5"/>') + '</span>' +
-      '<div class="t">No research reports yet</div>' +   // stand-in words (research shelf)
-      '<div class="d">Ask for research in Talk, in your own words, for example “Can you send researchers out on the keyboard row?”. The crew’s report lands here, on the shelf.</div></div></div>';   // stand-in words (research shelf)
+      '<div class="t">No research reports yet</div>' +   // stand-in words (picks page)
+      '<div class="d">Ask for research in Talk, in your own words, for example “Can you send researchers out on the keyboard row?”. The crew’s report lands here, on the shelf.</div></div></div>';   // stand-in words (picks page)
   }
 
-  // ---- which report is open: the route's report, else the report that cites the note named, else the newest ----
+  // ---- which report is open: the route's report, else the report that cites the note named, else a note no report cites, else the newest ----
   function openOf(reports, ctx) {
-    var id = ctx && ctx.params && ctx.params[0] ? ctx.params[0] : null, note = null, r = id ? byId(reports, id) : null;
+    var id = ctx && ctx.params && ctx.params[0] ? ctx.params[0] : null, note = null, r = id ? byId(reports, id) : null, only = null;
     if (!r && id) {
       reports.forEach(function (x) { if (!r && (x.sources || []).some(function (s) { if (s.note_id === id) { note = s.n; return true; } return false; })) r = x; });
+      if (!r) only = byId(S && S.ans && Array.isArray(S.ans.notes) ? S.ans.notes : [], id);   // a note no report cites: shown as itself
     }
-    return { report: r || reports[0] || null, note: r && note ? note : null };
+    return { report: r || (only ? null : reports[0]) || null, note: r && note ? note : null, only: only };
+  }
+  function noteViewHtml(n) {   // a note no report cites: title, summary, where it was read, its stance links and its proof, in the reading column
+    var where = U.sourceName(n.address, n.sha256), link = safeLink(n.address);
+    var stances = (n.links || []).map(function (l) { return '<li><span class="rs-stance">' + esc(STANCE_WORD[l.stance] || l.stance) + '</span> ' + esc(l.name || l.id) + '</li>'; }).join('');
+    return '<article class="rs-art rs-noteview" id="rs-art"><div class="rs-top"><div class="rs-kick">A research note' + (n.read ? ' \u00b7 read ' + esc(n.read) : '') + '</div></div>' +   // stand-in words (picks page)
+      '<h1 class="rs-h1">' + esc(n.title || n.id) + '</h1>' +
+      '<div class="rs-origin">No report cites this note yet.</div>' +   // stand-in words (picks page)
+      (n.summary ? '<div class="rs-short">' + esc(n.summary) + '</div>' : '') +
+      '<div class="rs-sources"><span class="rs-source"><span class="rs-sn">Where read</span> ' + (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">' + esc(n.address) + '</a>' : esc(where || n.address || '')) +
+      (where && link ? ' <span class="rs-where">(' + esc(where) + ')</span>' : '') + '</span></div>' +   // stand-in words (picks page)
+      (stances ? '<ul class="rs-stances">' + stances + '</ul>' : '') +
+      U.proofHtml('rs:note:' + n.id, U.noteProofRows(n)) + '</article>';
   }
 
   function html(ctx) {
     if (!S || !S.ans) return '';
-    var sh = shelf(), reports = sh.reports;
-    if (!reports.length) return '<div class="rs-wrap rs-wrap-empty"><div class="rs-main">' + emptyHtml() + '</div></div>';
-    var o = openOf(reports, ctx), r = o.report, rows = rowsOf(reports);
-    S.openId = r.id;
+    var sh = shelf(), reports = sh.reports, o = openOf(reports, ctx);
+    S.openId = null;
+    if (!reports.length && !o.only) return '<div class="rs-wrap rs-wrap-empty"><div class="rs-main">' + emptyHtml() + '</div></div>';
+    var r = o.report, rows = rowsOf(reports);
+    S.openId = r ? r.id : null;
+    var key = r && o.note ? r.id + ':' + o.note : null;
+    if (key && S.hitKey !== key) {   // a note's address lights its footnote for a moment
+      var mine = S;
+      S.hitKey = key;
+      S.hit = { n: o.note, until: Date.now() + HIT_MS };
+      setTimeout(function () { if (S === mine) { S.hit = null; App.redraw(); } }, HIT_MS);
+    } else if (!key) S.hitKey = null;
     var h = '<div class="rs-wrap' + (S.folded ? ' rs-folded' : '') + '">' + (S.folded ? railHtml() : shelfHtml(rows, r)) + '<div class="rs-main" id="rs-main">';
-    if (S.folded) h += '<div class="rs-bar"><button type="button" class="rs-back" data-rs="shelf-toggle" aria-label="Back to the list of reports">' + ico('<path d="M8.5 3.5L5 7l3.5 3.5"/>') + '<span>Reports</span></button><span class="rs-bt">' + esc(r.title) + '</span></div>';
-    h += '<div class="rs-inner">' + articleHtml(r, reports) + '</div>';
-    h += '<button type="button" id="rs-quote" class="rs-quote" data-rs="quote" hidden>Quote in Talk</button>';   // the final mock's words ("in your Talk message") ; stand-in words (research shelf)
+    if (S.folded) h += '<div class="rs-bar"><button type="button" class="rs-back" data-rs="shelf-toggle" aria-label="Back to the list of reports">' + ico('<path d="M8.5 3.5L5 7l3.5 3.5"/>') + '<span>Reports</span></button><span class="rs-bt">' + esc(r ? r.title : o.only.title || o.only.id) + '</span></div>';
+    h += '<div class="rs-inner">' + (r ? articleHtml(r, reports) : noteViewHtml(o.only)) + '</div>';
+    h += '<button type="button" id="rs-quote" class="rs-quote" data-rs="quote" hidden>Quote in Talk</button>';   // the final mock's words ("in your Talk message") ; stand-in words (picks page)
     return h + '</div></div>';
   }
 
@@ -342,25 +385,44 @@
     S.picks = S.picks.filter(function (id) { return !!byId(shelf().reports, id); });
   }
 
-  // ---- reading: a report open is posted on opening and every 30 s; no selection and no cursor is sent ----
-  function postReading() {
-    if (!S || !S.openId) return;
-    var until = new Date(Date.now() + READING_HOLD_MS).toISOString();
-    App.post('/api/research/reading', { report: S.openId, until: until }).catch(function () { /* an old server: nothing to hold */ });
+  // ---- reading: written on opening, renewed every 5 minutes (holding 6), and closed (holding to now) when the report is left or the page hidden; no selection and no cursor is sent ----
+  function stamp(ms) { return new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z'); }   // UTC, whole seconds
+  function postReading(id, until) {
+    App.post('/api/research/reading', { report: id, until: until }).catch(function () { /* an old server: nothing to hold */ });
   }
+  function holdReading() { if (S && S.readFor && !S.hidden) postReading(S.readFor, stamp(Date.now() + READING_HOLD_MS)); }
+  function closeReading() { if (S && S.readFor && !S.hidden) postReading(S.readFor, stamp(Date.now())); }
   function syncReading() {
-    if (!S || !S.openId || S.readFor === S.openId) return;
-    S.readFor = S.openId;
-    postReading();
-    if (S.readTimer) return;
+    if (!S) return;
+    if (S.readFor !== S.openId) {   // another report opened, or none: the old one is closed first
+      closeReading();
+      S.readFor = S.openId;
+      holdReading();
+    }
+    if (!S.readFor || S.readTimer) return;
     var mine = S;
     (function again() {
       S.readTimer = setTimeout(function () {
         if (S !== mine) return;
-        postReading();
+        holdReading();
         again();
       }, READING_MS);
     })();
+  }
+  function onVisible() {   // the page hidden closes the reading; shown again, the report is read again
+    if (!S) return;
+    var hide = typeof document !== 'undefined' && (document.hidden === true || document.visibilityState === 'hidden');
+    if (hide === S.hidden) return;
+    if (hide) { closeReading(); S.hidden = true; }
+    else { S.hidden = false; holdReading(); }
+  }
+  function onShelfPick(e) {   // Talk's chips changed: the picks here follow them (an empty list clears them)
+    if (!S) return;
+    var ids = e && e.detail && Array.isArray(e.detail.reports) ? e.detail.reports : [];
+    var next = ids.filter(function (id) { return !S.ans || !!byId(shelf().reports, id); });
+    if (next.join('\n') === S.picks.join('\n')) return;
+    S.picks = next;
+    App.redraw();
   }
 
   function onClick(e) {
@@ -417,6 +479,8 @@
       listeners = [['click', onClick], ['keydown', onKey], ['keyup', onSelect], ['mouseup', onSelect], ['selectionchange', onSelect],
         ['pointerdown', onDown], ['mouseover', onOver], ['focusin', onOver]];
       listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
+      document.addEventListener('visibilitychange', onVisible);
+      window.addEventListener('relate:shelf-pick', onShelfPick);
     },
     draw: function (el, ctx) {
       if (!S) return;
@@ -435,12 +499,17 @@
     unmount: function () {
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
       listeners = null;
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('relate:shelf-pick', onShelfPick);
+      closeReading();
       pointerMode(false);
       if (S && S.watch) S.watch.stop();
       S = null;
     },
     // the plain functions, so tests can call them
     state: function () { return S; },
+    onVisible: onVisible,
+    onShelfPick: onShelfPick,
     light: light,
     safeLink: safeLink
   };
