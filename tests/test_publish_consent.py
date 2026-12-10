@@ -519,6 +519,9 @@ def type_through(world, r, passkey):
     r.send("yes")
     r.expect("Owner key passphrase")
     r.send(PASSPHRASE)
+    r.expect("these sentences to")   # the standing sentences are offered once; this run says no
+    r.expect("(yes/no)")
+    r.send("no")
     return r.finish(timeout=240)
 
 
