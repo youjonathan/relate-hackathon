@@ -279,6 +279,17 @@ def test_command_comes_up_answers_and_stops_leaving_nothing(tmp_path, runner):
         get(st["url"])
 
 
+def test_stop_leaves_no_group_behind_twenty_times(tmp_path, runner):
+    for i in range(20):
+        r = runner(web_project(tmp_path, name=f"web{i}"))
+        r.start()
+        wait(lambda: r._proc is not None, 10, "the command to start")
+        pgid = r._proc.pid
+        r.stop("loop")
+        assert group_gone(pgid), f"group still there after stop {i}"
+        assert r.state()["running"] is False
+
+
 def test_command_environment_holds_no_key_and_runs_in_the_checkout(tmp_path, runner, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-zzzz")
     monkeypatch.setenv("GITHUB_TOKEN", "ghp_zzzz")

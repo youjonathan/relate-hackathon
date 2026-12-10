@@ -26,6 +26,9 @@ from urllib.parse import unquote, urlsplit
 
 from . import demotests
 
+GROUP_GRACE = 3.0   # seconds a group gets after SIGTERM before SIGKILL
+GROUP_HARD = 5.0   # the most a stop waits for the group to be gone after SIGKILL
+
 SWITCH = "product_live"
 KINDS = ("website", "cli", "phone-web", "desktop-web")
 SHOWS = {"website": "live-website", "cli": "live-cli", "phone-web": "live-phone-web", "desktop-web": "live-desktop-web"}
@@ -656,6 +659,49 @@ def _tail(buf: bytearray, lines=ERROR_LINES) -> str:
     return "\n".join(text.splitlines()[-lines:])
 
 
+def _group_gone(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+    except (ProcessLookupError, PermissionError):   # macOS says Permission denied for a group of zombies
+        return True
+    return False
+
+
+def _wait_group_gone(pgid: int, seconds: float) -> bool:
+    end = time.monotonic() + seconds
+    while True:
+        if _group_gone(pgid):
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.02)
+
+
+def _stop_group_confirmed(proc) -> None:
+    """SIGTERM to the whole group, SIGKILL after `GROUP_GRACE` seconds, then returns only once no process of the
+    group is left (or `GROUP_HARD` seconds have passed, so a stop can never hang the page server). The leader, the
+    shell, can exit while the program it started is still shutting down; waiting for the leader alone is not enough."""
+    pgid = proc.pid
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        pass
+    try:
+        proc.wait(timeout=GROUP_GRACE)   # reaps the leader, so it is not a zombie holding the group
+    except subprocess.TimeoutExpired:
+        pass
+    _wait_group_gone(pgid, max(0.0, GROUP_GRACE))
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    try:
+        proc.wait(timeout=GROUP_HARD)
+    except subprocess.TimeoutExpired:
+        pass
+    _wait_group_gone(pgid, GROUP_HARD)
+
+
 class LiveRunner:
     """One per page server: finds the product, makes the throwaway checkout, runs a web product and keeps the one-per-laptop lock."""
 
@@ -1067,7 +1113,7 @@ class LiveRunner:
         self._live_shows = None
         if proc is not None:
             try:
-                demotests._stop_group(proc)
+                _stop_group_confirmed(proc)
             finally:
                 demotests._kill_group(proc)
                 try:
