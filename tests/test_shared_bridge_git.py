@@ -1253,3 +1253,47 @@ def test_invites_travel_both_ways_add_only_and_a_changed_one_is_warned_of_once(w
     world.junk_branch("relate/evil", {"evil.jsonl": "e\n", "invites/readme.txt": "x", "invites/emma-gh.0123456789abcdeg.json": "x"})
     world.run(a)
     assert sorted(p.name for p in (a["shared"] / "invites").iterdir()) == sorted([n1, n2, "notes.txt", invite_name("big-one", "0000000000000001")])
+
+
+MARKER = '{"copy": "alpha", "release": "v1.0.0", "at": "2026-12-10T00:00:00Z", "helper": "alpha-helper", "sig": "x"}'
+
+
+def test_a_release_marker_reaches_the_teammates_shared_folder_and_is_written_only_when_it_changed(world):
+    a, b = world.laptop("alpha"), world.laptop("beta")
+    (a["shared"] / "release").mkdir()
+    (a["shared"] / "release" / "alpha.json").write_text(MARKER)
+    for lap in (a, b, a, b):
+        r = world.run(lap)
+        assert r.returncode == 0, r.stderr
+    got = b["shared"] / "release" / "alpha.json"
+    assert got.read_text() == MARKER
+    os.utime(got, (1, 1))
+    for lap in (a, b):
+        assert world.run(lap).returncode == 0
+    assert got.stat().st_mtime == 1   # unchanged: not written again
+    newer = MARKER.replace("v1.0.0", "v1.1.0")
+    (a["shared"] / "release" / "alpha.json").write_text(newer)
+    for lap in (a, b, a, b):
+        assert world.run(lap).returncode == 0
+    assert got.read_text() == newer
+
+
+def test_a_release_marker_named_for_another_copy_or_oversized_or_not_plain_is_not_taken(world):
+    b = world.laptop("beta")
+    world.junk_branch("relate/alpha", {"alpha.jsonl": "a1\n", "release/gamma.json": MARKER, "release/alpha.json.bak": MARKER})
+    world.junk_branch("relate/delta", {"delta.jsonl": "d1\n", "release/delta.json": "x" * 5000})
+    world.junk_branch("relate/eps", {"eps.jsonl": "e1\n", "release/eps.json": MARKER}, executable=("release/eps.json",))
+    world.junk_branch("relate/zeta", {"zeta.jsonl": "z1\n"}, links={"release": "/tmp"})
+    for _ in range(2):
+        r = world.run(b)
+        assert r.returncode == 0, r.stderr
+    assert (b["shared"] / "alpha.jsonl").exists() and (b["shared"] / "delta.jsonl").exists()
+    assert not (b["shared"] / "release").exists() or tree_files(b["shared"] / "release") == []
+
+
+def test_a_release_marker_of_the_exact_cap_is_taken(world):
+    b = world.laptop("beta")
+    ok = MARKER + " " * (4096 - len(MARKER))
+    world.junk_branch("relate/alpha", {"alpha.jsonl": "a1\n", "release/alpha.json": ok})
+    assert world.run(b).returncode == 0
+    assert (b["shared"] / "release" / "alpha.json").read_text() == ok

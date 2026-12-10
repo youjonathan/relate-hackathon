@@ -386,6 +386,7 @@ class Bridge:
 GIT_SLIP = SLIP  # slips/<helper>.v<n>.<hex>.toml and .toml.sig
 MAX_JSONL = 64 * 1024 * 1024
 MAX_JOIN = 64 * 1024
+MAX_RELEASE = 4 * 1024  # release/<copy>.json: a signed marker of a few hundred bytes
 MAX_SLIP = 64 * 1024  # as sync.MAX_SLIP_BYTES
 MAX_SIG = 1024
 MAX_SLIP_PAIRS = 200  # slip pairs read from one branch
@@ -825,14 +826,14 @@ class GitBridge:
         tag = f"{self.pre}{name}"
         if info["commit"] in self.tree_cache:
             return self.tree_cache[info["commit"]]
-        found = {"jsonl": None, "join": None, "slips": {}, "invites": {}}
+        found = {"jsonl": None, "join": None, "release": None, "slips": {}, "invites": {}}
         for mode, typ, oid, size, n in self.ls(info["commit"]):
             if n == f"{name}.jsonl":
                 if mode == "100644" and typ == "blob" and size <= MAX_JSONL:
                     found["jsonl"] = oid
                 else:
                     self.warn((tag, n, oid), f"{tag}: {n} is not a plain file under {MAX_JSONL // 1048576} MB; not taken")
-            elif n in ("joins", "slips", "invites") and mode == "040000" and typ == "tree":
+            elif n in ("joins", "release", "slips", "invites") and mode == "040000" and typ == "tree":
                 for m2, t2, o2, s2, n2 in self.ls(oid)[: MAX_SLIP_PAIRS * 2 if n != "invites" else MAX_INVITES * 2]:
                     ok = m2 == "100644" and t2 == "blob"
                     if n == "joins" and n2 == f"{name}.json":
@@ -840,6 +841,11 @@ class GitBridge:
                             found["join"] = o2
                         else:
                             self.warn((tag, n2, o2), f"{tag}: joins/{n2} is not a plain small file; not taken")
+                    elif n == "release" and n2 == f"{name}.json":
+                        if ok and 0 <= s2 <= MAX_RELEASE:
+                            found["release"] = o2
+                        else:
+                            self.warn((tag, n, n2, o2), f"{tag}: release/{n2} is not a plain file under {MAX_RELEASE // 1024} KB; not taken")
                     elif n == "invites" and n2 and INVITE.fullmatch(n2):
                         if ok and 0 <= s2 <= MAX_INVITE and len(found["invites"]) < MAX_INVITES:
                             found["invites"][n2] = o2
@@ -1036,7 +1042,8 @@ class GitBridge:
     def take_files(self, branches):
         taken = 0
         for x, f in sorted(branches.items()):
-            for rel, oid, cap in ((f"{x}.jsonl", f["jsonl"], MAX_JSONL), (f"joins/{x}.json", f["join"], MAX_JOIN)):
+            for rel, oid, cap in ((f"{x}.jsonl", f["jsonl"], MAX_JSONL), (f"joins/{x}.json", f["join"], MAX_JOIN),
+                             (f"release/{x}.json", f["release"], MAX_RELEASE)):
                 if oid is None or self.local_id(os.path.join(self.root, rel), cap) == oid:
                     continue
                 data = self.blob(oid, cap)
@@ -1048,7 +1055,7 @@ class GitBridge:
     def own_files(self, copy):
         """rel path -> (blob id, local path, size cap): this copy's records and request, and every whole slip pair."""
         files = {}
-        for rel, cap in ((f"{copy}.jsonl", MAX_JSONL), (f"joins/{copy}.json", MAX_JOIN)):
+        for rel, cap in ((f"{copy}.jsonl", MAX_JSONL), (f"joins/{copy}.json", MAX_JOIN), (f"release/{copy}.json", MAX_RELEASE)):
             p = os.path.join(self.root, rel)
             oid = self.local_id(p, cap)
             if oid:
@@ -1392,7 +1399,7 @@ class GitBridge:
         own, pend = self.refs(OWN_REFS), self.refs(PENDING_REFS)
         for copy in self.mine:
             files = self.own_files(copy)
-            if f"{copy}.jsonl" not in files and f"joins/{copy}.json" not in files:
+            if not any(k in files for k in (f"{copy}.jsonl", f"joins/{copy}.json", f"release/{copy}.json")):
                 continue  # nothing of this copy to share yet
             tree = self.make_tree(files)
             if remote is None:

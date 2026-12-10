@@ -157,3 +157,34 @@ def test_an_owner_whose_marker_moves_to_a_new_release_makes_desktop_release_say_
     assert now == {"team": NEW, "have": OLD, "behind": True, "quiet": True, "words": f"Your team is on All-Nighter {NEW}: Update"}
     kits.checkout(kit, NEW)   # the app updated this laptop
     assert ask()["behind"] is False
+
+
+def test_a_git_mode_teammate_names_the_owners_release_through_the_bridge(kits, tmp_path):
+    kit = kits.kit("kit", OLD)
+    (tmp_path / "team").mkdir()
+    team = Team(tmp_path / "team")
+    home = make_home(team, tmp_path / "emma-home", "join")   # emma's shared folder is team.shared
+    owner_shared = tmp_path / "owner-shared"
+    owner_shared.mkdir()
+    teamrelease.write_marker(team.copy("jonathan-laptop"), "jonathan-laptop-helper", owner_shared, NEW)
+    remote = tmp_path / "remote-records.git"
+    git(tmp_path, "init", "-q", "--bare", str(remote), env=kits.env)
+    bridge = REPO / "tools" / "shared-bridge" / "bridge.py"
+
+    def run_bridge(shared, copy_name):
+        done = subprocess.run([sys.executable, str(bridge), str(shared), f"git:file://{remote}", "--mine", copy_name,
+                               "--git-store", str(tmp_path / f"store-{copy_name}.git"), "--home-id", f"home-{copy_name}-0001",
+                               "--python", sys.executable, "--log", str(tmp_path / f"log-{copy_name}"), "--once"],
+                              env=kits.env, capture_output=True, text=True, timeout=120)
+        assert done.returncode == 0, done.stderr
+
+    def ask():
+        done = kits.run(kit, "gatekeeper.desktop", "release", str(home))
+        assert done.returncode == 0, done.stderr
+        return json.loads(done.stdout)
+
+    assert ask()["team"] is None
+    for who in (owner_shared, "jonathan-laptop"), (team.shared, "emma-laptop"), (owner_shared, "jonathan-laptop"), (team.shared, "emma-laptop"):
+        run_bridge(*who)
+    now = ask()
+    assert now["team"] == NEW and now["have"] == OLD and now["behind"] is True
