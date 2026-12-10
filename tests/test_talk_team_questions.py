@@ -111,6 +111,26 @@ def test_the_talk_screens_button_ties_the_question_draft_to_the_turn(world, ups,
         page.stop()
 
 
+def test_the_team_chats_button_ties_the_question_draft_to_the_turn(world, ups, standin, on):
+    """The Team chat's "Ask the team" (`POST /api/talk/reply`, as the page's tap sends it) keeps the draft's version under
+    the turn's `became`, as the Talk screen's own button does."""
+    asked(world, ups)
+    standin.reply = team_reply()
+    page = Live(world.laptop)
+    try:
+        shown(page)
+        look(world, person=JONATHAN)
+        [says] = says_turns(world)
+        path = world.laptop / "talk" / f"{says['id']}.json"
+        assert json.loads(path.read_text()).get("became") in (None, [])
+        status, got = reply(page, f"{says['id']}:ask", "ask")
+        assert status == 200, got
+        [drafted] = [m for m in got["team"]["messages"] if m["id"].startswith("said:")]
+        assert json.loads(path.read_text())["became"] == [drafted["id"].removeprefix("said:")]
+    finally:
+        page.stop()
+
+
 def test_with_questions_off_only_the_fixed_turn_is_recorded_and_the_question_waits(world, ups, standin, monkeypatch):
     monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "talk,talk_answers")
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,talk_answers")

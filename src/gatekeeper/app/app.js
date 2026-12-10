@@ -267,8 +267,10 @@
     return n ? n + (n === 1 ? ' has' : ' have') + ' not heard yet.' : '';
   }
   // a listing a person ended is out of the counts of the changes signed after the ending (`ended.out_of` lists the current versions that are)
-  function endedFor(h, ver) { return !!(h && h.ended && ver && h.ended.out_of && h.ended.out_of.indexOf(ver.id) >= 0); }
-  function endedPill() { return '<span class="pill soon"><span class="dot hollow"></span>Listing ended</span>'; }
+  // a finished sub-helper is out of the counts of a change it has not heard (`finished.out_of`), the same way
+  function finishedFor(h, ver) { return !!(h && h.finished && ver && h.finished.out_of && h.finished.out_of.indexOf(ver.id) >= 0); }
+  function endedFor(h, ver) { return finishedFor(h, ver) || !!(h && h.ended && ver && h.ended.out_of && h.ended.out_of.indexOf(ver.id) >= 0); }
+  function endedPill(h) { return '<span class="pill soon"><span class="dot hollow"></span>' + (h && !h.ended && h.finished ? 'Finished' : 'Listing ended') + '</span>'; }   // stand-in words (picks page)
   function noHooksPill() { return '<span class="pill soon"><span class="dot hollow"></span>Cannot hear</span>'; }
 
   function toolOf(id) {

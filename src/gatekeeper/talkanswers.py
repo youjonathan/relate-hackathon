@@ -125,8 +125,10 @@ def plan_lines(data) -> list[dict]:
 
 
 def team_lines(copy_dir, agent_id: str) -> list[dict]:
-    """The Rights lines in force that are a person's (`who` is `person`): `[{"key", "words"}]`, from the running
-    gatekeeper as `hooks.fetch_rights` asks it, else the starter copy."""
+    """The Rights lines in force that are the team's call: `[{"key", "words"}]`, the same lines Talk lists as the
+    team's calls (`talk.calls_from`: every line whose `who` is not `ai`, so a line set to `draft` counts too, because
+    a person still approves the draft), from the running gatekeeper as `hooks.fetch_rights` asks it, else the starter
+    copy."""
     rights = None
     try:
         answer = client.call(copy_dir, {"op": "rights", "agent": agent_id})
@@ -137,7 +139,9 @@ def team_lines(copy_dir, agent_id: str) -> list[dict]:
     if rights is None:
         rights = hooks.starter_rights()
     lines = hooks.table((rights or {}).get("lines"))
-    return [{"key": k, "words": _one_line(e.get("words"))} for k, e in sorted(lines.items()) if e.get("who") == "person"]
+    calls = talk.calls_from({"lines": lines} if lines else None)
+    return [{"key": c["id"], "words": _one_line(c["words"])} for c in sorted(calls, key=lambda c: c["id"])
+            if not c["id"].startswith("class:")]
 
 
 # ---- the model call ---------------------------------------------------------------------------
@@ -342,8 +346,7 @@ def message_id(copy_name: str, turn_id: str) -> str:
 def _is_ours(turn_id: str, copy_name: str) -> bool:
     """Whether a question's turn id is one this copy makes: `talkturn-<copy>-` and then letters and digits only (the
     rule `actions` holds every id to), so `talkturn-mac-b-…` is not copy `mac`'s."""
-    prefix = actions.id_prefix(talkrecords.KIND, copy_name)
-    return turn_id.startswith(prefix) and bool(actions._SUFFIX.fullmatch(turn_id[len(prefix):]))
+    return actions.is_own_id(talkrecords.KIND, copy_name, turn_id)
 
 
 def _open(data, turn_id: str) -> bool:
