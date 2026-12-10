@@ -522,6 +522,7 @@ LIVE_MISSING = "Product: {name} can't run on this laptop: {missing}. The Product
 LIVE_NOW = "The Product screen now shows {name} running live ({shows}). The drawing is one tap away."  # stand-in words (picks page)
 LIVE_KIND_WORDS = {"website": "website", "cli": "command-line tool", "phone-web": "phone app's web build",  # stand-in words (picks page)
                    "desktop-web": "desktop app's page"}  # stand-in words (picks page)
+LIVE_OPEN_PRODUCT = "Open Product"  # stand-in words (picks page)
 LIVE_ID = "productlive:"   # the ids of the lines below: `productlive:found:<time>`, `productlive:missing:<time>`, `productlive:live:<time>`
 LIVE_WORD_MAX = 120
 
