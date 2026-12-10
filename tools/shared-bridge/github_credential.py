@@ -8,7 +8,7 @@ the ones named in this helper's own arguments, it runs the Keychain program for 
 prints `username=<login>` and `password=<access token>` to git on standard output. On anything else (another host, no
 item, a record that is not valid or has expired, `store`, `erase`) it prints nothing and exits 0; for its own protocol and
 host with no usable item it prints `quit=1`, so git asks no askpass program and no prompt after it. When the program is the
-Mac's own `/usr/bin/security` (its real path, so a link to it counts), it answers only for protocol `https` and host
+Mac's own `/usr/bin/security` (its real path or its contents, so a link to it and a copy of it count), it answers only for protocol `https` and host
 `github.com`: for any other address named in its own arguments it runs nothing and prints `quit=1` (git asks nobody else), so the
 real Keychain item never goes to a test or another address. It never writes or
 deletes the Keychain item, never writes a file, and says nothing on standard error: what it reads goes only to git.
@@ -88,6 +88,25 @@ def read_item(program, service):
     return done.stdout.decode("utf-8", "replace")
 
 
+def is_real_program(path):
+    """Whether this file is the Mac's own Keychain program: its real path is the real program's, or its contents are the same
+    bytes (a copy at another path; the size is compared first). The real program is only read as a file, never run."""
+    try:
+        if os.path.realpath(path) == REAL_PROGRAM:
+            return True
+        if os.path.getsize(path) != os.path.getsize(REAL_PROGRAM):
+            return False
+        with open(path, "rb") as ours, open(REAL_PROGRAM, "rb") as real:
+            while True:
+                a, b = ours.read(65536), real.read(65536)
+                if a != b:
+                    return False
+                if not a:
+                    return True
+    except OSError:
+        return False
+
+
 def main(argv):
     protocol = host = program = None
     service = SERVICE
@@ -113,7 +132,7 @@ def main(argv):
         return 0
     if request.get("protocol") != protocol or request.get("host") != host:
         return 0
-    if os.path.realpath(program) == REAL_PROGRAM and (protocol, host) != ("https", "github.com"):
+    if is_real_program(program) and (protocol, host) != ("https", "github.com"):
         sys.stdout.write("quit=1\n")   # the Mac's own Keychain program answers only for https and github.com: nothing is run, git asks nobody else
         sys.stdout.flush()
         return 0

@@ -37,6 +37,11 @@ except ImportError:
     DISPLAY_NAME = "All-Nighter"
 # git's answer when it was given no credential (the app's kept GitHub permission is gone: the helper answered nothing)
 NO_CREDENTIAL = re.compile(r"could not read (?:username|password)|terminal prompts disabled|authentication failed|told us to quit", re.I)
+def strip_login(text):
+    """An address or a setting's name without any login part (`//user:token@` becomes `//`), for every line the bridge writes."""
+    return re.sub(r"//[^/@]*@", "//", text)
+
+
 # stand-in words (picks page)
 PERMISSION_GONE = (f"this laptop's GitHub permission is gone (signed out of {DISPLAY_NAME}?): sign in again in {DISPLAY_NAME}; "
                    "nothing was deleted, and work stays local and catches up once you have")
@@ -44,6 +49,10 @@ PERMISSION_GONE = (f"this laptop's GitHub permission is gone (signed out of {DIS
 REWRITE_STOPPED = ("a git setting on this laptop ({setting}) would send {url} somewhere else, but the GitHub permission kept by "
                    f"{DISPLAY_NAME} works only with the https address: nothing is pushed or fetched until that rewrite is removed; "
                    "nothing was deleted, and work stays local and catches up once it is")
+# stand-in words (picks page)
+REWRITE_UNCHECKED = (f"this laptop's git settings could not be checked for an address rewrite, and the GitHub permission kept by "
+                     f"{DISPLAY_NAME} works only with the https address: nothing is pushed or fetched until the check can run; "
+                     "nothing was deleted, and work stays local and catches up once it can")
 GIT_CONFIG_KEY = re.compile(r"(?i)core\.sshcommand|url\..+\.(?:push)?insteadof|credential\..+|http\..+")
 
 # One listing routine for both sides: run here in local mode, and through `python3 -` on the remote machine.
@@ -1143,27 +1152,41 @@ class GitBridge:
         return True
 
     def rewrite_in_force(self):
-        """The setting (`url.<address>.insteadOf` or `.pushInsteadOf`, as git names it) that would send the repo's address somewhere
-        else, or None. Only for a home that uses the app's kept permission, whose permission is an https one: git applies both kinds
-        in the very next call, so this is looked at every round, at every level git reads in this environment (system, global, the
-        settings kept for the project, this store). Offline; the same rule as `find_rewrite` in `gatekeeper/join.py`."""
+        """The line for the log (None when nothing is in the way): a setting (`url.<address>.insteadOf` or `.pushInsteadOf`, or a
+        saved remote named by the repo's address with `remote.<address>.url` or `.pushurl`) that would send the repo's address
+        somewhere else, or the check itself could not run (a check that could not run counts as a rewrite in force: it fails
+        closed). Only for a home that uses the app's kept permission, whose permission is an https one: git applies all of
+        them in the very next call, so this is looked at every round, at every level git reads in this environment (system,
+        global, the settings kept for the project, this store). A login in an address is never written. Offline; the same
+        rule as `find_rewrite` in `gatekeeper/join.py`."""
         if not self.app_permission:
             return None
         try:
-            r = self.git("config", "-z", "--get-regexp", r"^url\..*\.(push)?insteadof$", timeout=30)
-        except subprocess.TimeoutExpired:
-            return None
+            r = self.git("config", "-z", "--get-regexp", r"^(url\..*\.(push)?insteadof|remote\..*\.(push)?url)$", timeout=30)
+        except (subprocess.TimeoutExpired, OSError):
+            return REWRITE_UNCHECKED
+        if r.returncode not in (0, 1):   # 1: no setting of this kind at all
+            return REWRITE_UNCHECKED
         best = None
         for entry in r.stdout.decode("utf-8", "replace").split("\0"):
             key, sep, value = entry.partition("\n")
-            if not sep or not key.lower().startswith("url.") or not self.url.startswith(value):
+            if not sep:
+                continue
+            if key.lower().startswith("remote."):
+                name, _dot, variable = key[7:].rpartition(".")
+                if name == self.url:
+                    best = (1 << 30, f"remote.{strip_login(name)}.{'pushurl' if variable.lower() == 'pushurl' else 'url'}")
+                continue
+            if not key.lower().startswith("url.") or not self.url.startswith(value):
                 continue
             base, _dot, variable = key[4:].rpartition(".")
             if base + self.url[len(value):] == self.url:
                 continue   # a rewrite to the same address changes nothing
             if best is None or len(value) > best[0]:
-                best = (len(value), f"url.{base}.{'pushInsteadOf' if variable.lower() == 'pushinsteadof' else 'insteadOf'}")
-        return None if best is None else best[1]
+                best = (len(value), f"url.{strip_login(base)}.{'pushInsteadOf' if variable.lower() == 'pushinsteadof' else 'insteadOf'}")
+        if best is None:
+            return None
+        return REWRITE_STOPPED.format(setting=best[1], url=strip_login(self.url))
 
     def is_backed_off(self, name):
         return name in self.backoff and self.round_no <= self.backoff[name][0]
@@ -1420,7 +1443,7 @@ class GitBridge:
                 raise RuntimeError("the folder now holds copy.toml, keys or start.json; nothing copied")
             self.clear_locks()
             rewrite = self.rewrite_in_force()   # a rewrite added after join: no git network call this round
-            self.say("rewrite", None if rewrite is None else REWRITE_STOPPED.format(setting=rewrite, url=self.url))
+            self.say("rewrite", rewrite)
             listing = None if rewrite else self.list_remote()
             self.fetched = listing is not None
             valid, names = listing or ({}, [])

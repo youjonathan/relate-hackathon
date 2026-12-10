@@ -13,6 +13,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -242,6 +243,61 @@ def test_the_real_keychain_program_or_a_link_to_it_in_the_test_variable_is_no_pr
     standin_link.symlink_to(STANDIN)
     monkeypatch.setenv("RELATE_TEST_KEYCHAIN_PROGRAM", str(standin_link))
     assert start.keychain_program() == str(standin_link)
+
+
+def test_a_copy_of_the_real_keychain_program_is_no_program_in_the_test_variable_either(tmp_path, monkeypatch):
+    """The real program is stood in for by a file of the test's own (the constant the code compares against is patched), so
+    nothing here reads or runs `/usr/bin/security`. A link to it or a copy of it (same size, same bytes) is the real program; a
+    file of another size or other bytes is not."""
+    fake_real = tmp_path / "real-security"
+    fake_real.write_text("#!/bin/sh\necho real\n")
+    fake_real.chmod(0o755)
+    monkeypatch.setattr(start, "REAL_KEYCHAIN_PROGRAM", str(fake_real))
+    monkeypatch.setenv("RELATE_GITHUB_GIT", "http://127.0.0.1:5555")
+    copy = tmp_path / "elsewhere" / "security"
+    copy.parent.mkdir()
+    shutil.copy2(fake_real, copy)
+    link = tmp_path / "security-link"
+    link.symlink_to(fake_real)
+    same_size = tmp_path / "same-size"
+    same_size.write_text("#!/bin/sh\necho fake\n")
+    same_size.chmod(0o755)
+    other_size = tmp_path / "other-size"
+    other_size.write_text("#!/bin/sh\necho a different program\n")
+    other_size.chmod(0o755)
+    for value in (fake_real, link, copy):
+        monkeypatch.setenv("RELATE_TEST_KEYCHAIN_PROGRAM", str(value))
+        assert start.keychain_program() is None, value
+        assert start.app_permission_target("http://127.0.0.1:5555/team/clipboard.git") is None, value
+    for value in (same_size, other_size, STANDIN):
+        monkeypatch.setenv("RELATE_TEST_KEYCHAIN_PROGRAM", str(value))
+        assert start.keychain_program() == str(value), value
+    assert len(same_size.read_bytes()) == len(fake_real.read_bytes())
+
+
+def test_the_helper_treats_a_copy_of_the_real_keychain_program_as_the_real_one(tmp_path, monkeypatch, capsys):
+    """Given a copy of the real program (its contents the same) under another name and a test address, it runs nothing and says
+    `quit=1`: the copy would have been the stand-in recording every run."""
+    kc = tmp_path / "keychain.json"
+    keep(kc, record())
+    copy = tmp_path / "somewhere-else"
+    copy.mkdir()
+    program = copy / "security"
+    shutil.copy2(STANDIN, program)
+    helper = load_helper_module()
+    monkeypatch.setattr(helper, "REAL_PROGRAM", os.path.realpath(STANDIN))   # the stand-in plays the real program
+    monkeypatch.setenv("RELATE_STANDIN_KEYCHAIN", str(kc))
+    import io
+    monkeypatch.setattr(sys, "stdin", io.StringIO("protocol=http\nhost=127.0.0.1:5555\n\n"))
+    code = helper.main(["--protocol", "http", "--host", "127.0.0.1:5555", "--program", str(program), "get"])
+    assert code == 0 and capsys.readouterr().out == "quit=1\n" and keychain_calls(kc) == []
+    # a file of other contents is no copy: it answers for the address it is given
+    other = copy / "other"
+    other.write_text(STANDIN.read_text() + "\n# not the same bytes\n")
+    other.chmod(0o755)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("protocol=http\nhost=127.0.0.1:5555\n\n"))
+    code = helper.main(["--protocol", "http", "--host", "127.0.0.1:5555", "--program", str(other), "get"])
+    assert code == 0 and capsys.readouterr().out.startswith("username=emma-gh\n") and len(keychain_calls(kc)) == 1
 
 
 def load_helper_module():
@@ -868,6 +924,46 @@ def test_a_global_push_only_rewrite_stops_join_with_a_line_naming_its_kind(clipb
     assert join.find_rewrite(w.url, ["url.git@elsewhere:.pushinsteadof=https://example.org/"]) is None
 
 
+def test_a_rewrite_that_only_adds_a_login_stops_join_saying_so_and_never_shows_the_login(clipboard):
+    w = clipboard
+    fake = "ghp_FakeJoinLoginToken9988776655443322"
+    host = w.server.url.split("//")[1]
+    with w.global_config.open("a") as f:
+        f.write(f'[url "http://x-access-token:{fake}@{host}/"]\n\tinsteadOf = {w.server.url}/\n')
+    home = w.base / "emma-home"
+    code_, out = w.emma(code_for(w), home, "--app-permission").finish(timeout=90)
+    flat = " ".join(out.split())
+    assert code_ == 1 and out.strip().count("\n") == 0, out
+    assert f"(an address rewrite, `url.<address>.insteadOf`) adds a login to {w.url}, but the GitHub permission kept by All-Nighter" in flat, flat
+    assert " into " not in flat and flat.endswith("Nothing was made"), flat
+    assert fake not in out and "x-access-token" not in out and fake[:10] not in out
+    made_nothing(w, home)
+
+
+@pytest.mark.parametrize("variable, words", [
+    ("pushurl", "(a saved remote named by that address for pushes, `remote.<address>.pushurl`) sends pushes for {url} to "
+                "git@127.0.0.1:jonathan/clipboard.git"),
+    ("url", "(a saved remote named by that address, `remote.<address>.url`) turns {url} into git@127.0.0.1:jonathan/clipboard.git"),
+])
+def test_a_saved_remote_named_by_the_address_stops_join_and_only_the_exact_name_counts(clipboard, variable, words):
+    """git takes an address on the command line as the name of a saved remote, by exact text: the same address with a trailing
+    slash or `.git` is another name and changes nothing."""
+    w = clipboard
+    with w.global_config.open("a") as f:
+        f.write(f'[remote "{w.url}/"]\n\t{variable} = git@127.0.0.1:other/place.git\n[remote "{w.url}.git"]\n\t{variable} = git@127.0.0.1:other/place.git\n')
+    assert join.find_rewrite(w.url) is None   # another name: no stop
+    with w.global_config.open("a") as f:
+        f.write(f'[remote "{w.url}"]\n\t{variable} = git@127.0.0.1:jonathan/clipboard.git\n')
+    home = w.base / "emma-home"
+    code_, out = w.emma(code_for(w), home, "--app-permission").finish(timeout=90)
+    flat = " ".join(out.split())
+    assert code_ == 1 and out.strip().count("\n") == 0, out
+    assert words.format(url=w.url) + ", but the GitHub permission kept by All-Nighter works only with the https address" in flat, flat
+    assert flat.endswith("Nothing was made"), flat
+    made_nothing(w, home)
+    assert w.server.count == 0 and not w.global_calls.exists()
+
+
 def test_a_project_push_only_rewrite_stops_join_before_anything_is_made(clipboard):
     """With a project folder, the project's own `url.*.pushinsteadof` is read by the settings step and goes into the bridge's
     settings; join stops on it first."""
@@ -888,9 +984,11 @@ def test_a_project_push_only_rewrite_stops_join_before_anything_is_made(clipboar
     assert not home.exists() and not processes_naming([home]) and w.server.count == 0 and not w.global_calls.exists()
 
 
-def test_a_rewrite_added_after_join_stops_the_bridges_git_calls_with_one_log_line_until_it_is_gone(tmp_path, monkeypatch):
-    """A running bridge that uses the kept permission: a `pushInsteadOf` added to the global git settings afterwards stops its pushes
-    and fetches (the stand-in server sees nothing, no ssh program is run), one line in its log; removed, the push catches up."""
+@contextlib.contextmanager
+def running_bridge(tmp_path, monkeypatch, global_config="", git_dir_first=None):
+    """A bridge that uses the kept permission against the stand-in server, with a global git config of its own (and, when given,
+    a folder of stand-in programs put first on its PATH). Yields (server, bare repo, shared folder, global config path, the
+    bridge's log file, its process, ssh log). The bridge and the server are stopped by process id at the end."""
     server = hub.StandinGitServer(tmp_path / "github")
     bare = tmp_path / "github" / "jonathan" / "clipboard.git"
     bare.parent.mkdir(parents=True)
@@ -902,7 +1000,7 @@ def test_a_rewrite_added_after_join_stops_the_bridges_git_calls_with_one_log_lin
         kc = tmp_path / "keychain.json"
         keep(kc, record())
         gconf = tmp_path / "global.gitconfig"
-        gconf.write_text("")
+        gconf.write_text(global_config.replace("@SERVER@", server.url))
         ssh_log = tmp_path / "ssh.log"
         ssh = tmp_path / "ssh.sh"
         ssh.write_text(f"#!/bin/sh\necho run >> {ssh_log}\nexit 255\n")
@@ -914,7 +1012,8 @@ def test_a_rewrite_added_after_join_stops_the_bridges_git_calls_with_one_log_lin
         shared.mkdir()
         pub = tmp_path / "owner.pub"
         keys.save_public_key(keys.generate_keypair()[1], pub)
-        env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "GIT_CONFIG_GLOBAL": str(gconf), "GIT_CONFIG_NOSYSTEM": "1",
+        path = os.environ["PATH"] if git_dir_first is None else f"{git_dir_first}{os.pathsep}{os.environ['PATH']}"
+        env = {"PATH": path, "HOME": str(tmp_path), "GIT_CONFIG_GLOBAL": str(gconf), "GIT_CONFIG_NOSYSTEM": "1",
                "RELATE_STANDIN_KEYCHAIN": str(kc), "GIT_SSH_COMMAND": str(ssh)}
         log = tmp_path / "bridge.log"
         proc = subprocess.Popen([sys.executable, str(REPO / "tools" / "shared-bridge" / "bridge.py"), str(shared), f"git:{url}",
@@ -922,28 +1021,7 @@ def test_a_rewrite_added_after_join_stops_the_bridges_git_calls_with_one_log_lin
                                  "--owner-pub", str(pub), "--python", sys.executable, "--log", str(log), "--every", "0.2",
                                  "--push-pace", "0", *[x for kv in config for x in ("--git-config", kv)]],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
-        remote_branch = lambda: subprocess.run(["git", "rev-parse", "--verify", "-q", "refs/heads/relate/emma-claude"], cwd=bare, capture_output=True, text=True).stdout.strip()
-        lines = lambda: [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
-        said = lambda: [x for x in lines() if x.get("event") == "warning" and "would send" in x["warning"]]
-        (shared / "emma-claude.jsonl").write_text("one\n")
-        wait_for(remote_branch, "the first push", timeout=60, step=0.2)
-        first = remote_branch()
-        with gconf.open("a") as f:
-            f.write(f'[url "git@127.0.0.1:"]\n\tpushInsteadOf = {server.url}/\n')
-        wait_for(said, "the bridge to say a rewrite is in the way", timeout=60, step=0.2)
-        before = server.count
-        (shared / "emma-claude.jsonl").write_text("one\ntwo\n")
-        time.sleep(3)   # fifteen rounds
-        assert server.count == before, "the bridge reached the server while the rewrite was in force"
-        assert remote_branch() == first and not ssh_log.exists(), "the bridge pushed (over ssh) while the rewrite was in force"
-        assert len(said()) == 1, said()
-        line = said()[0]["warning"]
-        assert "url.git@127.0.0.1:.pushInsteadOf" in line and "works only with the https address" in line and "nothing was deleted" in line, line
-        assert proc.poll() is None
-        gconf.write_text("")
-        wait_for(lambda: remote_branch() != first, "the push to catch up", timeout=60, step=0.2)
-        assert len(said()) == 1 and not ssh_log.exists()
-        assert any(x.get("event") == "recovered" and x.get("what") == "rewrite" for x in lines())
+        yield server, bare, shared, gconf, log, proc, ssh_log, url
     finally:
         if proc is not None and proc.poll() is None:
             proc.terminate()
@@ -953,6 +1031,90 @@ def test_a_rewrite_added_after_join_stops_the_bridges_git_calls_with_one_log_lin
                 proc.kill()
                 proc.wait()
         server.stop()
+
+
+def bridge_log_lines(log):
+    return [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+
+
+@pytest.mark.parametrize("kind", ["pushInsteadOf", "remote pushurl", "remote url"])
+def test_a_rewrite_added_after_join_stops_the_bridges_git_calls_with_one_log_line_until_it_is_gone(tmp_path, monkeypatch, kind):
+    """A running bridge that uses the kept permission: a `pushInsteadOf`, or a saved remote named by the repo's address with its own
+    `pushurl` or `url`, added to the global git settings afterwards stops its pushes and fetches (the stand-in server sees nothing,
+    no ssh program is run), one line in its log; removed, the push catches up."""
+    with running_bridge(tmp_path, monkeypatch) as (server, bare, shared, gconf, log, proc, ssh_log, url):
+        remote_branch = lambda: subprocess.run(["git", "rev-parse", "--verify", "-q", "refs/heads/relate/emma-claude"], cwd=bare, capture_output=True, text=True).stdout.strip()
+        said = lambda: [x for x in bridge_log_lines(log) if x.get("event") == "warning" and "would send" in x["warning"]]
+        (shared / "emma-claude.jsonl").write_text("one\n")
+        wait_for(remote_branch, "the first push", timeout=60, step=0.2)
+        first = remote_branch()
+        text, name = {
+            "pushInsteadOf": (f'[url "git@127.0.0.1:"]\n\tpushInsteadOf = {server.url}/\n', "url.git@127.0.0.1:.pushInsteadOf"),
+            "remote pushurl": (f'[remote "{url}"]\n\tpushurl = git@127.0.0.1:jonathan/clipboard.git\n', f"remote.{url}.pushurl"),
+            "remote url": (f'[remote "{url}"]\n\turl = git@127.0.0.1:jonathan/clipboard.git\n', f"remote.{url}.url"),
+        }[kind]
+        with gconf.open("a") as f:
+            f.write(text)
+        wait_for(said, "the bridge to say a rewrite is in the way", timeout=60, step=0.2)
+        before = server.count
+        (shared / "emma-claude.jsonl").write_text("one\ntwo\n")
+        time.sleep(3)   # fifteen rounds
+        assert server.count == before, "the bridge reached the server while the rewrite was in force"
+        assert remote_branch() == first and not ssh_log.exists(), "the bridge pushed (over ssh) while the rewrite was in force"
+        assert len(said()) == 1, said()
+        line = said()[0]["warning"]
+        assert name in line and "works only with the https address" in line and "nothing was deleted" in line, line
+        assert proc.poll() is None
+        gconf.write_text("")
+        wait_for(lambda: remote_branch() != first, "the push to catch up", timeout=60, step=0.2)
+        assert len(said()) == 1 and not ssh_log.exists()
+        assert any(x.get("event") == "recovered" and x.get("what") == "rewrite" for x in bridge_log_lines(log))
+
+
+FAKE_LOGIN_TOKEN = "ghp_FakeRewriteLoginToken1122334455667788"
+
+
+def test_a_token_in_a_rewrite_setting_is_never_written_to_the_bridges_log(tmp_path, monkeypatch):
+    """`url."https://x-access-token:<token>@host/".insteadOf = https://host/` names the token in the setting's name; the line
+    the bridge writes names the setting without its login part, and nothing else it writes holds any part of the token."""
+    rewrite = f'[url "http://x-access-token:{FAKE_LOGIN_TOKEN}@127.0.0.1:@PORT@/"]\n\tinsteadOf = @SERVER@/\n'
+    with running_bridge(tmp_path, monkeypatch) as (server, bare, shared, gconf, log, proc, ssh_log, url):
+        port = server.url.rsplit(":", 1)[1]
+        gconf.write_text(rewrite.replace("@PORT@", port).replace("@SERVER@", server.url))
+        said = lambda: [x for x in bridge_log_lines(log) if x.get("event") == "warning" and "would send" in x["warning"]]
+        wait_for(said, "the bridge to say a rewrite is in the way", timeout=60, step=0.2)
+        time.sleep(1)
+        text = log.read_text()
+        assert FAKE_LOGIN_TOKEN not in text and "x-access-token" not in text and FAKE_LOGIN_TOKEN[:10] not in text, text
+        line = said()[0]["warning"]
+        assert f"url.http://127.0.0.1:{port}/.insteadOf" in line, line
+        assert not ssh_log.exists()
+
+
+def test_a_check_that_could_not_run_counts_as_a_rewrite_in_force_for_that_round(tmp_path, monkeypatch):
+    """The bridge's git is a stand-in that fails for `config`: the round makes no network call and says in one log line that the
+    check could not run; with the check working again, the push goes through."""
+    real_git = subprocess.run(["which", "git"], capture_output=True, text=True).stdout.strip()
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    flag = tmp_path / "config-fails"
+    flag.write_text("")
+    wrapper = bindir / "git"
+    wrapper.write_text(f'#!/bin/sh\nfor a in "$@"; do\n  if [ "$a" = config ] && [ -e {flag} ]; then echo "fatal: bad config" >&2; exit 3; fi\ndone\n'
+                       f'exec {real_git} "$@"\n')
+    wrapper.chmod(0o755)
+    with running_bridge(tmp_path, monkeypatch, git_dir_first=bindir) as (server, bare, shared, gconf, log, proc, ssh_log, url):
+        remote_branch = lambda: subprocess.run(["git", "rev-parse", "--verify", "-q", "refs/heads/relate/emma-claude"], cwd=bare, capture_output=True, text=True).stdout.strip()
+        said = lambda: [x for x in bridge_log_lines(log) if x.get("event") == "warning" and "could not be checked" in x["warning"]]
+        (shared / "emma-claude.jsonl").write_text("one\n")
+        wait_for(said, "the bridge to say the check could not run", timeout=60, step=0.2)
+        time.sleep(2)
+        assert server.count == 0 and remote_branch() == "", "the bridge reached the server while its check could not run"
+        assert len(said()) == 1, said()
+        assert "works only with the https address" in said()[0]["warning"] and "nothing was deleted" in said()[0]["warning"]
+        flag.unlink()
+        wait_for(remote_branch, "the push to catch up", timeout=60, step=0.2)
+        assert any(x.get("event") == "recovered" and x.get("what") == "rewrite" for x in bridge_log_lines(log))
 
 
 def test_without_the_option_the_laptops_own_sign_in_is_used_and_it_has_none(clipboard):

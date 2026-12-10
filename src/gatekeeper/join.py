@@ -804,14 +804,18 @@ NOT_ADDED = ("repository not found", "returned error: 403", "returned error: 404
              "does not appear to be a git repository", "' not found")
 
 
-REWRITE_KEY = r"^url\..*\.(push)?insteadof$"
+REWRITE_KEY = r"^(url\..*\.(push)?insteadof|remote\..*\.(push)?url)$"
 
 
 def find_rewrite(https_url: str, config=()):
-    """The address rewrite git would apply to this address, or None: `(kind, base, setting)` for the longest matching
-    `url.<base>.insteadOf` (kind `insteadOf`, applied to every use of the address) or `url.<base>.pushInsteadOf` (kind
-    `pushInsteadOf`, applied only to pushes), where the setting's value is a prefix of the address (git's rule). Read at every
-    level git reads in the same environment (system, global, the `config` settings kept for the project). Offline."""
+    """The address change git would apply to this address, or None: `(kind, target, base)`. Kinds: `insteadOf` and
+    `pushInsteadOf` for the longest matching `url.<base>.insteadOf` (applied to every use of the address) or
+    `url.<base>.pushInsteadOf` (applied only to pushes), where the setting's value is a prefix of the address (git's rule), the
+    target being the address after the change; `url` and `pushurl` for a saved remote named by the address itself
+    (`remote.<address>.url` or `.pushurl`: git takes an address on the command line as the name of a saved remote, and only
+    the exact same text names it, with or without a trailing slash or `.git` it is another name), the target being the setting's
+    value. Read at every level git reads in the same environment (system, global, the `config` settings kept for the project).
+    Offline."""
     try:
         done = subprocess.run(["git", "config", "-z", "--get-regexp", REWRITE_KEY], capture_output=True, timeout=30,
                               stdin=subprocess.DEVNULL, env=start.git_env(config))
@@ -820,30 +824,46 @@ def find_rewrite(https_url: str, config=()):
     best = None
     for entry in done.stdout.decode("utf-8", "replace").split("\0"):
         key, sep, value = entry.partition("\n")
-        if not sep or not key.lower().startswith("url.") or not https_url.startswith(value):
+        if not sep:
+            continue
+        if key.lower().startswith("remote."):
+            name, _dot, variable = key[7:].rpartition(".")
+            if name == https_url:
+                return ("pushurl" if variable.lower() == "pushurl" else "url", value, name)
+            continue
+        if not key.lower().startswith("url.") or not https_url.startswith(value):
             continue
         base, _dot, variable = key[4:].rpartition(".")
         if base + https_url[len(value):] == https_url:
             continue   # a rewrite to the same address changes nothing
         kind = "pushInsteadOf" if variable.lower() == "pushinsteadof" else "insteadOf"
         if best is None or len(value) > best[0]:
-            best = (len(value), kind, base, value)
+            best = (len(value), kind, base + https_url[len(value):], base)
     return None if best is None else (best[1], best[2], best[3])
 
 
 def check_no_rewrite(https_url: str, config=()) -> None:
     """A JoinError, one plain line, when this laptop's git settings (an `insteadOf` or a `pushInsteadOf` in its own
-    configuration or in the project's) would send the repo's https address somewhere else: the kept GitHub permission is an
-    https one and would not be used (git's push applies `pushInsteadOf`, which `git ls-remote --get-url` does not show, so
-    the settings are listed). The look that applies the rewrites is kept too. Offline; nothing is printed or kept."""
+    configuration or in the project's, or a saved remote named by the repo's address with its own `url` or `pushurl`) would send
+    the repo's https address somewhere else: the kept GitHub permission is an https one and would not be used (git's push
+    applies `pushInsteadOf` and a saved remote's `pushurl`, which `git ls-remote --get-url` does not show, so the settings are
+    listed). The look that applies the rewrites is kept too. A login in an address is never shown. Offline; nothing is printed
+    or kept."""
     found = find_rewrite(https_url, config)
     if found is not None:
-        kind, base, value = found
-        shown = re.sub(r"//[^/@]*@", "//", base + https_url[len(value):])
+        kind, target, _base = found
+        shown = re.sub(r"//[^/@]*@", "//", target)
+        names = {"insteadOf": "an address rewrite, `url.<address>.insteadOf`",
+                 "pushInsteadOf": "an address rewrite for pushes, `url.<address>.pushInsteadOf`",
+                 "url": "a saved remote named by that address, `remote.<address>.url`",
+                 "pushurl": "a saved remote named by that address for pushes, `remote.<address>.pushurl`"}[kind]
+        pushes = kind in ("pushInsteadOf", "pushurl")
         # stand-in words (picks page)
-        what = (f"(an address rewrite, `url.<address>.insteadOf`) turns {https_url} into" if kind == "insteadOf"
-                else f"(an address rewrite for pushes, `url.<address>.pushInsteadOf`) sends pushes for {https_url} to")
-        raise JoinError(f"a git setting on this laptop {what} {shown}, but the GitHub permission kept by {DISPLAY_NAME} works "
+        if shown == https_url:
+            what = f"({names}) adds a login to {https_url}" + (" for pushes" if pushes else "")
+        else:
+            what = f"({names}) " + (f"sends pushes for {https_url} to {shown}" if pushes else f"turns {https_url} into {shown}")
+        raise JoinError(f"a git setting on this laptop {what}, but the GitHub permission kept by {DISPLAY_NAME} works "
                         "only with the https address. Remove "
                         "that rewrite for github.com, then run the same join line again. Nothing was made")
     try:
@@ -855,8 +875,9 @@ def check_no_rewrite(https_url: str, config=()) -> None:
     if got and got.rstrip("/") != https_url.rstrip("/"):
         shown = re.sub(r"//[^/@]*@", "//", got)
         # stand-in words (picks page)
-        raise JoinError(f"a git setting on this laptop (an address rewrite, `url.<address>.insteadOf`) turns {https_url} into "
-                        f"{shown}, but the GitHub permission kept by {DISPLAY_NAME} works only with the https address. Remove "
+        what = (f"adds a login to {https_url}" if shown.rstrip("/") == https_url.rstrip("/") else f"turns {https_url} into {shown}")
+        raise JoinError(f"a git setting on this laptop (an address rewrite, `url.<address>.insteadOf`) {what}, but the GitHub "
+                        f"permission kept by {DISPLAY_NAME} works only with the https address. Remove "
                         "that rewrite for github.com, then run the same join line again. Nothing was made")
 
 

@@ -957,16 +957,36 @@ KEYCHAIN_PROGRAM_VAR = "RELATE_TEST_KEYCHAIN_PROGRAM"   # tests only: the stand-
 GITHUB_BASE_VAR = "RELATE_GITHUB_GIT"                   # tests only: replaces https://github.com (honoured here only with the stand-in Keychain)
 
 
+def is_real_keychain_program(path: str) -> bool:
+    """Whether this file is the Mac's own Keychain program: its real path is the real program's, or its contents are the
+    same bytes (a copy at another path; the size is compared first). The real program is only read as a file, never run."""
+    try:
+        if os.path.realpath(path) == os.path.realpath(REAL_KEYCHAIN_PROGRAM):
+            return True
+        if os.path.getsize(path) != os.path.getsize(REAL_KEYCHAIN_PROGRAM):
+            return False
+        with open(path, "rb") as ours, open(REAL_KEYCHAIN_PROGRAM, "rb") as real:
+            while True:
+                a, b = ours.read(65536), real.read(65536)
+                if a != b:
+                    return False
+                if not a:
+                    return True
+    except OSError:
+        return False
+
+
 def keychain_program() -> str | None:
     """The program the credential helper runs to read the kept GitHub permission: the Mac's own `security`; in tests the
     stand-in named by RELATE_TEST_KEYCHAIN_PROGRAM. When that variable is set but names no usable program (a path that is
-    not absolute, missing, not executable, or the Mac's own `security` itself or a link to it: its real path is checked) there
-    is no Keychain at all (None), never the real program: the same rule as `securityProgram` in desktop/keep.js."""
+    not absolute, missing, not executable, or the Mac's own `security` itself, a link to it or a copy of it: its real path and
+    its contents are checked) there is no Keychain at all (None), never the real program. `desktop/keep.js` `securityProgram`
+    accepts any absolute path to a file and does not look at its real path or contents."""
     test = os.environ.get(KEYCHAIN_PROGRAM_VAR)
     if test:
         if not (os.path.isabs(test) and os.path.isfile(test) and os.access(test, os.X_OK)):
             return None
-        return None if os.path.realpath(test) == os.path.realpath(REAL_KEYCHAIN_PROGRAM) else test
+        return None if is_real_keychain_program(test) else test
     return REAL_KEYCHAIN_PROGRAM
 
 
@@ -1035,8 +1055,9 @@ def describe_git_config(items: list[str]) -> list[str]:
         if key == "core.sshcommand":
             lines.append(f"  ssh command: {value}")
         elif key.startswith("url.") and key.endswith(("insteadof", "pushinsteadof")):
-            base = key[len("url."):key.rindex(".")]
-            lines.append(f"  address rewrite{' (push)' if key.endswith('pushinsteadof') else ''}: {base} replaces {value}")
+            base = re.sub(r"//[^/@]*@", "//", key[len("url."):key.rindex(".")])   # a login in an address is never shown
+            lines.append(f"  address rewrite{' (push)' if key.endswith('pushinsteadof') else ''}: {base} replaces "
+                         f"{re.sub(r'//[^/@]*@', '//', value)}")
         else:
             lines.append(f"  {key}: set")
     return lines
