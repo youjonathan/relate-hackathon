@@ -171,7 +171,7 @@ def test_title_and_signed_line_with_a_replaced_version():
     page = run_screen(spec())["screen"]
     assert '<h1 class="d-title">You paste earlier copies from the keyboard, not from an app.</h1>' in page
     assert "Jonathan made this at 11:02, 48 s ago, replacing v1" in text(page)
-    assert '<span class="av">M</span>' in page
+    assert '<span class="av">J</span>' in page
     assert f'<span class="tag" data-go="#/change/{V1}">v1</span>' in page
 
 
@@ -251,7 +251,7 @@ def test_groups_come_not_heard_first_then_heard_each_by_name():
 def test_a_heard_row_has_avatar_task_pill_wait_and_link():
     page = run_screen(spec())["screen"]
     row = re.search(r'<div class="tr g5" data-go="#/helpers/agent-emma-claude1">.*?</div>', page).group(0)
-    assert '<span class="av">P</span><span class="ch-nm" title="emma-claude">emma-claude</span>' in row and "Copy alerts" in row
+    assert '<span class="av">E</span><span class="ch-nm" title="emma-claude">emma-claude</span>' in row and "Copy alerts" in row
     assert '<span class="dot stop"></span>Stopped' in row and '<span class="secs">7 s</span>' in row
     assert "yours" not in row
     assert '<span class="dot warned"></span>Warned' in page and '<span class="dot go"></span>Carried on' in page

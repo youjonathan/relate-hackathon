@@ -154,13 +154,13 @@ def by_name(html):
 
 def test_every_row_has_the_name_the_program_under_it_the_task_the_pill_and_the_first_line_heard():
     by = by_name(run()["screen"])
-    assert by["jonathan-opencode"] == "M jonathan-opencode yours OpenCode Laptop link Warned Jonathan made a change at 11:02. Your task may be affected."
-    assert by["emma-claude"] == ("P emma-claude Claude Code Copy alerts Stopped Background saver was dropped by Jonathan at 11:02, "
+    assert by["jonathan-opencode"] == "J jonathan-opencode yours OpenCode Laptop link Warned Jonathan made a change at 11:02. Your task may be affected."
+    assert by["emma-claude"] == ("E emma-claude Claude Code Copy alerts Stopped Background saver was dropped by Jonathan at 11:02, "
                                   "and Copy alerts with it. Copy alerts was your task. Stop.")
-    assert by["emma-claude-2"] == "P emma-claude-2 Claude Code Pins Warned Jonathan made a change at 11:02. Your task may be affected."
-    assert by["matthew-codex-1"] == ("T matthew-codex-1 Codex Account sign-in Not heard yet Waiting for its next step. "
+    assert by["emma-claude-2"] == "E emma-claude-2 Claude Code Pins Warned Jonathan made a change at 11:02. Your task may be affected."
+    assert by["matthew-codex-1"] == ("M matthew-codex-1 Codex Account sign-in Not heard yet Waiting for its next step. "
                                   "It will hear: “Account sign-in was dropped by Jonathan at 11:02. That was your task. Stop.”")
-    assert by["matthew-codex-2"] == "T matthew-codex-2 Codex History Carried on Jonathan made a change at 11:02. Your task carries on."
+    assert by["matthew-codex-2"] == "M matthew-codex-2 Codex History Carried on Jonathan made a change at 11:02. Your task carries on."
     html = run()["screen"]
     assert '<span class="hp-prog">OpenCode</span>' in html
     assert '<span class="pill attn"><span class="dot hollow attn"></span>Not heard yet</span>' in html
@@ -174,7 +174,7 @@ def test_the_page_builds_no_line_of_its_own_and_shows_only_when_a_helper_heard_w
     opening["agent-matthew-codex2"] = None          # heard, and the graph cannot say the line is still the one it heard
     opening["agent-emma-claude1"] = "Words only the server could write."
     by = by_name(go(s)["screen"])
-    assert by["matthew-codex-2"] == "T matthew-codex-2 Codex History Carried on Heard at 11:02."
+    assert by["matthew-codex-2"] == "M matthew-codex-2 Codex History Carried on Heard at 11:02."
     assert by["emma-claude"].endswith("Stopped Words only the server could write.")
     opening["agent-matthew-codex1"] = None          # the frame still calls it not heard, the change answer says it heard: never "Heard at" then
     assert by_name(go(s)["screen"])["matthew-codex-1"].endswith("Not heard yet Waiting for its next step.")
@@ -210,7 +210,7 @@ def test_without_a_current_version_a_row_has_no_pill_and_no_line():
     s = spec()
     s["answers"]["/api/changes"] = {"changes": []}
     out = go(s)
-    assert by_name(out["screen"])["matthew-codex-1"] == "T matthew-codex-1 Codex Account sign-in"
+    assert by_name(out["screen"])["matthew-codex-1"] == "M matthew-codex-1 Codex Account sign-in"
     assert panel(out) is None and "hp-lead" not in out["screen"]
 
 
@@ -309,7 +309,7 @@ def test_the_x_is_a_link_to_the_helpers_screen():
 def test_the_panel_for_a_helper_that_has_not_heard():
     p = panel(run())
     t = text(p)
-    assert t.startswith("T matthew-codex-1 Program Codex, on matthew Task Account sign-in Last change Not heard yet 48 s")
+    assert t.startswith("M matthew-codex-1 Program Codex, on matthew Task Account sign-in Last change Not heard yet 48 s")
     assert ("No step since 11:00. It has either stopped or is in the middle of work it started before the change. "
             "It will hear at its next step, and anything it builds before then is marked “built before it heard”. "
             "Nothing for you to do: if it has stopped, its owner starts it again.") in t
@@ -322,7 +322,7 @@ def test_the_panel_leaves_out_the_step_line_without_last_seen_and_says_its_owner
     ownerless = helper("matthew-codex-1", "matthew-codex-1", "codex", None, "matthew", ["Account sign-in"])
     p = panel(run(helpers=[ownerless]))
     t = text(p)
-    assert "No step since" not in t and t.startswith("T matthew-codex-1 Program Codex, on matthew") and "Last reported step" not in t
+    assert "No step since" not in t and t.startswith("M matthew-codex-1 Program Codex, on matthew") and "Last reported step" not in t
     assert "Nothing for you to do: if it has stopped, its owner starts it again." in t and "Copy a message" not in t   # no line known for it: nothing to copy
     assert t.endswith("11:02 The change was confirmed. It has not heard.")
 
@@ -331,7 +331,7 @@ def test_the_panel_for_a_heard_helper_has_the_pill_the_seconds_and_the_heard_lin
     s = spec(); s["hash"] = "#/helpers/agent-emma-claude1"
     p = panel(go(s))
     t = text(p)
-    assert t.startswith("P emma-claude Program Claude Code, on emma Task Copy alerts Last change Stopped 7 s")
+    assert t.startswith("E emma-claude Program Claude Code, on emma Task Copy alerts Last change Stopped 7 s")
     assert "No step since" not in t and "Copy a message" not in t and "Nothing for you" not in t
     assert t.endswith("Open the change Timeline 11:02 The change was confirmed. 11:02 It heard.")
     assert "Last reported step" not in t

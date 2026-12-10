@@ -341,7 +341,7 @@ def test_with_no_plan_the_quiet_line_and_the_placeholder_say_to_tell_it_what_you
 
 
 def test_the_box_takes_a_pasted_chat_of_twenty_thousand_characters_and_posts_it_trimmed():
-    chat = "Jonathan: we are building a clipboard app\n" * 500
+    chat = "Jonathan: we are building a clipboard app\n" * 475
     assert len(chat) < 20000
     out = go(talk(has_plan=False), steps=[type_("  " + chat + " "), click("ask")], extra={"/api/talk": {"$status": 202, "$body": {"id": TID2}}})
     assert posts(out) == [("/api/talk", {"asked": chat.strip()})]

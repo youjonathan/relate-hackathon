@@ -215,7 +215,7 @@ def test_in_it_now_after_a_change_rows_order_and_who():
     assert "A row above the keyboard shows your latest…" in keyboard_row     # cut short at a word
     assert "What you copy on the laptop shows up on the…" in laptop_link
     assert 'class="mk stays"' in laptop_link
-    assert "jonathan-opencode" in laptop_link and '<span class="mine">yours</span>' in laptop_link and '<span class="av">M</span>' in laptop_link
+    assert "jonathan-opencode" in laptop_link and '<span class="mine">yours</span>' in laptop_link and '<span class="av">J</span>' in laptop_link
     # the builder sits beside the part with its program, then what the part is, then the last change
     assert '<span class="pr-hn">jonathan-opencode</span><span class="pr-pg">OpenCode</span><span class="mine">yours</span>' in laptop_link
     assert laptop_link.index('class="nm"') < laptop_link.index('class="who"') < laptop_link.index('class="ds"') < laptop_link.index('class="end"')
@@ -319,7 +319,7 @@ def test_yours_by_person_when_the_helper_has_one():
     history_row = [r for r in now if "matthew-codex-2" in r][0]
     assert '<span class="mine">yours</span>' in history_row
     assert '<span class="mine">yours</span>' not in [r for r in now if "jonathan-opencode" in r][0]
-    assert '<span class="av">M</span><span class="pr-hn">matthew-codex-2</span>' in history_row       # the letter is the owner's
+    assert '<span class="av">J</span><span class="pr-hn">matthew-codex-2</span>' in history_row       # the letter is the owner's
 
 
 # ---- a part pressed ----

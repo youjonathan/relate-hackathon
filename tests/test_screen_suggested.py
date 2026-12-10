@@ -20,7 +20,7 @@ def suggestion(**over):
          "parts": [{"part": "choice-bgs", "keep": False, "drop_reason": "Nobody opens a saver", "quote": "the saver goes too"},
                    {"part": "choice-acct", "keep": True, "drop_reason": "", "quote": ""},
                    {"part": "choice-link", "keep": True, "drop_reason": "", "quote": "NOT in the paste"},
-                   {"part": "choice-pins", "keep": True, "drop_reason": "", "quote": "Nobody  installs\nan app"}],
+                   {"part": "choice-pins", "keep": True, "drop_reason": "", "quote": "Nobody  opens a\nclipboard app in the middle of typing"}],
          "new_parts": [{"title": "Keyboard row", "description": "Tap a copy to paste it", "quote": "you just tap a copy to paste it"}]}
     s.update(over)
     return s
