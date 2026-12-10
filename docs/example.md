@@ -58,6 +58,15 @@ Jonathan's signed event also carries the tags of its five scoring lines (`line_k
 
 `./try` prints the EVENT section right after DEMO: the event's name and where its rules came from, each scoring line with what answers it, each required item with the steps that show it, and the two queries that read them (`docs/event-check.md`). `./try whatif` has none. The marks are written by the example's script, not judged by anything: they say what Jonathan thinks. (The made-up team's clipboard app does not really use Relate; the mark on Relate and connected context is Jonathan's.)
 
+## The Notes edits in the example
+
+Two `NotesEdit` records (`docs/notes.md`) are on Jonathan's laptop, written by the example's script as the talk box would write them: through Jonathan's helper, with the talk box's Agent (`agent-jonathan-talkbox`, added at 10:58:20), the link `WROTE_NOTES` and no `NOTES_FROM`, since the example has no talk turn. Both are `by` jonathan.
+
+- **10:58:30**, from "a pasted chat, 6 lines": who it is for, "People who copy several things on an iPhone and paste them later, in another app."; not decided yet, "Whether images are saved at all."; the assistant's line, "Started Notes from Jonathan's paste: who it is for and one open question."
+- **11:03:00**, from "a pasted chat, 9 lines": who it is for, the first line and "People who type fast and will not stop to open an app to find a copy."; not decided yet, "How long a copy is kept without a pin: the helpers chose 8 hours; the team has not.", "Whether images are saved at all." and "Whether one-time codes are kept out on purpose, or only by the helper's choice."; the line, "Added who it is for from the team's chat, and two open questions about what is kept."
+
+The open questions are the made-up team's own: the 8 hours, the images and the one-time codes are the choices the helpers log at 11:05 to 11:12 (see "AI decided" above). Each edit holds the whole of both sections after it. A viewer with no seen mark sees the 11:03 edit's new lines (the second who-line and the first and third open questions) as added, with a plus and a tint; the line "Whether images are saved at all." is from the first edit and is not marked. The words are the made-up team's content, written by the script, not by a model. The judges' page answers `GET /api/notes` from the same two records (`docs/web-page.md`).
+
 ## The research notes in the example
 
 Between the event and 11:30 the example's helpers, Jonathan and a crew run save 28 research notes (`docs/research.md`): five from real sources the made-up team read, six real about the contest, twelve real about this repository's own entry and five found by the crew run below (two from real sources, three made up). Each is recorded the way the `note` command records one: a `ResearchNote` item, the `NOTED` link from the helper (or from Jonathan, a Person), and a link for each scoring line, part or signed change it supports, contradicts or is about. The times are scripted, and the example's script writes every note; no real helper or crew did, and the helpers' slips carry the note lines (`research.SLIP_LINES`). `./try` prints them in its RESEARCH section after EVENT (`./try whatif` has none).
@@ -112,8 +121,8 @@ At 11:29:00 **Jonathan answers one card**: a signed judgment on Usefulness, answ
 
 ## What is scripted, made up and real
 
-- **Scripted** (written by the example's script, not by a person, a hook or a crew): every record, its time, the helpers, Jonathan's signatures, the crew run and its Agents, checks, cards and report, and the judgment. Jonathan's passkey is a software key made for the example.
-- **Made up** (the team, its project and its pages): Clipboard, its parts, the two reviewers' arguments and the facts note of the crew run, the two project pages the checks rest on, and Jonathan's words and answer.
+- **Scripted** (written by the example's script, not by a person, a hook or a crew): every record (the two Notes edits included), its time, the helpers, Jonathan's signatures, the crew run and its Agents, checks, cards and report, and the judgment. Jonathan's passkey is a software key made for the example.
+- **Made up** (the team, its project and its pages): Clipboard, its parts, the two reviewers' arguments and the facts note of the crew run, the two project pages the checks rest on, and Jonathan's words and answer (the lines of the two Notes edits too).
 - **Real research about the team's product**: the five notes of the first group and the two real notes of the crew run, each from a real source checked on 9 December 2026 and kept as the example team's own short summary.
 - **Real research about the contest**: the six notes saved between 11:09:00 and 11:10:40, from the contest's pages and the author's research files.
 - **Real research about this entry**: the twelve notes saved from 11:16:00. They are real findings about the repository the example sits in, put here so the video can open on the Research screen with real evidence and so a judge sees how a team's own entry looks in the kit. They are about this entry and say so, and none is linked to the made-up team's parts.
