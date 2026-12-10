@@ -82,6 +82,7 @@ class AlwaysOn:
         self.push_marker = Path(push_marker) if push_marker is not None else None
         self._marker_due = False
         self._marker_at = None  # monotonic time of the last marker left
+        self._inbound_seen = ()  # what the shared folder held when the last round ended: this copy's own writes are not news
         self.stop_event = threading.Event()
         self.sync_now = threading.Event()
         self._stopping = False
@@ -279,6 +280,7 @@ class AlwaysOn:
             self._ensure_tests_thread()
             self.tests_now.set()
             self._write_state_quietly()
+            self._inbound_seen = self._inbound_signature()
             return {"exported": self._info["own_records"], "brought": counts,
                     "arrivals": arrivals}
 
@@ -291,7 +293,10 @@ class AlwaysOn:
                     return
             due, self._marker_due = self._marker_due, False  # a record accepted from here on waits for the next round
             try:
-                self.sync_round()
+                try:
+                    self.sync_round()
+                finally:
+                    self._inbound_seen = self._inbound_signature()   # a round that fails is not run again for its own writes
                 if due:
                     self._leave_push_marker()
                     self._marker_at = time.monotonic()
@@ -324,15 +329,17 @@ class AlwaysOn:
 
     def _wait_for_round(self) -> None:
         """Wait `every` seconds for the next round, but start it at once when a change is asked for (`sync_now`) or another copy's
-        records arrive in the shared folder (the git-mode bridge just fetched them), so a teammate's change is heard in under a second."""
-        seen = self._inbound_signature()
+        records arrive in the shared folder (the git-mode bridge just fetched them), so a teammate's change is heard in under a second.
+        Only in git mode (`--push-marker`); a shared folder waits for the timer, or `sync_now` from a `sync` request."""
+        if self.push_marker is None:
+            self.sync_now.wait(self.every)
+            return
         end = time.monotonic() + self.every
         while not self.stop_event.is_set():
             left = end - time.monotonic()
             if left <= 0 or self.sync_now.wait(min(INBOUND_POLL, left)):
                 return
-            now_seen = self._inbound_signature()
-            if now_seen != seen:
+            if self._inbound_signature() != self._inbound_seen:
                 return
 
     def _leave_push_marker(self) -> None:
@@ -632,7 +639,7 @@ class AlwaysOn:
         if "request" not in request:
             return _error('a submit needs a "request"')
         out = self._submit(request["request"])
-        if out.outcome == "accepted":
+        if out.outcome == "accepted" and self.push_marker is not None:   # git mode only: a shared folder keeps the timer's pace
             self._marker_due = True  # every signed record leaves the laptop at once, a helper's too
             self.sync_now.set()
         self._write_state_quietly()

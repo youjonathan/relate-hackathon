@@ -34,6 +34,7 @@ def world():
     w = World()
     subprocess.run(["git", "-C", str(w.project), "remote", "add", "origin", "https://github.com/acme/proj.git"],
                    check=True, capture_output=True)
+    w.args = list(w.args) + ["--share", "folder"]   # the origin gives the GitHub repo name; these tests are about admission, not git sharing
     try:
         yield w
     finally:

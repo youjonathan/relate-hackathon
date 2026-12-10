@@ -57,6 +57,7 @@ SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "eve
 FRAME_FILES = {"talk-next.js": "text/javascript", "talk-next.css": "text/css",
                "talk-record.js": "text/javascript", "talk-record.css": "text/css",
                "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css"}   # the talk box (docs/app-screens.md)
+CONNECTION_FILES = {"connection.js": "text/javascript", "connection.css": "text/css"}   # how the laptops are connected (docs/app-screens.md)
 SKY_FILES = {"sky.js": "text/javascript", "sky.css": "text/css"}   # the night sky behind the app (docs/app-screens.md)
 FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-screens.md, "The type")
     "fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-var.woff2": "font/woff2",
@@ -66,7 +67,7 @@ FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-scre
     "fonts/pt-serif-caption/PTSerifCaption-Italic.woff2": "font/woff2", "fonts/pt-serif-caption/LICENSE.txt": "text/plain",
     "fonts/doto/Doto-var.woff2": "font/woff2", "fonts/doto/OFL.txt": "text/plain"}
 APP_FILES = {"index.html": "text/html", "look.css": "text/css", "invite.js": "text/javascript", "invite.css": "text/css",
-             "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES, **SKY_FILES, **FONT_FILES,
+             "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES, **CONNECTION_FILES, **SKY_FILES, **FONT_FILES,
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
              **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}  # the only names under /app/
 PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
