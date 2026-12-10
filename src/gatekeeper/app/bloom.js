@@ -28,6 +28,7 @@
   var WORK_MARKS = 26;    // a plan with more marks than this gets WORK_LIMIT scaled down by the same ratio (a step costs more the more marks there are)
   var WORK_EACH = 3000;   // the most one arrangement (variant) may use, so a hard first one does not take the budget of the others
   var LIMIT = WORK_LIMIT; // the work count the arrangement being made stops its search at
+  var SHRINKS = [0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.6];   // the scales the whole drawing is tried at when the full size leaves labels off the area or over marks
   var ANNEAL_STEPS = 1500;   // the random search's steps, when the first arrangements leave an overlap
   // the arrangements tried in turn (see build): the first ring's fraction, a turn in degrees, whether marks may leave their sector for a label
   // (relaxed: only ring neighbours bound them) and how much of the outer ring a helper's slot takes (more room for the wide labels); none of
@@ -130,7 +131,9 @@
   var MIN_PX = { part: 34, helper: 44 };   // marks of one ring are kept this far apart along it
   var SPIRAL_MAX = 4;     // the most a chain turns at each step in, in degrees
   var MOVE_MAX = 20;      // the furthest a mark moves along its ring for a label, in degrees
-  var SWEEP_EVALS = 1500;  // how many arrangements the crossing sweeps may try
+  var SWEEP_WORK = 2500;  // the most work the crossing sweeps of one arrangement may use (each arrangement they try counts as 1 + lines squared / SWEEP_UNIT steps)
+  var SWEEP_UNIT = 400;
+  var ORPHAN = 1e6;      // the first appearance of a mark on no path is this plus its place in the data
   var SECTOR_EDGE = 1;    // a mark stays this far inside its sector, in degrees
   var CURVE_PAST = 0.08;  // how far past its outer mark a bend or needs curve may bulge, as a fraction of the ellipse
   var DF_MAX = 0.1;       // the furthest a mark stands from its ring for a label, as a fraction of the ellipse
@@ -149,17 +152,18 @@
   // each drawn item's parent: the stop before it on the first path that reaches it (paths in graph order); items on no path hang
   // from what their links join them to (the part they are PART_OF, the part a task SERVES, the task a helper TOOK), else the card
   function planTree(model) {
-    var D = model.D, nodes = model.nodes, list = model.list, parent = {}, seen = {}, tick = 0;
+    var D = model.D, nodes = model.nodes, list = model.list, parent = {}, seen = {}, tick = 0, end = {};
     D.helpers.forEach(function (h) {
-      var p = D.paths[h.id], prev = null;
+      var p = D.paths[h.id], prev = null, fresh = [];
       if (!p) return;
       p.stops.forEach(function (id) {
         if (id === D.vid) { prev = null; return; }
         if (!nodes[id]) return;
-        if (!(id in seen)) seen[id] = tick++;
+        if (!(id in seen)) { seen[id] = tick++; fresh.push(id); }
         if (!(id in parent) && id !== prev) parent[id] = prev;
         prev = id;
       });
+      fresh.forEach(function (id) { end[id] = tick - 1; });   // the last appearance of the path that first reaches a mark
     });
     function under(from, id) { var c = from, guard = 0; while (c != null && guard++ < 1000) { if (c === id) return true; c = parent[c]; } return false; }
     list.forEach(function (n) {
@@ -175,7 +179,7 @@
       });
       if (cand != null && under(cand, n.id)) cand = null;
       parent[n.id] = cand;
-      if (!(n.id in seen)) seen[n.id] = 1e6 + (D.index[n.id] || 0);
+      if (!(n.id in seen)) end[n.id] = seen[n.id] = ORPHAN + (D.index[n.id] || 0);
     });
     var kids = {}, roots = [];
     list.forEach(function (n) {
@@ -185,7 +189,7 @@
     function byAppearance(a, b) { return (seen[a] - seen[b]) || (a < b ? -1 : a > b ? 1 : 0); }
     roots.sort(byAppearance);
     Object.keys(kids).forEach(function (k) { kids[k].sort(byAppearance); });
-    model.tree = { parent: parent, kids: kids, roots: roots };
+    model.tree = { parent: parent, kids: kids, roots: roots, seen: seen, end: end };
   }
 
   // the ring of each part and task: one further out than anything before it on any path or hanging link, so every path moves
@@ -237,9 +241,10 @@
 
   // how many pairs of drawn lines cross, with every mark at its place on the full-size ellipse (crossings within CROSS_NEAR px of an
   // end of either line do not count)
-  function crossings(model, final) {
+  function crossings(model, final, upto) {
     if (!final) model.list.forEach(function (n) { n.da = 0; n.df = 0; place(model, n, 1); });
-    var cs = model.specs.map(function (sp) {
+    var used = upto == null ? model.specs : model.specs.filter(function (sp) { return sp.rank <= upto; });
+    var cs = used.map(function (sp) {
       var q = geometry(model, sp).q, pts = [], x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       for (var i = 0; i <= 8; i++) {
         var p = curveAt(q, i / 8);
@@ -267,10 +272,13 @@
     model.crossCount = n;
     return n;
   }
-  // what the sweeps lower: the crossings first, then how far round the centre the lines run (so linked marks come together)
-  function tangle(model) {
-    var n = crossings(model) * 360, nodes = model.nodes;
+  // what the sweeps lower: the crossings first, then how far round the centre the lines run (so linked marks come together); only
+  // the lines whose ends both appear (on a path, in graph order) no later than `upto` count, so a later helper's lines cannot
+  // change a decision about the marks before it
+  function tangle(model, upto) {
+    var n = crossings(model, false, upto) * 360, nodes = model.nodes;
     model.specs.forEach(function (sp) {
+      if (sp.rank > upto) return;
       if (sp.a === model.D.vid || !nodes[sp.a] || !nodes[sp.b]) return;
       n += Math.abs(norm(nodes[sp.a].angle - nodes[sp.b].angle));
     });
@@ -340,71 +348,111 @@
     return best;
   }
 
-  // the angle of every mark: sectors by subtree weight, then (when lines still cross) subtrees moved among their siblings where
-  // that lowers the crossings, then spacing on each ring that keeps the ring's order
-  function arrange(model, variant) {
-    var tree = model.tree, nodes = model.nodes, roots = tree.roots, wt = {};
+  // the angle of every mark: sectors by subtree weight, with siblings in the order the tree gives (fixed: the order a first
+  // arrangement made, see `siblings` in build; with none, this arrangement makes it), then spacing on each ring that keeps the ring's order
+  function arrange(model, variant, fixed) {
+    var tree = model.tree, nodes = model.nodes, wt = {}, upto = Infinity, rank = tree.seen;
+    if (fixed) { tree.roots = fixed.roots.slice(); Object.keys(fixed.kids).forEach(function (k) { tree.kids[k] = fixed.kids[k].slice(); }); }
+    var roots = tree.roots;
+    // `upto` limits what the tree is read as: only the marks that appear (see planTree) no later than it
+    function kidsOf(id) {
+      var k = tree.kids[id];
+      return !k || upto === Infinity ? k : k.filter(function (c) { return rank[c] <= upto; });
+    }
+    function rootsOf() { return upto === Infinity ? roots : roots.filter(function (c) { return rank[c] <= upto; }); }
     function weight(id) {
       if (id in wt) return wt[id];
-      var n = nodes[id], k = tree.kids[id], w = 0;
+      var n = nodes[id], k = kidsOf(id), w = 0;
       if (k && k.length) k.forEach(function (c) { w += weight(c); });
       else w = n.type === 'helper' ? variant.hw * (1 + Math.min(0.5, Math.max(0, (n.label.w - 160) / 200))) : 1.5;   // the room its label needs
       return (wt[id] = w);
     }
     // a chain (every item below has one child) of more than two links turns a little at each step further in, ending on the sector's
     // middle, so its links and the card's lines to it do not lie on one spoke; the last two links stay straight
-    function below(id) { var k = tree.kids[id]; return k && k.length === 1 ? 1 + below(k[0]) : 0; }
+    function below(id) { var k = kidsOf(id); return k && k.length === 1 ? 1 + below(k[0]) : 0; }
     function spiralOf(id) { return Math.max(0, below(id) - 2); }
     function spiralStep(id, from, width) { return Math.min(SPIRAL_MAX, Math.max(0, width / 2 - 2) / spiralOf(top(id))); }
-    function top(id) { var p = tree.parent[id]; return p != null && tree.kids[p].length === 1 && spiralOf(p) ? top(p) : id; }
+    function top(id) { var p = tree.parent[id]; return p != null && kidsOf(p).length === 1 && spiralOf(p) ? top(p) : id; }
     var spin = 0;   // the whole drawing's turn, chosen so that helper labels fit the frame where they can
     function assign() {
       wt = {};
-      var total = 0;
-      roots.forEach(function (id) { total += weight(id); });
-      var u = Math.min(UNIT_MAX, 360 / Math.max(total + (roots.length > 1 ? roots.length * GAP_UNITS : 0), 1));
-      var gap = roots.length > 1 ? (360 - total * u) / roots.length : 0;
-      var start = (roots.length > 1 ? -90 + gap / 2 : -90 - total * u / 2) + variant.turn + spin;
+      var total = 0, rs = rootsOf();
+      rs.forEach(function (id) { total += weight(id); });
+      var u = Math.min(UNIT_MAX, 360 / Math.max(total + (rs.length > 1 ? rs.length * GAP_UNITS : 0), 1));
+      var gap = rs.length > 1 ? (360 - total * u) / rs.length : 0;
+      var start = (rs.length > 1 ? -90 + gap / 2 : -90 - total * u / 2) + variant.turn + spin;
       function lay(id, from) {
         var n = nodes[id], at = from;
         var turn = spiralOf(id) ? spiralOf(id) * spiralStep(id, from, weight(id) * u) : 0;
         n.angle = norm(from + weight(id) * u / 2 - turn);
         n.sector = { mid: from + weight(id) * u / 2, a0: from, a1: from + weight(id) * u };
-        (tree.kids[id] || []).forEach(function (c) { lay(c, at); at += weight(c) * u; });
+        (kidsOf(id) || []).forEach(function (c) { lay(c, at); at += weight(c) * u; });
       }
       var at = start;
-      roots.forEach(function (id) { lay(id, at); at += weight(id) * u + gap; });
+      rs.forEach(function (id) { lay(id, at); at += weight(id) * u + gap; });
     }
-    assign();
-    spin = frameSpin(model);
-    if (spin) assign();
-
-    var groups = [roots], evals = 0;
-    Object.keys(tree.kids).sort().forEach(function (k) { if (tree.kids[k].length > 1) groups.push(tree.kids[k]); });
-    assign();
-    var best = model.list.length > 2 ? tangle(model) : 0, left = model.crossCount;
-    if (left > 0) {
-      for (var pass = 0; pass < 6 && evals < SWEEP_EVALS && left > 0; pass++) {
+    function setOrder(g, order) { g.length = 0; order.forEach(function (x) { g.push(x); }); assign(); }
+    function spend(r) {   // one evaluation of the lines up to rank r: its work grows with the lines it takes in
+      var k = 0;
+      model.specs.forEach(function (sp) { if (sp.rank <= r) k++; });
+      WORK += 1 + k * k / SWEEP_UNIT;
+    }
+    // The first arrangement of a plan puts each mark among its siblings, marks in order of appearance: a mark stands last among the
+    // siblings before it, or earlier when that lowers the tangle of the lines (crossings first, then how far round the centre the
+    // lines run) among the marks that appear no later than it. With only those marks drawn, what a mark's place is made of cannot
+    // depend on a mark that appears after it, so a helper added at the end of the paths never moves the marks before it. The work
+    // is counted (SWEEP_WORK) and a mark found after it runs out stands last.
+    if (!fixed && model.list.length > 2) {
+      var from = WORK, byRank = model.list.slice().sort(function (a, b) { return rank[a.id] - rank[b.id]; });
+      byRank.forEach(function (n) {
+        if (WORK - from >= SWEEP_WORK || rank[n.id] >= ORPHAN) return;   // a mark on no path stands last among its siblings
+        var p = tree.parent[n.id], g = p == null ? roots : tree.kids[p], r = rank[n.id];
+        upto = tree.end[n.id];
+        var placed = g.filter(function (c) { return rank[c] < r; }), later = g.filter(function (c) { return rank[c] > r; });
+        if (!placed.length) return;
+        setOrder(g, placed.concat([n.id], later)); spend(upto);
+        var best = tangle(model, upto), bestAt = placed.length;
+        if (model.crossCount > 0) {
+          for (var j = placed.length - 1; j >= 0 && WORK - from < SWEEP_WORK; j--) {
+            var order = placed.slice(); order.splice(j, 0, n.id);
+            setOrder(g, order.concat(later)); spend(upto);
+            var c = tangle(model, upto);
+            if (c < best - 1e-6) { best = c; bestAt = j; }
+          }
+        }
+        var final = placed.slice(); final.splice(bestAt, 0, n.id);
+        g.length = 0; final.concat(later).forEach(function (x) { g.push(x); });
+      });
+      upto = Infinity;
+      // when lines still cross, sibling subtrees (the whole plan now) are moved among each other where that lowers the tangle
+      setOrder(roots, roots.slice());
+      var cur = tangle(model, Infinity), groups = [roots], from2 = WORK;
+      Object.keys(tree.kids).sort(function (a, b) { return (rank[a] - rank[b]) || (a < b ? -1 : 1); })
+        .forEach(function (k) { if (tree.kids[k].length > 1) groups.push(tree.kids[k]); });
+      for (var pass = 0; pass < 6 && model.crossCount > 0 && WORK - from2 < SWEEP_WORK; pass++) {
         var changed = false;
         groups.forEach(function (g) {
-          for (var i = 0; i < g.length && left > 0; i++) {
+          for (var i = 0; i < g.length && model.crossCount > 0 && WORK - from2 < SWEEP_WORK; i++) {
             var id = g[i], at = i, keep = g.slice();
-            for (var j = 0; j < keep.length && evals < SWEEP_EVALS && left > 0; j++) {
+            for (var j = 0; j < keep.length && model.crossCount > 0 && WORK - from2 < SWEEP_WORK; j++) {
               if (j === at) continue;
               var order = keep.slice(); order.splice(at, 1); order.splice(j, 0, id);
-              g.splice(0, g.length); order.forEach(function (x) { g.push(x); });
-              assign(); evals++;
-              var c = tangle(model);
-              if (c < best - 1e-6) { best = c; left = model.crossCount; changed = true; keep = order; at = j; }
+              setOrder(g, order); spend(Infinity);
+              var c2 = tangle(model, Infinity);
+              if (c2 < cur - 1e-6) { cur = c2; keep = order; at = j; changed = true; }
             }
-            g.splice(0, g.length); keep.forEach(function (x) { g.push(x); });
-            assign();
+            setOrder(g, keep);
           }
         });
         if (!changed) break;
       }
       assign();
+      LIMIT += WORK - from;   // the search that follows keeps its own share
     }
+    model.siblings = { roots: roots.slice(), kids: JSON.parse(JSON.stringify(tree.kids)) };
+    assign();
+    spin = frameSpin(model);
+    if (spin) assign();
     var byRing = {};
     model.list.forEach(function (n) { (byRing[n.f] = byRing[n.f] || []).push(n); });
     Object.keys(byRing).forEach(function (k) {
@@ -426,17 +474,19 @@
   // the layout: the first arrangement of the tree that comes out clear (no crossing, nothing overlapping); when the first cannot be
   // made clear the next of a fixed list is tried, and the arrangement with the fewest crossings, then overlaps, is kept
   function build(graph, version, measure, size) {
-    var best = null, cap = WORK_LIMIT;
+    var best = null, cap = WORK_LIMIT, siblings = null;   // siblings: the order the first arrangement gave them, kept by the others
     WORK = 0;
     function better(m) { return !best || m.cross < best.cross || (m.cross === best.cross && (m.hard < best.hard || (m.hard === best.hard && m.overlaps < best.overlaps))); }
     function clean() { return best.cross === 0 && best.overlaps === 0; }
     for (var v = 0; v < VARIANTS.length; v++) {
       LIMIT = Math.min(cap, WORK + WORK_EACH);
-      var m = buildVariant(graph, version, measure, size, VARIANTS[v]);
+      var m = buildVariant(graph, version, measure, size, VARIANTS[v], siblings);
+      if (!siblings) siblings = m.siblings;
       if (better(m)) best = m;
       cap = Math.round(WORK_LIMIT * Math.min(1, WORK_MARKS / m.list.length));   // a step costs more the more marks there are
       if (clean() || WORK >= cap) break;
     }
+    if (best.hard > 0) { shrink(best); segments(best); best.cross = best.list.length > 2 ? crossings(best, true) : 0; }
     return best;
   }
 
@@ -452,7 +502,7 @@
     return name.slice(0, lo).replace(/\s+$/, '') + '…';
   }
 
-  function buildVariant(graph, version, measure, size, variant) {
+  function buildVariant(graph, version, measure, size, variant, siblings) {
     size = size || { w: 912, h: 840 };
     var D = readGraph(graph, version);
     var W = size.w, H = size.h;
@@ -514,7 +564,7 @@
     planTree(model);
     ringsOf(model, variant);
     curveSpecs(model);
-    arrange(model, variant);
+    arrange(model, variant, siblings);
     solve(model);
     segments(model);
     model.cross = model.list.length > 2 ? crossings(model, true) : 0;
@@ -647,18 +697,36 @@
     return c;
   }
 
-  function solve(model) {
+  function labelledOf(model) {
     var order = [];
     ['helper', 'part', 'task'].forEach(function (t) {
       model.list.filter(function (n) { return n.type === t; }).sort(function (a, b) { return (b.f - a.f) || (a.angle - b.angle); })
         .forEach(function (n) { order.push(n); });
     });
     // helpers first (outer ring, widest labels), then parts, then tasks
-    var labelled = order.filter(function (n) { return n.label.show; });
-    var pad = 3, best = null;
+    return order.filter(function (n) { return n.label.show; });
+  }
+  function solve(model) {
+    var labelled = labelledOf(model), pad = 3, best = null;
     for (var rs = 0; rs < 3 && (!best || best.score > 0) && (!best || WORK <= LIMIT); rs++) {
-      var res = attempt(model, labelled, rs, pad);
+      var res = attempt(model, labelled, rs, pad, 1);
       if (!best || res.hard < best.hard || (res.hard === best.hard && res.score < best.score)) best = res;
+    }
+    apply(model, best);
+  }
+  // the last resort for the arrangement kept: while a label is off the area or covers a mark, a label or the card, the whole drawing
+  // (every ring, the marks on them, the lines) is made smaller in steps and the places are searched again; the largest scale with
+  // none of those wins, else the one with the fewest (the full size on a tie). Marks, labels and the card keep their sizes.
+  function shrink(model) {
+    if (!model.hard) return;
+    var labelled = labelledOf(model), pad = 3;
+    var best = { score: model.overlaps, hard: model.hard, scale: model.scale || 1,
+      snap: labelled.map(function (n) { return { id: n.id, da: n.da, side: n.label.side }; }),
+      das: model.list.map(function (n) { return { id: n.id, da: n.da, df: n.df }; }) };
+    LIMIT = WORK + WORK_EACH;
+    for (var si = 0; si < SHRINKS.length && best.hard > 0; si++) {
+      var res = attempt(model, labelled, 0, pad, SHRINKS[si]);
+      if (res.hard < best.hard) best = res;
     }
     apply(model, best);
   }
@@ -767,7 +835,7 @@
         var df = dfAt(n, dk);
         if (tried.indexOf(df) >= 0) continue;
         tried.push(df);
-        n.da = NUDGES[ni]; n.df = df; place(model, n, 1); refreshLines(model, n.id);
+        n.da = NUDGES[ni]; n.df = df; place(model, n, model.s); refreshLines(model, n.id);
         WORK++;
         var mc = markFits(model, n, placed, pad);
         if (mc && (ni > 0 || dk > 0)) continue;
@@ -786,8 +854,8 @@
 
   // one try: each label in turn takes the first place that overlaps nothing placed so far, then, while something still overlaps, the
   // marks involved take better places (polish), and only when that is not enough a seeded random search (restart picks the seed)
-  function attempt(model, labelled, restart, pad) {
-    var s = 1;
+  function attempt(model, labelled, restart, pad, s) {
+    model.s = s;
     model.list.forEach(function (n) { n.da = 0; n.df = 0; place(model, n, s); n.side = primarySide(n); });
     refreshLines(model);
     var placed = [];
@@ -982,6 +1050,9 @@
       if (fa > fb) { var t = A; A = B; B = t; }
       add({ key: 'dim:' + pair, a: A, b: B, link: l.link, step: null, last: false, helper: null, helpers: [], file: false, dim: true });
     });
+    var seenAt = model.tree.seen;
+    function rankOf(id) { return id === D.vid ? -1 : seenAt[id]; }
+    specs.forEach(function (sp) { sp.rank = Math.max(rankOf(sp.a), rankOf(sp.b)); });
     model.specs = specs; model.specsOf = byNode;
     furnitureSpecs(model);
   }
