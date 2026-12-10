@@ -304,3 +304,42 @@ def test_the_team_lines_are_the_persons_rights_lines(world, ups, standin):
     got = talkanswers.team_lines(world.laptop, agent_id(world))
     keys = [t["key"] for t in got]
     assert {"money", "plan", "voice", "people"} <= set(keys) and all(t["words"] for t in got)
+
+
+def test_a_copy_picks_up_only_its_own_questions_not_those_of_a_copy_whose_name_starts_with_its_own():
+    mine, longer = "talkturn-mac-0123456789abcdef", "talkturn-mac-b-0123456789abcdef"
+    assert talkanswers._is_ours(mine, "mac") and not talkanswers._is_ours(longer, "mac")
+    assert talkanswers._is_ours(longer, "mac-b") and not talkanswers._is_ours(mine, "mac-b")
+    assert not talkanswers._is_ours("talkturn-mac-", "mac") and not talkanswers._is_ours("message-mac-0123", "mac")
+
+
+def test_with_no_plan_lines_the_request_is_valid_and_has_no_count_limits():
+    schema = talkanswers.schema_for([], [])
+    assert schema["properties"]["plan_lines"] == {"type": "array", "items": {"type": "string"}}
+    assert "maxItems" not in str(schema) and "minItems" not in str(schema)
+    with pytest.raises(talkanswers.Refused):
+        talkanswers.validate({"plan_lines": ["choice-x"], "team_line": None}, [], [])
+
+
+def test_a_write_that_fails_after_the_model_answered_is_tried_again_without_asking_the_model_again(world, ups, standin, monkeypatch):
+    turn = asked(world, ups)
+    first = plan(world)[0]["id"]
+    calls = []
+    real = talkanswers._record_plan
+
+    def flaky(*a, **k):
+        if not calls[1:]:
+            calls.append("failed")
+            raise talkrecords.TalkRecordError("the write failed")
+        return real(*a, **k)
+    monkeypatch.setattr(talkanswers, "_record_plan", flaky)
+    asks = []
+    raws, tries = {}, {}
+
+    def model(question, lines, team):
+        asks.append(question)
+        return pointing(first)
+    done, logged = look(world, ask=model, raws=raws, tries=tries)
+    assert done == [] and len(asks) == 1 and messages(world) == []
+    done, logged = look(world, ask=model, raws=raws, tries=tries)
+    assert done == [f"Looked at {turn['id']}: plan"] and len(asks) == 1 and len(messages(world)) == 1 and raws == {}

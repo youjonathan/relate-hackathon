@@ -28,6 +28,7 @@ import json
 import os
 import re
 import secrets
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -47,6 +48,8 @@ PLAN_WORDS = "From the plan: {lines}"
 LINE_WORDS = "“{quote}” ({where})"
 # stand-in words (picks page): the choice line the talk box writes in the choice log, with the quote as its reason
 CHOSE_WORDS = "Answered {name}'s question from the plan"
+# stand-in words (picks page): what the choice line says it chose over: the question's own turn, so each question has its own line
+OVER_WORDS = "leaving the question {turn} to a person"
 # stand-in words (picks page): where a plan line is, as the helper and the team read it
 WHERE_VERSION = "the plan now, version {n}"
 WHERE_IDEA = "the idea of version {n}"
@@ -127,8 +130,8 @@ def team_lines(copy_dir, agent_id: str) -> list[dict]:
 def schema_for(plan: list[dict], team: list[dict]) -> dict:
     ids = [p["id"] for p in plan]
     keys = [t["key"] for t in team]
-    items = {"type": "string", "enum": ids} if ids else {"type": "string"}
-    props = {"plan_lines": {"type": "array", "items": items, **({} if ids else {"maxItems": 0})},
+    items = {"type": "string", "enum": ids} if ids else {"type": "string"}   # no lines: `validate` refuses any id; the count is limited there
+    props = {"plan_lines": {"type": "array", "items": items},
              "team_line": {"type": ["string", "null"], "enum": [*keys, None]} if keys else {"type": "null"}}
     return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
 
@@ -290,17 +293,17 @@ def record_team(copy, name: str, q: dict, rights: str, person: str, call: dict |
     tid = team_turn_id(name, q["id"])
     at = _now()
     text = team_words(q["agent_name"], rights, q["asked"])
-    turn = {"at": at, "by": "", "asked": "", "answered": True, "sentences": [{"text": text, "rests": []}],
+    turn = {"at": at, "by": "", "asked": q["asked"], "answered": True, "sentences": [{"text": text, "rests": []}],
             "rests_on": [], "drafted": "", "version": ""}
     try:
         if tid not in {t["id"] for t in talkrecords.read_turns(data, 10 ** 6)[0]}:
             talkrecords.record_turn(copy, tid, turn, "", kind="says")
     except talkrecords.TalkRecordError as e:
-        log(f"talk box answers: the team's turn for {q['id']} could not be recorded ({e})")
+        log(f"talk box answers: the team's turn for {q['id']} could not be recorded ({e})")   # stand-in words (picks page)
         return {}
     offered = False
     if call is not None and person:
-        rec = {"id": tid, "at": at, "by": person, "asked": "", "status": "ready", "reason": "", "ns": time.time_ns(),
+        rec = {"id": tid, "at": at, "by": person, "asked": q["asked"], "status": "ready", "reason": "", "ns": time.time_ns(),
                "everyone": True, "answered": True, "sentences": [{"text": text, "rests": []}], "rests_on": [],
                "drafted": "", "draft": None, "draft_problem": "", "offers_held_back": False, "version": "",
                "shared": True, "shared_reason": "", "team_call": call, "decided": None, "decided_problem": "",
@@ -309,7 +312,7 @@ def record_team(copy, name: str, q: dict, rights: str, person: str, call: dict |
             _write_json(Path(copy) / "talk" / f"{tid}.json", rec)
             offered = True
         except OSError:
-            log(f"talk box answers: the drafted question for {q['id']} could not be kept on this laptop")
+            log(f"talk box answers: the drafted question for {q['id']} could not be kept on this laptop")   # stand-in words (picks page)
     return {"turn": tid, "offered": offered}
 
 
@@ -318,6 +321,13 @@ def record_team(copy, name: str, q: dict, rights: str, person: str, call: dict |
 def message_id(copy_name: str, turn_id: str) -> str:
     """The answer's id: `message-<copy>-<16 hex of the question's turn>`, so it is written once."""
     return f"{actions.id_prefix(talkrecords.MESSAGE, copy_name)}{hooks.sha16('plan answer', turn_id)}"
+
+
+def _is_ours(turn_id: str, copy_name: str) -> bool:
+    """Whether a question's turn id is one this copy makes: `talkturn-<copy>-` and then letters and digits only (the
+    rule `actions` holds every id to), so `talkturn-mac-b-…` is not copy `mac`'s."""
+    prefix = actions.id_prefix(talkrecords.KIND, copy_name)
+    return turn_id.startswith(prefix) and bool(actions._SUFFIX.fullmatch(turn_id[len(prefix):]))
 
 
 def _open(data, turn_id: str) -> bool:
@@ -332,28 +342,30 @@ def _record_plan(copy, name: str, ask: dict, text: str, used: list[dict], log) -
     try:
         chose = _cut(CHOSE_WORDS.format(name=_cut(ask["agent_name"], 40)), CHOSE_MAX)
         why = _cut(LINE_WORDS.format(quote=used[0]["text"], where=used[0]["where"]), WHY_MAX)
-        decided.record(copy, decided.talkbox_agent(copy), chose, why)
-        chose, why, over = decided.clean_texts(chose, why, "")
+        over = OVER_WORDS.format(turn=ask["id"])   # the id of the line is worked out from its words: this makes it this question's
+        decided.record(copy, decided.talkbox_agent(copy), chose, why, over)
+        chose, why, over = decided.clean_texts(chose, why, over)
         did = hooks.decided_item_id(name, f"agent-{name}-talkbox", decided.CHOICE, chose, why, over)
         talkrecords.record_link(copy, "DECIDED_IN", did, ask["id"])
     except Exception as e:   # the answer stands; the choice line is the record of it and may be missing
-        log(f"talk box answers: the choice line for {ask['id']} could not be written ({type(e).__name__})")
+        log(f"talk box answers: the choice line for {ask['id']} could not be written ({type(e).__name__})")   # stand-in words (picks page)
 
 
-def run_once(copy_dir, data, ask=None, tries: dict | None = None, log=print, person: str = "", draft=None) -> list[str]:
+def run_once(copy_dir, data, ask=None, tries: dict | None = None, log=print, person: str = "", draft=None,
+             raws: dict | None = None) -> list[str]:
     """Look at each AI helper's question that this laptop's agent asked, has no answer and was not looked at, once
     (see the top of this file). `ask(question, plan, team)` is the model's answer (default: the assistant). Returns one
     plain line for each question looked at. A call or a write that fails is tried again at the next check (`tries`
     counts them), then the question waits. Never raises for one question's failure. Path "team" also records the team's
     `says` turn (`record_team`); `person` is who is here (the one who can click the drafted question) and `draft` the
-    model's answer for Talk's question offer (default `talk.ask`)."""
+    model's answer for Talk's question offer (default `talk.ask`). `raws` keeps the model's answer to a question whose
+    write failed, so the next check writes again without asking the model again (one model call for each question)."""
     copy = Path(copy_dir)
     name = client.copy_name(copy)
     if name is None:
         return []
-    prefix = actions.id_prefix(talkrecords.KIND, name)
     done = looked(copy)
-    waiting = [a for a in talkrecords.helper_questions(data) if a["answer"] is None and a["id"].startswith(prefix)
+    waiting = [a for a in talkrecords.helper_questions(data) if a["answer"] is None and _is_ours(a["id"], name)
                and a["id"] not in done]
     if not waiting:
         return []
@@ -362,6 +374,7 @@ def run_once(copy_dir, data, ask=None, tries: dict | None = None, log=print, per
             return []
         ask = ask_model
     tries = {} if tries is None else tries
+    raws = {} if raws is None else raws
     plan = plan_lines(data)
     lines, teams = [], {}
     for q in waiting:
@@ -372,13 +385,14 @@ def run_once(copy_dir, data, ask=None, tries: dict | None = None, log=print, per
             if not plan and not team:
                 raw, entry = None, {"path": "wait"}
             else:
-                raw = ask(q["asked"], plan, team)
-                entry = None
+                if q["id"] not in raws:
+                    raws[q["id"]] = ask(q["asked"], plan, team)
+                raw, entry = raws[q["id"]], None
             if entry is None:
                 try:
                     path, chosen = decide(validate(raw, plan, team))
                 except Refused as e:
-                    log(f"talk box answers: the answer for {q['id']} was refused ({e}); the question waits for a person")
+                    log(f"talk box answers: the answer for {q['id']} was refused ({e}); the question waits for a person")   # stand-in words (picks page)
                     entry = {"path": "refused"}
                 else:
                     entry = {"path": path}
@@ -396,11 +410,13 @@ def run_once(copy_dir, data, ask=None, tries: dict | None = None, log=print, per
                             _record_plan(copy, name, q, made[0], made[1], log)
                             entry.update(lines=[u["id"] for u in made[1]], message=message_id(name, q["id"]))
             _keep(copy, q["id"], {**entry, "at": _now()})
+            raws.pop(q["id"], None)
             lines.append(f"Looked at {q['id']}: {entry['path']}")
         except Exception as e:   # one question's trouble never stops the others; the message may not be safe to show
             tries[q["id"]] = tries.get(q["id"], 0) + 1
             if tries[q["id"]] >= TRIES:
-                log(f"talk box answers: {q['id']} could not be answered ({type(e).__name__}); it waits for a person")
+                log(f"talk box answers: {q['id']} could not be answered ({type(e).__name__}); it waits for a person")   # stand-in words (picks page)
+                raws.pop(q["id"], None)
                 try:
                     _keep(copy, q["id"], {"path": "wait", "at": _now()})
                 except OSError:
@@ -418,6 +434,13 @@ class Background(talkheadsup.Background):
     def __init__(self, copy_dir, person, switch_on, log=print):
         super().__init__(copy_dir, person, switch_on, log)
         self._tries: dict = {}
+        self._raws: dict = {}
+
+    def start(self) -> None:
+        if self.person is None or self._thread is not None:
+            return
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="talk-box answers")
+        self._thread.start()
 
     def check(self) -> list[str]:
         if self.person is None or not self.switch_on() or not self._up():
@@ -426,7 +449,7 @@ class Background(talkheadsup.Background):
         try:
             if self._data is None:
                 self._data = PageData(self.copy)
-            lines = run_once(self.copy, self._data, tries=self._tries, log=self.log, person=self.person)
+            lines = run_once(self.copy, self._data, tries=self._tries, raws=self._raws, log=self.log, person=self.person)
             self._last = ""
             return lines
         except Exception as e:   # the check must never stop; the message may not be safe to show
@@ -435,7 +458,7 @@ class Background(talkheadsup.Background):
         return []
 
     def _complain(self, reason: str) -> None:
-        line = f"talk box answers: {reason}"
+        line = f"talk box answers: {reason}"   # stand-in words (picks page)
         if line != self._last:
             self._last = line
             self.log(line)

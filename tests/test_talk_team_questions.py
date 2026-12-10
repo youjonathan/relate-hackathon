@@ -10,12 +10,12 @@ import json
 import pytest
 
 import talk_standin
-from gatekeeper import talk, talkanswers
+from gatekeeper import questiondraft, talk, talkanswers
 from test_ask_team import QUESTION
 from test_changes import MAYA
 from test_hooks import agent_id
 from test_talk_answers import asked, helper_message, messages, name_of, shown
-from test_talk_chat import by_id, feed
+from test_talk_chat import by_id, feed, reply
 from test_talk_plan_answers import decided_rows, look, pointing, standin  # noqa: F401  (the stand-in fixture)
 from test_talk_routes import Live
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
@@ -48,7 +48,7 @@ def says_turns(world):
     return rows(world, "MATCH (t:TalkTurn {kind: 'says'}) RETURN t.id AS id, t.by AS by, t.answer AS answer ORDER BY t.id")
 
 
-def test_with_questions_on_the_team_sees_a_fixed_turn_and_a_drafted_question_and_nothing_reaches_the_helper(world, ups, standin, on):
+def test_with_questions_on_the_team_sees_a_fixed_turn_and_a_drafted_question_and_nothing_reaches_the_helper(world, ups, standin, on, monkeypatch):
     turn = asked(world, ups)
     standin.reply = team_reply()
     page = Live(world.laptop)
@@ -71,13 +71,41 @@ def test_with_questions_on_the_team_sees_a_fixed_turn_and_a_drafted_question_and
         assert [b["id"] for b in ask["buttons"]] == ["ask"]
         # the helper's own question keeps its answer box
         assert [b["id"] for b in helper_message(f)["buttons"]] == ["answer"]
-        # the click is the existing one: a question draft that names the turn
+        # the click is the Team chat's own: its "Ask the team" button drafts the question, with the helper's question as the reason
+        sent = []
+        real = questiondraft.page_draft
+        monkeypatch.setattr(questiondraft, "page_draft", lambda w, body: sent.append(body) or real(w, body))
+        status, got = reply(page, f"{says['id']}:ask", "ask")
+        assert status == 200, got
+        [body] = sent
+        assert body["ask"] == {"title": ASK["title"], "options": ASK["options"], "under": ""}
+        assert body["reason"] == f"Asked in Talk: “{QUESTION}”"
+        [drafted] = [m for m in got["you"]["messages"] if m["id"].startswith("said:")]
+        assert drafted["text"].startswith(f"Drafted: “{ASK['title']}”")
+        assert by_id(got, "you", f"{says['id']}:ask")["buttons"] == []   # asked once
+        assert look(world, person=MAYA) == ([], []) and len(says_turns(world)) == 1   # looked at once
+    finally:
+        page.stop()
+
+
+def test_the_talk_screens_button_ties_the_question_draft_to_the_turn(world, ups, standin, on):
+    """The Talk screen's own button (`screen-talk.js` `askTeam`): the question draft names the turn (`talk_turn`) and
+    the draft's version is kept under the turn's `became`."""
+    turn = asked(world, ups)
+    standin.reply = team_reply()
+    page = Live(world.laptop)
+    try:
+        shown(page)
+        look(world, person=MAYA)
+        [says] = says_turns(world)
+        path = world.laptop / "talk" / f"{says['id']}.json"
+        rec = json.loads(path.read_text())
+        assert rec["asked"] == QUESTION
         status, draft = page.post("/api/questions/drafts", {
             "talk_turn": says["id"], "ask": {"title": ASK["title"], "options": ASK["options"], "under": ""},
-            "idea": "", "sentence": "Open question: " + ASK["title"], "reason": "Asked in Talk"})
-        assert status in (201, 400, 403, 409, 422) and (status != 201 or json.loads(
-            (world.laptop / "talk" / f"{says['id']}.json").read_text())["became"] == [draft["id"]]), (status, draft)
-        assert look(world, person=MAYA) == ([], []) and len(says_turns(world)) == 1   # looked at once
+            "idea": "", "sentence": "Open question: " + ASK["title"], "reason": f"Asked in Talk: “{rec['asked']}”"})
+        assert status == 201, (status, draft)
+        assert json.loads(path.read_text())["became"] == [draft["id"]]
     finally:
         page.stop()
 

@@ -78,3 +78,20 @@ def test_the_helpers_own_line_overturns_work_as_before(world, ups, standin):
     text = step(world, event_name="UserPromptSubmit")
     assert "overturned a choice you logged" in text and "What was overturned, your own line:" in text
     assert "the talk box's answer" not in text
+
+
+def test_a_second_answer_to_the_same_helper_has_its_own_line_and_an_overturn_tells_only_its_own_question(world, ups, standin):
+    up, first, turn = answered(world, ups, standin)
+    second_question = "Should the reminders also go by email, or text only?"
+    assert ask(world, words=second_question).returncode == 0
+    [_, second] = turns(world) if turns(world)[0]["id"] == turn["id"] else list(reversed(turns(world)))
+    standin.reply = pointing(plan(world)[0]["id"])   # the same first quote as the first answer
+    done, logged = look(world)
+    assert done == [f"Looked at {second['id']}: plan"] and logged == []
+    lines = rows(world, "MATCH (d:Decided)-[:DECIDED_IN]->(t:TalkTurn) RETURN d.id AS id, t.id AS turn")
+    assert len({r["id"] for r in lines}) == 2 and {r["turn"] for r in lines} == {turn["id"], second["id"]}
+    assert {r["id"]: r["turn"] for r in lines}[first] == turn["id"]
+    assert claim(world, CHOICE_MATCH, "matching").returncode == 0
+    overturn(world, up, first)
+    text = step(world, event_name="UserPromptSubmit")
+    assert hooks.quoted(QUESTION) in text and hooks.quoted(second_question) not in text
