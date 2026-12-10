@@ -303,15 +303,15 @@ def run(args):
             v2 = [c for c in changes if c["current"]][0]
             graph = get_json(port, "/api/graph?version=" + v2["id"])
             parts = graph.get("parts") or {}
-            part = [i["id"] for i in graph["items"] if i["id"] in parts and i["name"] == "Calendar view"]
+            part = [i["id"] for i in graph["items"] if i["id"] in parts and i["name"] == "Background saver"]
             if not part:
-                raise Failure("Calendar view is not among the version's parts in /api/graph.")
+                raise Failure("Background saver is not among the version's parts in /api/graph.")
             part_id = part[0]
             hl = [h for h in get_json(port, "/api/helpers")["helpers"] if h["name"] == args.helper]
             if not hl:
                 raise Failure("%s is not among /api/helpers." % args.helper)
             helper_id = hl[0]["id"]
-            say("Version 2 is %s; Calendar view is %s; the helper is %s." % (v2["id"], part_id, helper_id))
+            say("Version 2 is %s; Background saver is %s; the helper is %s." % (v2["id"], part_id, helper_id))
             context, page = new_page(port)
             enc = lambda s: urllib.request.quote(s, safe="")
             def at_moment():
@@ -372,19 +372,20 @@ def run(args):
             take(page, out, "demo", "#/demo", {"sel": [".dm-step"]}, port3, errors)
             take(page, out, "event", "#/event", {"sel": [".ev-row[data-line]", ".ev-row[data-item]"]}, port3, errors)
             take(page, out, "product-event", "#/product", {"sel": [".pr-lists", ".pr-ev"]}, port3, errors)
-            # a cut drafted, never signed: Dashboard dropped, the review step open (nothing is sent but the draft)
+            # a cut drafted, never signed: Pins dropped, the review step open (nothing is sent but the draft)
             page.evaluate("(h) => { location.hash = h; }", "#/new")
             settled(page, {"sel": ['[data-nw="drop"]']}, "new (for the cut)")
-            page.click('[data-nw="drop"][data-id="choice-jonathan-dashboard"]')
-            page.fill('[data-f="sentence"]', "Volunteers sign up by text message; the coordinator gets a weekly email instead of a dashboard.")
-            page.fill('[data-f="reason"]', "The food bank only reads email on Mondays.")
+            page.click('[data-nw="drop"][data-id="choice-jonathan-pins"]')
+            # stand-in words (picks page)
+            page.fill('[data-f="sentence"]', "You paste earlier copies from the keyboard, and nothing stays pinned at the top.")
+            page.fill('[data-f="reason"]', "People copy new things all day, so pinned copies go stale.")
             page.click('[data-nw="review"]')
             wait_until(lambda: page.query_selector(".nw-loud") is not None, "the review step's 'This cut breaks'", 40, 0.2)
             page.evaluate("() => document.querySelector('.nw-loud').scrollIntoView({block: 'center'})")
             settled(page, {"sel": [".nw-loud"]}, "New change review")
             path = os.path.join(out, "newchange-breaks.png")
             page.screenshot(path=path)
-            say("Took %s (#/new, step 2 with a drafted cut of Dashboard; not signed)." % path)
+            say("Took %s (#/new, step 2 with a drafted cut of Pins; not signed)." % path)
             context.close()
             stop_children_of(up, "gatekeeper (up)")
 

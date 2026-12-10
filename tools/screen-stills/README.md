@@ -21,7 +21,7 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 | File | Route |
 | --- | --- |
 | `product.png` | `#/product` |
-| `product-part.png` | `#/product/<Calendar view's id>` |
+| `product-part.png` | `#/product/<Background saver's id>` |
 | `change.png` | `#/change/<version 2's id>` |
 | `helpers.png` | `#/helpers/<the --helper helper's id>` (matthew-codex-1 selected by default) |
 | `graph.png` | `#/graph` |
@@ -31,7 +31,7 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 | `demo.png` | `#/demo`, the Demo screen at the end of the example (every record played; the deadline line is the same on every run) |
 | `event.png` | `#/event`, the Event screen's read view at the end of the example (the event Jonathan signs at 10:58, before version 1, and his marks of 11:28; same play and clock as `demo.png`) |
 | `product-event.png` | `#/product` at the end of the example, with the event's hours-left line, name and scoring lines (each with what answers it) at the top of the left column; same play as `demo.png` |
-| `newchange-breaks.png` | `#/new`, step 2 ("Review and sign" pressed, never signed) with a drafted cut of Dashboard, showing "This cut breaks"; the same play as `demo.png` |
+| `newchange-breaks.png` | `#/new`, step 2 ("Review and sign" pressed, never signed) with a drafted cut of Pins, showing "This cut breaks"; the same play as `demo.png` |
 | `research.png` | `#/research` at the end of the example: the scorecard at the top with the checkable lines' checks, Jonathan's answer on Usefulness and the waiting cards, the crew panel with its report, the notes |
 | `research-card.png` | `#/research`, one waiting judgment card in full (its line, evidence, question and answer box), scrolled to the middle of the picture; nothing typed or sent |
 | `change-based-on.png` | `#/change/<version 2's id>`, with its "Based on" section in view |
@@ -46,9 +46,9 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 ## What it does
 1. plays the example into a new folder under `$TMPDIR` at the pace `instant until 11:01:30, 1x until 11:02:48, 0.0001x` (all times UTC): the records to 11:01:30 are written at once, the signing at 11:02:00 and the four hearings at 11:02:07 in real time, then so slowly that neither the 11:04:00 work of matthew-codex-1 nor its 11:08:00 hearing arrives while the pictures are taken;
 2. starts every page server and play with `TZ=UTC`, the browser's own zone, and every page server on a fixed clock, set in the tool's own command (the example's clock, 2026-11-28 11:30:00 UTC, for every server but the research one in step 6 and the `--switch` run, which use the research clock, 2026-12-11 18:00 UTC; set the way `./try` reads it: `demostate.utcnow` is replaced in the tool's own command, the app is not changed), so Demo, Event, Product and the sky all say the same hours left (326.5 on the example's clock, 8 on the research clock) and a run on any day reads alike; serves the played copy with the page server (`--person jonathan`) and opens headless Chromium;
-3. reads version 2, the Calendar view part and matthew-codex-1 from `/api/changes`, `/api/graph` and `/api/helpers`, waits until the session clock reaches 11:02:46, and takes each picture once its screen has finished drawing (for Notes: either its "not built" line or more than 40 characters of text is on the page; for the others: its marks are on the page, no "not built" line and no "No change with this id" line; for all: the fonts are loaded and its HTML has not changed for about 0.6 s);
+3. reads version 2, the Background saver part and matthew-codex-1 from `/api/changes`, `/api/graph` and `/api/helpers`, waits until the session clock reaches 11:02:46, and takes each picture once its screen has finished drawing (for Notes: either its "not built" line or more than 40 characters of text is on the page; for the others: its marks are on the page, no "not built" line and no "No change with this id" line; for all: the fonts are loaded and its HTML has not changed for about 0.6 s);
 4. stops that page server and play, starts a second one that holds only version 1 (`instant until 11:01:30, 0.0001x`) and takes `product-before.png`;
-5. stops that page server and play, plays every record at once (`instant`), serves it on the example's clock, and takes `demo.png`, `event.png` and `product-event.png`; then drops Dashboard on New change, types a sentence and a reason, presses Review and sign (a draft is made; nothing is signed) and takes `newchange-breaks.png`;
+5. stops that page server and play, plays every record at once (`instant`), serves it on the example's clock, and takes `demo.png`, `event.png` and `product-event.png`; then drops Pins on New change, types a sentence and a reason, presses Review and sign (a draft is made; nothing is signed) and takes `newchange-breaks.png`;
 6. serves the same played copy with another page server (at the research clock, 8 hours left) and takes `research.png`, `research-card.png`, `change-based-on.png`, `event-write-up.png`, `research-open.png`, `new-research.png`, `notes-research.png` and `event-research.png`;
 7. prints the page's console errors, stops everything it started and removes its temporary folders.
 
@@ -68,9 +68,9 @@ Three plays and four page servers (the fourth, at the research clock, serves the
 | File | What it shows |
 | --- | --- |
 | `notes-assistant-standin.png` | `#/notes` with the team's chat (`tests/fixtures/assistant/pasted.txt`) in the paste box, before Send |
-| `new-suggested-standin.png` | `#/new/suggested/<id>` with the ready suggestion: the pasted lines numbered, the quoted words highlighted and numbered, one row accepted (Dashboard's Keep pressed, "1 of 7 accepted") |
+| `new-suggested-standin.png` | `#/new/suggested/<id>` with the ready suggestion: the pasted lines numbered, the quoted words highlighted and numbered, one row accepted (Pins' Keep pressed, "1 of 7 accepted") |
 
-`standin_anthropic.py` is a small server on 127.0.0.1 that answers `POST /v1/messages` in the Messages API shape with one fixed suggestion built from that chat (the text replaces the app; reminders go out by text; the new parts "Text replies" and "Phone number identity"). It reads the product's parts from the request, so the part ids are the ones the page server sent. Drops follow the chat's words (Calendar view, Google sign-in); the played example's version 2 has already dropped them, so none of its rows is a drop. The page server runs with `RELATE_ANTHROPIC_URL` pointing at the stand-in and a made-up `ANTHROPIC_API_KEY` (`sk-ant-stand-in-not-a-real-key`; never a real key), plus `--person jonathan`. Nothing is signed: the copy cannot sign and Review and sign is not pressed.
+`standin_anthropic.py` is a small server on 127.0.0.1 that answers `POST /v1/messages` in the Messages API shape with one fixed suggestion built from that chat (you paste from the keyboard, not from an app; the laptop link needs no account; the new parts "Keyboard row" and "Copy search"). It reads the product's parts from the request, so the part ids are the ones the page server sent. Drops follow the chat's words (Background saver, Account sign-in); the played example's version 2 has already dropped them, so none of its rows is a drop. The page server runs with `RELATE_ANTHROPIC_URL` pointing at the stand-in and a made-up `ANTHROPIC_API_KEY` (`sk-ant-stand-in-not-a-real-key`; never a real key), plus `--person jonathan`. Nothing is signed: the copy cannot sign and Review and sign is not pressed.
 
 It starts the stand-in, one play and one page server (each stopped by its printed process id) and one headless browser. The suggestion's words are the stand-in's, not a model's: the pictures show how the screens look, not how a real model answers.
 
