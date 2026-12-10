@@ -779,9 +779,11 @@ class AlwaysOn:
         except Exception as e:  # a reading that cannot be taken must never stop `up`
             print(f"warning: room reading did not finish ({type(e).__name__}: {e})", file=sys.stderr, flush=True)
 
-    def _room_say_once(self, line: str) -> None:
-        if getattr(self, "_room_said", None) != line:
-            self._room_said = line
+    def _room_say_once(self, line: str, key: str = "_room_said") -> None:
+        """Says `line` on stderr unless it is the last line said under `key` (the sign-ins' readings keep their own, so the
+        laptop's readings and theirs do not make each other repeat)."""
+        if getattr(self, key, None) != line:
+            setattr(self, key, line)
             print(f"room: {line}", file=sys.stderr, flush=True)
 
     def _room_transcripts(self, config_dir=None) -> list[str]:
@@ -827,15 +829,15 @@ class AlwaysOn:
         from . import signins, talkrecords
         kinds = self.gk.copy.kinds
         if room.KIND not in kinds.fields or room.LINK not in kinds.links or not signins.kinds_allow(kinds):
-            return self._room_say_once(SIGNIN_NO_KINDS)
+            return self._room_say_once(SIGNIN_NO_KINDS, "_signin_said")
         slip = self.gk._book.current(self.helper)
         if not (talkrecords._slip_allows(slip, kinds, room.SLIP_LINES)
                 and talkrecords._slip_allows(slip, kinds, signins.SLIP_LINES)):
-            return self._room_say_once(room.NO_SLIP)
+            return self._room_say_once(room.NO_SLIP, "_signin_said")
         try:
             entries = signins.load(self.copy.root.parent)
         except signins.SignInError as e:
-            return self._room_say_once(f"the sign-ins could not be read: {e}")
+            return self._room_say_once(f"the sign-ins could not be read: {e}", "_signin_said")
         now = datetime.now(timezone.utc)
         only_claude = sum(1 for e in entries if e["tool"] == "claude") == 1
         for entry in entries:

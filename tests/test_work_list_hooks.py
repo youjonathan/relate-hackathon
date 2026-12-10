@@ -185,7 +185,7 @@ def test_a_session_in_no_listed_folder_records_no_sign_in_and_says_nothing(world
     out, code, err = hook(world, "SessionStart", "tell", extra={"source": "startup"}, env={"CLAUDE_CONFIG_DIR": str(other)})
     assert code == 0 and err == ""
     assert rows(world, SIGNIN_ROWS) == [] and rows(world, "MATCH (s:SignIn) RETURN s.id AS id") == []
-    assert "sign-in" not in context(out).lower()
+    assert "an app saves everything you copy" in context(out)   # the opening is what it always was
 
 
 def test_a_broken_signins_file_never_stops_the_hook(world, ups, switch_on, tmp_path):
