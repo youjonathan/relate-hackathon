@@ -79,10 +79,18 @@ def shot(page, out, name):
     files.append(name)
 
 
-def save(page):
-    """Presses Save pin where the button is drawn (a real press at its place, as a person does)."""
+def save(page, port, count):
+    """Presses Save pin where the button is drawn, as a person does; returns True when the pin was recorded. When the press
+    does nothing within 8 seconds the pin is saved with Cmd+Enter in the words box (the card says it saves) and False is returned."""
     b = box_of(page, '[data-pn="save-pin"]')
     page.mouse.click(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    try:
+        S.wait_until(lambda: len(pins_of(port)["pins"]) >= count, "the pin after a press on Save pin", 8, 0.3)
+        return True
+    except S.Failure:
+        page.focus(".pn-card textarea")
+        page.keyboard.press("Meta+Enter")
+        return False
 
 
 def box_of(page, sel):
@@ -177,7 +185,8 @@ def run(args):
             S.nap(0.5)
             shot(page, out, "pins-drop.png")
             S.say("Save buttons on the page: %s" % page.evaluate("() => [...document.querySelectorAll('[data-pn=save-pin]')].map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })"))
-            save(page)
+            by_click = save(page, port, 1)
+            step(by_click, "a press on Save pin records the pin (if FAIL: the press did nothing and Cmd+Enter was used)")
             S.wait_until(lambda: len(pins_of(port)["pins"]) >= 1, "the first pin to be recorded", 40, 0.3)
             S.nap(1.0)
 
@@ -191,7 +200,9 @@ def run(args):
             page.mouse.up()
             S.wait_until(lambda: page.query_selector(".pn-card textarea") is not None, "the second open card", 20, 0.2)
             page.fill(".pn-card textarea", WORDS_TWO)
-            save(page)
+            page.screenshot(path=os.path.join(out, "debug-box.png"))
+            S.say("Save button for the box: %s" % box_of(page, '[data-pn="save-pin"]'))
+            save(page, port, 2)
             S.wait_until(lambda: len(pins_of(port)["pins"]) >= 2, "the second pin to be recorded", 40, 0.3)
             S.nap(1.2)
             got = pins_of(port)

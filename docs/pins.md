@@ -182,8 +182,8 @@ App.pins = { layer(el, opts), upload(blob), imageFrom(event), drawCopy(picture, 
 `screen-pins.js`, `screen-pins.css`. `#/pins` is a heading and lead line, a bar (filter by part, filter by person, the count of
 open pins), the way to add a picture (paste or drop an image, or type the address of a page running on this laptop and press
 the capture button), the pins as rows (small picture with its marks, the number, the words, who and when, the parts, the
-helpers it went to with a mark for each that heard, the reply thread, "Done?" offered with a reason when `offer_done`, Done,
-Won't do, Reopen and a reply box), open pins first and finished ones under their own heading, and a strip of the pictures.
+helpers it went to with a mark for each that heard, the reply thread, "Mark done" in the main button and a reason shown when `offer_done` (else a plain Done), Won't do,
+Reopen and a reply box), open pins first and finished ones under their own heading, and a strip of the pictures.
 `#/pins/<picture id>` is the big picture with its marks: a click or drag opens a card (a words box, a helper choice, Save,
 Cancel) at the spot, and saving makes the drawn copy, uploads it and posts the pin. A picture whose file has not synced shows
 "on its way" and takes no pin. When `can_record` is false the screen shows `why` and takes none. The screen reads
