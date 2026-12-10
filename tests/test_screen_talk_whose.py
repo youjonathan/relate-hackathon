@@ -7,7 +7,7 @@ from test_screen_product import text
 from test_screen_talk import TID, go, click, posts, talk, turn
 
 ASK = {"title": "Which sign-up way first?", "options": ["Text", "Email"], "under": "", "idea": "idea-maya-1"}
-CALL = {"class": "taste", "label": "Taste, shown on the real thing, and never as a verdict", "ask": ASK}
+CALL = {"class": "taste", "label": "Taste", "ask": ASK}
 QPATH = "/api/questions/drafts"
 DRAFT = {"$status": 201, "$body": {"ok": True, "id": "version-laptop-draft", "statement": json.dumps({"what": "change"})}}
 SIGN_OK = {"eval": "window.__signed = []; App.signDraft = function (id, st) { window.__signed.push([id, st]); " \
@@ -24,7 +24,7 @@ def test_each_part_shows_when_its_key_is_set_and_not_otherwise():
         s = text(screen(**over))
         for w in ("The team’s call", "Ask the team", "Decided by", "Why:", "could not be written down"):
             assert w not in s
-    s = text(screen(team_call={"class": "taste", "label": "Taste, shown on the real thing, and never as a verdict", "ask": None}))
+    s = text(screen(team_call={"class": "taste", "label": "Taste", "ask": None}))
     assert "The team’s call: Taste." in s and "Ask the team" not in s
     s = text(screen(decided={"chose": "Text first", "why": "Most volunteers have phones.", "line": "x"}))
     assert "Decided by All-Nighter: Text first. Anyone on the team can overturn it." in s and "Why: Most volunteers have phones." in s
