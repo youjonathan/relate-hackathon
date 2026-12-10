@@ -274,8 +274,9 @@ def test_the_recorder_calls_only_127_0_0_1():
 
 # ---- 3. what a fresh run makes ------------------------------------------------------------------------
 
-def test_the_committed_file_is_what_a_fresh_run_makes():
-    env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "DO_NOT_TRACK": "1"}
+def test_the_committed_file_is_what_a_fresh_run_makes(orchestrator_decides_off):
+    from test_always_on import ENV   # the story is the one with the switch off: its feed holds "Who takes <part>?"
+    env = {**os.environ, "PYTHONPATH": ENV["PYTHONPATH"] + os.pathsep + str(ROOT / "src"), "RELATE_SWITCHES_ON": "", "DO_NOT_TRACK": "1"}
     done = subprocess.run([sys.executable, str(RECORDER), "--check"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=900)
     assert done.returncode == 0, done.stdout + done.stderr
     assert done.stdout == ""

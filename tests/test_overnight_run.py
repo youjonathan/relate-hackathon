@@ -1388,7 +1388,7 @@ def start_in_process(kitchen, monkeypatch, capsys, argv):
     return say(capsys)
 
 
-def test_a_stop_time_that_has_gone_today_says_tomorrow_and_how_far_away_in_the_start_line_and_status(
+def test_a_stop_time_that_has_gone_today_says_tomorrow_and_how_far_away_in_the_start_line_and_status(orchestrator_decides_off, 
         kitchen, capsys, monkeypatch):
     gone = datetime.now() - timedelta(minutes=2)
     if gone.date() != datetime.now().date():
@@ -1417,7 +1417,7 @@ def test_the_percent_range_says_75_to_100(kitchen, capsys):
     refused(kitchen, capsys, kitchen.argv(cap="50%"), "75%")
 
 
-def test_a_missing_setting_is_one_error_line_with_what_it_is_and_an_example(runner_next_off, kitchen, capsys):
+def test_a_missing_setting_is_one_error_line_with_what_it_is_and_an_example(orchestrator_decides_off, runner_next_off, kitchen, capsys):
     done = kitchen.cli("start", *kitchen.where())
     assert done.returncode == 1 and done.stdout == "", done.stdout
     lines = done.stderr.strip().splitlines()
@@ -1454,7 +1454,7 @@ def test_status_with_no_runs_prints_a_start_command_that_carries_the_project_and
     assert f"{runner.SCRIPT} start --parts ... --until ... --cap ... --project {kitchen.repo} --home {kitchen.home}" in text
 
 
-def test_a_missing_setting_error_carries_the_idea(kitchen, capsys):
+def test_a_missing_setting_error_carries_the_idea(orchestrator_decides_off, kitchen, capsys):
     assert overnight_main(["start", *kitchen.where(), "--idea", "idea-x"]) == 1
     text = say(capsys)
     assert text.count("--idea idea-x") == 2 and f"{runner.SCRIPT} parts --project {kitchen.repo} --home {kitchen.home} --idea idea-x lists" in text

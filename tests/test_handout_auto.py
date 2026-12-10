@@ -230,11 +230,11 @@ def test_a_pick_that_never_hands_the_part_is_left_out_after_120_seconds_plus_60_
     assert len(first.tick()) == 1
 
 
-def test_with_either_switch_off_a_tick_reads_nothing_and_records_nothing(tmp_path, monkeypatch):
+def test_with_either_switch_off_a_tick_reads_nothing_and_records_nothing(tmp_path, monkeypatch, orchestrator_decides_off):
     p = three(tmp_path, monkeypatch, "one")
     boom = lambda *a, **k: (_ for _ in ()).throw(AssertionError("read the plan"))
     monkeypatch.setattr(handoutauto, "_helpers_event", boom)
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "")   # `orchestrator_decides` is off in the shipped file
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "")   # `orchestrator_decides` is off through its fixture
     assert (handoutauto.tick(tmp_path, "now"), p.calls) == ([], [])
 
 
@@ -312,7 +312,7 @@ def test_a_persons_hand_out_shows_as_it_does_today_with_its_button():
     assert m["text"] == "Handed Groundwork to emma-claude on emma's laptop." and [b["label"] for b in m["buttons"]] == ["Save the brief"]
 
 
-def test_on_the_page_the_switch_removes_the_question_and_shows_the_hand_out(fullpage, monkeypatch):  # noqa: F811
+def test_on_the_page_the_switch_removes_the_question_and_shows_the_hand_out(fullpage, monkeypatch, orchestrator_decides_off):  # noqa: F811
     assert by_id(feed(fullpage), "team", "take:choice-jonathan-keyboardrow:q") is not None   # off: the question is there
     monkeypatch.setenv("RELATE_SWITCHES_ON", BOTH_ON)
     body = feed(fullpage)
@@ -328,7 +328,7 @@ def test_on_the_page_the_switch_removes_the_question_and_shows_the_hand_out(full
 
 # ---- up's tick ------------------------------------------------------------------------------------------------
 
-def test_up_runs_the_tick_only_with_the_switches_on_and_a_failure_logs_one_line(tmp_path, monkeypatch, capsys):
+def test_up_runs_the_tick_only_with_the_switches_on_and_a_failure_logs_one_line(tmp_path, monkeypatch, capsys, orchestrator_decides_off):
     w = World(tmp_path)
     gk = Gatekeeper.open(w.laptop, lock_attempts=2, lock_wait=0.05)
     try:

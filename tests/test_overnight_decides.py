@@ -100,7 +100,7 @@ def test_a_start_that_cannot_say_it_in_talk_notes_it_and_goes_on(kitchen, decide
     assert any("not said in Talk" in n for n in kitchen.data()["notes"])
 
 
-def test_with_the_switch_off_a_start_without_until_and_cap_is_refused_as_before(kitchen, capsys, monkeypatch):
+def test_with_the_switch_off_a_start_without_until_and_cap_is_refused_as_before(kitchen, capsys, monkeypatch, orchestrator_decides_off):
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     assert overnight_main(["start", "--parts", CHOICE_MATCH, "--claude", kitchen.claude_cmd, *kitchen.where()]) == 1
     text = say(capsys)
@@ -291,7 +291,7 @@ def test_a_stop_time_already_past_stops_the_run(talking):
     assert night.stop_reason == "stop-time"
 
 
-def test_nothing_is_applied_with_the_switch_off(talking, monkeypatch):
+def test_nothing_is_applied_with_the_switch_off(talking, monkeypatch, orchestrator_decides_off):
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     night = talking
     night.look(row(1, "keep", "30"))

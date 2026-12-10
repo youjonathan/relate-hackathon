@@ -72,7 +72,7 @@ def test_no_project_or_no_kit_means_no_standing_message(page, monkeypatch):
     assert standing(feed(page)) == []
 
 
-def test_the_switch_off_leaves_talk_as_it_is(page, monkeypatch):
+def test_the_switch_off_leaves_talk_as_it_is(page, monkeypatch, orchestrator_decides_off):
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk")
     f = feed(page)
     assert standing(f) == [] and not any(m["id"].startswith("pull") for conv in ("team", "you") for m in f[conv]["messages"])

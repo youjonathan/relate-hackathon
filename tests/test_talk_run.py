@@ -298,7 +298,7 @@ def test_a_pasted_team_chat_changes_nothing_and_goes_to_the_model(world, ups, st
         up.stop()
 
 
-def test_with_the_switch_off_every_message_goes_to_the_model(world, ups, standin, monkeypatch):  # noqa: F811
+def test_with_the_switch_off_every_message_goes_to_the_model(world, ups, standin, monkeypatch, orchestrator_decides_off):  # noqa: F811
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk")
     up = with_agent(world, ups)
     page = Live(world.laptop)

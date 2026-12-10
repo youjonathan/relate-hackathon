@@ -1040,7 +1040,7 @@ def test_a_route_with_no_kit_answers_in_screen_words(kitchen):
 
 # ---- the screen starts a run that takes the plan's next parts itself (switch `runner_next`) ----------------------
 
-def test_an_empty_parts_list_starts_a_run_that_takes_the_next_parts_itself_when_the_switch_is_on(next_on, page, kitchen):
+def test_an_empty_parts_list_starts_a_run_that_takes_the_next_parts_itself_when_the_switch_is_on(orchestrator_decides_off, next_on, page, kitchen):
     code, answer = page.post("/api/agents/overnight", {"parts": [], "until": until_soon(), "cap": "6", "test": kitchen.test_cmd,
                                                       "codex": False, "helpers": 1})
     assert code == 200 and answer["ok"] is True, answer
@@ -1053,7 +1053,7 @@ def test_an_empty_parts_list_starts_a_run_that_takes_the_next_parts_itself_when_
     assert sorted(r["part"]["id"] for r in agentroutes.runner._records(run)) == sorted(leaves(kitchen.world.laptop))
 
 
-def test_an_empty_parts_list_is_refused_as_before_when_the_switch_is_off(runner_next_off, page, kitchen):
+def test_an_empty_parts_list_is_refused_as_before_when_the_switch_is_off(orchestrator_decides_off, runner_next_off, page, kitchen):
     code, answer = page.post("/api/agents/overnight", {"parts": [], "until": until_soon(), "cap": "6"})
     assert code == 400 and answer["ok"] is False and "parts is needed" in answer["reason"]
     assert page.post("/api/agents/overnight", {"until": until_soon(), "cap": "6"})[0] == 400   # no list at all
@@ -1065,11 +1065,11 @@ def test_the_reading_says_the_switch_is_on(next_on, page):
     assert page.get("/api/agents")[1]["takes_next"] is True
 
 
-def test_the_reading_says_the_switch_is_off(runner_next_off, page):
+def test_the_reading_says_the_switch_is_off(orchestrator_decides_off, runner_next_off, page):
     assert page.get("/api/agents")[1]["takes_next"] is False
 
 
-def test_a_part_handed_out_in_Talk_goes_first_in_a_run_the_screen_started(next_on, page, kitchen):
+def test_a_part_handed_out_in_Talk_goes_first_in_a_run_the_screen_started(orchestrator_decides_off, next_on, page, kitchen):
     """The Who takes tap records a Handout (`handout.record`, by a person); the run the Agents screen started with
     `parts: []` takes that part before the plan's order."""
     last = leaves(kitchen.world.laptop)[-1]
@@ -1143,14 +1143,14 @@ def test_with_the_switch_on_a_start_with_no_run_going_starts_a_decided_run_on_th
     assert data["settings"]["decided"] is True and [p["id"] for p in data["settings"]["parts"]] == [CHOICE_MATCH]
 
 
-def test_with_the_switch_off_the_reading_has_no_choice_and_a_start_still_needs_settings(page):
+def test_with_the_switch_off_the_reading_has_no_choice_and_a_start_still_needs_settings(orchestrator_decides_off, page):
     assert "choice" not in page.get("/api/agents")[1]
     code, answer = page.post("/api/agents/start", {"part": CHOICE_MATCH, "program": "claude"})
     assert code == 200 and answer["needs_settings"] is True
     assert agentroutes.decided_start(page.server)[0] == 409
 
 
-def test_with_the_switch_off_an_agent_entry_has_no_name_and_with_it_on_it_does(page, kitchen, decides_on_later, monkeypatch):
+def test_with_the_switch_off_an_agent_entry_has_no_name_and_with_it_on_it_does(orchestrator_decides_off, page, kitchen, decides_on_later, monkeypatch):
     monkeypatch.setenv("STANDIN_HOLD", "4")
     code, answer = page.post("/api/agents/overnight", {"parts": [CHOICE_MATCH], "until": until_soon(), "cap": "6",
                                                        "test": None, "codex": False, "helpers": 1})

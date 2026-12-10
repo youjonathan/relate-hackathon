@@ -142,7 +142,7 @@ def refusal_of(world, *args):
 
 # ---- the crew block ----
 
-def test_the_crew_block_has_the_contracts_shape_and_crews_own_defaults(world, ups, page):
+def test_the_crew_block_has_the_contracts_shape_and_crews_own_defaults(orchestrator_decides_off, world, ups, page):
     ready(world, ups)
     r = page().research()
     assert r["crew"] == {"can_start": True, "why_not": None, "dropped": [], "last_error": None,
@@ -416,7 +416,7 @@ def test_last_error_is_null_while_the_runner_still_starts_and_for_a_start_that_m
 ON = {"RELATE_SWITCHES_ON": "orchestrator_decides"}
 
 
-def test_with_the_switch_on_the_crew_block_has_the_choice_and_its_line_and_off_it_has_none(world, ups, page):
+def test_with_the_switch_on_the_crew_block_has_the_choice_and_its_line_and_off_it_has_none(orchestrator_decides_off, world, ups, page):
     from gatekeeper import crewchoice
     ready(world, ups)
     assert "choice" not in page().research()["crew"]
@@ -445,7 +445,7 @@ def test_with_the_switch_on_an_empty_start_runs_with_the_choice_and_a_body_is_st
     assert state["rules"] == {"minutes": 2.0, "cap_usd": 5.0, "rounds": 1, "saturation_rounds": 2, "model": "opus"}
 
 
-def test_with_the_switch_off_an_empty_start_uses_the_crews_own_defaults(world, ups, page):
+def test_with_the_switch_off_an_empty_start_uses_the_crews_own_defaults(orchestrator_decides_off, world, ups, page):
     from gatekeeper import crewchoice
     ready(world, ups)
     crewchoice.set(world.laptop, "rounds", 1, "Jonathan", crewchoice._now(None))   # kept, but the switch is off
