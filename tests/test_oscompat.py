@@ -348,3 +348,124 @@ def test_windows_job_stops_the_grandchild_too():
         proc.stdout.close()
         if proc.poll() is None:
             proc.kill()
+
+
+@WINDOWS
+def test_windows_pipe_allows_only_the_current_user(tmp_path):
+    import ctypes
+    from ctypes import wintypes
+    adv = ctypes.WinDLL("advapi32", use_last_error=True)
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    adv.GetSecurityInfo.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.DWORD, ctypes.c_void_p,
+                                    ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p,
+                                    ctypes.POINTER(ctypes.c_void_p)]
+    adv.GetSecurityInfo.restype = wintypes.DWORD
+    adv.GetAclInformation.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.c_int]
+    adv.GetAclInformation.restype = wintypes.BOOL
+    adv.GetAce.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p)]
+    adv.GetAce.restype = wintypes.BOOL
+    adv.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+    adv.ConvertSidToStringSidW.restype = wintypes.BOOL
+    k32.LocalFree.argtypes = [ctypes.c_void_p]
+    k32.LocalFree.restype = ctypes.c_void_p
+
+    server = oscompat.IpcServer(oscompat.ipc_address(tmp_path / "gatekeeper.sock"))
+    try:
+        dacl, sd = ctypes.c_void_p(), ctypes.c_void_p()
+        # SE_KERNEL_OBJECT = 6, DACL_SECURITY_INFORMATION = 4: the listening instance's own handle
+        assert adv.GetSecurityInfo(server._queue[0], 6, 4, None, None, ctypes.byref(dacl), None,
+                                   ctypes.byref(sd)) == 0
+        try:
+            assert dacl.value
+            size = (wintypes.DWORD * 3)()   # ACL_SIZE_INFORMATION: AceCount, AclBytesInUse, AclBytesFree
+            assert adv.GetAclInformation(dacl, size, ctypes.sizeof(size), 2)
+            assert size[0] == 1   # one entry only: no Everyone, Anonymous, administrators or system
+            ace = ctypes.c_void_p()
+            assert adv.GetAce(dacl, 0, ctypes.byref(ace))
+            assert ctypes.c_ubyte.from_address(ace.value).value == 0   # ACCESS_ALLOWED_ACE_TYPE
+            sid_text = ctypes.c_void_p()
+            assert adv.ConvertSidToStringSidW(ace.value + 8, ctypes.byref(sid_text))   # the SID follows the mask
+            try:
+                assert ctypes.wstring_at(sid_text.value) == oscompat._current_user_sid()
+            finally:
+                k32.LocalFree(sid_text)
+        finally:
+            k32.LocalFree(sd)
+    finally:
+        server.close()
+
+
+_LAUNCHER = """
+import subprocess, sys
+sys.path.insert(0, sys.argv[1])
+from gatekeeper import oscompat
+child = ("import subprocess, sys, os, time\\n"
+         "g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],"
+         " stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\\n"
+         "open(sys.argv[1] + '.tmp', 'w').write(str(g.pid)); os.replace(sys.argv[1] + '.tmp', sys.argv[1])\\n"
+         "time.sleep(60)\\n")
+d = subprocess.DEVNULL
+p = oscompat.popen_group([sys.executable, "-c", child, sys.argv[2]], outlive=True, stdin=d, stdout=d, stderr=d)
+print(p.pid, flush=True)
+"""
+
+
+def _pid_running(pid: int) -> bool:
+    import subprocess
+    out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+    return str(pid) in out
+
+
+def _start_outliving_child(tmp_path):
+    """A second Python process starts an `outlive=True` child (which starts a grandchild) and exits. Returns the
+    child's pid and the grandchild's pid."""
+    import subprocess
+    import sys
+    src = str(Path(oscompat.__file__).resolve().parent.parent)
+    marker = tmp_path / "grandchild.pid"
+    out = subprocess.run([sys.executable, "-c", _LAUNCHER, src, str(marker)], capture_output=True, text=True,
+                         timeout=60)
+    assert out.returncode == 0, out.stderr
+    child = int(out.stdout.split()[0])
+    deadline = time.monotonic() + 20
+    while not marker.exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    return child, int(marker.read_text())
+
+
+@WINDOWS
+def test_windows_outlive_child_survives_its_launcher(tmp_path):
+    import signal
+    child, grandchild = _start_outliving_child(tmp_path)
+    try:
+        time.sleep(1)   # the launcher is gone by now
+        assert _pid_running(child) and _pid_running(grandchild)
+        assert oscompat.group_alive(child) is True
+    finally:
+        try:
+            oscompat.kill_group(child, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+
+@WINDOWS
+def test_windows_group_started_elsewhere_is_found_and_stopped_by_pid(tmp_path):
+    import signal
+    child, grandchild = _start_outliving_child(tmp_path)
+    try:
+        assert child not in oscompat._jobs   # this process did not start it
+        assert oscompat.group_alive(child) is True
+        oscompat.kill_group(child, 0)
+        oscompat.kill_group(child, signal.SIGTERM)
+        deadline = time.monotonic() + 15
+        while (_pid_running(child) or _pid_running(grandchild)) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert not _pid_running(child) and not _pid_running(grandchild)
+        assert oscompat.group_alive(child) is False
+        with pytest.raises(ProcessLookupError):
+            oscompat.kill_group(child, signal.SIGTERM)
+    finally:
+        try:
+            oscompat.kill_group(child, signal.SIGTERM)
+        except ProcessLookupError:
+            pass

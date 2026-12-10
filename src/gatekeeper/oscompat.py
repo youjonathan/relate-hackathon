@@ -18,6 +18,11 @@ File locks (`flock`, `LOCK_SH`, `LOCK_EX`, `LOCK_NB`, `LOCK_UN`)
     the file releases the lock, as with `fcntl`. Two handles on one file exclude each other, also in one process.
     A caller that shares one descriptor between threads must not lock it from two threads at once (the position
     is moved for the call).
+    Locking the same descriptor twice differs: `fcntl.flock` lets a second lock on a descriptor that already holds
+    it succeed (the lock is per open file description), while `msvcrt` fails a second non-blocking lock on that
+    descriptor with `BlockingIOError`, and a blocking one waits forever (nothing can release it). No caller does
+    this today; the wiring piece must never lock a descriptor it already holds, and must open a second handle if
+    two owners need the lock.
 
 Other `fcntl`-shaped or POSIX-only uses the survey found (nothing here handles them; the wiring piece must)
     - No other `fcntl` call exists (no `F_GETFL`, `F_SETFL`, `fcntl.fcntl`, `lockf`).
@@ -55,10 +60,13 @@ Other `fcntl`-shaped or POSIX-only uses the survey found (nothing here handles t
     socket path>`, so two copies on one machine never share a pipe. A pipe that does not exist fails at once with
     `FileNotFoundError`, an `OSError` like the missing socket the callers already handle as "not listening". A
     pipe that is busy or silent fails with `TimeoutError` (also an `OSError`, as `socket.timeout` is). Who may
-    open it: the server relies on the default pipe security, whose access list gives full control to the
-    creating user, administrators and the system, and only read access to everyone else (a client needs write
-    access to send, so another user cannot talk to it); the first instance of the name is created with
-    `FILE_FLAG_FIRST_PIPE_INSTANCE`, so another program cannot squat the name before `up` starts.
+    open it: only the user running `up`, as the socket's mode 0600 does on the Mac. The server creates every
+    instance itself with `CreateNamedPipeW` (through `ctypes`, not `multiprocessing`'s listener, which cannot set
+    security), with a protected access list that names only the current user's SID (`D:P(A;;GA;;;<sid>)`, the SID
+    read from the process token) and `PIPE_REJECT_REMOTE_CLIENTS`, so nobody else, administrators and the system
+    included, and no machine over the network, can open it. The pipe is a message pipe, as `multiprocessing`'s
+    client expects, so the framing is the same: one message per line. The first instance of the name is created
+    with `FILE_FLAG_FIRST_PIPE_INSTANCE`, so another program cannot squat the name before `up` starts.
     `IpcConn` has the pieces of a socket the server loop uses: `settimeout`, `readline(limit)`, `sendall`,
     `close`, and works as a context manager. `IpcServer.accept()` raises `OSError` after `close()`, as an
     accept on a closed socket does.
@@ -205,7 +213,101 @@ def ipc_address(sock_path) -> str:
 
 
 if IS_WINDOWS:
-    from multiprocessing.connection import Client, Listener
+    import ctypes
+    import _winapi
+    from ctypes import wintypes
+    from multiprocessing.connection import Client, PipeConnection
+
+    _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _adv = ctypes.WinDLL("advapi32", use_last_error=True)
+
+    _TOKEN_QUERY = 0x0008
+    _TOKEN_USER = 1
+    _SDDL_REVISION_1 = 1
+    _PIPE_ACCESS_DUPLEX = 0x00000003
+    _FILE_FLAG_OVERLAPPED = 0x40000000
+    _FILE_FLAG_FIRST_PIPE_INSTANCE = 0x00080000
+    _PIPE_TYPE_MESSAGE = 0x00000004
+    _PIPE_READMODE_MESSAGE = 0x00000002
+    _PIPE_WAIT = 0x00000000
+    _PIPE_REJECT_REMOTE_CLIENTS = 0x00000008
+    _PIPE_UNLIMITED_INSTANCES = 255
+    _PIPE_BUFSIZE = 8192
+    _WAIT_FOREVER = 0xFFFFFFFF   # NMPWAIT_WAIT_FOREVER
+    _INVALID_HANDLE = (1 << (8 * ctypes.sizeof(ctypes.c_void_p))) - 1
+
+    class _SecurityAttributes(ctypes.Structure):
+        _fields_ = [("nLength", wintypes.DWORD), ("lpSecurityDescriptor", ctypes.c_void_p),
+                    ("bInheritHandle", wintypes.BOOL)]
+
+    class _TokenUser(ctypes.Structure):
+        _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", wintypes.DWORD)]
+
+    _k32.GetCurrentProcess.argtypes = []
+    _k32.GetCurrentProcess.restype = wintypes.HANDLE
+    _k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    _k32.CloseHandle.restype = wintypes.BOOL
+    _k32.LocalFree.argtypes = [ctypes.c_void_p]
+    _k32.LocalFree.restype = ctypes.c_void_p
+    _k32.CreateNamedPipeW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+                                      wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+    _k32.CreateNamedPipeW.restype = wintypes.HANDLE
+    _adv.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    _adv.OpenProcessToken.restype = wintypes.BOOL
+    _adv.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                         ctypes.POINTER(wintypes.DWORD)]
+    _adv.GetTokenInformation.restype = wintypes.BOOL
+    _adv.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+    _adv.ConvertSidToStringSidW.restype = wintypes.BOOL
+    _adv.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+    _adv.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = wintypes.BOOL
+
+    def _fail(what: str):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    def _current_user_sid() -> str:
+        """The text form (`S-1-5-...`) of the user this process runs as, read from the process token."""
+        token = wintypes.HANDLE()
+        if not _adv.OpenProcessToken(_k32.GetCurrentProcess(), _TOKEN_QUERY, ctypes.byref(token)):
+            _fail("OpenProcessToken")
+        try:
+            size = wintypes.DWORD()
+            _adv.GetTokenInformation(token, _TOKEN_USER, None, 0, ctypes.byref(size))   # sizes the buffer
+            if not size.value:
+                _fail("GetTokenInformation")
+            buf = ctypes.create_string_buffer(size.value)
+            if not _adv.GetTokenInformation(token, _TOKEN_USER, buf, size.value, ctypes.byref(size)):
+                _fail("GetTokenInformation")
+            sid = ctypes.cast(buf, ctypes.POINTER(_TokenUser)).contents.Sid
+            text = ctypes.c_void_p()
+            if not _adv.ConvertSidToStringSidW(sid, ctypes.byref(text)):
+                _fail("ConvertSidToStringSidW")
+            try:
+                return ctypes.wstring_at(text.value)
+            finally:
+                _k32.LocalFree(text)
+        finally:
+            _k32.CloseHandle(token)
+
+    def _create_pipe_instance(address: str, sid: str, first: bool) -> int:
+        """One server instance of the pipe, readable and writable by `sid` alone (a protected access list, so
+        nothing is inherited), with remote clients refused. `first` adds FILE_FLAG_FIRST_PIPE_INSTANCE."""
+        sd = ctypes.c_void_p()
+        if not _adv.ConvertStringSecurityDescriptorToSecurityDescriptorW(f"D:P(A;;GA;;;{sid})", _SDDL_REVISION_1,
+                                                                         ctypes.byref(sd), None):
+            _fail("ConvertStringSecurityDescriptorToSecurityDescriptorW")
+        try:
+            attrs = _SecurityAttributes(ctypes.sizeof(_SecurityAttributes), sd.value, False)
+            flags = _PIPE_ACCESS_DUPLEX | _FILE_FLAG_OVERLAPPED | (_FILE_FLAG_FIRST_PIPE_INSTANCE if first else 0)
+            mode = _PIPE_TYPE_MESSAGE | _PIPE_READMODE_MESSAGE | _PIPE_WAIT | _PIPE_REJECT_REMOTE_CLIENTS
+            handle = _k32.CreateNamedPipeW(address, flags, mode, _PIPE_UNLIMITED_INSTANCES, _PIPE_BUFSIZE,
+                                           _PIPE_BUFSIZE, _WAIT_FOREVER, ctypes.byref(attrs))
+            if not handle or handle == _INVALID_HANDLE:
+                _fail("CreateNamedPipeW")
+            return handle
+        finally:
+            _k32.LocalFree(sd)
 
     def _connect(address: str, timeout: float):
         """`Client` with a deadline: a missing pipe raises `FileNotFoundError` at once; a busy one waits up to
@@ -267,32 +369,58 @@ if IS_WINDOWS:
             self.close()
 
     class IpcServer:
-        """The server end: `accept()` blocks for the next client. `close()` wakes a blocked `accept`."""
+        """The server end: `accept()` blocks for the next client. `close()` wakes a blocked `accept`.
+        Only the current user can open the pipe, and only from this machine (see the module docstring)."""
 
         def __init__(self, address: str, max_message: int = 8_000_000):
             self.address = address
             self._max = max_message
             self._closed = False
-            self._listener = Listener(address, family="AF_PIPE")
+            self._lock = threading.Lock()
+            self._sid = _current_user_sid()
+            self._queue = [_create_pipe_instance(address, self._sid, True)]   # the listening instances
 
         def accept(self) -> IpcConn:
-            if self._closed:
-                raise OSError(errno.EBADF, "the pipe is closed")
-            conn = self._listener.accept()
+            # a new instance is queued before waiting, so a client never meets a gap with no free instance
+            with self._lock:
+                if self._closed:
+                    raise OSError(errno.EBADF, "the pipe is closed")
+                self._queue.append(_create_pipe_instance(self.address, self._sid, False))
+                handle = self._queue.pop(0)
+            try:
+                ov = _winapi.ConnectNamedPipe(handle, overlapped=True)
+            except OSError as e:
+                if e.winerror != _winapi.ERROR_NO_DATA:   # a client connected, wrote and left already
+                    _winapi.CloseHandle(handle)
+                    raise
+            else:
+                try:
+                    _winapi.WaitForMultipleObjects([ov.event], False, _winapi.INFINITE)
+                except BaseException:
+                    ov.cancel()
+                    _winapi.CloseHandle(handle)
+                    raise
+                finally:
+                    ov.GetOverlappedResult(True)
+            conn = PipeConnection(handle)
             if self._closed:
                 conn.close()
                 raise OSError(errno.EBADF, "the pipe is closed")
             return IpcConn(conn, self._max)
 
         def close(self) -> None:
-            if self._closed:
-                return
-            self._closed = True
+            with self._lock:
+                if self._closed:
+                    return
+                self._closed = True
             try:   # a blocked accept only wakes when somebody connects
                 _connect(self.address, 2.0).close()
             except OSError:
                 pass
-            self._listener.close()
+            with self._lock:
+                queue, self._queue = self._queue, []
+            for handle in queue:
+                _winapi.CloseHandle(handle)
 
     def ipc_call(address: str, data: bytes, timeout: float, max_answer: int) -> bytes:
         """Send one line and return the answer line (to the first newline, `max_answer` at most). Raises
@@ -325,7 +453,8 @@ def group_id(pid: int) -> int:
 
 
 if not IS_WINDOWS:
-    def popen_group(argv, **kwargs) -> subprocess.Popen:
+    def popen_group(argv, *, outlive: bool = False, **kwargs) -> subprocess.Popen:
+        # `outlive` only matters on Windows: a new session already outlives its launcher here
         return subprocess.Popen(argv, start_new_session=True, **kwargs)
 
     def kill_group(pid: int, sig) -> None:
@@ -340,10 +469,6 @@ if not IS_WINDOWS:
             return True
         return True
 else:
-    import ctypes
-    from ctypes import wintypes
-
-    _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     _nt = ctypes.WinDLL("ntdll", use_last_error=True)
 
     _CREATE_SUSPENDED = 0x00000004
@@ -351,6 +476,12 @@ else:
     _PROCESS_SET_QUOTA = 0x0100
     _PROCESS_TERMINATE = 0x0001
     _PROCESS_SUSPEND_RESUME = 0x0800
+    _PROCESS_DUP_HANDLE = 0x0040
+    _JOB_OBJECT_QUERY = 0x0004
+    _JOB_OBJECT_TERMINATE = 0x0008
+    _DUPLICATE_SAME_ACCESS = 0x00000002
+    _ERROR_ALREADY_EXISTS = 183
+    _NO_SUCH_JOB = (2, 3, 123)   # file, path or name not found / invalid name
     _KILL_ON_JOB_CLOSE = 0x2000
     _EXTENDED_LIMIT_INFORMATION = 9
     _BASIC_ACCOUNTING_INFORMATION = 1
@@ -390,36 +521,52 @@ else:
     _k32.TerminateJobObject.restype = wintypes.BOOL
     _k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     _k32.OpenProcess.restype = wintypes.HANDLE
-    _k32.CloseHandle.argtypes = [wintypes.HANDLE]
-    _k32.CloseHandle.restype = wintypes.BOOL
+    _k32.OpenJobObjectW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+    _k32.OpenJobObjectW.restype = wintypes.HANDLE
+    _k32.DuplicateHandle.argtypes = [wintypes.HANDLE, wintypes.HANDLE, wintypes.HANDLE,
+                                     ctypes.POINTER(wintypes.HANDLE), wintypes.DWORD, wintypes.BOOL,
+                                     wintypes.DWORD]
+    _k32.DuplicateHandle.restype = wintypes.BOOL
     _nt.NtResumeProcess.argtypes = [wintypes.HANDLE]
     _nt.NtResumeProcess.restype = ctypes.c_long
 
     _jobs: dict[int, int] = {}   # pid -> job handle
     _jobs_lock = threading.Lock()
 
-    def _fail(what: str):
-        raise ctypes.WinError(ctypes.get_last_error())
+    def _job_name(pid: int) -> str:
+        return f"Local\\{PRODUCT_NAME}-job-{pid}"
 
-    def popen_group(argv, **kwargs) -> subprocess.Popen:
+    def popen_group(argv, *, outlive: bool = False, **kwargs) -> subprocess.Popen:
+        """Start `argv` suspended in a new process group and a job named for its pid, then resume it. Without
+        `outlive` the job dies with this process (KILL_ON_JOB_CLOSE). With it the child lives on after this
+        process exits, and keeps the job (and so its name) alive through a handle copied into it."""
         kwargs["creationflags"] = kwargs.get("creationflags", 0) | _CREATE_SUSPENDED | _CREATE_NEW_PROCESS_GROUP
         proc = subprocess.Popen(argv, **kwargs)
         job = handle = None
         try:
-            job = _k32.CreateJobObjectW(None, None)
+            ctypes.set_last_error(0)
+            job = _k32.CreateJobObjectW(None, _job_name(proc.pid))
             if not job:
                 _fail("CreateJobObjectW")
+            if ctypes.get_last_error() == _ERROR_ALREADY_EXISTS and _active(job) > 0:
+                # a job of an earlier child with this pid (reused) still has processes: it is not ours
+                raise OSError(errno.EEXIST, "a job for this pid still has processes", proc.pid)
             info = _ExtendedLimit()
-            info.BasicLimitInformation.LimitFlags = _KILL_ON_JOB_CLOSE
+            info.BasicLimitInformation.LimitFlags = 0 if outlive else _KILL_ON_JOB_CLOSE
             if not _k32.SetInformationJobObject(job, _EXTENDED_LIMIT_INFORMATION, ctypes.byref(info),
                                                 ctypes.sizeof(info)):
                 _fail("SetInformationJobObject")
-            handle = _k32.OpenProcess(_PROCESS_SET_QUOTA | _PROCESS_TERMINATE | _PROCESS_SUSPEND_RESUME, False,
-                                      proc.pid)
+            handle = _k32.OpenProcess(_PROCESS_SET_QUOTA | _PROCESS_TERMINATE | _PROCESS_SUSPEND_RESUME
+                                      | _PROCESS_DUP_HANDLE, False, proc.pid)
             if not handle:
                 _fail("OpenProcess")
             if not _k32.AssignProcessToJobObject(job, handle):
                 _fail("AssignProcessToJobObject")
+            if outlive:   # before it runs: the child's own handle keeps the job's name alive after we exit
+                copy = wintypes.HANDLE()
+                if not _k32.DuplicateHandle(_k32.GetCurrentProcess(), job, handle, ctypes.byref(copy), 0, False,
+                                            _DUPLICATE_SAME_ACCESS):
+                    _fail("DuplicateHandle")
             if _nt.NtResumeProcess(handle) != 0:
                 raise OSError("NtResumeProcess failed")
         except BaseException:
@@ -451,22 +598,48 @@ else:
                 del _jobs[pid]
                 _k32.CloseHandle(job)
 
-    def group_alive(pid: int) -> bool:
+    def _find(pid: int):
+        """`(job handle, transient)`: from this process's table, else opened by name (a job another process
+        started; `transient` then, so the caller closes it). `(None, False)` when no such job exists."""
         with _jobs_lock:
             job = _jobs.get(pid)
+        if job is not None:
+            return job, False
+        ctypes.set_last_error(0)
+        job = _k32.OpenJobObjectW(_JOB_OBJECT_QUERY | _JOB_OBJECT_TERMINATE, False, _job_name(pid))
+        if not job:
+            if ctypes.get_last_error() in _NO_SUCH_JOB:
+                return None, False
+            _fail("OpenJobObjectW")
+        return job, True
+
+    def group_alive(pid: int) -> bool:
+        job, transient = _find(pid)
         if job is None:
             return False
-        if _active(job) > 0:
-            return True
-        _forget(pid, job)
-        return False
+        try:
+            alive = _active(job) > 0
+        finally:
+            if transient:
+                _k32.CloseHandle(job)
+        if not alive and not transient:
+            _forget(pid, job)
+        return alive
 
     def kill_group(pid: int, sig) -> None:
-        with _jobs_lock:
-            job = _jobs.get(pid)
-        if job is None or not group_alive(pid):
+        job, transient = _find(pid)
+        if job is None:
             raise ProcessLookupError(errno.ESRCH, "no such process group", pid)
-        if sig == 0:
-            return
-        if not _k32.TerminateJobObject(job, 1):
-            _fail("TerminateJobObject")
+        try:
+            if _active(job) == 0:
+                if not transient:
+                    _forget(pid, job)
+                    job = None
+                raise ProcessLookupError(errno.ESRCH, "no such process group", pid)
+            if sig == 0:
+                return
+            if not _k32.TerminateJobObject(job, 1):
+                _fail("TerminateJobObject")
+        finally:
+            if transient and job:
+                _k32.CloseHandle(job)
