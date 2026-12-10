@@ -158,7 +158,7 @@ def test_no_terminal_keeps_nothing_and_prints_the_command_with_codex_when_wanted
     out = capsys.readouterr().out
     assert "opencode_hooks" not in state and not home.state.exists() and not (project / PLUGIN).exists()
     assert "Not asked (no terminal): OpenCode was found" in out
-    again = f"{start.START_SCRIPT} --home {home.root} --person jonathan"   # the form `start` prints its other commands in
+    again = f"cd {project} && {start.START_SCRIPT} --home {home.root} --person jonathan"   # the form `start` prints its restart line in
     assert f"run this again in a terminal: {again}" in out and "hooks install" not in out
     state = {}
     start.hooks_step(project, home, state, "jonathan", "tell")

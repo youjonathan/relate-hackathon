@@ -1106,7 +1106,8 @@ def opencode_hooks_wanted(project: Path, home: Home, state: dict, person: str, m
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         # stand-in words (picks page)
         say(f"Not asked (no terminal): OpenCode was found in this project ({why}). To be asked, and to install the "
-            f"plugin for OpenCode too, run this again in a terminal: {command_line(home, '--person ' + shlex.quote(person))}")
+            f"plugin for OpenCode too, run this again in a terminal: "
+            f"cd {shlex.quote(str(project))} && {command_line(home, '--person ' + shlex.quote(person))}")
         return False
     # stand-in words (picks page)
     answer = ask(f"OpenCode was found in this project ({why}). Install the plugin for OpenCode too, so OpenCode "
