@@ -36,7 +36,7 @@ def test_the_newer_team_file_only_adds_the_raise_to_the_one_before():
     assert kindsupgrade.problems(old, new) == []
     assert set(new.fields) - set(old.fields) == {"Raised", "TalkTurn", "Handout", "Message", "TestRun", "Room", "Taking", "ReportWriting", "ReportSection", "Quote", "Reading"}   # room readings; the talk box's kinds come from their own lines
     assert set(new.links) - set(old.links) == {"RAISES", "RAISED_ON", "ASKED_FROM", "ASKED_IN", "ASKED_TEAM", "DECIDED_IN", "FOR", "HANDS",
-                                               "LED_TO", "MENTIONS", "RESTS_ON", "SENT_TO", "READ_ROOM", "TAKES", "WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS", "SELECTS"}
+                                               "LED_TO", "MENTIONS", "RESTS_ON", "SENT_TO", "READ_ROOM", "TAKES", "WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS"}
     assert new.fields["Raised"] == {"options", "at"}
     assert new.links["RAISES"] == {("Raised", "SaidBack")} and new.links["RAISED_ON"] == {("Raised", "Work")}
     assert new.links["ASKED_FROM"] == {("Question", "Raised")}

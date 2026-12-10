@@ -138,7 +138,7 @@ TEAM_KINDS = {
     "ReportWriting": ["at", "title", "short"],
     "ReportSection": ["at", "order", "heading", "text"],
     "Quote": ["at", "by", "text", "start", "end", "words"],
-    "Reading": ["at", "by", "until", "start", "end"],
+    "Reading": ["at", "by", "until"],
     "Raised": ["options", "at"],
 }
 
@@ -226,7 +226,6 @@ TEAM_LINKS = {
     "QUOTES": {("Quote", "ReportSection")},
     "QUOTED_IN": {("Quote", "TalkTurn")},
     "READS": {("Reading", "ResearchReport")},
-    "SELECTS": {("Reading", "ReportSection")},
     "RAISES": {("Raised", "SaidBack")},
     "RAISED_ON": {("Raised", "Work")},
     "ASKED_FROM": {("Question", "Raised")},

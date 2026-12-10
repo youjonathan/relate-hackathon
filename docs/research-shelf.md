@@ -9,9 +9,9 @@ New kinds in `kinds/team.toml` (docs/kinds.md lists them). Every one is a helper
 - `ReportWriting` (`at`, `title`, `short`): the prose head of a report. `WRITES_UP` the `ResearchReport`. One per report.
 - `ReportSection` (`at`, `order`, `heading`, `text`): one section; `order` is digits as text from 1; `text` is at most 2000 characters. A footnote mark in `text` is `[^<ResearchNote id>]`. `PART_OF` its `ReportWriting`; `CITES` each `ResearchNote` it marks.
 - `Quote` (`at`, `by`, `text`, `start`, `end`, `words`): a passage a person quoted. `start` and `end` are character offsets in the section's `text` (digits as text). `words` is their reaction and may be empty. `QUOTES` the `ReportSection`; `QUOTED_IN` the `TalkTurn` that carries it.
-- `Reading` (`at`, `by`, `until`, `start`, `end`): a person has a report open. `until` is the UTC time the reading holds to. `start` and `end` are the selection in one section, both empty when nothing is selected. `READS` the `ResearchReport`; `SELECTS` the `ReportSection` (only when something is selected). The newest reading of each person that is later than now counts, as a `Taking` does.
+- `Reading` (`at`, `by`, `until`): a person has a report open. `until` is the UTC time the reading holds to. `READS` the `ResearchReport`. Nothing else is recorded: no selection and no cursor. The newest reading of each person that is later than now counts, as a `Taking` does.
 
-New links: `FOLLOWS_UP` ResearchReport to ResearchReport (the new report follows up the older one); `COMPARES` ResearchReport to ResearchReport (one link per compared report); `WRITES_UP`, `CITES`, `QUOTES`, `QUOTED_IN`, `READS`, `SELECTS` as above. Existing links gain pairs: `PART_OF` ReportSection to ReportWriting; `ASKED_IN` ResearchReport to TalkTurn and ResearchRun to TalkTurn (the turn that held the question; a report asked in Talk is also asked in it, and its run); `RESTS_ON` TalkTurn to ResearchReport (`talkrecords.TARGETS` gains `ResearchReport`).
+New links: `FOLLOWS_UP` ResearchReport to ResearchReport (the new report follows up the older one); `COMPARES` ResearchReport to ResearchReport (one link per compared report); `WRITES_UP`, `CITES`, `QUOTES`, `QUOTED_IN`, `READS` as above. Existing links gain pairs: `PART_OF` ReportSection to ReportWriting; `ASKED_IN` ResearchReport to TalkTurn and ResearchRun to TalkTurn (the turn that held the question; a report asked in Talk is also asked in it, and its run); `RESTS_ON` TalkTurn to ResearchReport (`talkrecords.TARGETS` gains `ResearchReport`).
 
 No name clashed with an existing link of another meaning. `READS` is new and unrelated to `READ_ROOM`.
 
@@ -27,7 +27,7 @@ No name clashed with an existing link of another meaning. `READS` is new and unr
               "sections": [{"id", "heading", "text", "order"}],
               "sources": [{"n", "note_id", "title", "address"}],
               "quotes": [{"id", "by", "section", "start", "end", "text", "words", "at", "turn"}],
-              "readers": [{"by", "open", "at", "selection": {"section", "start", "end"} | null}]}],
+              "readers": [{"by", "open", "at"}]}],
  "people": [{"name", "colour"}]}
 ```
 
@@ -35,7 +35,7 @@ No name clashed with an existing link of another meaning. `READS` is new and unr
 - `follows_up` is the report this one `FOLLOWS_UP`: its `id` and `title`, and `quote` and `words` of the `Quote` the question came from (empty when none).
 - `sources` number the notes the sections cite, in the order of their first footnote mark: `n` is the footnote's number, `note_id` the `ResearchNote`.
 - `quotes` are every `Quote` on the report's sections; `section` is a `ReportSection` id and `turn` the `TalkTurn` id.
-- `readers`: one per person whose newest `Reading` of this report is not past its `until`. `open` is true while it holds; `at` is when it was written; `selection` is null when nothing is selected.
+- `readers`: one per person whose newest `Reading` of this report is not past its `until`. `open` is true while it holds; `at` is when it was written.
 - `people` lists everyone who asked, quoted or read, with `colour` the index 0 to 7 from `App.personColour(name)` (`people.js`); the server and the browser agree because the index is worked out from the name alone.
 
 Old reports have no `ReportWriting`. They still show: the report's own `text` is the short version, `sections`, `sources` and `quotes` are empty, and the title is made from its date as `Research of 9 December` (day and month name of `at`, UTC). A copy whose kinds have no `ReportWriting` answers `{"reports": [], "people": []}`.
@@ -43,7 +43,7 @@ Old reports have no `ReportWriting`. They still show: the report's own `text` is
 ## Writes
 
 - `POST /api/research/quote` `{section, start, end, text, words, turn}` calls `research.record_quote` as the page server's person.
-- `POST /api/research/reading` `{report, until, section?, start?, end?}` calls `research.record_reading`.
+- `POST /api/research/reading` `{report, until}` calls `research.record_reading`.
 - Both answer 501 with the reason while the functions raise `NotImplementedError`.
 - The prose is written by `research.write_report_prose(home, report_id, title, short, sections)` after a run's report is recorded.
 
@@ -58,7 +58,7 @@ People ask for research in Talk. Talk calls `CrewWrites.start_from_talk(person, 
 
 ## The honest limit
 
-Teammates' selections and reactions arrive when laptops swap records, every few seconds, not letter by letter. A teammate's selection can lag, and a reading that is not renewed fades at its `until`. Nothing here is a live shared document.
+A teammate's quote and reaction arrive when laptops swap records, every few seconds, not letter by letter. A teammate's selection in progress is not shared at all, and nothing on the screen suggests live cursors. A reading that is not renewed fades at its `until`, so who has the report open can lag by a few seconds. Nothing here is a live shared document.
 
 ## People's colours
 

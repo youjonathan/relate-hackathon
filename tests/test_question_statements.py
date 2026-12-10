@@ -218,7 +218,7 @@ def test_the_newer_team_file_only_adds_to_the_one_on_main_before_the_questions()
     assert set(new.links) - set(old.links) == {"ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF",
                                               "PICKED", "BECAME", "RESTED_ON", "ADDED", "CREATED", "RAISES", "RAISED_ON", "ASKED_FROM",
                                               "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED", "LISTED_BY", "ENDED_BY",
-                                              "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "READ_ROOM", "TAKES", "WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS", "SELECTS"}
+                                              "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "READ_ROOM", "TAKES", "WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS"}
     assert new.fields["Pick"] == {"at", "rested"} and new.fields["Question"] == {"title", "at"}
     assert ("Work", "Option") in new.links["SERVES"] and ("ResearchNote", "Option") in new.links["SUPPORTS"]
     for link in ("CONTRADICTS", "CONCERNS"):

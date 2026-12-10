@@ -100,7 +100,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_research_notes():
     assert set(new.links) - set(old.links) - {"TAGS", "CHECKS", "CHECKED_IN", "ASKS_ABOUT", "CARD_IN", "JUDGES",
                                               "WEIGHED", "ANSWERS", "OVERTURNS", "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED", "ADDED", "CREATED", "ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS",
                                               "PICK_OF", "PICKED", "BECAME", "RESTED_ON", "RAISES", "RAISED_ON", "ASKED_FROM", "LISTED_BY", "ENDED_BY",
-                                              "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "READ_ROOM", "TAKES", "WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS", "SELECTS"} == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON", "RUN_OF",
+                                              "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "READ_ROOM", "TAKES", "WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS"} == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON", "RUN_OF",
                                                "STARTED_BY", "FOUND_IN", "REPORTS_ON"}
     assert new.links["REPLACES"] - old.links["REPLACES"] == {("ResearchNote", "ResearchNote"), ("Handout", "Handout")}
     assert new.links["NOTED"] == {("Agent", "ResearchNote"), ("Person", "ResearchNote")}
@@ -398,7 +398,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_research_shelf():
     new = load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
     assert set(new.fields) - set(old.fields) == {"ReportWriting", "ReportSection", "Quote", "Reading"}
-    assert set(new.links) - set(old.links) == {"WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS", "SELECTS"}
+    assert set(new.links) - set(old.links) == {"WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS"}
     assert new.links["ASKED_IN"] - old.links["ASKED_IN"] == {("ResearchReport", "TalkTurn"), ("ResearchRun", "TalkTurn")}
     assert new.links["RESTS_ON"] - old.links["RESTS_ON"] == {("TalkTurn", "ResearchReport")}
     assert new.links["PART_OF"] - old.links["PART_OF"] == {("ReportSection", "ReportWriting")}

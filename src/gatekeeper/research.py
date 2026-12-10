@@ -60,7 +60,7 @@ SHELF_SLIP_LINES = (
     "link ResearchReport FOLLOWS_UP ResearchReport", "link ResearchReport COMPARES ResearchReport",
     "link ResearchReport ASKED_IN TalkTurn", "link ResearchRun ASKED_IN TalkTurn",
     "add Quote (at, by, text, start, end, words)", "link Quote QUOTES ReportSection", "link Quote QUOTED_IN TalkTurn",
-    "add Reading (at, by, until, start, end)", "link Reading READS ResearchReport", "link Reading SELECTS ReportSection")
+    "add Reading (at, by, until)", "link Reading READS ResearchReport")
 
 # the slip lines the laptop's helper needs to record notes, then the crew's
 SLIP_LINES = (
@@ -551,11 +551,9 @@ def record_quote(home, person: str, section_id: str, start: int, end: int, text:
     raise NotImplementedError("record_quote is built by the quote piece of the research shelf")
 
 
-def record_reading(home, person: str, report_id: str, until: str, section_id: str | None = None,
-                   start: int | None = None, end: int | None = None) -> str:
+def record_reading(home, person: str, report_id: str, until: str) -> str:
     """Record that `person` has the report `report_id` open until `until` (UTC, as `Taking`'s): a `Reading` that
-    `READS` the report and, when `section_id` is given, `SELECTS` that section with the character offsets `start` and
-    `end` (all three empty when nothing is selected). Returns the reading's id; raises ResearchError, one plain line,
+    `READS` the report. No selection is recorded. Returns the reading's id; raises ResearchError, one plain line,
     with nothing recorded when it cannot."""
     raise NotImplementedError("record_reading is built by the readers piece of the research shelf")
 

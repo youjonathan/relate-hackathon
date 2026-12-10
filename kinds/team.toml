@@ -248,12 +248,12 @@ fields = ["at", "order", "heading", "text"]
 [kinds.Quote]
 fields = ["at", "by", "text", "start", "end", "words"]
 
-# a person having a report open: `by`, `until` (UTC, the time the reading holds to) and, when they have text selected, `start` and
-# `end` (character offsets in one section, both empty when nothing is selected). `READS` the report, `SELECTS` the
-# section. Written every few seconds while the report is open, newest wins, as a `Taking` is. A helper's record, written
-# through the gatekeeper by the laptop's helper identity: the team's word, not a person's signature
+# a person having a report open: `by` and `until` (UTC, the time the reading holds to). `READS` the report. Written
+# every few seconds while the report is open, newest wins, as a `Taking` is. Only that the report is open: no selection
+# or cursor is ever recorded. A helper's record, written through the gatekeeper by the laptop's helper identity: the
+# team's word, not a person's signature
 [kinds.Reading]
-fields = ["at", "by", "until", "start", "end"]
+fields = ["at", "by", "until"]
 
 # a person's message to one named agent, sent from the talk box after the person's click: when (`at`, UTC),
 # who clicked (`by`) and the words (`words`, 1 to 500 characters). A helper's record, written through the
@@ -357,7 +357,6 @@ COMPARES      = [["ResearchReport", "ResearchReport"]]
 QUOTES        = [["Quote", "ReportSection"]]
 QUOTED_IN     = [["Quote", "TalkTurn"]]
 READS         = [["Reading", "ResearchReport"]]
-SELECTS       = [["Reading", "ReportSection"]]
 FOR           = [["TalkTurn", "Person"]]
 MENTIONS      = [["TalkTurn", "Choice"]]
 DECIDED_IN    = [["Decided", "TalkTurn"]]

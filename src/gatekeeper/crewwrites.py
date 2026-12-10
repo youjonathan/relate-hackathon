@@ -308,11 +308,10 @@ class CrewWrites:
         return 200, {"ok": True}
 
     def reading(self, body: dict) -> tuple[int, dict]:
-        """`POST /api/research/reading {"report", "until", "section"?, "start"?, "end"?}`: records the page server's
+        """`POST /api/research/reading {"report", "until"}`: records the page server's
         person's reading through `research.record_reading`. 501 until that is built."""
         try:
-            research.record_reading(self.root, self.person, body.get("report"), body.get("until"),
-                                    body.get("section"), body.get("start"), body.get("end"))
+            research.record_reading(self.root, self.person, body.get("report"), body.get("until"))
         except NotImplementedError as e:
             raise WriteError(501, str(e)) from None
         return 200, {"ok": True}

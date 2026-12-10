@@ -116,7 +116,7 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | ReportWriting | at, title, short | the prose head of a research report (`docs/research-shelf.md`): when (UTC), its `title` and `short` (the short version); one per report; a helper's record, signed by the laptop's helper identity: the team's word, not a person's signature |
 | ReportSection | at, order, heading, text | one section of a report's prose: `order` (digits as text, from 1), `heading` and `text` (at most 2000 characters; a footnote mark in it is `[^<ResearchNote id>]`); a helper's record, not signed |
 | Quote | at, by, text, start, end, words | a passage a person quoted from a report's section into the talk: who (`by`), the passage (`text`), `start` and `end` (character offsets in the section's text, digits as text) and `words` (their reaction, may be empty); a helper's record, written after the person's click: the team's word, not a person's signature |
-| Reading | at, by, until, start, end | a person having a report open until a time (`until`, UTC) and, when they have text selected, `start` and `end` in one section (both empty when none); the newest one per person wins, as a `Taking` does; a helper's record, not signed |
+| Reading | at, by, until | a person having a report open until a time (`until`, UTC); the newest one per person wins, as a `Taking` does; no selection is recorded; a helper's record, not signed |
 | Message | at, by, words | a person's message to one named agent: when (UTC), `by` (the person who clicked to send it) and `words` (1 to 500 characters); a helper's record, signed by the laptop's helper identity after the person's click: the team's word, not a person's signature |
 | Question | title, at | what the team has not decided yet, asked by a person's signed change (`asks`, `docs/changes.md`); open until a Pick names it; `at` is the record's time |
 | Option | title, at | one answer the team might give to a question; helpers may build several side by side until a person picks; `at` is the record's time |
@@ -216,7 +216,6 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | QUOTES | Quote | ReportSection | the passage is in this section |
 | QUOTED_IN | Quote | TalkTurn | the talk turn that carries the quote |
 | READS | Reading | ResearchReport | the person has this report open |
-| SELECTS | Reading | ReportSection | the section the person has text selected in |
 | FOR | TalkTurn | Person | a person the turn is for; a turn with no `FOR` link is for everyone |
 | MENTIONS | TalkTurn | Choice | a live part of the plan the turn's question or answer names |
 | LED_TO | TalkTurn | Version | the change a person confirmed from what the turn drafted (a helper's link, written by the laptop that recorded the turn) |
