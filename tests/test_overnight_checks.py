@@ -49,10 +49,10 @@ def no_keychain(monkeypatch):
 
 # ---- the switch ----------------------------------------------------------------------------
 
-def test_the_switch_is_off_as_shipped(monkeypatch):
+def test_the_switch_is_on_as_shipped(monkeypatch):
     monkeypatch.delenv(switches.ENV, raising=False)
-    assert switches.is_on("done_checks") is False
-    assert checks.on() is False
+    assert switches.is_on("done_checks") is True
+    assert checks.on() is True
 
 
 def test_the_switch_is_on_when_named_in_the_environment(monkeypatch):
