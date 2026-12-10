@@ -331,6 +331,35 @@ def test_keep_no_marks_the_note_and_ids_are_never_reused(team, standin, capsys):
     assert capsys.readouterr().out.splitlines()[0] == "added note N2 at 0:05"
 
 
+def test_keep_yes_makes_the_rules_file_when_there_is_none(team, standin, capsys):
+    project, _ = team
+    rules.rules_path(project).unlink()
+    assert _note(team, "--at", "0:10", "the moon looks wrong", "--no-helper") == 0
+    capsys.readouterr()
+    assert _keep(team, "--note", "N1", "--yes", "--words", "The moon always looks kind") == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "added T1 from note N1"
+    data = rules.load(rules.rules_path(project))
+    assert rules.find(data, "T1")["words"] == "The moon always looks kind" and len(data["rules"]) > 30
+
+
+def test_a_cap_under_a_cent_is_refused_and_a_zero_share_is_never_no_cap(team, standin, capsys, monkeypatch):
+    project, copy = team
+    for bad in ("0", "0.001", "-1", "x"):
+        with pytest.raises(SystemExit):
+            cli.main(["video", "check", str(copy), "--project", str(project), "--file", "x.mp4", "--cap-usd", bad])
+        assert "cap" in capsys.readouterr().err or bad == "x"
+    seen = []
+
+    def spy(claude, budget, model=None):
+        seen.append(budget)
+        raise RuntimeError("stop here")
+    monkeypatch.setattr(helpers, "argv_for", spy)
+    note = {"id": "N1", "at": 1.0, "words": "w"}
+    with pytest.raises(RuntimeError):
+        helpers.propose(copy, project, note, claude=CLAUDE, cap_usd=0.001)
+    assert seen == [0.0]
+
+
 def test_a_note_with_no_proposal_can_be_kept_with_words(team, standin, capsys):
     project, _ = team
     assert _note(team, "--at", "0:10", "the moon looks wrong", "--no-helper") == 0

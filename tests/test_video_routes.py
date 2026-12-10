@@ -254,6 +254,9 @@ def test_the_script_routes_refuse_each_bad_shape(page):
     assert page.post("/api/video/make", {"step": "dance"})[1]["reason"].startswith("step must be")
     assert page.post("/api/video/make", {"address_base": "ftp://x"})[0] == 422
     assert page.post("/api/video/make", {"minutes": 0})[0] == 422 and page.post("/api/video/make", {"cap_usd": True})[0] == 422
+    for cap in (0, 0.001, -1):     # a cap under a cent would count as no cap at all
+        assert page.post("/api/video/make", {"cap_usd": cap})[0] == 422, cap
+        assert page.post("/api/video/check", {"file": "/x.mp4", "cap_usd": cap})[0] == 422, cap
     assert page.post("/api/video/make", {"new": "yes"})[0] == 422 and page.post("/api/video/make", {"step": "script"})[0] == 422
 
 
@@ -286,6 +289,31 @@ def test_a_pick_is_saved_through_both_addresses_and_a_bad_one_is_refused(page, t
         assert status == 422 and word in answer["reason"], (body, answer)
     assert page.post("/api/video/file/no-such-make/pick", {"moment": "M1", "option": "plain"})[0] == 404
     assert page.post("/api/video/file/..%2f..%2fx/pick", {"moment": "M1", "option": "plain"})[0] == 404
+
+
+def test_a_pick_through_a_makes_own_address_goes_to_that_make(page, team, monkeypatch):  # noqa: F811
+    _, copy = team
+    drafted(page)
+    assert page.post("/api/video/make", {})[0] == 202 and page.idle()["ok"] is True
+    old = make.newest(copy)
+    newer = make.new_make(copy)
+    assert newer.name > old.name and make.newest(copy) == newer
+    seen = []
+    monkeypatch.setattr(make, "pick", lambda project, moment, option, mk=None: seen.append(mk))
+    assert page.post(f"/api/video/file/{old.name}/pick", {"moment": "M1", "option": "plain"})[0] == 200
+    assert page.post("/api/video/pick", {"moment": "M1", "option": "plain"})[0] == 200
+    assert seen == [old, newer]
+    check_id = next(check.checks_dir(copy).glob("*"), None)
+    assert check_id is None or page.post(f"/api/video/file/{check_id.name}/pick", {"moment": "M1", "option": "plain"})[0] == 404
+
+
+def test_keep_makes_the_rules_file_when_the_team_has_none(page, team):  # noqa: F811
+    project, _ = team
+    (project / "demo-video" / "rules.toml").unlink()
+    assert page.post("/api/video/note", {"at": "0:41", "words": "the label leaves too soon", "ask": False})[0] == 201
+    status, answer = page.post("/api/video/keep", {"note": "N1", "yes": True, "words": "Keep each label up long enough"})
+    assert status == 200 and answer["rule"] == "T1", answer
+    assert rules.find(rules.load(rules.rules_path(project)), "T1")["words"] == "Keep each label up long enough"
 
 
 def test_the_voice_is_given_by_path_and_refused_when_the_pieces_do_not_match(page, tmp_path):
@@ -325,7 +353,8 @@ def test_a_check_with_helpers_goes_to_the_stand_in_and_a_second_step_is_409(page
     status, started = page.post("/api/video/check", {"file": str(clip), "limit_seconds": 100})
     assert status == 202
     assert page.get("/api/video")[1]["running"]["what"] == "check"
-    for path, body in (("check", {"file": str(clip)}), ("make", {}), ("script", {"action": "approve"})):
+    for path, body in (("check", {"file": str(clip)}), ("make", {}), ("script", {"action": "approve"}),
+                       ("pick", {"moment": "M1", "option": "plain"}), ("file/x/pick", {"moment": "M1", "option": "plain"})):
         status, answer = page.post(f"/api/video/{path}", body)
         assert status == 409 and "running" in answer["reason"], (path, status, answer)
     assert page.idle(180)["ok"] is True
