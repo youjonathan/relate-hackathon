@@ -1,15 +1,22 @@
 #!/bin/bash
 # One-command install of the All-Nighter desktop app on a Mac: gets the repo, runs ./setup, builds the app from the repo on this Mac and copies it into Applications. No sudo, nothing system-wide. Safe to run twice (it rebuilds and replaces the app). Guide: docs/desktop.md.
 #   curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash     (once the repo is public)
-#   bash install.sh [--dry] [--stop-after N] [--join CODE [--github LOGIN --person NAME]]                    (from a clone)
+#   bash install.sh [--dry] [--stop-after N] [--release REF] [--join CODE [--github LOGIN --person NAME]]    (from a clone)
+#   bash install.sh --update [--dry]                                                                           (the app's updater: docs/releases.md)
+# With no --release and no RELATE_REF it installs the newest release tag (vMAJOR.MINOR.PATCH) on the remote, detached; --release REF installs exactly that tag or commit, older or newer than what is already there.
 # Run as a file from inside a git checkout of this project (and RELATE_DIR not set), it uses that checkout as it is: no download, no update.
 # --join CODE (from the owner of a team) installs, then joins that team: in the project folder you ran this from if it is one (an rj2 code: if it is a clone of the code's repo), else with no project.
+# --update: the app's updater has already checked out the release in the kit folder; this only runs the steps after that (uv, Python and ./setup, Node, build, copy), reads no terminal, and ends with one line: UPDATE DONE <ref> <app path>.
 # Environment: RELATE_REPO_URL, RELATE_REF, RELATE_DIR, RELATE_APPS_DIR; for tests only RELATE_NODE_DIST, RELATE_NODE_VERSION, RELATE_CLT_POLL, RELATE_INSTALL_TTY, RELATE_NO_BROWSER.
 set -eu
 set -o pipefail
 
 REPO_URL="${RELATE_REPO_URL:-https://github.com/youjonathan/relate-hackathon.git}"
-REF="${RELATE_REF:-main}"
+REF="${RELATE_REF:-}"   # a branch, tag or commit; empty means the newest release tag on the remote (main when it has none)
+RELEASE_RE='^v[0-9]+\.[0-9]+\.[0-9]+$'
+RELEASE_REF=""     # --release REF: exactly this tag or commit
+UPDATE=0           # --update: the kit folder is already at the release; only the steps after getting the project
+DIE_MARK=""        # in --update, a file the die line is written to, so the error handler does not add a second line
 DIR="${RELATE_DIR:-$HOME/All-Nighter}"
 OLD_DIR="$HOME/Relate"   # where earlier installs of this project went; their projects' hooks and lines point into it
 LOCAL_CHECKOUT=0   # 1 when this file is run from inside a git checkout of the project and RELATE_DIR is not set
@@ -40,7 +47,11 @@ STEP_NAME=""
 START_TIME=$(date +%s)
 export DO_NOT_TRACK=1
 
-die() { echo "Stopped: $*" >&2; exit 1; }
+die() {
+    echo "Stopped: $*" >&2
+    [ -z "$DIE_MARK" ] || echo "$*" >"$DIE_MARK"
+    exit 1
+}
 say() { echo "$*"; }
 step() {   # step "what happens", printed before it runs
     STEP=$((STEP + 1))
@@ -58,6 +69,10 @@ stop_here() {   # --stop-after N: for tests and for trying the first steps witho
     fi
 }
 on_error() {
+    if [ "$UPDATE" = 1 ]; then
+        [ -s "$DIE_MARK" ] || echo "Stopped: step $STEP of $TOTAL_STEPS ($STEP_NAME) failed; the lines above say why." >&2
+        return 0
+    fi
     echo "" >&2
     echo "Something went wrong during step $STEP ($STEP_NAME). Read the lines above, fix what they say, then paste the same line again: it picks up where things are already done." >&2
 }
@@ -130,6 +145,7 @@ ensure_repo() {
             say "  It has changes of your own; they are built as they are."
         fi
         say "  Project is at $(git -C "$DIR" rev-parse --short HEAD)."
+        [ -z "$RELEASE_REF" ] || say "  --release is not used here: the project you ran this from stays as it is."   # stand-in words (picks page)
         return 0
     fi
     if [ ! -e "$DIR" ]; then
@@ -147,13 +163,49 @@ ensure_repo() {
     else
         die "the folder $DIR already exists and is not this project. Move it away or set RELATE_DIR to another folder."
     fi
-    if git -C "$DIR" rev-parse -q --verify "refs/remotes/origin/$REF" >/dev/null; then
-        git -C "$DIR" checkout --quiet "$REF" 2>/dev/null || git -C "$DIR" checkout --quiet -b "$REF" "origin/$REF"
-        git -C "$DIR" merge --quiet --ff-only "origin/$REF" || die "$DIR has its own work on '$REF' that cannot simply be brought up to date. Move the folder away or set RELATE_DIR to another folder."
-    else
-        git -C "$DIR" checkout --quiet --detach "$REF" || die "the project has no version called '$REF'."
+    checkout_wanted
+}
+
+# newest_local_tag: the highest release tag (vMAJOR.MINOR.PATCH) in $DIR, ordered as version numbers; empty when there is none.
+newest_local_tag() {
+    { git -C "$DIR" tag --list 'v*' | grep -E "$RELEASE_RE" | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -n 1; } || true
+}
+# checkout_wanted: --release REF puts exactly that tag or commit in place, detached, older or newer than where $DIR is. RELATE_REF
+# is a branch (brought up to date, fast-forward only), tag or commit. With neither, the newest release tag, else main.
+checkout_wanted() {
+    local want="$RELEASE_REF" tag
+    if [ -z "$want" ] && [ -n "$REF" ]; then
+        if git -C "$DIR" rev-parse -q --verify "refs/remotes/origin/$REF" >/dev/null; then
+            git -C "$DIR" checkout --quiet "$REF" 2>/dev/null || git -C "$DIR" checkout --quiet -b "$REF" "origin/$REF"
+            git -C "$DIR" merge --quiet --ff-only "origin/$REF" || die "$DIR has its own work on '$REF' that cannot simply be brought up to date. Move the folder away or set RELATE_DIR to another folder."
+            say "  Project is at $(git -C "$DIR" rev-parse --short HEAD) ($REF)."
+            return 0
+        fi
+        want="$REF"
     fi
-    say "  Project is at $(git -C "$DIR" rev-parse --short HEAD) ($REF)."
+    if [ -z "$want" ]; then
+        tag=$(newest_local_tag)
+        if [ -n "$tag" ]; then
+            want="$tag"
+        else
+            say "  The project has no release yet, so main is installed."   # stand-in words (picks page)
+            git -C "$DIR" checkout --quiet main 2>/dev/null || git -C "$DIR" checkout --quiet -b main origin/main \
+                || die "the project has no version called 'main'."
+            git -C "$DIR" merge --quiet --ff-only origin/main || die "$DIR has its own work on 'main' that cannot simply be brought up to date. Move the folder away or set RELATE_DIR to another folder."
+            say "  Project is at $(git -C "$DIR" rev-parse --short HEAD) (main)."
+            return 0
+        fi
+    fi
+    if git -C "$DIR" rev-parse -q --verify "refs/tags/$want^{commit}" >/dev/null; then
+        git -C "$DIR" checkout --quiet --detach "refs/tags/$want^{commit}"
+    elif [[ "$want" =~ ^[0-9a-fA-F]{4,40}$ ]] && git -C "$DIR" rev-parse -q --verify "$want^{commit}" >/dev/null; then
+        git -C "$DIR" checkout --quiet --detach "$want^{commit}"
+    elif [[ "$want" =~ ^[0-9a-fA-F]{40}$ ]] && git -C "$DIR" fetch --quiet origin "$want" 2>/dev/null; then
+        git -C "$DIR" checkout --quiet --detach FETCH_HEAD
+    else
+        die "the project has no release or version called '$want'."   # stand-in words (picks page)
+    fi
+    say "  Project is at $(git -C "$DIR" rev-parse --short HEAD) ($want)."
 }
 
 # --- 4 -----------------------------------------------------------------------
@@ -327,7 +379,7 @@ check_join_options() {
 # last part of its fifth field, base64url); empty for any other code. repo_key_of ADDRESS: the same two names of a git address.
 repo_key_of() {
     local a="${1%/}"; a="${a%.git}"; a="${a%/}"
-    a=$(printf '%s' "$a" | tr 'A-Z' 'a-z')
+    a=$(printf '%s' "$a" | tr '[:upper:]' '[:lower:]')
     [[ "$a" == */*/* || "$a" =~ ^[^/]+:[^/]+/[^/]+$ ]] || return 0
     printf '%s' "$a" | awk -F'[/:]' '{ print $(NF-1) "/" $NF }'
 }
@@ -368,11 +420,51 @@ join_team() {
     fi
 }
 
+# --- --update ----------------------------------------------------------------
+# ref_at_checkout: the release tag exactly at the kit's checkout (the highest when several), else the full commit id.
+ref_at_checkout() {
+    local tag
+    tag=$({ git -C "$DIR" tag --points-at HEAD | grep -E "$RELEASE_RE" | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -n 1; } || true)
+    if [ -n "$tag" ]; then echo "$tag"; else git -C "$DIR" rev-parse HEAD; fi
+}
+# update_main: the app's updater has put the kit folder at the release; this runs the steps after getting the project. Never clones or
+# fetches, never opens the app, never reads a terminal; its last line on stdout is UPDATE DONE <ref> <app path>.
+update_main() {
+    trap on_error ERR
+    exec </dev/null
+    [ "$DRY" = 1 ] && say "Dry run: every step is listed, nothing is done."
+    if [ "$DRY" != 1 ]; then
+        { [ -d "$DIR/.git" ] || [ -f "$DIR/.git" ]; } && [ -f "$DIR/setup" ] || die "$DIR is not the project's folder, so there is nothing to update."
+        refuse_linked_checkout
+    fi
+    step "Checking uv (a small tool that fetches Python) is installed."
+    if ! dry_skip; then ensure_uv; fi
+    step "Getting Python 3.12 and running ./setup."
+    if ! dry_skip; then ensure_python_and_setup; fi
+    step "Checking Node.js 22.12 or newer is available for the build (downloading it into $DIR/.tools/node if not)."
+    local nodebin=""
+    if ! dry_skip; then nodebin=$(ensure_node); fi
+    step "Building the app (about 20 seconds on a fast connection, more on a slow one; no window or password appears)."
+    local built=""
+    if ! dry_skip; then built=$(build_app "$nodebin" | tail -n 1); fi
+    step "Copying the app into Applications (an app of ours with the same name, or the earlier name, is replaced)."   # stand-in words (picks page)
+    if [ "$DRY" = 1 ]; then
+        say "  (dry run: nothing was changed.)"
+        return 0
+    fi
+    local installed
+    installed=$(install_app "$built")
+    say "UPDATE DONE $(ref_at_checkout) $installed"
+}
+
 # --- main --------------------------------------------------------------------
 main() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --dry) DRY=1 ;;
+            --update) UPDATE=1 ;;
+            --release) [ $# -ge 2 ] && [ -n "$2" ] || die "--release needs a release (like v1.0.0) or a commit."; RELEASE_REF="$2"; shift ;;
+            --release=*) RELEASE_REF="${1#--release=}"; [ -n "$RELEASE_REF" ] || die "--release needs a release (like v1.0.0) or a commit." ;;
             --stop-after) shift; STOP_AFTER="${1:-0}" ;;
             # stand-in words (picks page): the Stopped: lines of the --join, --github and --person options
             --join) [ $# -ge 2 ] || die "--join needs a code."; JOIN_CODE="$2"; shift ;;
@@ -387,6 +479,14 @@ main() {
         shift
     done
     check_join_options
+    if [ "$UPDATE" = 1 ]; then
+        [ -z "$JOIN_CODE$JOIN_GITHUB$JOIN_PERSON$RELEASE_REF$REF" ] && [ "$STOP_AFTER" = 0 ] || die "--update goes with no other option but --dry."
+        TOTAL_STEPS=5
+        DIE_MARK=$(mktemp "${TMPDIR:-/tmp}/relate-update.XXXXXX")
+        trap 'rm -f "$DIE_MARK"' EXIT
+        update_main
+        return 0
+    fi
     trap on_error ERR
     [ "$DRY" = 1 ] && say "Dry run: every step is listed, nothing is done."
 
@@ -396,7 +496,7 @@ main() {
     step "Checking git is installed (macOS may open a window: click Install, then Agree)."
     if ! dry_skip; then ensure_git; fi
     stop_here
-    step "Getting the project into $DIR (or updating it; a project you ran this from is used as it is)."
+    step "Getting the project into $DIR (the newest release, or the one --release names; a project you ran this from is used as it is)."
     if ! dry_skip; then ensure_repo; fi
     stop_here
     step "Checking uv (a small tool that fetches Python) is installed."
