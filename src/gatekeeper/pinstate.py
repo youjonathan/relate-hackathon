@@ -58,7 +58,7 @@ def _parts(rows) -> dict:
 
 
 def _tied_seqs(data, states) -> dict:
-    """{PinState id: its record's `seq` in the change log} for states of one pin written in the same second (`at` is whole
+    """{id: its record's `seq` in the change log} for states (and replies) of one pin written in the same second (`at` is whole
     seconds). The log is read only then. A copy numbers its own records in the order it wrote them, so two states from one
     copy tie-break by what was written last; states from different copies that tie fall back to the id."""
     seen: dict[tuple, list] = {}
@@ -127,11 +127,11 @@ def read(copy_dir, data, person: str | None) -> dict:
         sent.setdefault(s["pin"], [])
         if s["agent"] not in sent[s["pin"]]:
             sent[s["pin"]].append(s["agent"])
+    seqs = _tied_seqs(data, [*r["states"], *r["replies"]])
     replies: dict[str, list] = {}
-    for x in r["replies"]:
+    for x in sorted(r["replies"], key=lambda x: (_s(x.get("at")), seqs.get(x["id"], 0), x["id"])):
         replies.setdefault(x["pin"], []).append({"id": x["id"], "at": _s(x.get("at")), "by": _s(x.get("by")),
                                                  "agent": _s(x.get("agent")), "words": _s(x.get("words"))})
-    seqs = _tied_seqs(data, r["states"])
     newest: dict[str, tuple] = {}
     for s in r["states"]:
         key = (_s(s.get("at")), seqs.get(s["id"], 0), s["id"])
