@@ -16,6 +16,7 @@ from test_changes import L, C, MAYA, first
 from test_handout_records import items_of, sync_all, two_copies, world  # noqa: F401  (the `world` fixture)
 from test_hooks import sign
 
+EMMA = "Emma"
 FAR = "2099-01-01T00:00:00Z"
 PAST = "2020-01-01T00:00:00Z"
 NOW = datetime(2026, 12, 9, 12, 0, 0, tzinfo=timezone.utc)
@@ -61,8 +62,8 @@ def restart(world, ups, *running):
 
 
 def both_taking(world, until_b=FAR):
-    taking.record(world.laptop, FAR)
-    taking.record(world.cloud, until_b)
+    taking.record(world.laptop, FAR, 3)
+    taking.record(world.cloud, until_b, 3)
 
 
 def reading(root, fn):
@@ -111,7 +112,7 @@ def test_a_laptop_with_no_live_taking_is_not_in_laptops_and_one_whose_until_is_n
     assert got["laptop"] == {"room": "unknown", "left": None, "holds": [CAL], "lent": False}
     assert got["cloud"] == {"room": "unknown", "left": None, "holds": [], "lent": False}
     time.sleep(1.1)   # `at` has one-second steps
-    taking.record(world.cloud, "2026-12-09T12:00:00Z")   # until exactly now: not later
+    taking.record(world.cloud, "2026-12-09T12:00:00Z", 3)   # until exactly now: not later
     up_a, up_b = restart(world, ups, up_a, up_b)
     assert who() == ["laptop"]
 
@@ -243,11 +244,148 @@ def test_a_persons_handout_comes_before_the_programs(world, ups):
     assert got["part"]["id"] == ids[0] and got["took"] is True
 
 
+# ---- fix A: helpers, acted on, lapse, leaves and anything left ----------------------------------
+
+def held_of(handed, **by):
+    """A `handout.current`-shaped answer: {part: (laptop, by, at)}."""
+    return {part: {"handout": f"handout-x-{n}", "laptop": laptop, "by": who, "why": "w", "at": at, "brief": ""}
+            for n, (part, (laptop, who, at)) in enumerate(handed.items())}
+
+
+def claim(up, root, agent, work, part):
+    """What a helper's claim writes: the Agent (once), a Work that SERVES the part and the TOOK link."""
+    ok = lambda r: r["outcome"]["outcome"] == "accepted"
+    known = reading(root, lambda d: d._read(lambda: d._rows("MATCH (a:Agent {id: '%s'}) RETURN a.id AS id" % agent)))
+    if not known:
+        assert ok(up.submit({"action": "add_item", "kind": "Agent", "item_id": agent, "fields": {"name": "a", "tool": "claude-code"}}))
+    assert ok(up.submit({"action": "add_item", "kind": "Work", "item_id": work, "fields": {"title": work}}))
+    assert ok(up.submit({"action": "add_link", "link": "SERVES", "from_id": work, "to_id": part}))
+    assert ok(up.submit({"action": "add_link", "link": "TOOK", "from_id": agent, "to_id": work}))
+
+
+def test_a_laptop_whose_helper_slots_are_all_held_is_not_taking_work(world, ups):
+    up_a, up_b = two_with_five(world, ups)
+    ids = order(world.laptop)
+    the_plan = make_plan(world.laptop)
+    the_plan["parts"][0]["taken_by"] = {"session": "other", "agent": B_AGENT, "program": "claude"}
+
+    def who():
+        return reading(world.laptop, lambda d: sorted(takenext.laptops(d, the_plan, "laptop", [ids[1]], NOW, world.laptop)))
+    taking.record(world.laptop, FAR, 1)
+    taking.record(world.cloud, FAR, 1)
+    up_a, up_b = restart(world, ups, up_a, up_b)
+    assert who() == ["laptop"]   # cloud holds one part with one slot; this laptop holds one and stays in
+    time.sleep(1.1)
+    taking.record(world.cloud, FAR, 2)
+    up_a, up_b = restart(world, ups, up_a, up_b)
+    assert who() == ["cloud", "laptop"]
+    the_plan["parts"][0]["taken_by"] = None
+    assert who() == ["cloud", "laptop"]
+
+
+def test_a_taking_record_with_no_helpers_means_one_slot(world, ups, monkeypatch):
+    two_with_five(world, ups)
+    the_plan = make_plan(world.laptop)
+    the_plan["parts"][0]["taken_by"] = {"session": "other", "agent": B_AGENT, "program": "claude"}
+    rows = [{"copy": "cloud", "until": FAR, "at": "2026-12-09T11:00:00Z", "helpers": None}]
+    monkeypatch.setattr(taking, "newest", lambda data: rows)
+    assert reading(world.laptop, lambda d: sorted(takenext.laptops(d, the_plan, "laptop", [], NOW, world.laptop))) == ["laptop"]
+    the_plan["parts"][0]["taken_by"] = None
+    assert reading(world.laptop, lambda d: sorted(takenext.laptops(d, the_plan, "laptop", [], NOW, world.laptop))) == ["cloud", "laptop"]
+
+
+def test_acted_on_is_a_helpers_work_at_or_after_the_handouts_time(world, ups):
+    up_a, up_b = two_with_five(world, ups)
+    ids = order(world.laptop)
+    claim(up_a, world.laptop, A_AGENT, "work-laptop-0000000000000001", ids[3])
+    time.sleep(1.1)
+    old = handout.record(world.laptop, ids[3], "laptop", "program chose it")
+    held = reading(world.laptop, handout.current)
+    acted = reading(world.laptop, lambda d: takenext.acted_on(d, "laptop"))
+    assert [c for c, _ in acted[ids[3]]] == ["laptop"] and acted[ids[3]][0][1] < held[ids[3]]["at"]
+    assert not takenext.was_acted(held[ids[3]], ids[3], acted)   # the Work is older than the Handout
+    assert takenext.mine(make_plan(world.laptop), tonight(), held, "laptop", acted)["part"]["id"] == ids[3]
+    time.sleep(1.1)
+    claim(up_a, world.laptop, A_AGENT, "work-laptop-0000000000000002", ids[3])
+    acted = reading(world.laptop, lambda d: takenext.acted_on(d, "laptop"))
+    assert takenext.was_acted(held[ids[3]], ids[3], acted)
+    assert takenext.mine(make_plan(world.laptop), tonight(), held, "laptop", acted) is None   # a restart does not start it again
+    assert not takenext.was_acted(dict(held[ids[3]], laptop="cloud"), ids[3], acted)   # the work is the laptop's, not the cloud's
+    # a person's newer Handout to this laptop is acted on afresh
+    time.sleep(1.1)
+    handout.record(world.laptop, ids[3], "laptop", "Asked for in Talk", by=EMMA, replaces=old)
+    held = reading(world.laptop, handout.current)
+    got = takenext.mine(make_plan(world.laptop), tonight(), held, "laptop", acted)
+    assert got["part"]["id"] == ids[3] and got["by"] == EMMA
+
+
+def test_a_program_handoff_to_a_laptop_that_is_not_taking_work_and_never_acted_lapses():
+    ids = ["p1", "p2", "p3", "p4", "p5"]
+    the_plan = {"parts": [{"id": i, "title": i, "needs": [], "blocked_by": [], "taken_by": None, "leaf": True} for i in ids]}
+    held = held_of({"p1": ("cloud", "", "2026-12-09T10:00:00Z"), "p2": ("cloud", EMMA, "2026-12-09T10:00:00Z"),
+                    "p3": ("", EMMA, "2026-12-09T10:00:00Z"), "p4": ("cloud", "", "2026-12-09T10:00:00Z"),
+                    "p5": ("laptop", "", "2026-12-09T10:00:00Z")})
+    acted = {"p4": [("cloud", "2026-12-09T10:00:05Z")]}
+    # cloud is not taking work: its program hand-off p1 lapses; its person's p2 and the take-back p3 hold; p4 was acted on
+    assert takenext.open_parts(the_plan, tonight(), held, {"laptop"}, acted) == ["p1"]
+    assert takenext.lapsed(held, {"laptop"}, acted) == {"p1": "handout-x-0"}
+    assert takenext.open_parts(the_plan, tonight(), held, {"laptop", "cloud"}, acted) == []
+    assert takenext.open_parts(the_plan, tonight(), held) == []   # no list of laptops: nothing lapses
+
+
+def test_a_lapsed_program_handoff_is_handed_again_and_replaced(world, ups):
+    two_with_five(world, ups)
+    ids = order(world.laptop)
+    taking.record(world.laptop, FAR, 1)
+    lost = handout.record(world.laptop, ids[0], "cloud", "program chose it")   # cloud never took work
+    one = takenext.next_for(world.laptop, make_plan(world.laptop), tonight(), [], NOW)
+    assert one["part"]["id"] == ids[0] and one["by"] == "" and one["handout"] != lost
+    held = reading(world.laptop, handout.current)
+    assert held[ids[0]]["handout"] == one["handout"] and held[ids[0]]["laptop"] == "laptop"
+    again = takenext.next_for(world.laptop, make_plan(world.laptop), tonight(), [], NOW)
+    assert again["handout"] == one["handout"]   # now its own, handed once
+
+
+def test_only_leaf_parts_are_open_but_a_persons_handout_of_a_parent_is_returned():
+    the_plan = {"parts": [{"id": i, "title": i, "needs": [], "blocked_by": [], "taken_by": None, "leaf": leaf}
+                          for i, leaf in (("parent", False), ("child", True))]}
+    assert takenext.open_parts(the_plan, tonight(), {}) == ["child"]
+    held = held_of({"parent": ("laptop", EMMA, "2026-12-09T10:00:00Z")})
+    assert takenext.mine(the_plan, tonight(), held, "laptop")["part"]["id"] == "parent"
+
+
+def test_anything_left_is_true_while_a_part_is_open_handed_here_or_held_by_a_laptop_taking_work(world, ups):
+    up_a, up_b = two_with_five(world, ups)
+    ids = order(world.laptop)
+    done = tonight(merged=set(ids[1:]), finished=set(ids[1:]))
+
+    def left(the_plan, t=None):
+        return takenext.anything_left(world.laptop, the_plan, t or done, [], NOW)
+    taking.record(world.laptop, FAR, 1)
+    assert left(make_plan(world.laptop))   # ids[0] is open
+    assert not left(make_plan(world.laptop), tonight(merged=set(ids), finished=set(ids)))
+    assert left(make_plan(world.laptop), tonight(merged=set(ids[1:]), running={ids[0]}) ) is False   # it runs here: the runner has it
+    # held by another laptop: not open; counts only while that laptop is taking work
+    held_plan = make_plan(world.laptop)
+    held_plan["parts"][0]["taken_by"] = {"session": "other", "agent": B_AGENT, "program": "claude"}
+    assert not left(held_plan)
+    taking.record(world.cloud, FAR, 2)
+    up_a, up_b = restart(world, ups, up_a, up_b)
+    assert left(held_plan)
+    # a Handout in force that hands an unacted part to this laptop
+    handout.record(world.laptop, ids[0], "laptop", "Asked for in Talk", by=EMMA)
+    assert left(make_plan(world.laptop))
+    # a Handout to a laptop taking work holds a live part
+    handout.record(world.laptop, ids[1], "cloud", "Asked for in Talk", by=EMMA)
+    assert left(make_plan(world.laptop), tonight(merged=set(ids[2:]) | {ids[0]}, finished=set(ids[2:]) | {ids[0]}))
+    assert not left(make_plan(world.laptop), tonight(merged=set(ids), finished=set(ids)))
+
+
 # ---- Taking stays off the Graph screen ---------------------------------------------------------
 
 def test_the_graph_leaves_taking_out(world, ups):
     two_with_five(world, ups)
-    taking.record(world.laptop, FAR)
+    taking.record(world.laptop, FAR, 3)
     assert reading(world.laptop, taking.newest)
     g = PageData(world.laptop).graph(None)
     assert not [i for i in g["items"] if i["kind"] == "Taking"]

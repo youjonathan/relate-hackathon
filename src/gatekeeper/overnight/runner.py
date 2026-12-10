@@ -610,7 +610,7 @@ class Night:
         now = datetime.now(timezone.utc)
         until = now if ended else min(now + timedelta(seconds=taking.FOR_SECONDS), parse_utc(self.settings["until"]))
         try:
-            taking.record(self.kit.copy, _stamp(until))
+            taking.record(self.kit.copy, _stamp(until), self.settings["helpers"])
         except Exception as problem:  # TakingError, or anything the gatekeeper call raises: the run goes on
             self.say(f"this laptop's taking of work could not be recorded: {problem}")  # stand-in words (picks page)
 

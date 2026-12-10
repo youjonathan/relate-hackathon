@@ -108,7 +108,7 @@ def two(next_on, world, ups):
     fid = reading(world.laptop, lambda d: d._read(lambda: d._rows("MATCH (f:File {path: 'shared.py'}) RETURN f.id AS id")))[0]["id"]
     assert up_l.submit({"action": "add_link", "link": "CHANGED", "from_id": "work-laptop-0000000000000001",
                         "to_id": fid})["outcome"]["outcome"] == "accepted"
-    taking.record(world.laptop, FAR)   # the laptop is taking work before the cloud's run starts
+    taking.record(world.laptop, FAR, 1)   # the laptop is taking work before the cloud's run starts
     stands = {}
     for name, root in (("cloud", world.cloud), ("laptop", world.laptop)):
         stands[name] = Stand(world, up_c if name == "cloud" else up_l, root, name)
