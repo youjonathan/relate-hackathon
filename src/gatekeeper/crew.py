@@ -1411,7 +1411,7 @@ def detach(args, copy: Path) -> int:
 
 
 _COMPARE_SECTIONS = ("MATCH (s:ReportSection)-[:PART_OF]->(:ReportWriting)-[:WRITES_UP]->(:ResearchReport {id: $r}) "
-                     "RETURN s.order AS n, s.heading AS heading, s.text AS text ORDER BY toInteger(s.order)")
+                     "RETURN s.order AS n, s.heading AS heading, s.text AS text")
 _COMPARE_NOTES = ("MATCH (n:ResearchNote) WHERE n.id IN $ids RETURN n.id AS id, n.title AS title, n.summary AS summary, "
                   "n.address AS address ORDER BY id")
 
@@ -1425,7 +1425,8 @@ def compare_input(reader, report_ids: list[str]) -> tuple[dict, dict]:
         if not head:
             raise CrewError(f"{rid} is not a research report here, so nothing can be compared")
         h = head[0]
-        sections = [{"heading": r["heading"], "text": r["text"]} for r in reader(_COMPARE_SECTIONS, {"r": rid})]
+        found = sorted(reader(_COMPARE_SECTIONS, {"r": rid}), key=lambda r: int(r["n"]) if str(r["n"]).isdigit() else 0)
+        sections = [{"heading": r["heading"], "text": r["text"]} for r in found]
         marks += [m for sec in sections for m in _MARK.findall(sec["text"])]
         reports.append({"id": rid, "title": h["title"] or old_title(h["at"]), "short": h["short"] or h["text"] or "", "sections": sections})
     notes = {r["id"]: {"id": r["id"], "title": r["title"], "summary": r["summary"], "address": r["address"]}

@@ -92,7 +92,7 @@ def test_a_section_over_the_cap_is_trimmed_at_a_word_and_a_mark_for_no_note_of_t
     # a second report whose first section only carries the unknown mark
     script = {**FULL, "editor": {**FULL["editor"], "bad_footnote": True}}
     run_ok(world, script)
-    newest = reports(world)[-1]
+    [newest] = [r for r in reports(world) if r["id"] != report["id"]]
     _, sections = prose_of(world, newest["id"])
     assert "nobody" not in sections[0]["text"] and len(sections) == 3
 
@@ -124,8 +124,8 @@ def test_a_run_asked_in_talk_links_the_run_and_its_report_to_the_turn_and_a_foll
     turn2 = a_talk_turn(world, "Why is it that close?")
     quote = research.record_quote(world.laptop, JONATHAN, sections[0]["id"], 4, 24, passage, "this feels overhyped", turn2)
     run_ok(world, FULL, "--question=Why is it that close?", "--asked-in", turn2, "--follows-up", first["id"], "--quote-id", quote)
-    second = reports(world)[-1]
-    assert second["id"] != first["id"] and (second["id"], first["id"]) in links(world, "FOLLOWS_UP", "ResearchReport")
+    [second] = [r for r in reports(world) if r["id"] != first["id"]]
+    assert (second["id"], first["id"]) in links(world, "FOLLOWS_UP", "ResearchReport")
     assert (second["id"], turn2) in links(world, "ASKED_IN", "ResearchReport")
     mine = [c for c in calls(world) if "argv" in c and "Why is it that close?" in c["prompt"]]
     assert mine and all(passage in c["prompt"] and "this feels overhyped" in c["prompt"] and "follows up" in c["prompt"] for c in mine)
