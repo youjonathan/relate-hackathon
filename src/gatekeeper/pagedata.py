@@ -539,7 +539,8 @@ class PageData:
         with `saved` (this laptop holds the page, as for the event's sources), `kinds`, `command` (the
         note command for this copy, with placeholders) and `queries`; and the crew (docs/crew.md):
         `crew` (whether a run can start here, with the defaults) and `runs` (the stored runs with this
-        laptop's own state file over each one it started). `person` is the page server's `--person`. A
+        laptop's own state file over each one it started); and `shelf` (the reports as prose, `researchstate.read_shelf`,
+        docs/research-shelf.md). `person` is the page server's `--person`. A
         copy whose kinds have no ResearchNote answers `kinds: false`, an empty list and no run."""
         def ask():
             from . import crewwrites
@@ -556,7 +557,8 @@ class PageData:
             return {"kinds": state["kinds"], "command": research_mod.note_command(self.root),
                     "notes": notes, "queries": [dict(q) for q in researchstate.QUERIES],
                     "crew": crewwrites.crew_state(self.root, self.kinds, reader, person, runs), "runs": runs,
-                    "scorecard": scorecard}
+                    "scorecard": scorecard,
+                    "shelf": researchstate.read_shelf(reader, self.kinds, state["notes"], runs)}
         return self._read(ask)
 
     def queue(self, person: str | None = None) -> dict:

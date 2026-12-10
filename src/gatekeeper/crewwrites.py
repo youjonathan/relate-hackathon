@@ -11,7 +11,6 @@ stops anything by name. The page server holds no key and the crew writes through
 """
 
 import os
-import re
 import subprocess
 import sys
 import threading
@@ -25,11 +24,8 @@ from .schema import ITEM_ID
 
 CLAUDE_ENV = "RELATE_CREW_CLAUDE"   # the command that runs `claude`, for tests (the stand-in); default `claude`
 CLAUDE_TTL = 60.0                   # seconds a look at `claude` is kept (it runs two programs)
-MINUTES = (0.05, 720.0)
-CAP_USD = (0.01, 1000.0)
-ROUNDS = (1, 20)
-MODEL = re.compile(r"(sonnet|opus|haiku|claude-[a-z0-9][a-z0-9.\-]{0,60})")
-BODY_FIELDS = {"minutes", "cap_usd", "rounds", "model"}
+READING_GAP = 2.0                  # seconds: at most one reading per person per report in this time
+QUESTION_MAX = 1000
 
 
 def claude_command() -> str:
@@ -183,37 +179,6 @@ def runs_view(root: Path, runs: list[dict]) -> list[dict]:
     return out
 
 
-def _number(body: dict, name: str, low: float, high: float, whole: bool = False):
-    value = body[name]
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or (whole and not isinstance(value, int) and value != int(value)):
-        raise WriteError(400, f"{name} must be {'a whole number' if whole else 'a number'}")
-    if not low <= value <= high:
-        raise WriteError(422, f"{name} must be from {low:g} to {high:g}")
-    return int(value) if whole else float(value)
-
-
-def overrides(body: dict) -> list[str]:
-    """The `crew` flags the body's overrides make, each validated; nothing for a field that is not sent."""
-    unknown = sorted(set(body) - BODY_FIELDS)
-    if unknown:
-        raise WriteError(400, "the only fields are minutes, cap_usd, rounds and model; not " + ", ".join(unknown))
-    argv: list[str] = []
-    if "minutes" in body:
-        argv += ["--minutes", f"{_number(body, 'minutes', *MINUTES):g}"]
-    if "cap_usd" in body:
-        argv += ["--cap-usd", f"{_number(body, 'cap_usd', *CAP_USD):g}"]
-    if "rounds" in body:
-        argv += ["--rounds", str(_number(body, "rounds", *ROUNDS, whole=True))]
-    if "model" in body:
-        model = body["model"]
-        if not isinstance(model, str):
-            raise WriteError(400, "model must be text")
-        if model != crew.DEFAULT_MODEL and not MODEL.fullmatch(model):
-            raise WriteError(422, f"model must be sonnet, opus, haiku or a full model name that starts with claude-, not {model[:40]!r}")
-        argv += ["--model", model]
-    return argv
-
-
 class CrewWrites:
     def __init__(self, copy_dir, person: str | None, project=None):
         self.root = Path(copy_dir)
@@ -221,26 +186,35 @@ class CrewWrites:
         self.project = Path(project) if project is not None else None
         self._lock = threading.Lock()
         self._starting: subprocess.Popen | None = None
+        self._read_at: dict[tuple[str, str], float] = {}   # (person, report) -> when its last reading was taken
+        self._read_lock = threading.Lock()
 
     def start(self, body: dict) -> tuple[int, dict]:
-        """`POST /api/research/crew`: starts `python -m gatekeeper crew DIR` for this copy and answers 202 `{"run": null,
-        "pid": n}` as soon as the runner's process is started (n is the runner's own process id); it never waits for
-        the run to appear, and the screen reads `GET /api/research`. 409 when a run of this copy is running (or just
-        started); 422 when the page server has no person. Every other refusal is the runner's own, written to its log
-        and shown by `GET /api/research`'s `crew.why_not` before a person starts."""
+        """`POST /api/research/crew`: starts `python -m gatekeeper crew DIR` for this copy, with the run's defaults (a run
+        has no settings; the body is `{}`), and answers 202 `{"run": null, "pid": n}` as soon as the runner's process is
+        started (n is the runner's own process id); it never waits for the run to appear, and the screen reads
+        `GET /api/research`. 409 when a run of this copy is running (or just started); 422 when the page server has no
+        person. Every other refusal is the runner's own, written to its log and shown by `GET /api/research`'s
+        `crew.why_not` before a person starts."""
         if self.person is None:
             raise WriteError(422, "this page server was started without --person, so the crew does not know whose "
                                   "Claude Code login to use; start the page server with --person NAME")
-        flags = overrides(body)
+        if body:
+            raise WriteError(400, "a research run has no settings; send an empty body, not " + ", ".join(sorted(body)))
+        return self._spawn(self.person, [], guard=True)
+
+    def _spawn(self, person: str, flags: list[str], guard: bool) -> tuple[int, dict]:
+        """Start the runner for `person` with `flags`; with `guard` only one run of this copy is started or running."""
         copy = self.root.resolve()
         with self._lock:
             starting = self._starting
-            if starting is not None and starting.poll() is None and not any(st.get("pid") == starting.pid for _, st in crew.runs_of(copy)):
-                raise WriteError(409, "a crew run of this copy is being started; wait a moment")
-            found = crew.running_run(copy)
-            if found is not None:
-                raise WriteError(409, f"a crew run of this copy is already running ({found[0].name}); stop it or wait for it to end")
-            argv = [sys.executable, "-m", "gatekeeper", "crew", str(self.root), "--person", self.person,
+            if guard:
+                if starting is not None and starting.poll() is None and not any(st.get("pid") == starting.pid for _, st in crew.runs_of(copy)):
+                    raise WriteError(409, "a crew run of this copy is being started; wait a moment")
+                found = crew.running_run(copy)
+                if found is not None:
+                    raise WriteError(409, f"a crew run of this copy is already running ({found[0].name}); stop it or wait for it to end")
+            argv = [sys.executable, "-m", "gatekeeper", "crew", str(self.root), "--person", person,
                     "--claude", claude_command(), *flags]
             if self.project is not None:
                 argv += ["--project", str(self.project)]
@@ -249,13 +223,14 @@ class CrewWrites:
             logs = crew.runs_dir(copy)
             try:
                 logs.mkdir(parents=True, exist_ok=True)
-                log = logs / f"runner-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.log"
+                log = logs / f"runner-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{time.monotonic_ns() % 10**6}.log"
                 with open(log, "w", encoding="utf-8") as out:
                     proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True, env=env)
                 log.with_name(log.name + ".pid").write_text(str(proc.pid), encoding="utf-8")
             except OSError as e:
                 raise WriteError(500, f"the crew could not be started ({e})") from None
-            self._starting = proc
+            if guard:
+                self._starting = proc
             threading.Thread(target=proc.wait, daemon=True).start()  # reaped when it ends
         return 202, {"run": None, "pid": proc.pid}
 
@@ -285,33 +260,97 @@ class CrewWrites:
             raise WriteError(422, str(e)) from None
         return 200, {"ok": True, "note": body["note"], "lines": lines}
 
+    @staticmethod
+    def _ids(**named) -> None:
+        for what, value in named.items():
+            if not isinstance(value, str) or not ITEM_ID.fullmatch(value):
+                raise WriteError(400, f"{what} is not an id")
+
     def start_from_talk(self, person: str, question: str, turn_id: str, quote_id: str | None = None,
                         follows_up: str | None = None) -> tuple[int, dict]:
         """Start a research pass for a question asked in the Talk turn `turn_id` (the Talk research hand-off,
-        docs/research-shelf.md). The new report is `ASKED_IN` that turn; when `follows_up` names an earlier report the
-        new one `FOLLOWS_UP` it, and `quote_id` names the `Quote` the question came from. Answers as `start` does."""
-        raise NotImplementedError("start_from_talk is built by the hand-off piece of the research shelf")
+        docs/research-shelf.md), with the run's defaults and no settings. The run is `ASKED_IN` that turn and so is its
+        report; when `follows_up` names an earlier report the new one `FOLLOWS_UP` it, and `quote_id` names the `Quote`
+        the question came from (its passage goes into what the crew is told). Answers as `start` does (202, 409, 422), and
+        400 for a question or id that is not usable."""
+        if not isinstance(person, str) or not person.strip():
+            raise WriteError(422, "there is no person to run the research for")
+        if not isinstance(question, str) or not question.strip() or len(question.strip()) > QUESTION_MAX:
+            raise WriteError(400, f"the question must be text of 1 to {QUESTION_MAX} characters")
+        self._ids(turn_id=turn_id)
+        for what, value in (("quote_id", quote_id), ("follows_up", follows_up)):
+            if value is not None:
+                self._ids(**{what: value})
+        flags = [f"--question={question.strip()}", "--asked-in", turn_id]
+        if quote_id:
+            flags += ["--quote-id", quote_id]
+        if follows_up:
+            flags += ["--follows-up", follows_up]
+        return self._spawn(person.strip(), flags, guard=True)
 
     def compare_writeup(self, person: str, report_ids: list[str], turn_id: str) -> tuple[int, dict]:
         """Write one report that `COMPARES` each of `report_ids` (two or more), asked in the Talk turn `turn_id`
-        (docs/research-shelf.md); `ASKED_IN` that turn. Answers as `start` does."""
-        raise NotImplementedError("compare_writeup is built by the hand-off piece of the research shelf")
+        (docs/research-shelf.md); `ASKED_IN` that turn. No research job runs: the runner makes only the editor's call,
+        over the reports' own prose. Answers as `start` does (202), and 400 for ids that are not usable; it does not
+        wait for, or block on, a crew run."""
+        if not isinstance(person, str) or not person.strip():
+            raise WriteError(422, "there is no person to write this for")
+        if (not isinstance(report_ids, (list, tuple)) or len(report_ids) < 2 or len(report_ids) > 8
+                or len(set(report_ids)) != len(report_ids)):
+            raise WriteError(400, "name two to eight different reports to compare")
+        self._ids(turn_id=turn_id)
+        for report in report_ids:
+            self._ids(report=report)
+        return self._spawn(person.strip(), ["--compare", ",".join(report_ids), "--asked-in", turn_id], guard=False)
+
+    @staticmethod
+    def _bad(e: research.ResearchError) -> WriteError:
+        return WriteError(400 if isinstance(e, research.BadInput) else 422, str(e))
 
     def quote(self, body: dict) -> tuple[int, dict]:
         """`POST /api/research/quote {"section", "start", "end", "text", "words", "turn"}`: records the page server's
-        person's quote through `research.record_quote`. 501 until that is built."""
+        person's quote through `research.record_quote`; answers `{"ok": true, "quote": id}`. 400 for input that is not
+        usable (a missing field, offsets that do not give the text, an unknown section or turn), 422 when the page
+        server has no person or the record cannot be made."""
+        if self.person is None:
+            raise WriteError(422, "this page server was started without --person, so a quote cannot be recorded in anyone's name; "
+                                  "start the page server with --person NAME")
+        unknown = sorted(set(body) - {"section", "start", "end", "text", "words", "turn"})
+        if unknown:
+            raise WriteError(400, "the body is {section, start, end, text, words, turn}; not " + ", ".join(unknown))
         try:
-            research.record_quote(self.root, self.person, body.get("section"), body.get("start"), body.get("end"),
-                                  body.get("text"), body.get("words", ""), body.get("turn"))
-        except NotImplementedError as e:
-            raise WriteError(501, str(e)) from None
-        return 200, {"ok": True}
+            quote_id = research.record_quote(self.root, self.person, body.get("section"), body.get("start"), body.get("end"),
+                                             body.get("text"), body.get("words", ""), body.get("turn"))
+        except research.ResearchError as e:
+            raise self._bad(e) from None
+        except hooks.HooksError as e:
+            raise WriteError(422, str(e)) from None
+        return 200, {"ok": True, "quote": quote_id}
 
     def reading(self, body: dict) -> tuple[int, dict]:
-        """`POST /api/research/reading {"report", "until"}`: records the page server's
-        person's reading through `research.record_reading`. 501 until that is built."""
-        try:
-            research.record_reading(self.root, self.person, body.get("report"), body.get("until"))
-        except NotImplementedError as e:
-            raise WriteError(501, str(e)) from None
-        return 200, {"ok": True}
+        """`POST /api/research/reading {"report", "until"}`: records the page server's person's reading through
+        `research.record_reading`; answers `{"ok": true, "reading": id}`. At most one reading per person per report in
+        `READING_GAP` seconds (429 after that, nothing recorded); `until` at most about a minute ahead. 400 for input that
+        is not usable, 422 when the page server has no person or the record cannot be made."""
+        if self.person is None:
+            raise WriteError(422, "this page server was started without --person, so a reading cannot be recorded in anyone's name; "
+                                  "start the page server with --person NAME")
+        unknown = sorted(set(body) - {"report", "until"})
+        if unknown:
+            raise WriteError(400, "the body is {report, until}; not " + ", ".join(unknown))
+        key = (self.person, body.get("report") if isinstance(body.get("report"), str) else "")
+        with self._read_lock:   # held across the write: two near-simultaneous posts make one reading
+            last = self._read_at.get(key)
+            if last is not None and time.monotonic() - last < READING_GAP:
+                raise WriteError(429, f"a reading of this report was recorded a moment ago; one every {READING_GAP:g} seconds at most")
+            try:
+                reading_id = research.record_reading(self.root, self.person, body.get("report"), body.get("until"))
+            except research.ResearchError as e:
+                raise self._bad(e) from None
+            except hooks.HooksError as e:
+                raise WriteError(422, str(e)) from None
+            self._read_at[key] = time.monotonic()
+            if len(self._read_at) > 500:
+                cutoff = time.monotonic() - READING_GAP
+                self._read_at = {k: v for k, v in self._read_at.items() if v >= cutoff}
+        return 200, {"ok": True, "reading": reading_id}

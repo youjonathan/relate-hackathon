@@ -534,28 +534,225 @@ def note_link(copy_dir, *, note_id, supports=(), contradicts=(), concerns=(), se
 
 # ---- the report shelf (docs/research-shelf.md) -------------------------------------------------
 
+SHELF_NO_KINDS = "This copy's kinds have no report writing, quotes or readings yet; ./start offers the upgrade."  # stand-in words (picks page)
+SHELF_NO_SLIP = "This laptop's helper slip does not allow report writing, quotes or readings yet; ./start offers a newer one."  # stand-in words (picks page)
+HEADING_MAX = 100
+SHORT_MAX = 1000
+SECTION_MAX = 2000
+QUOTE_WORDS_MAX = 500
+READING_AHEAD = 70   # seconds: a reading may hold to about a minute from now (60) and a little for the clock
+_NOTE_MARK = re.compile(r"\[\^([^\]\s]+)\]")
+_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+_BAD_CHAR = re.compile(r"[\x00-\x09\x0b-\x1f\x7f]")
+
+
+class BadInput(ResearchError):
+    """A shelf record cannot be made from what was sent (a 400 on the page's routes): the plain reason."""
+
+
+def note_marks(text: str) -> list[str]:
+    """The ids of the notes whose `[^<id>]` footnote mark is in `text`, once each, in order of first mark."""
+    return list(dict.fromkeys(_NOTE_MARK.findall(text)))
+
+
+def may_write_shelf(copy_dir) -> tuple[bool, str]:
+    """Whether this copy's kinds and the laptop's helper slip allow the shelf's records (`SHELF_SLIP_LINES`):
+    (True, "") or (False, the plain reason)."""
+    from . import slips, talkrecords
+    from .copy import Copy, load_slipbook
+    copy = Path(copy_dir)
+    kinds = _kinds_in_force(copy)
+    try:
+        wanted = {slips.parse_grant(line, kinds).line() for line in SHELF_SLIP_LINES}
+    except (slips.SlipError, ValueError):
+        return False, SHELF_NO_KINDS
+    helper = talkrecords._helper_name(copy)
+    if helper is None:
+        return False, f"{DISPLAY_NAME} is not running, so nothing was recorded."  # stand-in words (picks page)
+    try:
+        book, _ = load_slipbook(Copy.open(copy))
+    except Exception:
+        return False, SHELF_NO_SLIP
+    slip = book.current(helper)
+    if slip is None or not wanted <= {g.line() for g in slip.grants}:
+        return False, SHELF_NO_SLIP
+    return True, ""
+
+
+def _shelf_gate(home):
+    """The copy, its name and the gate for a shelf record, after the checks that need no read: the copy is a copy
+    folder, the kinds and slip allow the records, the gatekeeper answers. Raises ResearchError."""
+    from . import talkrecords
+    copy = Path(home)
+    name = client.copy_name(copy)
+    if name is None:
+        raise ResearchError(f"{copy} is not a copy folder")
+    ok, reason = may_write_shelf(copy)
+    if not ok:
+        raise ResearchError(reason)
+    ctx = talkrecords._Gate(copy)
+    try:
+        answer = ctx.gate.call({"op": "ping"})
+    except hooks.Abandon:
+        raise ResearchError(f"{DISPLAY_NAME} was asked but did not answer in time; nothing was recorded") from None  # stand-in words (picks page)
+    if ctx.gate.down or answer is None or not answer.get("ok"):
+        raise ResearchError(f"{DISPLAY_NAME} is not running, so nothing was recorded.")  # stand-in words (picks page)
+    return copy, name, ctx
+
+
+def _plain(value, what: str, limit: int, required: bool = True, paragraphs: bool = False) -> str:
+    """The text of `what`, stripped, with the checks of a shelf record; `paragraphs` keeps line breaks."""
+    if not isinstance(value, str):
+        raise BadInput(f"the {what} is not text, so nothing was recorded")
+    text = value.strip()
+    if _BAD_CHAR.search(text) or (not paragraphs and "\n" in text):
+        raise BadInput(f"the {what} holds a character that cannot be kept, so nothing was recorded")
+    if required and not text:
+        raise BadInput(f"the {what} is empty, so nothing was recorded")
+    if len(text) > limit:
+        raise BadInput(f"the {what} is {len(text)} characters, longer than the {limit} allowed, so nothing was recorded")
+    return text
+
+
+def _item_id(kind: str, name: str) -> str:
+    return actions.new_item_id(kind, name)
+
+
 def write_report_prose(home, report_id: str, title: str, short: str, sections) -> list[str]:
     """Record the prose head of a report: a `ReportWriting` (`title`, `short`) with `WRITES_UP` the `ResearchReport`
     `report_id`, and one `ReportSection` per entry of `sections` (a list of `{heading, text}` in reading order; `order`
     is 1, 2, ...; each `text` at most 2000 characters), each `PART_OF` the writing and `CITES` each note whose
     `[^<ResearchNote id>]` mark is in its text. Through the running gatekeeper as the laptop's helper. Returns the
     plain lines to print; raises ResearchError, one plain line, with nothing recorded when it cannot."""
-    raise NotImplementedError("write_report_prose is built by the report-writing piece of the research shelf")
+    title = _plain(title, "title", HEADING_MAX)
+    short = _plain(short, "short version", SHORT_MAX, paragraphs=True)
+    if not isinstance(report_id, str) or not ITEM_ID.fullmatch(report_id):
+        raise BadInput("the report id is not an id, so nothing was recorded")
+    if not isinstance(sections, (list, tuple)) or len(sections) > 12:
+        raise BadInput("the sections are not a list of at most 12, so nothing was recorded")
+    parts = []
+    for n, sec in enumerate(sections, 1):
+        if not isinstance(sec, dict):
+            raise BadInput(f"section {n} is not a heading and text, so nothing was recorded")
+        parts.append((_plain(sec.get("heading"), f"heading of section {n}", HEADING_MAX),
+                      _plain(sec.get("text"), f"text of section {n}", SECTION_MAX, paragraphs=True)))
+    copy, name, ctx = _shelf_gate(home)
+    cited = sorted({i for _, text in parts for i in note_marks(text)})
+    found = read_items(copy, [report_id, *cited])
+    if found.get(report_id, ("",))[0] != "ResearchReport":
+        raise BadInput(f"{report_id} is not a research report here, so nothing was recorded")
+    for note_id in cited:
+        if found.get(note_id, ("",))[0] != "ResearchNote":
+            raise BadInput(f"the footnote mark [^{note_id}] is not a research note here, so nothing was recorded")
+    writing = _item_id("ReportWriting", name)
+    steps = [("writing", {"action": "add_item", "kind": "ReportWriting", "item_id": writing, "fields": {"title": title, "short": short}}),
+             _link_step("WRITES_UP", writing, report_id)]
+    for order, (heading, text) in enumerate(parts, 1):
+        section = _item_id("ReportSection", name)
+        steps += [(f"section {order}", {"action": "add_item", "kind": "ReportSection", "item_id": section,
+                                         "fields": {"order": str(order), "heading": heading, "text": text}}),
+                  _link_step("PART_OF", section, writing),
+                  *(_link_step("CITES", section, i) for i in note_marks(text))]
+    _, _, total = _run(ctx, steps, True, "report writing")
+    return [f'Recorded the writing {writing}: "{title}" with {len(parts)} section{"" if len(parts) == 1 else "s"} ({total} of {total} steps accepted)']
+
+
+def _person_of(copy: Path, person) -> str:
+    if not isinstance(person, str) or not person.strip():
+        raise BadInput("there is no person to record this for, so nothing was recorded")
+    return person.strip()
+
+
+def _whole(value, what: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise BadInput(f"the {what} is not a whole number from 0, so nothing was recorded")
+    return value
 
 
 def record_quote(home, person: str, section_id: str, start: int, end: int, text: str, words: str, turn_id: str) -> str:
     """Record that `person` quoted `text` (the characters `start` to `end` of the `ReportSection` `section_id`'s text)
     into the talk turn `turn_id`: a `Quote` (`words` is their reaction, 0 to 500 characters, may be empty), `QUOTES` the
     section and `QUOTED_IN` the turn. Returns the quote's id; raises ResearchError, one plain line, with nothing
-    recorded when it cannot."""
-    raise NotImplementedError("record_quote is built by the quote piece of the research shelf")
+    recorded when it cannot (BadInput, a ResearchError, when what was sent is not usable)."""
+    person = _person_of(Path(home), person)
+    start, end = _whole(start, "start"), _whole(end, "end")
+    if end <= start:
+        raise BadInput("the quote's end is not after its start, so nothing was recorded")
+    text = _plain(text, "quoted passage", SECTION_MAX, paragraphs=True)
+    words = _plain("" if words is None else words, "reaction", QUOTE_WORDS_MAX, required=False)
+    for what, value in (("section", section_id), ("turn", turn_id)):
+        if not isinstance(value, str) or not ITEM_ID.fullmatch(value):
+            raise BadInput(f"the {what} is not an id, so nothing was recorded")
+    copy, name, ctx = _shelf_gate(home)
+    person_id = hooks.named_id(copy, "Person", person)
+    found = read_items(copy, [person_id, section_id, turn_id])
+    if found.get(person_id, ("",))[0] != "Person":
+        raise BadInput(f"{person} has confirmed nothing on this team yet, so a quote cannot be recorded under that name")
+    if found.get(section_id, ("",))[0] != "ReportSection":
+        raise BadInput(f"{section_id} is not a section of a report here, so nothing was recorded")
+    if found.get(turn_id, ("",))[0] != "TalkTurn":
+        raise BadInput(f"{turn_id} is not a talk turn here, so nothing was recorded")
+    section = _section_text(copy, section_id)
+    if end > len(section) or " ".join(section[start:end].split()) != " ".join(text.split()):
+        raise BadInput("the quoted passage is not the text between start and end of that section, so nothing was recorded")
+    quote_id = _item_id("Quote", name)
+    steps = [("quote", {"action": "add_item", "kind": "Quote", "item_id": quote_id,
+                        "fields": {"by": person, "text": text, "start": str(start), "end": str(end), "words": words}}),
+             _link_step("QUOTES", quote_id, section_id), _link_step("QUOTED_IN", quote_id, turn_id)]
+    _run(ctx, steps, True, "quote")
+    return quote_id
 
 
-def record_reading(home, person: str, report_id: str, until: str) -> str:
+def _section_text(copy: Path, section_id: str) -> str:
+    """The text of one `ReportSection`, through Relate's read-only server."""
+    from . import sorting
+    from .pagedata import PageDataError, ReadOnlyConnection
+    try:
+        conn = ReadOnlyConnection(copy / "graph")
+    except PageDataError as e:
+        raise ResearchError(f"the graph could not be read ({e}), so nothing was recorded") from None
+    try:
+        rows = sorting.run(conn, "MATCH (s:ReportSection {id: $id}) RETURN s.text AS text", {"id": section_id})
+    finally:
+        conn.close()
+    return str(rows[0]["text"]) if rows else ""
+
+
+def _parse_time(value) -> datetime | None:
+    if not isinstance(value, str) or not _TIME.fullmatch(value):
+        return None
+    try:
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def record_reading(home, person: str, report_id: str, until: str, now: datetime | None = None) -> str:
     """Record that `person` has the report `report_id` open until `until` (UTC, as `Taking`'s): a `Reading` that
-    `READS` the report. No selection is recorded. Returns the reading's id; raises ResearchError, one plain line,
-    with nothing recorded when it cannot."""
-    raise NotImplementedError("record_reading is built by the readers piece of the research shelf")
+    `READS` the report. No selection is recorded. `until` may be at most about a minute ahead of `now` (default: the
+    clock). Returns the reading's id; raises ResearchError, one plain line, with nothing recorded when it cannot
+    (BadInput, a ResearchError, when what was sent is not usable)."""
+    person = _person_of(Path(home), person)
+    if not isinstance(report_id, str) or not ITEM_ID.fullmatch(report_id):
+        raise BadInput("the report is not an id, so nothing was recorded")
+    when = _parse_time(until)
+    if when is None:
+        raise BadInput("The time must be UTC text like 2026-12-08T17:00:00Z, so nothing was recorded.")  # stand-in words (picks page)
+    if (when - (now or datetime.now(timezone.utc))).total_seconds() > READING_AHEAD:
+        raise BadInput(f"A reading may hold for about a minute, so a time more than {READING_AHEAD} seconds ahead was not recorded.")  # stand-in words (picks page)
+    copy, name, ctx = _shelf_gate(home)
+    person_id = hooks.named_id(copy, "Person", person)
+    found = read_items(copy, [person_id, report_id])
+    if found.get(person_id, ("",))[0] != "Person":
+        raise BadInput(f"{person} has confirmed nothing on this team yet, so a reading cannot be recorded under that name")
+    if found.get(report_id, ("",))[0] != "ResearchReport":
+        raise BadInput(f"{report_id} is not a research report here, so nothing was recorded")
+    reading_id = _item_id("Reading", name)
+    steps = [("reading", {"action": "add_item", "kind": "Reading", "item_id": reading_id,
+                          "fields": {"by": person, "until": until}}),
+             _link_step("READS", reading_id, report_id)]
+    _run(ctx, steps, True, "reading")
+    return reading_id
 
 
 def add_arguments(sub) -> None:

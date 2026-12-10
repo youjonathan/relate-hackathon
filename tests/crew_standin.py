@@ -15,7 +15,10 @@ Behaviour comes from a JSON script named by `CREW_STANDIN_SCRIPT`:
                                                 "done": [checklist words] | "all", "left": [...], "marks": [...],
                                                 "checks": [...], "facts": [...], "questions": [...],   (the judge's closing lists, as given)
                                                 "cost": 0.5, "no_cost": true, "sleep": seconds, "ignore_term": true, "fail": true}}},
-   "editor": {"text", "valid": N, "nested_part": N, "bad_note": N, "bad_part": N, "bad_mark": N, "no_marks_key": true, "fail": true}}
+   "editor": {"text" (the short version), "valid": N, "nested_part": N, "bad_note": N, "bad_part": N, "bad_mark": N, "no_marks_key": true,
+              "no_sections": true, "long_section": true, "bad_footnote": true, "title", "fail": true}}
+The editor's report is the shelf's prose: a title, a short version, the three sections (each ends with footnote marks for the run's
+first notes) and the suggestions and marks. A call with `reports` in its input file (the comparing editor) gets the compare sections.
 Every call is appended to the file named by `CREW_STANDIN_LOG` (its arguments, folder, process id and
 the result of each tool call)."""
 
@@ -72,8 +75,9 @@ def note_command(note: dict) -> str:
 
 def editor_report(spec: dict, input_path: str) -> str:
     data = json.loads(Path(input_path).read_text(encoding="utf-8"))
+    comparing = "reports" in data
     notes = [n["id"] for n in data["notes"]]
-    parts = data.get("top_level_parts") or [p["id"] for p in data["parts"]]
+    parts = data.get("top_level_parts") or [p["id"] for p in data.get("parts", [])]
     suggestions = []
     for i in range(int(spec.get("valid", 0))):
         suggestions.append({"sentence": f"Change {i + 1}: do the one thing well.", "reason": "the notes back it",
@@ -88,10 +92,26 @@ def editor_report(spec: dict, input_path: str) -> str:
     for i in range(int(spec.get("bad_part", 0))):
         suggestions.append({"sentence": "Drops a part that is not there.", "reason": "invented", "goes": ["choice-nobody-nothing"],
                             "based_on": notes[:1]})
-    out = {"text": spec.get("text", "The stand-in editor's report: the notes mostly support the idea."), "suggestions": suggestions}
-    if not spec.get("no_marks_key"):
-        out["marks"] = [*data.get("judge_marks", []), *[{"thing": "not-a-part", "target": "not-a-line", "why": "invented"}
-                                                         for _ in range(int(spec.get("bad_mark", 0)))]]
+    short = spec.get("text", "The stand-in editor's report: the notes mostly support the idea.")
+    headings = (["What they agree on", "Where they differ", "What we suggest"] if comparing
+                else ["What we found", "What it means for the product", "What we suggest"])
+    sections = []
+    for n, heading in enumerate(headings):
+        mark = f" [^{notes[n]}]" if n < len(notes) else ""
+        text = f"{heading}: the stand-in editor's words for this section.{mark}"
+        if spec.get("bad_footnote") and n == 0:
+            text += " [^researchnote-nobody-0000000000000000]"
+        if spec.get("long_section") and n == 0:
+            text = "A long section. " * 200 + mark
+        sections.append({"heading": heading, "text": text})
+    out = {"title": spec.get("title", "The stand-in editor's report"), "short": short}
+    if not spec.get("no_sections"):
+        out["sections"] = sections
+    if not comparing:
+        out["suggestions"] = suggestions
+        if not spec.get("no_marks_key"):
+            out["marks"] = [*data.get("judge_marks", []), *[{"thing": "not-a-part", "target": "not-a-line", "why": "invented"}
+                                                             for _ in range(int(spec.get("bad_mark", 0)))]]
     return json.dumps(out)
 
 
