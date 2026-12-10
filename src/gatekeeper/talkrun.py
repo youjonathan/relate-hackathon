@@ -136,6 +136,11 @@ class Refused(Exception):
     """One plain line; nothing was recorded."""
 
 
+class NotACommand(Refused):
+    """The words look like a command but name nothing the plan has ("take it back", "give me a minute to think"): the
+    message goes to the model as any other does."""
+
+
 def _laptop(raw, ctx) -> str:
     """The copy name a person named ("emma", "emma's laptop"), or "" for every laptop; Refused for a name the plan lacks."""
     if raw is None:
@@ -250,7 +255,10 @@ def _give(root, person, words, kind, parts, ctx) -> str:
         raise Refused(NO_HANDOUTS)
     held = ctx["current"]
     if kind == "back":
-        part = _part(parts["part"], ctx)
+        try:
+            part = _part(parts["part"], ctx)
+        except Refused:
+            raise NotACommand() from None
         title = ctx["parts"][part]
         why, brief, laptop, said = BACK_WHY.format(words=" ".join(words.split())[:200]), "", "", DONE_BACK.format(part=title)
     else:
@@ -270,6 +278,8 @@ def _give(root, person, words, kind, parts, ctx) -> str:
                 if refusal is None or (known and not refusal[0]):
                     refusal = (known, e)
         if chosen is None:
+            if not any(_try(_part, l, ctx) or _try(_helper, r, ctx) for l, r in fits):
+                raise NotACommand()
             raise refusal[1]
         part, helper = chosen
         title = ctx["parts"][part]
@@ -325,6 +335,8 @@ def run(root, person, text, ctx, now: datetime | None = None) -> str | None:
             raise Refused(BAD_NUMBER)
         _change(root, person, text, "helpers", str(n), laptop)
         return (DONE_HELPER if n == 1 else DONE_HELPERS).format(n=n, where=_where(laptop))
+    except NotACommand:
+        return None
     except Refused as e:
         return str(e)
 
