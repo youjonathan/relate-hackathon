@@ -7,7 +7,7 @@
 //                                          | { ok: false, words }                 (a plain line why; the kit is back on the version it had)
 //   await u.updateWhenOnline(ref, { everyMs = 30000, signal })  -> the first result that is not offline, or { ok: false, aborted: true, words }
 //                                          (retries by itself while offline; `signal` is an AbortSignal)
-//   onLine(text): called with plain lines while it works (the offline words once when updateWhenOnline first cannot reach GitHub; "Getting All-Nighter v1.2.0, the version your team uses", then one per install step).
+//   onLine(text): called with plain lines while it works ("Getting All-Nighter v1.2.0, the version your team uses", then one per install step, and the offline words once when updateWhenOnline first cannot reach GitHub).
 // Seams: run(file, args, { cwd, env, onLine }) -> Promise<{ code, out, err }> (onLine gets each stdout line; default spawns the program),
 //   fetch (default global fetch; used on Windows only), sleep(ms, signal) -> Promise (default a timer that ends early on abort).
 // Mac: kitDir is the person's own kit folder (a git clone). The updater fetches the tag, refuses when the kit has local changes (it never
