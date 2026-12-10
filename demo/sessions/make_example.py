@@ -498,7 +498,7 @@ SHELF_SECTIONS = [  # the final mock's words
 # (who, time, the quote's passage or None, the person's words); emma's and jonathan's reactions to the first report
 SHELF_EMMA_WORDS = "The keyboard row feels overhyped next to PastePal."  # the final mock's words
 SHELF_JONATHAN_PITCH_WORDS = "Keeping this one for the pitch."  # stand-in words (picks page)
-SHELF_FOLLOW_AT = "11:49:30"
+SHELF_FOLLOW_AT = "11:19:20"
 SHELF_FOLLOW_WORDS = "Switching sounds like it could kill it. How much does it really cost people?"  # the final mock's words
 SHELF2_TITLE = "Switching keyboards: what it really costs"  # the final mock's words
 SHELF2_SHORT = ("Two taps a paste: the globe key to reach Clipboard, and again to get back. People who paste many times in a row "
@@ -518,10 +518,10 @@ SHELF2_EMMA_WORDS = "Agreed. One paste is quicker with the normal paste button."
 SHELF2_JONATHAN_WORDS = "Good. So we pitch it for pasting a lot at once."  # the final mock's words
 # the follow-up's two notes: (key, job, time, title, summary, page, stance target); made up pages, so no address
 SHELF2_NOTES = [
-    ("s-guide", "review-2", "11:50:30", "Apple's keyboard guide",
+    ("s-guide", "review-2", "11:19:30", "Apple's keyboard guide",
      "A custom keyboard stays the chosen keyboard until the person switches back, so pasting several copies in a row costs "
      "the two taps only once.", "keyboard-switching-guide.txt", "keyboard-row"),  # stand-in words (picks page)
-    ("s-reviews", "field", "11:50:50", "App Store reviews, clipboard keyboards",
+    ("s-reviews", "field", "11:19:40", "App Store reviews, clipboard keyboards",
      "Most complaints are about getting back to the normal keyboard afterwards, not about the paste itself.",
      "clipboard-keyboard-reviews.txt", "keyboard-row"),  # stand-in words (picks page)
 ]
@@ -860,16 +860,16 @@ def record_shelf_reactions(s: "Script", sections: dict) -> None:
     _reading(s, "jonathan", CREW_REPORT)
     s.at("11:19:05")
     _reading(s, "emma", CREW_REPORT)
-    s.at("11:19:20")
+    s.at("11:19:10")
     turn = _turn(s, "emma", "overhyped", SHELF_EMMA_WORDS, CREW_REPORT, SHELF_TITLE)
     _quote(s, "emma", "pastepal", section_found, SHELF_PASTEPAL, SHELF_EMMA_WORDS, turn)
-    s.at("11:19:40")
+    s.at("11:19:15")
     turn = _turn(s, "jonathan", "pitch", SHELF_JONATHAN_PITCH_WORDS, CREW_REPORT, SHELF_TITLE)
     _quote(s, "jonathan", "pitch", section_means, SHELF_PITCH, "", turn)
 
 
 def record_followup(s: "Script", ids: dict, notes: dict, idea: str, version: str, first: dict) -> None:
-    """11:49:30 on: Jonathan quotes the switching line and asks what it costs; a second crew run of two jobs writes the
+    """11:19:20 on: Jonathan quotes the switching line and asks what it costs; a second crew run of two jobs writes the
     follow-up report (FOLLOWS_UP the first, ASKED_IN his turn); Emma quotes its last line, and Jonathan answers."""
     person = _person_id(s)
     section_found = first["What we found"]
@@ -883,7 +883,7 @@ def record_followup(s: "Script", ids: dict, notes: dict, idea: str, version: str
     rules_json = json.dumps({**rules, "stop_rules": crew.rules_words(rules)}, ensure_ascii=False, separators=(",", ":"))
     jobs_json, lost = crew.fit_json([{"job": j, "checklist": [c["item"] for c in crew.checklist_of(j, ctx)]} for j in jobs])
     assert not lost and len(rules_json) <= 2000
-    s.at("11:50:00")
+    s.at("11:19:25")
     run = "researchrun-jonathan-7e2c41b9"
     s.do("jonathan", {"action": "add_item", "kind": "ResearchRun", "item_id": run, "fields": {"rules": rules_json, "jobs": jobs_json}})
     for target in (idea, version):
@@ -893,19 +893,19 @@ def record_followup(s: "Script", ids: dict, notes: dict, idea: str, version: str
     for key, job, hms, title, summary, page, target in SHELF2_NOTES:
         text, sha = _page(page)
         record_note(s, ids, notes, key, CREW_KEYS[job], hms, title, summary, "", sha, DAY, [("CONCERNS", target)], run=run)
-    s.at("11:52:00")
+    s.at("11:19:45")
     report = "researchreport-jonathan-b4a81c37"
     _report_item(s, "jonathan", report, SHELF2_TEXT, {**ctx, "top_parts": []})
     s.do("jonathan", {"action": "add_link", "link": "REPORTS_ON", "from_id": report, "to_id": run})
     s.do("jonathan", {"action": "add_link", "link": "FOLLOWS_UP", "from_id": report, "to_id": CREW_REPORT})
     s.do("jonathan", {"action": "add_link", "link": "ASKED_IN", "from_id": report, "to_id": turn})
-    s.at("11:52:10")
+    s.at("11:19:50")
     sections = _prose(s, "jonathan", notes, report, SHELF2_TITLE, SHELF2_SHORT, SHELF2_SECTIONS)
     s.swap()
-    s.at("11:53:00")
+    s.at("11:19:53")
     turn = _turn(s, "emma", "one-paste", SHELF2_EMMA_WORDS, report, SHELF2_TITLE)
     _quote(s, "emma", "one-paste", sections["What it means for the product"], SHELF2_ONE, SHELF2_EMMA_WORDS, turn)
-    s.at("11:53:30")
+    s.at("11:19:56")
     _turn(s, "jonathan", "pitch-lot", SHELF2_JONATHAN_WORDS, report, SHELF2_TITLE)
 
 
@@ -1120,8 +1120,12 @@ def build(work: Path, target: Path) -> Path:
             # 11:17:00 on, one scripted crew run on Jonathan's laptop, with its notes, checks, cards and report
             cards, first = record_crew_run(s, ids, notes, idea, v2)
             s.swap()
-            # 11:19:00 on, the first report is read, and Emma and Jonathan quote lines of it in Talk (the research shelf)
+            # 11:19:00 on, the first report is read, Emma and Jonathan quote lines of it in Talk, and Jonathan's question about
+            # switching keyboards starts a second crew run, whose follow-up report is quoted in turn (the research shelf; the
+            # mock's 11:52 is a stand-in time: every record stays before 11:29:00 so the later steps still follow)
             record_shelf_reactions(s, first)
+            s.swap()
+            record_followup(s, ids, notes, idea, v2, first)
             s.swap()
             # 11:20:00 Jonathan signs the demo steps, with a deadline; 11:22:30 and 11:24:10 he runs steps 1
             # and 2 and signs "it worked" for each (the example's own software passkey, as for a version)
@@ -1157,9 +1161,6 @@ def build(work: Path, target: Path) -> Path:
             s.sign_demo(event.build_judgment("jonathan", "jonathan", JUDGMENT_ID, _line_id("Usefulness"), JUDGMENT_ANSWER,
                                              JUDGMENT_WORDS, [notes[k] for k in JUDGMENT_EVIDENCE],
                                              card=cards["Usefulness"]))
-            s.swap()
-            # 11:49:30 on, Jonathan asks about switching keyboards and a second crew run writes the follow-up report
-            record_followup(s, ids, notes, idea, v2, first)
             s.swap()
     finally:
         s.close()
