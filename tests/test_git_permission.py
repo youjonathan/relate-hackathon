@@ -220,6 +220,70 @@ def test_a_mistyped_keychain_variable_gives_no_helper_settings_with_the_real_pro
     assert not home.exists()
 
 
+def test_the_real_keychain_program_or_a_link_to_it_in_the_test_variable_is_no_program_and_the_test_address_does_not_count(tmp_path, monkeypatch):
+    """`RELATE_TEST_KEYCHAIN_PROGRAM=/usr/bin/security` (or a link to it) with a test address would give the real token to the test
+    address. Only strings are looked at; the real program is never run."""
+    link = tmp_path / "security-link"
+    link.symlink_to("/usr/bin/security")
+    twice = tmp_path / "second-link"
+    twice.symlink_to(link)
+    monkeypatch.setenv("RELATE_GITHUB_GIT", "http://127.0.0.1:5555")
+    for value in ("/usr/bin/security", str(link), str(twice)):
+        monkeypatch.setenv("RELATE_TEST_KEYCHAIN_PROGRAM", value)
+        assert start.keychain_program() is None, value
+        assert start.app_permission_target("http://127.0.0.1:5555/team/clipboard.git") is None, value
+        assert start.app_permission_target("https://github.com/team/clipboard.git") is None, value
+    # the stand-in (a real file that is not the Mac's own program) still counts, with its address
+    monkeypatch.setenv("RELATE_TEST_KEYCHAIN_PROGRAM", str(STANDIN))
+    assert start.keychain_program() == str(STANDIN)
+    assert start.app_permission_target("http://127.0.0.1:5555/team/clipboard.git") is not None
+    # a link to the stand-in is a stand-in
+    standin_link = tmp_path / "standin-link"
+    standin_link.symlink_to(STANDIN)
+    monkeypatch.setenv("RELATE_TEST_KEYCHAIN_PROGRAM", str(standin_link))
+    assert start.keychain_program() == str(standin_link)
+
+
+def load_helper_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("github_credential_under_test", HELPER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_helper_given_the_real_keychain_program_answers_only_for_https_and_github_and_runs_nothing_else(tmp_path, monkeypatch, capsys):
+    """The lock is on the program's real path. The real program is never run: the module's notion of the real program is pointed at
+    a stand-in that records every run (a link to it, so the real path is what is compared)."""
+    kc = tmp_path / "keychain.json"
+    keep(kc, record())
+    link = tmp_path / "security"
+    link.symlink_to(STANDIN)
+    helper = load_helper_module()
+    assert helper.REAL_PROGRAM == os.path.realpath("/usr/bin/security")
+    monkeypatch.setattr(helper, "REAL_PROGRAM", os.path.realpath(STANDIN))
+    monkeypatch.setenv("RELATE_STANDIN_KEYCHAIN", str(kc))
+
+    def run(protocol, host, request):
+        import io
+        monkeypatch.setattr(sys, "stdin", io.StringIO(request))
+        code = helper.main(["--protocol", protocol, "--host", host, "--program", str(link), "get"])
+        return code, capsys.readouterr().out
+
+    # for another protocol or host (the test address) it runs no program and asks git to ask nobody else
+    code, out = run("http", "127.0.0.1:5555", "protocol=http\nhost=127.0.0.1:5555\n\n")
+    assert code == 0 and out == "quit=1\n" and keychain_calls(kc) == []
+    code, out = run("https", "example.com", "protocol=https\nhost=example.com\n\n")
+    assert code == 0 and out == "quit=1\n" and keychain_calls(kc) == []
+    # for https and github.com it answers as before
+    code, out = run("https", "github.com", ASK)
+    assert code == 0 and out == f"username=emma-gh\npassword={EMMA_TOKEN}\n" and len(keychain_calls(kc)) == 1
+    # a program that is not the real one answers for any address it is given (the stand-in with a test address)
+    monkeypatch.setattr(helper, "REAL_PROGRAM", "/nowhere/security")
+    code, out = run("http", "127.0.0.1:5555", "protocol=http\nhost=127.0.0.1:5555\n\n")
+    assert out.startswith("username=emma-gh\n") and len(keychain_calls(kc)) == 2
+
+
 def test_git_reaches_a_private_repo_through_the_helper_and_the_laptops_own_helpers_are_never_asked(tmp_path, monkeypatch):
     """Real git and the real settings `join` builds, against the stand-in server: the global helper's log shows no call."""
     server = hub.StandinGitServer(tmp_path / "github")
@@ -784,6 +848,111 @@ def test_a_global_address_rewrite_stops_join_with_a_line_naming_it(clipboard):
     assert "no GitHub permission" not in flat
     made_nothing(w, home)
     assert w.server.count == 0 and not w.global_calls.exists()
+
+
+def test_a_global_push_only_rewrite_stops_join_with_a_line_naming_its_kind(clipboard):
+    """`url.<x>.pushInsteadOf` is applied by `git push` (how the bridge pushes) and not by `git ls-remote --get-url`."""
+    w = clipboard
+    with w.global_config.open("a") as f:
+        f.write(f'[url "git@127.0.0.1:"]\n\tpushInsteadOf = {w.server.url}/\n')
+    home = w.base / "emma-home"
+    code_, out = w.emma(code_for(w), home, "--app-permission").finish(timeout=90)
+    flat = " ".join(out.split())
+    assert code_ == 1 and out.strip().count("\n") == 0, out
+    assert ("(an address rewrite for pushes, `url.<address>.pushInsteadOf`) sends pushes for "
+            f"{w.url} to git@127.0.0.1:jonathan/clipboard.git, but the GitHub permission kept by All-Nighter works only with the https address") in flat, flat
+    assert flat.endswith("Nothing was made"), flat
+    made_nothing(w, home)
+    assert w.server.count == 0 and not w.global_calls.exists()
+    # one that does not match the repo's address is no stop
+    assert join.find_rewrite(w.url, ["url.git@elsewhere:.pushinsteadof=https://example.org/"]) is None
+
+
+def test_a_project_push_only_rewrite_stops_join_before_anything_is_made(clipboard):
+    """With a project folder, the project's own `url.*.pushinsteadof` is read by the settings step and goes into the bridge's
+    settings; join stops on it first."""
+    w = clipboard
+    project = w.base / "emma-project"
+    project.mkdir()
+    git("init", "-q", cwd=project)
+    git("remote", "add", "origin", w.url, cwd=project)
+    git("config", "url.git@127.0.0.1:.pushInsteadOf", f"{w.server.url}/", cwd=project)
+    home = w.base / "emma-home"
+    r = EmmaRun(JOIN, [code_for(w), "--home", str(home), "--person", "emma", "--app-permission"], project, w.emma_env())
+    w.runs.append(r)
+    w.emma_runs.append(r)
+    code_, out = r.finish(timeout=90)
+    flat = " ".join(out.split())
+    assert code_ == 1, out
+    assert "`url.<address>.pushInsteadOf`) sends pushes for" in flat and flat.endswith("Nothing was made"), flat
+    assert not home.exists() and not processes_naming([home]) and w.server.count == 0 and not w.global_calls.exists()
+
+
+def test_a_rewrite_added_after_join_stops_the_bridges_git_calls_with_one_log_line_until_it_is_gone(tmp_path, monkeypatch):
+    """A running bridge that uses the kept permission: a `pushInsteadOf` added to the global git settings afterwards stops its pushes
+    and fetches (the stand-in server sees nothing, no ssh program is run), one line in its log; removed, the push catches up."""
+    server = hub.StandinGitServer(tmp_path / "github")
+    bare = tmp_path / "github" / "jonathan" / "clipboard.git"
+    bare.parent.mkdir(parents=True)
+    git("init", "--bare", "-q", str(bare))
+    server.allow("jonathan/clipboard", {EMMA_TOKEN})
+    server.start()
+    proc = None
+    try:
+        kc = tmp_path / "keychain.json"
+        keep(kc, record())
+        gconf = tmp_path / "global.gitconfig"
+        gconf.write_text("")
+        ssh_log = tmp_path / "ssh.log"
+        ssh = tmp_path / "ssh.sh"
+        ssh.write_text(f"#!/bin/sh\necho run >> {ssh_log}\nexit 255\n")
+        ssh.chmod(0o755)
+        monkeypatch.setenv("RELATE_TEST_KEYCHAIN_PROGRAM", str(STANDIN))
+        url = f"{server.url}/jonathan/clipboard.git"
+        config = start.app_git_config(url, "http", server.url.split("//")[1])
+        shared = tmp_path / "shared"
+        shared.mkdir()
+        pub = tmp_path / "owner.pub"
+        keys.save_public_key(keys.generate_keypair()[1], pub)
+        env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "GIT_CONFIG_GLOBAL": str(gconf), "GIT_CONFIG_NOSYSTEM": "1",
+               "RELATE_STANDIN_KEYCHAIN": str(kc), "GIT_SSH_COMMAND": str(ssh)}
+        log = tmp_path / "bridge.log"
+        proc = subprocess.Popen([sys.executable, str(REPO / "tools" / "shared-bridge" / "bridge.py"), str(shared), f"git:{url}",
+                                 "--mine", "emma-claude", "--git-store", str(tmp_path / "plan.git"), "--home-id", "home-emma-0001",
+                                 "--owner-pub", str(pub), "--python", sys.executable, "--log", str(log), "--every", "0.2",
+                                 "--push-pace", "0", *[x for kv in config for x in ("--git-config", kv)]],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+        remote_branch = lambda: subprocess.run(["git", "rev-parse", "--verify", "-q", "refs/heads/relate/emma-claude"], cwd=bare, capture_output=True, text=True).stdout.strip()
+        lines = lambda: [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+        said = lambda: [x for x in lines() if x.get("event") == "warning" and "would send" in x["warning"]]
+        (shared / "emma-claude.jsonl").write_text("one\n")
+        wait_for(remote_branch, "the first push", timeout=60, step=0.2)
+        first = remote_branch()
+        with gconf.open("a") as f:
+            f.write(f'[url "git@127.0.0.1:"]\n\tpushInsteadOf = {server.url}/\n')
+        wait_for(said, "the bridge to say a rewrite is in the way", timeout=60, step=0.2)
+        before = server.count
+        (shared / "emma-claude.jsonl").write_text("one\ntwo\n")
+        time.sleep(3)   # fifteen rounds
+        assert server.count == before, "the bridge reached the server while the rewrite was in force"
+        assert remote_branch() == first and not ssh_log.exists(), "the bridge pushed (over ssh) while the rewrite was in force"
+        assert len(said()) == 1, said()
+        line = said()[0]["warning"]
+        assert "url.git@127.0.0.1:.pushInsteadOf" in line and "works only with the https address" in line and "nothing was deleted" in line, line
+        assert proc.poll() is None
+        gconf.write_text("")
+        wait_for(lambda: remote_branch() != first, "the push to catch up", timeout=60, step=0.2)
+        assert len(said()) == 1 and not ssh_log.exists()
+        assert any(x.get("event") == "recovered" and x.get("what") == "rewrite" for x in lines())
+    finally:
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        server.stop()
 
 
 def test_without_the_option_the_laptops_own_sign_in_is_used_and_it_has_none(clipboard):

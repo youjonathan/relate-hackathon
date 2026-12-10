@@ -804,10 +804,48 @@ NOT_ADDED = ("repository not found", "returned error: 403", "returned error: 404
              "does not appear to be a git repository", "' not found")
 
 
+REWRITE_KEY = r"^url\..*\.(push)?insteadof$"
+
+
+def find_rewrite(https_url: str, config=()):
+    """The address rewrite git would apply to this address, or None: `(kind, base, setting)` for the longest matching
+    `url.<base>.insteadOf` (kind `insteadOf`, applied to every use of the address) or `url.<base>.pushInsteadOf` (kind
+    `pushInsteadOf`, applied only to pushes), where the setting's value is a prefix of the address (git's rule). Read at every
+    level git reads in the same environment (system, global, the `config` settings kept for the project). Offline."""
+    try:
+        done = subprocess.run(["git", "config", "-z", "--get-regexp", REWRITE_KEY], capture_output=True, timeout=30,
+                              stdin=subprocess.DEVNULL, env=start.git_env(config))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    best = None
+    for entry in done.stdout.decode("utf-8", "replace").split("\0"):
+        key, sep, value = entry.partition("\n")
+        if not sep or not key.lower().startswith("url.") or not https_url.startswith(value):
+            continue
+        base, _dot, variable = key[4:].rpartition(".")
+        if base + https_url[len(value):] == https_url:
+            continue   # a rewrite to the same address changes nothing
+        kind = "pushInsteadOf" if variable.lower() == "pushinsteadof" else "insteadOf"
+        if best is None or len(value) > best[0]:
+            best = (len(value), kind, base, value)
+    return None if best is None else (best[1], best[2], best[3])
+
+
 def check_no_rewrite(https_url: str, config=()) -> None:
-    """A JoinError, one plain line, when this laptop's git settings (an `insteadOf` in its own configuration) turn the repo's
-    https address into another one: the kept GitHub permission is an https one and would not be used. Offline: `git ls-remote
-    --get-url` only applies the rewrites. Nothing is printed or kept."""
+    """A JoinError, one plain line, when this laptop's git settings (an `insteadOf` or a `pushInsteadOf` in its own
+    configuration or in the project's) would send the repo's https address somewhere else: the kept GitHub permission is an
+    https one and would not be used (git's push applies `pushInsteadOf`, which `git ls-remote --get-url` does not show, so
+    the settings are listed). The look that applies the rewrites is kept too. Offline; nothing is printed or kept."""
+    found = find_rewrite(https_url, config)
+    if found is not None:
+        kind, base, value = found
+        shown = re.sub(r"//[^/@]*@", "//", base + https_url[len(value):])
+        # stand-in words (picks page)
+        what = (f"(an address rewrite, `url.<address>.insteadOf`) turns {https_url} into" if kind == "insteadOf"
+                else f"(an address rewrite for pushes, `url.<address>.pushInsteadOf`) sends pushes for {https_url} to")
+        raise JoinError(f"a git setting on this laptop {what} {shown}, but the GitHub permission kept by {DISPLAY_NAME} works "
+                        "only with the https address. Remove "
+                        "that rewrite for github.com, then run the same join line again. Nothing was made")
     try:
         done = subprocess.run(["git", "ls-remote", "--get-url", "--", https_url], capture_output=True, timeout=30,
                               stdin=subprocess.DEVNULL, env=start.git_env(config))

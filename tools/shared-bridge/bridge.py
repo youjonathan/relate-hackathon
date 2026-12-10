@@ -40,6 +40,10 @@ NO_CREDENTIAL = re.compile(r"could not read (?:username|password)|terminal promp
 # stand-in words (picks page)
 PERMISSION_GONE = (f"this laptop's GitHub permission is gone (signed out of {DISPLAY_NAME}?): sign in again in {DISPLAY_NAME}; "
                    "nothing was deleted, and work stays local and catches up once you have")
+# stand-in words (picks page)
+REWRITE_STOPPED = ("a git setting on this laptop ({setting}) would send {url} somewhere else, but the GitHub permission kept by "
+                   f"{DISPLAY_NAME} works only with the https address: nothing is pushed or fetched until that rewrite is removed; "
+                   "nothing was deleted, and work stays local and catches up once it is")
 GIT_CONFIG_KEY = re.compile(r"(?i)core\.sshcommand|url\..+\.(?:push)?insteadof|credential\..+|http\..+")
 
 # One listing routine for both sides: run here in local mode, and through `python3 -` on the remote machine.
@@ -1138,6 +1142,29 @@ class GitBridge:
         self.say("permission", PERMISSION_GONE)
         return True
 
+    def rewrite_in_force(self):
+        """The setting (`url.<address>.insteadOf` or `.pushInsteadOf`, as git names it) that would send the repo's address somewhere
+        else, or None. Only for a home that uses the app's kept permission, whose permission is an https one: git applies both kinds
+        in the very next call, so this is looked at every round, at every level git reads in this environment (system, global, the
+        settings kept for the project, this store). Offline; the same rule as `find_rewrite` in `gatekeeper/join.py`."""
+        if not self.app_permission:
+            return None
+        try:
+            r = self.git("config", "-z", "--get-regexp", r"^url\..*\.(push)?insteadof$", timeout=30)
+        except subprocess.TimeoutExpired:
+            return None
+        best = None
+        for entry in r.stdout.decode("utf-8", "replace").split("\0"):
+            key, sep, value = entry.partition("\n")
+            if not sep or not key.lower().startswith("url.") or not self.url.startswith(value):
+                continue
+            base, _dot, variable = key[4:].rpartition(".")
+            if base + self.url[len(value):] == self.url:
+                continue   # a rewrite to the same address changes nothing
+            if best is None or len(value) > best[0]:
+                best = (len(value), f"url.{base}.{'pushInsteadOf' if variable.lower() == 'pushinsteadof' else 'insteadOf'}")
+        return None if best is None else best[1]
+
     def is_backed_off(self, name):
         return name in self.backoff and self.round_no <= self.backoff[name][0]
 
@@ -1341,10 +1368,12 @@ class GitBridge:
                 continue
             blockers = [f":refs/heads/relate/{n}" for n in names if n.startswith(copy + "/")]
             if blockers:  # a branch under relate/<copy>/ stops relate/<copy> from existing: removed in its own push
+                self.tried = True   # a deletion push is a push tried: the marker's once-only rule and the wait count it, failed or not
                 try:
                     r = self.git("push", "-q", "--no-verify", "--", self.url, *blockers[:20], timeout=120)
                 except subprocess.TimeoutExpired:
                     r = None
+                self.last_push[copy] = time.monotonic()
                 if r is None or r.returncode != 0:
                     self.say(f"push {copy}", f"branches under relate/{copy}/ are in the way of relate/{copy} and could not be removed "
                                              f"({self.err(r) if r else 'timed out'}); the next round tries again")
@@ -1390,7 +1419,9 @@ class GitBridge:
             if any(os.path.lexists(os.path.join(self.root, n)) for n in FORBIDDEN):
                 raise RuntimeError("the folder now holds copy.toml, keys or start.json; nothing copied")
             self.clear_locks()
-            listing = self.list_remote()
+            rewrite = self.rewrite_in_force()   # a rewrite added after join: no git network call this round
+            self.say("rewrite", None if rewrite is None else REWRITE_STOPPED.format(setting=rewrite, url=self.url))
+            listing = None if rewrite else self.list_remote()
             self.fetched = listing is not None
             valid, names = listing or ({}, [])
             paused = self.publish_check()

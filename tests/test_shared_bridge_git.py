@@ -1133,6 +1133,40 @@ def test_a_marker_skips_the_wait_once_and_a_refused_push_goes_back_to_the_pace(w
         stop_all([proc])
 
 
+def test_a_branch_in_the_way_that_cannot_be_removed_counts_as_a_push_and_goes_back_to_the_pace(world):
+    """A branch under relate/alpha/ stops relate/alpha from existing; the remote refuses every deletion (a pre-receive hook, which
+    counts each attempt). The failed deletion is a push tried: the marker goes after it and the attempts keep to the pace."""
+    import time
+    a = world.laptop("alpha")
+    marker = world.tmp / "push-now"
+    tries = world.tmp / "tries.log"
+    world.junk_branch("relate/alpha/inner", {"x.txt": "x"})
+    hook = world.remote / "hooks" / "pre-receive"
+    hook.write_text(f"#!{sys.executable}\nimport sys\nsys.stdin.read()\nopen({str(tries)!r}, 'a').write('x' + chr(10))\nsys.exit(1)\n")
+    hook.chmod(0o755)
+    count = lambda: len(tries.read_text().splitlines()) if tries.exists() else 0
+    (a["shared"] / "alpha.jsonl").write_text("one\n")
+    proc = start_bridge(world, a, "--push-pace", "600", "--push-marker", str(marker))
+    try:
+        end = time.time() + 30
+        while count() < 1 and time.time() < end:
+            time.sleep(0.1)
+        assert count() == 1   # the first try is never held back; it is refused
+        marker.write_text("now\n")
+        end = time.time() + 15
+        while count() < 2 and time.time() < end:
+            time.sleep(0.05)
+        assert count() == 2, "the marker did not make one more try"
+        end = time.time() + 10
+        while marker.exists() and time.time() < end:
+            time.sleep(0.05)
+        assert not marker.exists()   # the marker goes after the refused deletion
+        time.sleep(3.0)   # fifteen rounds (0.2 s each) inside the 600 s wait: no further try
+        assert count() == 2, count()
+    finally:
+        stop_all([proc])
+
+
 def test_a_marker_with_nothing_new_pushes_nothing_and_is_removed(world):
     a = world.laptop("alpha")
     marker = world.tmp / "push-now"

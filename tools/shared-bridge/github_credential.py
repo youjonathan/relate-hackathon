@@ -7,7 +7,10 @@ the ones named in this helper's own arguments, it runs the Keychain program for 
 `relate-hackathon-github`, account `repo-permission`), checks the record the way `desktop/keep.js` `validRecord` does and
 prints `username=<login>` and `password=<access token>` to git on standard output. On anything else (another host, no
 item, a record that is not valid or has expired, `store`, `erase`) it prints nothing and exits 0; for its own protocol and
-host with no usable item it prints `quit=1`, so git asks no askpass program and no prompt after it. It never writes or
+host with no usable item it prints `quit=1`, so git asks no askpass program and no prompt after it. When the program is the
+Mac's own `/usr/bin/security` (its real path, so a link to it counts), it answers only for protocol `https` and host
+`github.com`: for any other address named in its own arguments it runs nothing and prints `quit=1` (git asks nobody else), so the
+real Keychain item never goes to a test or another address. It never writes or
 deletes the Keychain item, never writes a file, and says nothing on standard error: what it reads goes only to git.
 Standard library only, Python 3.11 or later, like bridge.py.
 """
@@ -21,6 +24,7 @@ import sys
 
 SERVICE = "relate-hackathon-github"
 ACCOUNT = "repo-permission"
+REAL_PROGRAM = os.path.realpath("/usr/bin/security")   # the Mac's own Keychain program
 LOGIN = re.compile(r"(?=.{1,39}$)[A-Za-z0-9]+(-[A-Za-z0-9]+)*")
 TOKEN = re.compile(r"[A-Za-z0-9_.-]{8,2000}")
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
@@ -108,6 +112,10 @@ def main(argv):
     if action != "get" or not protocol or not host or not program or not service:
         return 0
     if request.get("protocol") != protocol or request.get("host") != host:
+        return 0
+    if os.path.realpath(program) == REAL_PROGRAM and (protocol, host) != ("https", "github.com"):
+        sys.stdout.write("quit=1\n")   # the Mac's own Keychain program answers only for https and github.com: nothing is run, git asks nobody else
+        sys.stdout.flush()
         return 0
     value = read_item(program, service)
     record = decode(value) if value else None

@@ -952,19 +952,27 @@ def project_git_config(project: Path) -> list[str]:
 
 
 CREDENTIAL_HELPER = BRIDGE_SCRIPT.with_name("github_credential.py")
+REAL_KEYCHAIN_PROGRAM = "/usr/bin/security"   # the Mac's own Keychain program
 KEYCHAIN_PROGRAM_VAR = "RELATE_TEST_KEYCHAIN_PROGRAM"   # tests only: the stand-in Keychain program (an absolute path to an executable file)
 GITHUB_BASE_VAR = "RELATE_GITHUB_GIT"                   # tests only: replaces https://github.com (honoured here only with the stand-in Keychain)
 
 
 def keychain_program() -> str | None:
     """The program the credential helper runs to read the kept GitHub permission: the Mac's own `security`; in tests the
-    stand-in named by RELATE_TEST_KEYCHAIN_PROGRAM. When that variable is set but names no executable file (a path that is
-    not absolute, missing, not executable) there is no Keychain at all (None), never the real program: the same rule as
-    `securityProgram` in desktop/keep.js."""
+    stand-in named by RELATE_TEST_KEYCHAIN_PROGRAM. When that variable is set but names no usable program (a path that is
+    not absolute, missing, not executable, or the Mac's own `security` itself or a link to it: its real path is checked) there
+    is no Keychain at all (None), never the real program: the same rule as `securityProgram` in desktop/keep.js."""
     test = os.environ.get(KEYCHAIN_PROGRAM_VAR)
     if test:
-        return test if os.path.isabs(test) and os.path.isfile(test) and os.access(test, os.X_OK) else None
-    return "/usr/bin/security"
+        if not (os.path.isabs(test) and os.path.isfile(test) and os.access(test, os.X_OK)):
+            return None
+        return None if os.path.realpath(test) == os.path.realpath(REAL_KEYCHAIN_PROGRAM) else test
+    return REAL_KEYCHAIN_PROGRAM
+
+
+def using_test_keychain_program() -> bool:
+    """Whether the program in use is a test's stand-in (the variable names a usable one), never the real one."""
+    return bool(os.environ.get(KEYCHAIN_PROGRAM_VAR)) and keychain_program() is not None
 
 
 def app_permission_target(url: str, also=()) -> tuple[str, str, str] | None:
@@ -978,7 +986,7 @@ def app_permission_target(url: str, also=()) -> tuple[str, str, str] | None:
     if slug is not None:
         return f"https://github.com/{slug}", "https", "github.com"
     base = os.environ.get(GITHUB_BASE_VAR, "").rstrip("/")
-    m = re.fullmatch(r"(https?)://([A-Za-z0-9.-]+(?::[0-9]{1,5})?)", base) if os.environ.get(KEYCHAIN_PROGRAM_VAR) else None
+    m = re.fullmatch(r"(https?)://([A-Za-z0-9.-]+(?::[0-9]{1,5})?)", base) if using_test_keychain_program() else None
     if m:
         for candidate in (url, *also):
             if candidate.startswith(base + "/"):
