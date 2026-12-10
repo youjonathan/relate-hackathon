@@ -253,7 +253,7 @@
       var whose = src.by ? personName(src.by) + '’s ' : 'the team’s ';
       from = ', from ' + esc(whose + String(src.from || 'words').replace(/^an? /, '')) + ' in Talk' + (src.at ? ' at ' + esc(clockTime(src.at)) : '');
     }
-    var counts = plural(C.added, 'line', 'lines') + ' added, ' + C.replaced + ' replaced' + (C.removed ? ', ' + C.removed + ' removed' : '');
+    var counts = plural(C.added, 'line', 'lines') + ' added' + (C.replaced ? ', ' + C.replaced + ' replaced' : '') + (C.removed ? ', ' + C.removed + ' removed' : '');
     return '<div class="nt-bar"><span class="nt-bt"><b>' + counts + '</b>' + from + '.' +
       (pend ? ' Some change the product and wait to be confirmed.' : '') + '</span><span class="grow"></span>' +   // stand-in words (picks page)
       (pend ? '<span class="btn sm" data-go="#/new/suggested/' + enc(pend.id) + '">Review the change</span>' : '') +
@@ -277,9 +277,11 @@
     var seenHere = live && cleared && cleared.edit === (notes.newest || '') && cleared.version === ver.id;
     var base = live && !seenHere ? baseVersion(ctx, ver, notes) : null;
     var pend = live && notes.pending && notes.pending.length ? notes.pending[0] : null;
+    var nlog = live && notes.log && notes.log.length ? notes.log[notes.log.length - 1] : null;
+    var updAt = nlog && nlog.at ? nlog.at : ver.at;   // the newest Notes edit's time, else the signed version's
     var h = '<div class="nt-col"><div class="nt-ro">' + ico(ICON.notes) +
       '<span>Only the assistant writes here. People read it, and confirm what changes the product.</span><span class="grow"></span>' +   // stand-in words (picks page)
-      (ver.at ? '<span>Updated ' + esc(clockTime(ver.at)) + '</span>' : '') + '</div>';
+      (updAt ? '<span>Updated ' + esc(clockTime(updAt)) + '</span>' : '') + '</div>';
     h += '<div class="nt-t">' + esc(ver.idea || '') + '</div>';
     var who = live ? unsignedRows(seenHere ? { sections: noMarks(notes.sections) } : notes, 'who', C) : [];
     var undecided = live ? unsignedRows(seenHere ? { sections: noMarks(notes.sections) } : notes, 'undecided', C) : [];

@@ -117,7 +117,7 @@ def test_notes_has_no_place_to_type_and_no_paste_box_hint_or_send():
 def test_the_read_only_line_title_and_the_sections_in_order():
     s = run(with_notes(notes(pending=[pending()])))["screen"]
     assert "Only the assistant writes here. People read it, and confirm what changes the product." in s
-    assert "<span>Updated 11:02</span>" in s and '<div class="nt-t">Clipboard</div>' in s
+    assert "<span>Updated 11:03</span>" in s and '<div class="nt-t">Clipboard</div>' in s
     heads = [text(h) for h in re.findall(r'<div class="nt-h[^"]*">.*?</div>', s)]
     names = [re.sub(r"(from Talk|Needs confirming).*", "", h).strip() for h in heads]
     assert names == ["Who it is for", "Waiting to be confirmed", "Not decided yet", "Where this came from"]
@@ -125,6 +125,12 @@ def test_the_read_only_line_title_and_the_sections_in_order():
 
 
 # ---- B2: the assistant's sections ----
+def test_updated_shows_the_newest_notes_edit_else_the_signed_versions_time():
+    n = notes(log=[{"edit": E1, "at": "2026-11-28T11:05:00Z", "by": "jonathan", "from": "a pasted chat, 9 lines", "said": "x"}])
+    assert "<span>Updated 11:05</span>" in run(with_notes(n))["screen"]
+    assert "<span>Updated 11:02</span>" in run(with_notes(notes(log=[])))["screen"]
+
+
 def test_added_lines_carry_the_plus_removed_lines_the_minus_and_every_line_its_source_chip():
     s = run(with_notes(notes()))["screen"]
     assert lines(s, "Who it is for") == [("add", "", "People who copy on a phone and paste on a laptop"),
@@ -226,6 +232,11 @@ def test_the_bar_counts_the_added_replaced_and_removed_lines_and_says_whose_word
     # added: Keyboard row, three drops, a who line and an open question = 6; replaced: the statement and Laptop link = 2; removed: three parts, one who line = 4
     assert "<b>6 lines added, 2 replaced, 4 removed</b>, from Jonathan’s pasted chat, 9 lines in Talk at 11:03." in b
     assert "wait to be confirmed" not in b and '>Mark as seen</span>' in b and "Review the change" not in b
+
+
+def test_the_bar_leaves_out_replaced_when_none_is_replaced():
+    b = bar(run(with_notes(notes()))["screen"])
+    assert "replaced" not in b and "lines added" in b or "line added" in b
 
 
 def test_the_bar_with_a_draft_names_the_signature_and_has_the_review_button():

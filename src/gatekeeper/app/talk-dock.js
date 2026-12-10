@@ -206,7 +206,7 @@
   }
 
   // Opens the dock on the Team conversation with its box focused; a text puts that text in the box (Notes' "Open Talk"
-  // gives none, New change's "Edit what I pasted" gives the saved paste).
+  // gives none).
   function openWith(text) {
     setOpen(true); ui.tab = 'team'; ui.focus = true;
     if (typeof text === 'string' && text !== '') ui.text = text.slice(0, ASK_MAX + 1);
