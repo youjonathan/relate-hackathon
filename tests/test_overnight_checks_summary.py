@@ -10,7 +10,7 @@ REAL_LOAD = cards.load
 BRANCH = f"overnight/{RUN_ID}/p-cal"
 
 
-def tests_line(passed=True):
+def own_tests(passed=True):
     return {"kind": "tests", "passed": passed, "line": "the run's test command passed"}
 
 
@@ -53,7 +53,7 @@ def built(tmp_path, record_extra, end="finished", merged=True, part=CAL):
 
 
 def test_a_part_that_passed_says_how_many_tests_passed(tmp_path, stand_ins):
-    one = [rnd(1, [tests_line(), files_line()], "merged")]
+    one = [rnd(1, [own_tests(), files_line()], "merged")]
     _, s, text = built(tmp_path, {"checks": one})
     assert s["helpers"][0]["checks"] == {"rounds": 1, "passed": True, "tests_passed": 1, "failing": [],
                                          "sent_back": False, "then": "merged", "notes": [], "given_back": None}
@@ -63,7 +63,7 @@ def test_a_part_that_passed_says_how_many_tests_passed(tmp_path, stand_ins):
 
 
 def test_three_tests_passed_and_none_were_run(tmp_path, stand_ins):
-    three = [rnd(1, [tests_line(), step(1), step(2), files_line()], "merged")]
+    three = [rnd(1, [own_tests(), step(1), step(2), files_line()], "merged")]
     _, _, text = built(tmp_path, {"checks": three})
     assert "  checked: 3 tests passed" in text
     none = [rnd(1, [files_line()], "not-merged")]
@@ -73,15 +73,15 @@ def test_three_tests_passed_and_none_were_run(tmp_path, stand_ins):
 
 
 def test_a_part_that_passed_after_one_send_back_says_so(tmp_path, stand_ins):
-    two = [rnd(1, [tests_line(), step(1, False, "the test of demo step 1 (“Step 1”) failed")], "sent-back"),
-           rnd(2, [tests_line(), step(1)], "merged")]
+    two = [rnd(1, [own_tests(), step(1, False, "the test of demo step 1 (“Step 1”) failed")], "sent-back"),
+           rnd(2, [own_tests(), step(1)], "merged")]
     _, s, text = built(tmp_path, {"checks": two})
     assert s["helpers"][0]["checks"]["sent_back"] is True and s["helpers"][0]["checks"]["rounds"] == 2
     assert "  checked: 2 tests passed, after one send-back" in text
 
 
 def test_a_failed_check_says_the_headline_then_each_further_line(tmp_path, stand_ins):
-    bad = [tests_line(), step(1, False, "the test of demo step 1 (“Step 1”) failed: boom"),
+    bad = [own_tests(), step(1, False, "the test of demo step 1 (“Step 1”) failed: boom"),
            step(2, False, "the test of demo step 2 (“Step 2”) failed")]
     run = make_run(tmp_path)
     add_helper(run, 1, CAL, checks=[rnd(1, bad, "not-merged")])
@@ -127,7 +127,7 @@ def test_a_part_sent_back_whose_second_run_ended_another_way_says_so(tmp_path, s
 
 def test_a_note_result_is_one_indented_line(tmp_path, stand_ins):
     note = {"kind": "note", "passed": None, "line": "demo step 2 (“Step 2”) has no test in demo-tests/tests.toml"}
-    _, s, text = built(tmp_path, {"checks": [rnd(1, [tests_line(), note], "merged")]})
+    _, s, text = built(tmp_path, {"checks": [rnd(1, [own_tests(), note], "merged")]})
     rows = lines_of(text, "- Helper 1")
     assert rows[rows.index("  checked: 1 test passed") + 1] == "    " + note["line"]
     assert s["helpers"][0]["checks"]["notes"] == [note["line"]]
@@ -148,7 +148,7 @@ def test_the_route_gives_checks_only_when_the_record_has_them(tmp_path, stand_in
     plain = add_helper(run, 1, CAL)
     given = {"note": "all-nighter-notes/p-rem.md", "commit": None, "line": "bad"}
     seen = add_helper(run, 2, REM, end="checks-failed", given_back=given,
-                      checks=[rnd(1, [tests_line(), step(1, False, "bad")], "given-back")])
+                      checks=[rnd(1, [own_tests(), step(1, False, "bad")], "given-back")])
     assert "checks" not in agentroutes._agent_entry(run, data, plain, ctx)
     assert agentroutes._agent_entry(run, data, seen, ctx)["checks"] == {
         "passed": False, "tests_passed": 1, "failing": ["bad"], "given_back": given}
