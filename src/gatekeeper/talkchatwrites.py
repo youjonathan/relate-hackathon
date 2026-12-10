@@ -15,7 +15,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from . import assistant, client, decided, handout, invites, invitetalk, questiondraft, queuestate, switches, talknext, talkchat, talkrecords
+from . import assistant, client, decided, handout, invites, invitetalk, questiondraft, queuestate, switches, talkacts, talknext, talkchat, talkrecords
 from .appwrites import WriteError
 from .pagedata import PageDataError
 
@@ -180,7 +180,7 @@ class TalkChatWrites:
             raise WriteError(400, "conversation is team or you")
         with self._lock:
             feed, inp, _, _, nstate = self._feed()
-            seen = feed[conv]["messages"]   # what the person had in front of them
+            seen = talkacts.flat(feed[conv]["messages"])   # what the person had in front of them, each group's actions one by one
             if conv == "you":   # the news lines the page drew stay in You as the person's own kept messages, then `looked_at` moves to the newest
                 waiting = [m for m in seen if m["id"].startswith("news:") and m["id"] != "news:more" and m["id"] not in {k["id"] for k in inp.state["news"]}]
                 ids, upto = talkchat.read_news(waiting, sent)
@@ -231,7 +231,7 @@ class TalkChatWrites:
             raise WriteError(400, "give message and button as text, and text as text")
         with self._lock:
             feed, inp, helpers, held, nstate = self._feed()
-            conv, found = next(((c, m) for c in talkchat.CONVERSATIONS for m in feed[c]["messages"] if m["id"] == mid), (None, None))
+            conv, found = next(((c, m) for c in talkchat.CONVERSATIONS for m in talkacts.flat(feed[c]["messages"]) if m["id"] == mid), (None, None))
             if found is None:
                 raise WriteError(409, GONE)
             btn = next((b for b in found["buttons"] if b["id"] == bid and b["kind"] == "reply"), None)

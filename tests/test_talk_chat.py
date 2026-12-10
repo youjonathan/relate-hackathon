@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import handout, pageserver, questiondraft, talkchat, talkrecords
+from gatekeeper import handout, pageserver, questiondraft, talkacts, talkchat, talkrecords
 from gatekeeper.sync import sync
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 from test_changes import L, JONATHAN, first
@@ -45,7 +45,7 @@ def feed(p):
 
 
 def by_id(f, conv, suffix):
-    return next((m for m in f[conv]["messages"] if m["id"].endswith(suffix)), None)
+    return next((m for m in talkacts.flat(f[conv]["messages"]) if m["id"].endswith(suffix)), None)   # an action may sit inside a group
 
 
 def reply(p, message, button, text=None):
@@ -142,7 +142,7 @@ def test_an_offer_a_draft_and_the_teams_call_become_messages_with_the_buttons_th
              decided={"chose": "Use blue", "why": "It is calmer", "line": "x"}, decided_problem="",
              changed=[], offers_held_back=False)
     f = feed(page)
-    got = {m["id"].split(":", 1)[1]: m for m in f["you"]["messages"] if m["id"].startswith(TURN)}
+    got = {m["id"].split(":", 1)[1]: m for m in talkacts.flat(f["you"]["messages"]) if m["id"].startswith(TURN)}
     draft = got["draft"]
     assert draft["text"] == "Drafted change: Drop Background saver." and draft["note"] == "Nothing changes until someone confirms it."
     assert draft["buttons"] == [{"id": "open", "label": "Open in New change", "kind": "open", "href": "#/new/suggested/suggestion-1"}]
@@ -236,7 +236,7 @@ def test_a_tap_on_who_takes_hands_the_part_to_that_helpers_laptop_and_the_agent_
     said = by_id(body, "team", "handed:choice-jonathan-keyboardrow")
     assert said["text"] == f"Handed Keyboard row to emma-claude on {laptop}'s laptop."
     assert said["handed_to"] == "emma-claude"   # the helper's name is its own field, which the screens read
-    assert said["edit"] == {"label": "Brief for the helper", "text": "Take Keyboard row, please.", "max": 2000, "opener": "Edit the brief"}
+    assert said["edit"] == {"label": "Brief for the helper", "text": "Take Keyboard row, please.", "max": 2000, "opener": "Edit brief"}
     assert said["note"] == "Brief for the helper: Take Keyboard row, please."   # the brief shows once, as the note
     assert [b["label"] for b in said["buttons"]] == ["Save the brief"]
     seen.clear()
