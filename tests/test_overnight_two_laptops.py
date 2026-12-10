@@ -15,6 +15,7 @@ Passkeys are software passkeys, so these tests show the checks work, not that a 
 import json
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 
 import pytest
@@ -162,12 +163,16 @@ def test_two_laptops_each_take_the_plans_next_parts_and_no_part_is_held_twice(wo
         assert not any(r.get("merge") for r in laptop.records())
         # -- the laptop's helpers go: O3 merges, then O4 goes to the laptop that merged it
         laptop.go.write_text("go")
-        l_thread.join(timeout=300)
-        assert not l_thread.is_alive()
+        wait_for(lambda: len([r for r in laptop.records() if r.get("merge")]) == 3, "the laptop's three parts merged", 200)
         assert [r["part"]["id"] for r in cloud.started()] == [o0, o2]   # the cloud took nothing meanwhile (its helpers hold both slots)
+        # the laptop's run does not stop while the cloud, still taking work, holds live parts: it waits
+        time.sleep(4)
+        assert laptop.data()["stopped_at"] is None and l_thread.is_alive()
         cloud.go.write_text("go")
         c_thread.join(timeout=300)
         assert not c_thread.is_alive()
+        l_thread.join(timeout=300)
+        assert not l_thread.is_alive()
     finally:
         laptop.go.write_text("go")
         cloud.go.write_text("go")
