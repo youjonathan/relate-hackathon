@@ -58,8 +58,8 @@ def _lower_ascii(text: str) -> str:
     return re.sub("[A-Z]", lambda m: m.group().lower(), text)
 
 
-NOT_CONNECTED = ("The assistant is not connected yet. It uses Claude Code on this laptop: open Terminal, run "
-                 "claude once and sign in.")  # stand-in words: Jonathan's pick
+NOT_CONNECTED = ("The assistant needs Claude Code on this laptop. Open Terminal, run claude once and "
+                 "sign in.")
 BROKEN_STATE = "This product holds a broken character, so the assistant cannot read it."
 
 
@@ -449,8 +449,8 @@ def validate(suggestion, state: dict, pasted: str) -> dict:
 
 EVENT = CONTRACT["event"]
 EVENT_AT_ONCE = 3  # event suggestions being written at the same time in this process
-NEEDS_KEY = ("The event suggestion uses Claude Code on this laptop: open Terminal, run claude once and "
-             "sign in.")  # stand-in words: Jonathan's pick
+NEEDS_KEY = ("The event suggestion needs Claude Code on this laptop. Open Terminal, run claude once and "
+             "sign in.")
 _event_lock = threading.Lock()
 _event_writing: set[str] = set()
 

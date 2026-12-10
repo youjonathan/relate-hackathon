@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from gatekeeper import decided
-from . import cards, donewhen, layout, merge, power, procs, safety, usage
+from . import cards, donewhen, layout, merge, plan, power, procs, safety, usage
 from .layout import Kit, RunPaths
 
 OVERTURN_NOTE = "Overturning one line is not built yet; undo the part instead."
@@ -612,11 +612,12 @@ def _decided_part(kit_copy: Path, started_at, helpers: list[dict]) -> dict:
             "parts_by_work": parts_by_work, "overturn_note": OVERTURN_NOTE if read.get("decided") else None}
 
 
-def _cards_part(run: RunPaths, dec: dict) -> list[dict]:
+def _cards_part(run: RunPaths, dec: dict, rights: dict | None = None) -> list[dict]:
+    """The cards for a person; a left-out card shows the words of `rights` (the record the run read; the starter's when None)."""
     left = []
     if dec["left_out"]:
         try:
-            left = cards.from_left_out(dec["left_out"], dec["parts_by_work"])
+            left = cards.from_left_out(dec["left_out"], dec["parts_by_work"], rights)
         except Exception:
             left = []
     saved = cards.load(run)
@@ -752,6 +753,16 @@ def _not_started(run_json: dict, records: list[dict]) -> list[dict]:
     return out
 
 
+def _took(run_json: dict) -> list[dict]:
+    """The parts a takes-next run started, each as `{"id", "title", "handout", "why", "by"}`: `by` is empty for a part
+    the run took by itself and the person's name for one that person handed to this laptop."""
+    out = []
+    for item in run_json.get("took") or []:
+        if isinstance(item, dict):
+            out.append({k: " ".join(str(item.get(k) or "").split()) for k in ("id", "title", "handout", "why", "by")})
+    return out
+
+
 def _pmset_support(gap: dict) -> str | None:
     """One line from the Mac's own log for a gap: its first Sleep line, else its first line."""
     found = [f for f in gap.get("pmset") or [] if isinstance(f, dict) and f.get("line")]
@@ -871,7 +882,7 @@ def _build(run: RunPaths) -> dict:
                   for h in helpers if h["branch"] and not h["merged"] and not h["did_not_start"]]
     dec = _decided_part(Path(run_json.get("copy") or "."), run_json.get("started_at"), helpers)
     usage_part = _usage_part(run, run_json, records)
-    waiting = _cards_part(run, dec) + _draft_cards(run_json, helpers, records)
+    waiting = _cards_part(run, dec, plan.saved_rights(run.root, Path(run_json.get("copy") or "."))) + _draft_cards(run_json, helpers, records)
     demo = _demo_part(run, run_json)
     merged_any = any(h["merged"] for h in helpers)
     bring_in = None
@@ -904,6 +915,7 @@ def _build(run: RunPaths) -> dict:
         "gaps": _gap_entries(report),
         "helpers": helpers,
         "not_started": _not_started(run_json, records),
+        **({"took": _took(run_json)} if settings.get("takes_next") else {}),
         "not_merged": not_merged,
         "decided": {k: v for k, v in dec.items() if k not in ("left_out", "parts_by_work")},
         "cards": waiting,
@@ -962,6 +974,12 @@ def as_text(summary: dict) -> str:
         out += ["", "Notes"]
         out += [f"- {n}" + ("" if n.endswith((".", "!", "?")) else ".") for n in summary.get("notes") or []]
         out += [f"- {line}" for line in summary.get("ref_changes") or []]
+
+    if summary.get("took"):
+        out += ["", "Parts the run took"]  # stand-in words (picks page)
+        for t in summary["took"]:  # stand-in words (picks page)
+            who = f"handed to this laptop by {t['by']}" if t["by"] else "taken by the run itself"
+            out.append(f"- \"{t['title'] or t['id']}\": {who}" + (f" ({t['why']})" if t["why"] else "") + ".")
 
     out += ["", "What got done"]
     if not summary.get("helpers"):

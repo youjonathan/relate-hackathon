@@ -10,7 +10,7 @@ from gatekeeper import saidback
 
 from .layout import RunPaths, utc_now, write_json
 from .procs import read_stamped
-from .prompt import PERSON_LIST, needs_person_lines
+from .prompt import line_words, needs_person_lines
 
 COMMAND_MAX = 120
 EVIDENCE_MAX = 400
@@ -18,23 +18,24 @@ REFUSED_EVIDENCE_MAX = 2000
 HELPER_ASKED = "the helper said this needs a person"
 NOT_ALLOWED = "a call the run does not let a helper make"
 
-# Which line of prompt.PERSON_LIST a refused command falls under: the first row whose pattern finds
-# the command wins. Rows are (pattern, line number).
+# Which line of the team's Rights record a refused command falls under: the first row whose pattern finds
+# the command wins. Rows are (pattern, line key).
 REFUSED_LINES = [
-    (re.compile(r"\bgit\b.*\s(-d|-D|--delete|--force|-f|--force-with-lease)\b|\bgit\s+(branch\s+-[dD]|reset\s+--hard|clean\b)"), 12),
-    (re.compile(r"\bgit\s+push\b|\bpublish\b|\bdeploy|\brelease\b|\btwine\s+upload\b|\bgh\s+(pr|release|repo|issue|gist)\b"), 9),
-    (re.compile(r"\b(sendmail|mail|mutt|msmtp|slack|telegram|discord)\b|hooks\.slack\.com|\bgh\s+api\b"), 9),
-    (re.compile(r"\b(aws|gcloud|az|terraform|railway|wrangler|modal|vercel|flyctl|fly|heroku|netlify|doctl)\b|\bsign.?up\b"), 8),
-    (re.compile(r"\b(security|ssh|ssh-keygen|ssh-add|scp|sudo|gpg|passwd)\b|\blogin\b|\bauth\b|API_KEY|\.pem\b"), 11),
+    (re.compile(r"\bgit\b.*\s(-d|-D|--delete|--force|-f|--force-with-lease)\b|\bgit\s+(branch\s+-[dD]|reset\s+--hard|clean\b)"), "smaller"),
+    (re.compile(r"\bgit\s+push\b|\bpublish\b|\bdeploy|\brelease\b|\btwine\s+upload\b|\bgh\s+(pr|release|repo|issue|gist)\b"), "public"),
+    (re.compile(r"\b(sendmail|mail|mutt|msmtp|slack|telegram|discord)\b|hooks\.slack\.com|\bgh\s+api\b"), "public"),
+    (re.compile(r"\b(aws|gcloud|az|terraform|railway|wrangler|modal|vercel|flyctl|fly|heroku|netlify|doctl)\b|\bsign.?up\b"), "money"),
+    (re.compile(r"\b(security|ssh|ssh-keygen|ssh-add|scp|sudo|gpg|passwd)\b|\blogin\b|\bauth\b|API_KEY|\.pem\b"), "signin"),
 ]
 
 
-def why_for(command: str) -> str:
-    """The line of the review's list a refused command falls under (its number and words), or a plain
-    sentence when none of the table's rows finds it."""
-    for pattern, number in REFUSED_LINES:
+def why_for(command: str, rights: dict | None = None) -> str:
+    """The words of the Rights line a refused command falls under (`rights` is the record in force; the
+    starter's words when it is None or lacks the line), or a plain sentence when none of the table's rows
+    finds it. A refused call is a card whatever the line's `who`: the run's sandbox refused it."""
+    for pattern, key in REFUSED_LINES:
         if pattern.search(command or ""):
-            return PERSON_LIST[number - 1]
+            return line_words(rights, key)
     return NOT_ALLOWED
 
 
@@ -185,15 +186,16 @@ def refused_part(command: str, denial_text: str = "") -> str:
     return _first_refused_segment(command) or command
 
 
-def _refused_card(part: dict, n: int, command: str, evidence: str, at: str | None, denial_text: str = "") -> dict:
+def _refused_card(part: dict, n: int, command: str, evidence: str, at: str | None, denial_text: str = "",
+                  rights: dict | None = None) -> dict:
     """The card of a refused call. `why_for` reads the whole refused part (before it is cut to `COMMAND_MAX`),
     else the whole command. `evidence` is kept in this order up to `REFUSED_EVIDENCE_MAX` characters: the
     refused part, the denial text, then the whole command."""
     whole = refused_part(command, denial_text)
     shown = _cut(whole, COMMAND_MAX)
-    why = why_for(whole)
+    why = why_for(whole, rights)
     if why == NOT_ALLOWED:
-        why = why_for(command)
+        why = why_for(command, rights)
     question = f"The helper on {part.get('title', '')} wanted to run {shown}. Should it?"
     kept = []
     for text in (whole, (denial_text or "").strip(), command, evidence):
@@ -264,7 +266,7 @@ def _denial_command(tool: str, given: dict) -> str:
         [tool] + [str(v) for v in given.values() if isinstance(v, (str, int))][:1]))
 
 
-def from_claude(stream: Path, part: dict, n: int) -> list[dict]:
+def from_claude(stream: Path, part: dict, n: int, rights: dict | None = None) -> list[dict]:
     """Cards (the `cards/<id>.json` shape in layout) from the whole of a Claude helper's stream, so a
     helper the run stopped (no `result` line) still gives its cards: every NEEDS A PERSON line of every
     assistant message's text blocks, and every refused call. A refused call is read from two places,
@@ -302,7 +304,7 @@ def from_claude(stream: Path, part: dict, n: int) -> list[dict]:
                     refused.setdefault(key, _refused_card(
                         part, n, _denial_command(tool, given),
                         f"{tool} {json.dumps(given, sort_keys=True)}: {_result_text(block)}", when,
-                        _result_text(block)))
+                        _result_text(block), rights))
         elif kind == "result":
             result_text = str(obj.get("result") or "")
             for i, denial in enumerate(obj.get("permission_denials") or []):
@@ -312,7 +314,8 @@ def from_claude(stream: Path, part: dict, n: int) -> list[dict]:
                 given = denial.get("tool_input") if isinstance(denial.get("tool_input"), dict) else {}
                 key = str(denial.get("tool_use_id") or f"denial-{i}")
                 refused.setdefault(key, _refused_card(
-                    part, n, _denial_command(tool, given), f"{tool} {json.dumps(given, sort_keys=True)}", when))
+                    part, n, _denial_command(tool, given), f"{tool} {json.dumps(given, sort_keys=True)}", when,
+                    rights=rights))
     cards = list(refused.values()) + asked
     if result_text:
         cards += from_final_text(result_text, part, n)  # the same line as in a message: one card in `save`
@@ -331,7 +334,7 @@ def _unwrap(command: str) -> str:
     return command
 
 
-def from_codex(stream: Path, part: dict, n: int) -> list[dict]:
+def from_codex(stream: Path, part: dict, n: int, rights: dict | None = None) -> list[dict]:
     """Cards from a Codex helper's whole stream: each command the sandbox refused and each NEEDS A PERSON
     line of every agent message (a question asked mid-run is kept). Best effort: no real refusal was seen. A refused command is a finished
     `command_execution` item whose status is `declined` or `rejected`, or whose status is `failed` and
@@ -350,7 +353,8 @@ def from_codex(stream: Path, part: dict, n: int) -> list[dict]:
             if status in ("declined", "rejected") or (
                     status == "failed" and _REFUSED_OUTPUT.search(output)):
                 evidence = f"command {status}, exit {item.get('exit_code')}: {output}"
-                cards.append(_refused_card(part, n, _unwrap(item.get("command")), evidence, when))
+                cards.append(_refused_card(part, n, _unwrap(item.get("command")), evidence, when,
+                                           rights=rights))
     return cards + asked
 
 
@@ -360,7 +364,7 @@ def from_final_text(text: str, part: dict, n: int) -> list[dict]:
             for question in needs_person_lines(text)]
 
 
-def from_left_out(decided: list[dict], parts_by_work: dict) -> list[dict]:
+def from_left_out(decided: list[dict], parts_by_work: dict, rights: dict | None = None) -> list[dict]:
     """Cards from the left-out Decided lines (the `decided.show` shape: `type`, `chose`, `why`, `over`,
     `at`, `task`); `parts_by_work` maps a Work id to its part {"id","title"}. A line whose work is not in
     the map is put under the work's own id and title."""
@@ -374,7 +378,7 @@ def from_left_out(decided: list[dict], parts_by_work: dict) -> list[dict]:
         question = (f"The helper left out: {line.get('chose', '')} (because {line.get('why', '')}). "
                     "Keep it out, or put it back?")
         evidence = f"{line.get('chose', '')}; over: {line.get('over') or 'nothing named'}"
-        cards.append(_card(part, 0, question, evidence, PERSON_LIST[11], "left-out", None, line.get("at")))
+        cards.append(_card(part, 0, question, evidence, line_words(rights, "smaller"), "left-out", None, line.get("at")))
     return cards
 
 

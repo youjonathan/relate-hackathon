@@ -143,15 +143,14 @@ def test_every_says_id_is_in_its_feed_and_every_held_text_in_an_answer(story):
     for beat in story["beats"]:
         for part in beat.get("choices", [beat]):
             walk([a["body"] for a in part["answers"].values()])
-    assert story["held"]
-    for h in story["held"]:
+    for h in story["held"]:   # empty while no line of talkchat.py carries a stand-in mark
         assert set(h) == {"text", "source", "where"} and h["source"].startswith("src/gatekeeper/talkchat.py ")
         assert any(h["text"] in s for s in strings), h
 
 
 def test_held_follows_the_stand_in_marks_in_talkchat(story, recorder):
     named = {name for name, _ in recorder.stand_ins()}
-    assert {"TAKE_BRIEF", "MORE_WAIT", "EDIT_BRIEF", "UPDATE_BRIEF"} <= named
+    assert not named and story["held"] == []   # Jonathan picked every line: none is held now
     assert {h["source"].split()[-1] for h in story["held"]} <= named
 
 

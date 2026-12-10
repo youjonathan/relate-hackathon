@@ -122,6 +122,12 @@ def join_paths_off(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture
+def team_calls_off(monkeypatch, tmp_path_factory):
+    """The `team_calls` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "team_calls")
+
+
+@pytest.fixture
 def invite_talk_off(monkeypatch, tmp_path_factory):
     """The `invite_talk` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
     _switches_off(monkeypatch, tmp_path_factory, "invite_talk")
@@ -137,6 +143,12 @@ def demo_tests_off(monkeypatch, tmp_path_factory):
 def overnight_off(monkeypatch, tmp_path_factory):
     """The `overnight` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
     _switches_off(monkeypatch, tmp_path_factory, "overnight")
+
+
+@pytest.fixture
+def runner_next_off(monkeypatch, tmp_path_factory):
+    """The `runner_next` switch off (a missing `--parts` is an error again), every other switch as the shipped file has it."""
+    _switches_off(monkeypatch, tmp_path_factory, "runner_next")
 
 
 def needs_overnight_on(module_name: str) -> bool:

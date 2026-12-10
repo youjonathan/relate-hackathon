@@ -242,12 +242,12 @@ def test_a_later_ask_after_a_used_once_shows_again(app):
     assert status == 201, again
 
 
-def test_the_item_words_are_marked_stand_in():
+def test_the_item_words_are_picked_not_stand_ins():
     src = open(queuestate.__file__, encoding="utf-8").read()
     for name in ("TITLE_ASK", "WHY_ASK"):
         line = next(l for l in src.splitlines() if l.startswith(name + " ") or l.startswith(name + "="))
         block = src[src.index(line):].split("\n\n")[0]
-        assert "# stand-in" in block
+        assert "# stand-in" not in block
 
 
 # ---- a stale draft, "for now", a covered ask ------------------------------------------------------

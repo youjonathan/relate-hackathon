@@ -958,7 +958,7 @@ def check_story(story: dict, proof: dict | None = None) -> None:
                 held.update(_texts(answer["body"]))
     for h in story["held"]:
         need(any(h["text"] in t for t in held), f"the held line {h['text']!r} is in no answer")
-    need(story["held"], "no stand-in line of talkchat.py is in an answer")
+    # `held` is empty while no line of talkchat.py carries a stand-in mark: every line is final
     # played into an empty database
     sentence = DECISION
     conn = _into(trunk, story["start"])

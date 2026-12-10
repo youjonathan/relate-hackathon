@@ -1,0 +1,23 @@
+Full test suite on Modal, 2026-12-10 12:56:41 UTC, part 1 of 6
+Commit tested: a8b5b2f3cd5236dcf679276846690c093de38d87 (tracked files had uncommitted changes)
+Machine per group: 2 CPUs, 2048 MB, Linux 4.19.0-gvisor x86_64; parts run: 1 of 6
+Totals: 1069 passed across 45 of 280 test files (part 1 of 6: these Totals cover this part only)
+Whole run: 1486 s wall clock
+CPU-seconds: 2964 reserved (container seconds x 2 CPUs), 784 used by setup and pytest
+Per part:
+  part 1 of 6: estimate 51 CPU-minutes, reserved 49.4 CPU-minutes, used 13.1, 1 containers, 1486 s wall clock
+Per group:
+  part 1 group 1: 45 files, setup 3 s, tests 1478 s, container 1482 s, CPU used 784 s: 1069 passed in 1476.28s (0:24:36)
+
+===== part 1 group 1 files: tests/test_app_writes_github.py tests/test_clash_wiring.py tests/test_claudecode.py tests/test_crew_agents_not_helpers.py tests/test_demo_tests_runner.py tests/test_desktop.py tests/test_github_sign.py tests/test_githubkeys.py tests/test_join_paths_answers.py tests/test_opencode_setup.py tests/test_overnight_limits.py tests/test_overnight_locale.py tests/test_overnight_merged_branch.py tests/test_people.py tests/test_question_hooks.py tests/test_question_reads.py tests/test_raised_seam.py tests/test_research_reads.py tests/test_saved_sessions.py tests/test_screen_agents.py tests/test_screen_decided.py tests/test_screen_new_crew.py tests/test_screen_new_plan.py tests/test_screen_new_untouched.py tests/test_screen_overturn_saidback.py tests/test_screen_product_lead.py tests/test_screen_questions_graph.py tests/test_screen_questions_plan.py tests/test_screen_raised.py tests/test_screen_talk_beside.py tests/test_screen_talk_dock.py tests/test_screen_talk_focus.py tests/test_screen_talk_whose.py tests/test_slips.py tests/test_sorting.py tests/test_switches_page_read.py tests/test_sync.py tests/test_talk_chat_fixb.py tests/test_talk_claudecode.py tests/test_talk_lookback.py tests/test_talk_routes.py tests/test_talk_stale.py tests/test_tls.py tests/test_wake_joint.py tests/test_web_story.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 3 s. Run ./try
+--- pytest output
+.............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            [100%]
+1069 passed in 1476.28s (0:24:36)
+

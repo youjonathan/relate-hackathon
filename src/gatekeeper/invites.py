@@ -37,6 +37,8 @@ PROBLEM_WRONG_LOGIN = "This invite is for GitHub login {expected}, but the reque
 PROBLEM_NO_LOGIN = "This invite is for GitHub login {expected}, but the request names no GitHub login, so it can’t be admitted. Delete the request and ask them to run the line again."
 # stand-in words (picks page)
 PROBLEM_WRONG_PERSON = "This invite is for the person {expected}, but the request names {got}, so it can’t be admitted. Delete the request and ask them to run the line again."
+# stand-in words (picks page)
+BRIDGE_DOWN = "The bridge to the team’s repo isn’t running on this laptop, so an invite made now couldn’t be answered. Run start again in the project’s folder, then make the invite."
 
 
 def owner_home(copy_dir) -> Path | None:
@@ -88,6 +90,9 @@ def make(home, name, github=None, person=None) -> dict:
         raise InviteError(NOT_LOGIN.format(github=github))
     if not os.path.exists(saved.get("key", "")):
         raise InviteTaken(KEY_MISSING)
+    git_url = _git_url(saved)
+    if saved.get("share") == "git" and (not git_url or invitecodes.bridge_pid(home) is None):
+        raise InviteError(BRIDGE_DOWN)   # the same rule as `join invite`: nothing is made while the bridge is down
     try:
         state = invitecodes.read_owner_state(home)
         taken = invitecodes.names_in_use(home, copy, state)
@@ -113,7 +118,7 @@ def make(home, name, github=None, person=None) -> dict:
         invitecodes.save_entry(home, name, entry)
     except StartError as e:   # JoinError too: a file of ours that cannot be read, a person name that cannot be used
         raise InviteError(_one_line(e)) from None
-    code = invitecodes.make_code(copy.owner_public_key, entry["kinds_sha256"], name, entry["invite"])
+    code = invitecodes.make_code(copy.owner_public_key, entry["kinds_sha256"], name, entry["invite"], git_url)
     answer = {"name": name, "code": code, "line": invitecodes.invite_line(code, name, entry), "made_at": entry["created_at"]}
     if switches.is_on("join_paths", copy.root):
         answer["install_line"] = invitecodes.install_line(code, name, entry)
@@ -125,6 +130,11 @@ def make(home, name, github=None, person=None) -> dict:
             except (StartError, OSError):
                 pass
     return answer
+
+
+def _git_url(saved: dict) -> str | None:
+    """The repo address the code carries (an `rj2` code) when this owner started with `start --share git`; None in folder mode."""
+    return saved.get("git_url") if saved.get("share") == "git" else None
 
 
 def _one_line(e) -> str:
@@ -161,7 +171,8 @@ def state(home) -> list[dict]:
     (`~/Relate/join invite --name NAME`). With the switch `join_paths` on, each also has `install_line` (the one line that
     installs and joins) and `published` (true when its invite file is in `<home>/shared/invites/`), and `problem` also
     covers a request from another person than the invite's."""
-    home, _saved, copy = _owner(home)
+    home, saved, copy = _owner(home)
+    git_url = _git_url(saved)
     paths_on = switches.is_on("join_paths", copy.root)
     try:
         invites = invitecodes.read_owner_state(home)["invites"]
@@ -188,7 +199,7 @@ def state(home) -> list[dict]:
                         problem = _person_problem(data, entry.get("person"))
             except invitecodes.JoinError:
                 pass   # a request that is not this invite's is only a request: still waiting
-        code = invitecodes.make_code(copy.owner_public_key, entry.get("kinds_sha256") or copy.kinds.sha256, name, entry["invite"])
+        code = invitecodes.make_code(copy.owner_public_key, entry.get("kinds_sha256") or copy.kinds.sha256, name, entry["invite"], git_url)
         item = {"name": name, "github": entry.get("github"), "person": entry.get("person"), "status": status,
                 "key_id": key_id, "asked_at": asked_at, "problem": problem, "line": invitecodes.invite_line(code, name, entry),
                 "admit": f"{invitecodes.script_line()} invite --name {name}", "_made": str(entry.get("created_at") or "")}

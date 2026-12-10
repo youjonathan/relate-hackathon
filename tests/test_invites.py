@@ -302,3 +302,84 @@ def test_writers_in_two_threads_keep_every_invite(world):
     [t.join() for t in threads]
     assert errors == []
     assert set(json.loads((world.oh.root / "join.json").read_text())["invites"]) == {"first", *names}
+
+
+# ---- git mode (`start --share git`): the form's code is the rj2 code, and it needs the bridge ---------------
+
+GIT_URL = "https://github.com/clipboard-team/clipboard.git"
+
+
+def as_git_owner(world):
+    """Make the owner's `start.json` say `share: git` with the kept repo address, as `start --share git` writes it."""
+    saved = json.loads(world.oh.state.read_text())
+    start.write_json(world.oh.state, {**saved, "share": "git", "git_url": GIT_URL, "git_store": str(world.oh.plan)})
+
+
+@pytest.fixture
+def bridge(world):
+    """A process whose command line is what `bridge_pid` looks for, and a `bridge.json` that says it is up."""
+    import subprocess
+    import sys
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", "bridge.py", "--git-store", str(world.oh.plan), "--mine", "x"],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        start.write_json(world.oh.bridge, {"up": True, "pid": proc.pid})
+        yield proc
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_in_git_mode_the_form_makes_the_rj2_code_with_the_repo_address(world, bridge):
+    as_git_owner(world)
+    got = invites.make(world.oh.root, "emma-claude", github="emma-gh", person="emma")
+    assert got["code"].startswith("rj2.") and got["line"] == f"{join.script_line()} {got['code']} --github emma-gh --person emma"
+    parsed = join.parse_code(got["code"])
+    assert parsed["transport"] == "git" and parsed["repo"] == GIT_URL and parsed["copy"] == "emma-claude"
+    assert parsed["invite"] == entry_of(world, "emma-claude")["invite"]
+    if switches.is_on("join_paths", world.oh.copy):
+        assert f"--join {got['code']} --github emma-gh --person emma" in got["install_line"]
+    listed = invites.state(world.oh.root)   # the list gives the same line for the same invite
+    assert listed[0]["line"] == got["line"]
+
+
+def test_in_git_mode_with_the_bridge_not_running_the_form_makes_nothing_in_one_line(world):
+    as_git_owner(world)
+    with pytest.raises(invites.InviteError) as caught:
+        invites.make(world.oh.root, "emma-claude")
+    assert str(caught.value) == invites.BRIDGE_DOWN and "\n" not in invites.BRIDGE_DOWN
+    assert "bridge" in invites.BRIDGE_DOWN and "start" in invites.BRIDGE_DOWN
+    assert not (world.oh.root / "join.json").exists() or "emma-claude" not in json.loads((world.oh.root / "join.json").read_text()).get("invites", {})
+    start.write_json(world.oh.bridge, {"up": True, "pid": 999999})   # a file that says up, with no such process
+    with pytest.raises(invites.InviteError, match="bridge"):
+        invites.make(world.oh.root, "emma-claude")
+
+
+def test_folder_mode_still_makes_the_rj1_code_and_needs_no_bridge(world):
+    got = invites.make(world.oh.root, "emma-claude")
+    assert got["code"].startswith("rj1.") and join.parse_code(got["code"])["transport"] == "folder"
+
+
+def test_an_rj1_code_is_made_byte_for_byte_as_main_makes_it(world):
+    from gatekeeper import invitecodes
+    sha = "ab" * 32
+    body = ".".join(["rj1", invitecodes.base64.urlsafe_b64encode(keys._raw(world.public)).decode().rstrip("="), sha, "emma-laptop", "0123456789abcdef"])
+    want = f"{body}.{invitecodes._checksum(body)}"   # main's make_code, written out
+    assert invitecodes.make_code(world.public, sha, "emma-laptop", "0123456789abcdef") == want
+    assert join.make_code(world.public, sha, "emma-laptop", "0123456789abcdef") == want
+
+
+def test_an_rj2_code_round_trips_through_make_parse_and_the_pasted_line(world):
+    from gatekeeper import invitecodes
+    sha = "ab" * 32
+    code = invitecodes.make_code(world.public, sha, "emma-laptop", "0123456789abcdef", GIT_URL)
+    assert code.startswith("rj2.")
+    parsed = invitecodes.parse_code(code)
+    assert (parsed["transport"], parsed["repo"], parsed["invite"], parsed["copy"]) == ("git", GIT_URL, "0123456789abcdef", "emma-laptop")
+    entry = {"github": "emma-gh", "person": "emma"}
+    for text in (code, f"join {code} --github emma-gh --person emma", invitecodes.install_line(code, "emma-laptop", entry),
+                 invitecodes.invite_line(code, "emma-laptop", entry)):
+        got = invitecodes.parse_join_line(text)
+        assert got["code"] == code and got["copy"] == "emma-laptop"
+    with pytest.raises(invitecodes.JoinError):   # the repo address is checked: a token in it is refused
+        invitecodes.parse_code(invitecodes.make_code(world.public, sha, "emma-laptop", "0123456789abcdef", "https://user:token@github.com/a/b.git"))

@@ -32,12 +32,12 @@ CHECK_LIMIT = 30       # seconds `claude auth status` may take
 MAX_TURNS = "3"        # the structured answer is a tool call of its own, so one turn may not be enough
 OUTPUT_LIMIT = 4_000_000  # bytes of the program's output that are read
 
-NOT_SIGNED_IN = "Claude Code on this laptop is not signed in. Open Terminal, run claude once and sign in."  # stand-in words: Jonathan's pick
-NOT_FOUND = "Claude Code is not installed on this laptop, so it cannot write an answer."  # stand-in words: Jonathan's pick
-BUSY = "Claude Code has used its limit or is busy. Try again in a minute."  # stand-in words: Jonathan's pick
-TIMED_OUT = "Claude Code did not answer in time. Try again in a minute."  # stand-in words: Jonathan's pick
-UNREADABLE = "Claude Code's answer could not be read."  # stand-in words: Jonathan's pick
-COULD_NOT = "Claude Code could not write an answer. Try again in a minute."  # stand-in words: Jonathan's pick
+NOT_SIGNED_IN = "Claude Code on this laptop is not signed in. Open Terminal, run claude once and sign in."
+NOT_FOUND = "Claude Code is not installed on this laptop. Install it, then ask again."
+BUSY = "Claude Code has used its limit or is busy. Try again in a minute."
+TIMED_OUT = "Claude Code did not answer in time. Try again in a minute."
+UNREADABLE = "Claude Code's answer came back unreadable. Try again in a minute."
+COULD_NOT = "Claude Code could not write an answer. Try again in a minute."
 
 # What keeps the person's own setup out of a print-mode run without dropping their login (never `--bare`: it
 # ignores the login). `--safe-mode` turns off their CLAUDE.md files, skills, plugins, hooks, MCP servers, agents,

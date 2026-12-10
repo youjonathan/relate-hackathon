@@ -226,5 +226,5 @@ def test_an_empty_key_never_matches_a_message_on_the_claude_code_path(monkeypatc
 def test_the_not_connected_lines_name_claude_code_and_no_key():
     for line in (talk.NO_KEY, talknext.NO_KEY, talkwrites.NO_KEY, talkchat.NO_KEY):
         assert "Claude Code on this laptop" in line and "ANTHROPIC_API_KEY" not in line
-    assert talkchat.NO_KEY.startswith("Talk is not connected yet. It uses Claude Code on this laptop: open Terminal")
-    assert talkchat.NO_KEY.endswith("you can read what the team has asked, but you cannot ask.")
+    assert talkchat.NO_KEY.startswith("Talk needs Claude Code on this laptop. Open Terminal")
+    assert talkchat.NO_KEY.endswith("You can still read the chat.")

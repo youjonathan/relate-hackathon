@@ -2,10 +2,17 @@
 // Runs the repo's `join` for the app and keeps its state (desktop/README.md, "Joining in the app").
 // joinArgs(opts) -> string[]: the arguments after the python program, starting ['-u', '-m', 'gatekeeper.join', code, '--events'],
 //   then '--no-project' when opts.project is null, '--home', opts.home when given, '--github', g when opts.github, '--person', p when opts.person,
-//   '--request-only' when opts.requestOnly, '--wait-seconds', String(n) when opts.waitSeconds,
+//   '--request-only' when opts.requestOnly, '--wait-seconds', String(n) when opts.waitSeconds, '--app-permission' when opts.appPermission,
 //   then '--answer', 'opencode=yes|no', '--answer', 'sentences=yes|no' and '--answer', 'sentences_agents=yes|no' for each answer given (in that order).
 //   opts: { code, github = null, person = null, project = null (absolute folder), home = null (absolute), requestOnly = false, waitSeconds = null,
-//           answers = null ({ opencode?, sentences?, sentences_agents?: 'yes'|'no' }) }
+//           answers = null ({ opencode?, sentences?, sentences_agents?: 'yes'|'no' }), appPermission = false (`join` pushes and fetches with the
+//           permission the app keeps in the Keychain, through its own credential helper: the app never reads it), env = null (the child's
+//           environment in place of the runner's) }
+// permissionJoin({ env, isPackaged, keepOn, program, testProgram, has, repo }) -> { appPermission, env }: whether the join gets
+//   `--app-permission` (the switch is on, a Keychain program is set and its item is there: `has`, never the token) and the child's
+//   environment: the app's own without RELATE_TEST_KEYCHAIN_PROGRAM, RELATE_STANDIN_KEYCHAIN and RELATE_GITHUB_GIT, which come back only in
+//   an unpackaged run whose Keychain program is the test override (`testProgram`): the repo's tests/standin_security.py, the app's own
+//   RELATE_STANDIN_KEYCHAIN and RELATE_GITHUB_GIT when it has them.
 // createJoinRunner({ spawn, python, repo, env, onChange }) -> { start(opts) -> Promise<void>, stop() -> Promise<void>, state() }
 //   state(): { phase: 'idle'|'starting'|'waiting'|'requested'|'ready'|'failed'|'stopped', keyId, grouped, copy, home, shared,
 //              admitted (true once the owner's slips are installed; `up` may still be starting), copyDir, upPid,
@@ -38,7 +45,19 @@ function joinArgs(opts) {
     const v = o.answers ? o.answers[k] : null;
     if (v === 'yes' || v === 'no') args.push('--answer', `${k}=${v}`);
   }
+  if (o.appPermission === true) args.push('--app-permission');
   return args;
+}
+
+const TEST_ENV_NAMES = ['RELATE_TEST_KEYCHAIN_PROGRAM', 'RELATE_STANDIN_KEYCHAIN', 'RELATE_GITHUB_GIT'];
+function permissionJoin(o) {
+  const env = { ...(o.env || {}) };
+  for (const name of TEST_ENV_NAMES) delete env[name];
+  if (!o.isPackaged && o.program && o.testProgram) {
+    env.RELATE_TEST_KEYCHAIN_PROGRAM = path.join(o.repo, 'tests', 'standin_security.py');
+    for (const name of ['RELATE_STANDIN_KEYCHAIN', 'RELATE_GITHUB_GIT']) if (o.env && o.env[name]) env[name] = o.env[name];
+  }
+  return { appPermission: Boolean(o.keepOn && o.program && o.has), env };
 }
 
 function text(v) { return v === null || v === undefined ? null : String(v); }
@@ -108,7 +127,7 @@ function createJoinRunner(deps) {
     st.phase = 'starting';
     stopping = false;
     const cwd = opts.project || os.homedir();
-    const childEnv = { ...(env || {}), PYTHONPATH: path.join(repo, 'src'), DO_NOT_TRACK: '1' };
+    const childEnv = { ...(opts.env || env || {}), PYTHONPATH: path.join(repo, 'src'), DO_NOT_TRACK: '1' };
     let c;
     try {
       c = spawn(python, args, { cwd, env: childEnv, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -173,4 +192,4 @@ function createJoinRunner(deps) {
   return { start, stop, state };
 }
 
-module.exports = { joinArgs, createJoinRunner };
+module.exports = { joinArgs, permissionJoin, createJoinRunner };
