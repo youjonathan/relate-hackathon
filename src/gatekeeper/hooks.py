@@ -3220,7 +3220,7 @@ def carried_line(run: Run, a: dict, got: dict, action: str, what: str) -> None:
 
 def rights_news(run: Run, look: bool) -> list[str]:
     """What the helper is told at a moment that speaks to it, in every mode: the answers to its asks it has not
-    heard, and (at a session start or a prompt) that the team's rights changed since it last looked. Nothing in a
+    heard, and (at a session start, a prompt or the step after a tool call) that the team's rights changed since it last looked. Nothing in a
     copy that cannot take an Ask."""
     if not asks_here(run):
         return []
@@ -3326,7 +3326,7 @@ def handle(run: Run) -> dict | None:
     woken = run.codex and ev == "UserPromptSubmit" and not run.inner and run.data.get("prompt") == WAKE_PROMPT
     text = run.hear(intro=(ev == "SessionStart"), built=not woken)
     with contextlib.suppress(Abandon):
-        news = rights_news(run, ev in ("SessionStart", "UserPromptSubmit"))
+        news = rights_news(run, ev in ("SessionStart", "UserPromptSubmit", "PostToolUse"))
         if news:
             text = "\n\n".join(filter(None, [text, *news]))
     with contextlib.suppress(Abandon):

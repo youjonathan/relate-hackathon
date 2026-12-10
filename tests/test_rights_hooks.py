@@ -390,6 +390,17 @@ def test_a_changed_rights_is_told_once(world, ups, fake):
     assert "rights changed" not in told(prompt(world, "c"))
 
 
+@pytest.mark.parametrize("program", ["claude-code", "codex"])
+def test_a_changed_rights_is_told_at_the_helpers_next_step_once(world, ups, fake, program):
+    """An overnight helper gets one prompt: it hears a flip at the step after its next tool call."""
+    started(world, ups)
+    assert "rights changed" not in told(post(world, program=program))
+    fake.who["delete"] = "ai"
+    assert "The team's rights changed: delete: person to ai" in told(post(world, program=program))
+    assert "rights changed" not in told(post(world, program=program))
+    assert "rights changed" not in told(prompt(world, "later", program=program))
+
+
 # ---- who: ai and draft -----------------------------------------------------------------------------------
 
 def test_an_ai_class_lets_the_call_through_and_logs_one_decided_line(world, ups, fake):
