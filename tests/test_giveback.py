@@ -394,8 +394,8 @@ def test_the_note_the_branch_and_the_test_line_are_the_programs_own(world, ups, 
     assert read(world.laptop, giveback.every) == []
     giveback.record(world.laptop, **args(branch="feature/ok_1.2-x"))
     giveback.record(world.laptop, **args(tests="2 failed in /home/emma/secret/proj/tests/a.py and ~/.config/x, 3 passed\t\x07ok"))
-    shown = [g["tests"] for g in read(world.laptop, giveback.every)]
-    assert shown[1] == "2 failed in and , 3 passed ok" and "/" not in shown[1] and "~" not in shown[1]
+    shown = sorted(g["tests"] for g in read(world.laptop, giveback.every))   # two give-backs in one second: no fixed order
+    assert shown[0] == "2 failed in and , 3 passed ok" and "/" not in shown[0] and "~" not in shown[0]
     assert giveback.clean_tests("tests/a.py::t PASSED (0.1s)") == "tests/a.py::t PASSED (0.1s)"
     assert len(giveback.clean_tests("y" * 900)) == giveback.TESTS_MAX
 
