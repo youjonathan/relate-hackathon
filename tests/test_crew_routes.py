@@ -28,8 +28,6 @@ from test_screen_crew import text as screen_text
 from test_screen_event import SCREEN as EVENT_SCREEN
 from test_research_command import ready
 
-SMALL = {"minutes": 2, "cap_usd": 5, "rounds": 1}
-
 
 @pytest.fixture
 def world(tmp_path):
@@ -220,9 +218,8 @@ def test_the_reasons_for_kinds_and_for_an_idea_that_cannot_be_researched(world, 
 def test_the_body_is_checked_before_anything_starts(world, ups, page):
     ready(world, ups)
     p = page(FULL)
-    bad = [({"minutes": 0}, 422), ({"minutes": -1}, 422), ({"minutes": "10"}, 400), ({"minutes": True}, 400), ({"cap_usd": 0}, 422),
-           ({"cap_usd": 100000}, 422), ({"rounds": 0}, 422), ({"rounds": 2.5}, 400), ({"rounds": 99}, 422), ({"model": "gpt-4"}, 422),
-           ({"model": 7}, 400), ({"model": "sonnet; rm -rf"}, 422), ({"idea": "x"}, 400), ({"jobs": ["judge"]}, 400)]
+    bad = [({"minutes": 5}, 400), ({"cap_usd": 5}, 400), ({"rounds": 1}, 400), ({"model": "opus"}, 400), ({"idea": "x"}, 400),
+           ({"jobs": ["judge"]}, 400)]   # a run has no settings
     for body, code in bad:
         status, answer = p.call("POST", "/api/research/crew", body)
         assert status == code and answer["ok"] is False and answer["reason"], (body, status, answer)
@@ -269,23 +266,23 @@ def test_a_run_through_the_routes_is_read_while_it_runs_and_then_as_a_report(wor
     p = page(slow(FULL, 8), project=project)
     if True:
         began = time.monotonic()
-        status, answer = p.call("POST", "/api/research/crew", {**SMALL, "model": "opus"})
+        status, answer = p.call("POST", "/api/research/crew", {})
         assert status == 202 and set(answer) == {"run", "pid"} and answer["run"] is None and crew.command_of(answer["pid"]), answer
         assert time.monotonic() - began < 2  # the page server is never held while the run starts
-        # the route started `crew DIR` for this copy, its person and its project, with only the overrides sent
+        # the route started `crew DIR` for this copy, its person and its project, with the run's defaults
         wait_for(lambda: list((world.tmp / "crew").glob("researchrun-*/state.json")), "the run's state file")
         state = json.loads((run_folder(world) / "state.json").read_text())
         run_id = state["run"]
         assert state["run"] == run_id and state["pid"] == answer["pid"] and state["person"] == "jonathan"
-        assert state["rules"] == {"minutes": 2.0, "cap_usd": 5.0, "rounds": 1, "saturation_rounds": 2, "model": "opus"}
+        assert state["rules"] == {"minutes": 30.0, "cap_usd": 10.0, "rounds": 4, "saturation_rounds": 2, "model": "sonnet"}
         wait_for(lambda: starts(world, "judge"), "the judge's call")
-        assert str(project) in starts(world, "judge")[0]["argv"] and "opus" in starts(world, "judge")[0]["argv"]
+        assert str(project) in starts(world, "judge")[0]["argv"] and "sonnet" in starts(world, "judge")[0]["argv"]
         # while it runs
         live = wait_for(lambda: (lambda r: r if r["runs"] and r["runs"][0]["jobs"][0]["status"] == "done" else None)(p.research()), "a job done")
         [run] = live["runs"]
         assert run["id"] == run_id and run["running"] is True and run["here"] is True and run["report"] is None
         assert run["idea"] == IDEA and run["version"] == V1 and run["started_by"] == "jonathan" and run["at"].endswith("Z")
-        assert run["rules"] == {"minutes": 2.0, "cap_usd": 5.0, "rounds": 1, "saturation": 2, "model": "opus"}
+        assert run["rules"] == {"minutes": 30.0, "cap_usd": 10.0, "rounds": 4, "saturation": 2, "model": "sonnet"}
         assert run["round"] == 1 and isinstance(run["cost_usd"], float)
         by = {j["name"]: j for j in run["jobs"]}
         assert list(by) == list(crew.JOBS) and by["rules"]["status"] == "done" and by["field"]["status"] == "running"
@@ -299,7 +296,7 @@ def test_a_run_through_the_routes_is_read_while_it_runs_and_then_as_a_report(wor
         # the screens read the real answers: while it runs (the crew panel) ...
         out = crew_screen(live, [], extra={"/api/research/crew/stop": {"$status": 200, "$body": {"stopped": True}}})
         t = screen_text(out["screen"])
-        assert "The crew is researching" in t and "Rival entries" in t and "Round 1 of 1" in t and "Stop the run" in t
+        assert "The crew is researching" in t and "Rival entries" in t and "Round 1 of 4" in t and "Stop the run" in t
         assert "The event's pages read" in t or "the event's pages read" in t
         # ... and after it: the report
         a_report(p)
@@ -357,7 +354,7 @@ def test_stop_ends_this_laptops_running_run_by_the_stop_rule_and_a_second_stop_d
     ready(world, ups)
     p = page(slow(FULL, 120, job="judge"))
     assert p.call("POST", "/api/research/crew/stop", {}) == (200, {"stopped": False})
-    status, answer = p.call("POST", "/api/research/crew", {"minutes": 5})
+    status, answer = p.call("POST", "/api/research/crew", {})
     assert status == 202, answer
     wait_for(lambda: starts(world, "judge"), "the judge's call")
     assert p.call("POST", "/api/research/crew/stop", {}) == (200, {"stopped": True})

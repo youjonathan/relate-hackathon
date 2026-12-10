@@ -81,11 +81,3 @@ def test_the_runs_reads_are_named_in_the_queries_and_start_with_match():
     names = [q["name"] for q in researchstate.QUERIES]
     assert "the crew's runs" in names and "the notes each run found" in names and "the crew's reports" in names
     assert all(q["cypher"].lstrip().startswith("MATCH") for q in researchstate.QUERIES)
-
-
-def test_the_overrides_are_flags_only_for_what_was_sent():
-    assert crewwrites.overrides({}) == []
-    assert crewwrites.overrides({"minutes": 2, "cap_usd": 0.5, "rounds": 3, "model": "opus"}) == [
-        "--minutes", "2", "--cap-usd", "0.5", "--rounds", "3", "--model", "opus"]
-    assert crewwrites.overrides({"rounds": 3.0}) == ["--rounds", "3"] and crewwrites.overrides({"model": "sonnet"}) == ["--model", "sonnet"]
-    assert crewwrites.overrides({"model": "claude-sonnet-4-5"}) == ["--model", "claude-sonnet-4-5"]
