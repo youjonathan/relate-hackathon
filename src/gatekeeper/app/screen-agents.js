@@ -126,6 +126,7 @@
     if (p.needs && p.needs.length) h += '<div class="ag-pnote t3">Needs ' + p.needs.map(function (n) { return esc(oneLine(n.title)); }).join(', ') + '</div>';
     var on = workingOf(p.id);
     if (on.length) h += '<div class="ag-pnote ag-on t3" title="' + esc(workingTitle(on)) + '">' + workingLine(on) + '</div>';
+    if (on.length && p.working_why) h += '<div class="ag-pnote ag-why t3">' + esc(oneLine(p.working_why)) + '</div>';   // why the check could not stop it (switch no_double_take)
     if (p.can_start && !fork) {
       h += '<div class="acts ag-pacts"><span class="btn sm" data-ag="start" data-part="' + esc(p.id) + '" data-program="claude">Start Claude Code</span>';
       if (a.codex) h += '<span class="btn sm" data-ag="start" data-part="' + esc(p.id) + '" data-program="codex">Start Codex</span>';
