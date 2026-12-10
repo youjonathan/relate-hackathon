@@ -280,7 +280,7 @@ test('signin.html: the old line stays byte for byte, and the new line shows only
   return Promise.all([run(false), run(true), run(undefined)]).then(([off, on, none]) => {
     assert.equal(off, 'OLD');
     assert.equal(none, 'OLD');
-    assert.ok(on.includes('read and change every repository, public and private') && on.includes('Keychain') && on.includes('Sign out of GitHub') && on.includes('Settings, then Applications'));
+    assert.ok(on.includes('add a signing key to your GitHub account') && on.includes('cannot read or change your repositories') && on.includes('Keychain') && on.includes('Sign out of GitHub') && on.includes('Settings, then Applications'));
   });
 });
 
