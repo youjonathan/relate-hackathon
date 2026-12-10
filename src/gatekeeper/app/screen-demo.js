@@ -21,7 +21,7 @@
 
   function fresh() {
     return { ans: null, loaded: false, idea: null, watch: null, ctx: null, mode: 'read',
-      run: null, ed: null, seeOpen: false, workedOpen: false, open: {}, outOpen: {}, nextKey: 1 };
+      run: null, ed: null, pins: null, pinsWatch: null, layers: {}, cap: null, seeOpen: false, workedOpen: false, open: {}, outOpen: {}, nextKey: 1 };
   }
 
   // ---- small helpers ----
@@ -277,6 +277,86 @@
     return title + ' was cut' + (r.version && clock(r.version.at) ? ' at ' + clock(r.version.at) : '') + '.' + more;
   }
 
+  // ---- pictures of the steps (docs/pins.md; the switch pins) ----
+  var W = {   // stand-in words (picks page)
+    pinNote: 'Pin a note', pinScreen: 'Pin this screen', addressLabel: 'Address of the page', addressHint: 'http://localhost:5173/paste',
+    take: 'Take the picture', cancel: 'Cancel', taking: 'Taking the picture of the page…', failed: 'The picture was not taken: ',
+    lost: 'The server could not be reached.', noAddress: 'Type the address of the page first.', pinCount: ' pins on this picture'
+  };
+  var CAPTURE_EVERY_MS = 1000;
+  function pinsOn() { return !!(window.App && App.switchOn && App.switchOn('pins')); }
+  function pictureOf(stepId) {   // the newest picture of a step in the pins answer, or null
+    var list = (S && S.pins && S.pins.pictures) || [], best = null;
+    list.forEach(function (p) { if (p && p.step === stepId && (!best || String(p.at || '') >= String(best.at || ''))) best = p; });
+    return best;
+  }
+  function pinsOf(picture) {
+    return ((S && S.pins && S.pins.pins) || []).filter(function (p) { return p.picture === picture.id; })
+      .map(function (p) { return { id: p.id, n: p.n, x: p.x, y: p.y, w: p.w, h: p.h, words: p.words, state: p.state }; });
+  }
+  function hostId(stepId) { return 'dm-pn-' + String(stepId).replace(/[^A-Za-z0-9_-]/g, '_'); }
+  function pinsHtml(st) {
+    var pic = pictureOf(st.id), cap = S.cap && S.cap.step === st.id ? S.cap : null;
+    var h = '<div class="dm-pn">';
+    if (pic) h += '<div class="dm-pn-pic" id="' + esc(hostId(st.id)) + '"></div>';
+    h += '<div class="acts dm-acts dm-pn-acts">';
+    if (pic) h += '<span class="btn sm" data-go="#/pins/' + esc(pic.id) + '" role="button" tabindex="0">' + esc(W.pinNote) + '</span>';
+    if (!cap) h += '<span class="btn sm" data-dm="pin-shot" data-id="' + esc(st.id) + '" role="button" tabindex="0">' + esc(W.pinScreen) + '</span>';
+    h += '</div>';
+    if (cap) {
+      if (cap.state === 'ask' || cap.state === 'failed') {
+        h += '<div class="dm-pn-ask"><label class="s12 t2" for="dm-pa-' + esc(hostId(st.id)) + '">' + esc(W.addressLabel) + '</label>' +
+          '<input class="dm-in dm-pn-in" id="dm-pa-' + esc(hostId(st.id)) + '" data-f="pinaddr" type="text" value="' + esc(cap.address) + '" placeholder="' + esc(W.addressHint) + '">' +
+          '<div class="acts dm-acts"><span class="btn sm pri" data-dm="pin-go" role="button" tabindex="0">' + esc(W.take) + '</span>' +
+          '<span class="btn sm ghost" data-dm="pin-cancel" role="button" tabindex="0">' + esc(W.cancel) + '</span></div>';
+        if (cap.why) h += '<div class="note dm-warn dm-pn-why">' + esc(cap.why) + '</div>';
+        h += '</div>';
+      } else h += '<div class="s12 t2 dm-pn-run">' + SPIN + ' ' + esc(W.taking) + '</div>';
+    }
+    return h + '</div>';
+  }
+  function takePins(j) { if (S) S.pins = j && typeof j === 'object' ? j : null; }
+  function dropLayers() {
+    Object.keys(S.layers).forEach(function (k) { var l = S.layers[k]; if (l.handle && l.handle.destroy) { try { l.handle.destroy(); } catch (e) { /* gone with its element */ } } });
+    S.layers = {};
+  }
+  function syncLayers(el, fresh) {   // each open step's picture is drawn by App.pins.layer into its own host; a redraw of the html makes new hosts
+    if (!pinsOn() || !window.App || !App.pins || !App.pins.layer) return;
+    var d = demo(), want = {};
+    if (fresh) dropLayers();
+    (d ? d.steps : []).forEach(function (st) {
+      var pic = (S.open[st.id] || (S.run && S.run.step === st.id)) ? pictureOf(st.id) : null;
+      if (pic) want[st.id] = pic;
+    });
+    Object.keys(S.layers).forEach(function (k) { if (!want[k]) { var l = S.layers[k]; if (l.handle && l.handle.destroy) l.handle.destroy(); delete S.layers[k]; } });
+    Object.keys(want).forEach(function (k) {
+      var pic = want[k], opts = { picture: pic, pins: pinsOf(pic), mode: 'view', selected: null }, have = S.layers[k];
+      if (have && have.picture === pic.id) { if (have.handle && have.handle.update) have.handle.update(opts); return; }
+      var host = el.querySelector ? el.querySelector('#' + hostId(k)) : null;
+      if (host) S.layers[k] = { picture: pic.id, handle: App.pins.layer(host, opts) };
+    });
+  }
+  function startCapture(stepId) { S.cap = { step: stepId, state: 'ask', address: '', why: '' }; render(); }
+  function takeShot() {
+    var c = S && S.cap;
+    if (!c || c.state === 'running') return;
+    var address = (c.address || '').trim();
+    if (!address) { c.why = W.noAddress; render(); return; }
+    c.state = 'running'; c.why = ''; render();
+    var fail = function (why) { if (S && S.cap === c) { c.state = 'failed'; c.why = why; render(); } };
+    App.post('/api/pins/capture', { address: address, step: c.step }).then(function (res) {
+      if (!S || S.cap !== c) return;
+      if (!(res.status === 202 && res.body && res.body.id)) { fail(refusal(res)); return; }
+      var w = App.watch('/api/pins/capture/' + encodeURIComponent(res.body.id), CAPTURE_EVERY_MS, function (j) {
+        if (!j || j.state === 'running') return;
+        w.stop();
+        if (!S || S.cap !== c) return;
+        if (j.state === 'done') { S.cap = null; App.get('/api/pins').then(function (a) { takePins(a); if (S) render(); }, function () { /* the watch asks again */ }); }
+        else fail(W.failed + String(j.why || ''));
+      });
+    }).then(null, function () { fail(W.lost); });
+  }
+
   function stepHtml(st) {
     var broken = isBroken(st);
     var running = !!(S.run && S.run.step === st.id);
@@ -290,6 +370,7 @@
       if (st.parts && st.parts.length) h += '<div class="dm-pl"><span class="dm-lab">Parts</span>' + partsHtml(st.parts) + '</div>';
       h += stepDetail(st);
       if (testsOn()) h += testHtml(st);
+      if (pinsOn()) h += pinsHtml(st);
       if (!broken && !running) h += '<div class="acts dm-acts"><span class="btn sm" data-dm="ran" data-id="' + esc(st.id) + '" role="button" tabindex="0">I ran it and it worked</span></div>';
       h += runPanel(st) + '</div>';
     }
@@ -608,6 +689,9 @@
     if (!n) return;
     var a = attr(n, 'data-dm'), key = attr(n, 'data-key'), ed = S.ed;
     if (a === 'ran') { S.focusRun = true; startRun(attr(n, 'data-id')); }   // focus moves into the panel once it is drawn
+    else if (a === 'pin-shot') startCapture(attr(n, 'data-id'));
+    else if (a === 'pin-go') takeShot();
+    else if (a === 'pin-cancel') { if (S.cap && S.cap.state !== 'running') { S.cap = null; render(); } }
     else if (a === 'run-sign') signRun();
     else if (a === 'run-cancel') { if (!S.run || !S.run.working) { S.run = null; render(); } }
     else if (a === 'edit') openEditor(false);
@@ -638,6 +722,7 @@
   }
 
   function onInput(e) {
+    if (S && S.cap && e.target && e.target.getAttribute && e.target.getAttribute('data-f') === 'pinaddr') { S.cap.address = oneLine(e.target.value); return; }
     if (!S || !S.ed || S.mode !== 'edit') return;
     var t = e.target, f = t && t.getAttribute ? t.getAttribute('data-f') : null;
     if (f == null) return;
@@ -653,7 +738,7 @@
 
   function onKey(e) {
     if (!S) return;
-    if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.getAttribute && /^((step|worked|see|out)-toggle|ran|run-sign|run-cancel)$/.test(e.target.getAttribute('data-dm') || '')) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.getAttribute && /^((step|worked|see|out)-toggle|ran|run-sign|run-cancel|pin-shot|pin-go|pin-cancel)$/.test(e.target.getAttribute('data-dm') || '')) {
       if (e.preventDefault) e.preventDefault();
       onClick({ target: e.target });
       return;
@@ -687,8 +772,9 @@
       S.ctx = ctx;
       var idea = ctx.ver && ctx.ver.idea_id ? ctx.ver.idea_id : null;
       if (idea && idea !== S.idea) startWatch(idea);   // the drawn idea is known: ask for its demo
+      if (pinsOn() && !S.pinsWatch) S.pinsWatch = App.watch('/api/pins', EVERY_MS, takePins);   // the pictures and pins, read only with the switch on
       var out = html();
-      if (el._html === out) return;
+      if (el._html === out) { syncLayers(el, false); return; }
       var box = el.querySelector ? el.querySelector('.dm-wrap') : null, scroll = box ? box.scrollTop : 0;
       var a = typeof document !== 'undefined' ? document.activeElement : null;
       var key = a && a.getAttribute ? a.getAttribute('data-f') : null, s0, s1;
@@ -719,6 +805,7 @@
         }
         if (found && found.focus) found.focus();
       }
+      syncLayers(el, true);
       if (S.focusRun && el.querySelectorAll) {   // "I ran it" was pressed: the panel's first button takes focus when it is there
         var first = el.querySelectorAll('.dm-run [role="button"]');
         if (first.length && first[0].focus) { first[0].focus(); S.focusRun = false; }
@@ -728,6 +815,8 @@
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
       listeners = null;
       if (S && S.watch) S.watch.stop();
+      if (S && S.pinsWatch) S.pinsWatch.stop();
+      if (S) dropLayers();
       S = null;
     },
     // the plain functions, so tests can call them
