@@ -62,8 +62,8 @@ def test_the_list_shows_the_open_question_first_with_its_part_options_notes_and_
 def test_a_settled_question_says_what_was_picked_what_it_rested_on_and_what_was_set_aside_and_kept():
     r = rows(product()["screen"])
     own = text(r[1])
-    assert "Picked ‘Own saver’; rested on ‘Saver vendors are slow’" in own
-    assert "Set aside, kept: ‘Vendor <i>saver</i>’" in own
+    assert "Picked ‘Own store’; rested on ‘Store vendors are slow’" in own
+    assert "Set aside, kept: ‘Vendor <i>store</i>’" in own
     best = text(r[2])
     assert "Picked ‘Yes, on the laptop’; best call" in best and "Set aside, kept: ‘No laptop link’" in best
     assert "About the whole product" in best
@@ -101,7 +101,7 @@ def test_a_pick_that_rested_on_notes_this_laptop_does_not_hold_says_so_on_produc
     answers = copy.deepcopy(ANSWERS)
     answers["questions"][1]["pick"]["rested_on"] = []
     t = text(rows(product(questions=answers)["screen"])[1])
-    assert "Picked ‘Own saver’; rested on notes this laptop does not hold" in t and "best call" not in t
+    assert "Picked ‘Own store’; rested on notes this laptop does not hold" in t and "best call" not in t
 
 
 def test_nothing_is_drawn_before_the_first_answer_and_a_failed_read_leaves_the_plan_alone():
@@ -119,8 +119,8 @@ def test_the_questions_are_asked_again_every_five_seconds_for_the_idea_shown():
 
 def test_every_text_from_the_server_is_set_as_text():
     s = product()["screen"]
-    assert "<b>saver</b>" not in s and "&lt;b&gt;saver&lt;/b&gt;" in s
-    assert "<i>saver</i>" not in s and "&lt;i&gt;saver&lt;/i&gt;" in s
+    assert "<b>store</b>" not in s and "&lt;b&gt;store&lt;/b&gt;" in s
+    assert "<i>store</i>" not in s and "&lt;i&gt;store&lt;/i&gt;" in s
 
 
 # ---- a change's page ----
@@ -150,11 +150,11 @@ def test_the_asking_version_says_what_it_asked_and_links_to_the_question():
 
 def test_the_picking_version_says_what_was_picked_what_it_rested_on_best_call_and_what_was_set_aside():
     t = text(change(V2)["screen"])
-    assert "Picked ‘Own saver’ for ‘Which <b>saver</b> to use?’; rested on: ‘Saver vendors are slow’" in t
-    assert "Set aside, kept: ‘Vendor <i>saver</i>’" in t
+    assert "Picked ‘Own store’ for ‘Which <b>store</b> to use?’; rested on: ‘Store vendors are slow’" in t
+    assert "Set aside, kept: ‘Vendor <i>store</i>’" in t
     assert "Picked ‘Yes, on the laptop’ for ‘Do we need a laptop link?’; best call" in t and "Set aside, kept: ‘No laptop link’" in t
     s = change(V2)["screen"]
-    assert s.count('data-go="#/question/question-jonathan-5e6f7a8b"') == 2 and "<b>saver</b>" not in s
+    assert s.count('data-go="#/question/question-jonathan-5e6f7a8b"') == 2 and "<b>store</b>" not in s
 
 
 def test_a_pick_that_rested_on_notes_this_laptop_does_not_hold_says_so_on_the_change_page():
@@ -162,23 +162,23 @@ def test_a_pick_that_rested_on_notes_this_laptop_does_not_hold_says_so_on_the_ch
         a["questions"][1]["pick"]["rested_on"] = []
         a["questions"][1]["all_picks"][0]["rested_on"] = []
     t = text(change(V2, mutate=lost)["screen"])
-    assert "Picked ‘Own saver’ for ‘Which <b>saver</b> to use?’; rested on notes this laptop does not hold" in t
+    assert "Picked ‘Own store’ for ‘Which <b>store</b> to use?’; rested on notes this laptop does not hold" in t
     assert "best call" not in t.split("Do we need a laptop link?")[0]
 
 
 def test_an_older_pick_shows_its_line_on_the_change_that_made_it():
     def two(a):
         q = a["questions"][1]
-        newest = dict(q["pick"], id="pick-jonathan-zz", option="option-jonathan-bbbb0002", option_title="Vendor saver",
+        newest = dict(q["pick"], id="pick-jonathan-zz", option="option-jonathan-bbbb0002", option_title="Vendor store",
                       rested="best call", rested_on=[], at="2026-12-05T12:00:00Z", version=V1)
         q["pick"], q["picks"] = newest, 2
         q["all_picks"] = [newest, dict(PICKED["pick"])]
     older = text(change(V2, mutate=two)["screen"])
-    assert "Picked ‘Own saver’ for ‘Which <b>saver</b> to use?’; rested on: ‘Saver vendors are slow’" in older
-    assert "Set aside, kept: ‘Vendor <i>saver</i>’" in older
+    assert "Picked ‘Own store’ for ‘Which <b>store</b> to use?’; rested on: ‘Store vendors are slow’" in older
+    assert "Set aside, kept: ‘Vendor <i>store</i>’" in older
     newest = text(change(V1, mutate=two)["screen"])
-    assert "Picked ‘Vendor saver’ for ‘Which <b>saver</b> to use?’; best call" in newest
-    assert "Set aside, kept: ‘Own saver’" in newest and "rested on: ‘Saver vendors" not in newest
+    assert "Picked ‘Vendor store’ for ‘Which <b>store</b> to use?’; best call" in newest
+    assert "Set aside, kept: ‘Own store’" in newest and "rested on: ‘Store vendors" not in newest
 
 
 def test_the_version_that_only_offered_an_option_says_so_and_a_version_that_did_nothing_says_nothing():
@@ -186,9 +186,9 @@ def test_the_version_that_only_offered_an_option_says_so_and_a_version_that_did_
         a["questions"][1]["options"][0]["offered_in"] = V2
         a["questions"][1]["asked_in"] = "version-jonathan-0"
     t = text(change(V2, mutate=offered)["screen"])
-    assert "Offered ‘Own saver’ for ‘Which <b>saver</b> to use?’" in t
+    assert "Offered ‘Own store’ for ‘Which <b>store</b> to use?’" in t
     first = text(change(V1)["screen"])
-    assert "Asked: ‘Which <b>saver</b> to use?’, 2 options" in first and "Picked" not in first
+    assert "Asked: ‘Which <b>store</b> to use?’, 2 options" in first and "Picked" not in first
     none = change(V1, mutate=lambda a: a.update(questions=[]))["screen"]
     assert "ch-qs" not in none
 
