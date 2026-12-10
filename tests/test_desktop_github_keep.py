@@ -131,6 +131,9 @@ def finish_join(world, inv, jn, fingerprint):
     code, out = inv.finish(timeout=60)
     assert code == 0, out
     world.carry()
+    jn.expect("these sentences to")   # the standing sentences are offered once per project; this run says no (as tests/test_join.py)
+    jn.expect("(yes/no)")
+    jn.send("no")
     jn.expect("Ready.")
     code, out = jn.finish(timeout=120)
     assert code == 0, out
