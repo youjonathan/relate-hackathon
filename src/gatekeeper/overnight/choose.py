@@ -190,7 +190,7 @@ def decide(kit, now, changes=None, environ=None, claude_cmd="claude", codex_cmd=
     until, why_until = stop_time(_event_deadline(kit.copy), now)
     row = asked("until")
     if row is not None:
-        from .runchange import _parse
+        from ..runchange import _parse
         wanted = _parse(row.get("value"))
         if wanted is not None:
             low, high = now + timedelta(minutes=1), now + timedelta(hours=MAX_HOURS)
