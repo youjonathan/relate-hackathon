@@ -188,9 +188,9 @@ def test_the_stand_in_text_list_and_the_chat_both_start_on_the_same_tab(tmp_path
 
 
 def test_with_the_switch_off_the_talk_address_is_unknown_and_nothing_of_the_wide_chat_is_drawn(tmp_path):
-    out = go(tmp_path, dock_feed(), on=False, hash="#/talk", steps=[{"eval": "location.hash"}, {"eval": "document.body.classList.contains('td-wide')"}])
+    out = go(tmp_path, dock_feed(), on=False, hash="#/talk", steps=[{"eval": "Object.keys(window.__cls).sort()"}])
     assert "td-head" not in out["els"] and "td-body" not in out["els"]
-    assert out["steps"][-1]["value"] is False
+    assert out["steps"][-1]["value"] == []     # no td-wide or td-open on body
     assert not any(p.startswith("/api/talk") for p in out["fetched"])
 
 

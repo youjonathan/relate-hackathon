@@ -159,26 +159,26 @@ def test_the_dock_is_not_redrawn_while_nothing_changed(tmp_path):
 def test_a_read_of_you_names_the_news_lines_it_drew_and_a_read_of_team_names_none(tmp_path):
     you = [msg(3, "Demo step 3 is yours."), msg(4, "Thing 4 happened.", id="news:event-4"), msg(5, "and 3 more", id="news:more"),
            msg(6, "Thing 5 happened.", id="news:event-5")]
-    out = go(tmp_path, feed(team_unread=1, you_unread=2, you=you), steps=[click("tab", tab="you")], held=TEAM)
-    assert posts(out) == [("/api/talk/chat/read", {"conversation": "team"}),
-                          ("/api/talk/chat/read", {"conversation": "you", "news": ["news:event-4", "news:more", "news:event-5"]})]
+    out = go(tmp_path, feed(team_unread=1, you_unread=2, you=you), steps=[click("tab", tab="team")])   # You opens first (it has unread lines), so it is read first
+    assert posts(out) == [("/api/talk/chat/read", {"conversation": "you", "news": ["news:event-4", "news:more", "news:event-5"]}),
+                          ("/api/talk/chat/read", {"conversation": "team"})]
 
 
 def test_the_dot_is_only_on_an_unread_tab_that_is_not_open(tmp_path):
-    out = go(tmp_path, feed(team_unread=1, you_unread=1), held=TEAM)
+    out = go(tmp_path, feed(team_unread=1, you_unread=1))   # You has unread lines, so it opens and is read: the dot is on Team
     head = out["els"]["td-head"]
-    assert dots(head) == 1 and re.search(r'data-tab="you"[^>]*>You<i class="td-dot"', head)
-    assert 'data-tab="team"' in head and not re.search(r'>Team<i class="td-dot"', head)
+    assert dots(head) == 1 and re.search(r'data-tab="team"[^>]*>Team<i class="td-dot"', head)
+    assert 'data-tab="you"' in head and not re.search(r'>You<i class="td-dot"', head)
     assert dots(go(tmp_path, feed())["els"]["td-head"]) == 0
     assert dots(go(tmp_path, feed(team_unread=3))["els"]["td-head"]) == 0   # the open tab is read as it is shown
 
 
 def test_showing_a_conversation_marks_it_read_and_the_dot_goes_when_it_is_open(tmp_path):
-    out = go(tmp_path, feed(team_unread=1, you_unread=2), steps=[click("tab", tab="you")], held=TEAM)
-    assert posts(out) == [("/api/talk/chat/read", {"conversation": "team"}), ("/api/talk/chat/read", {"conversation": "you", "news": []})]
+    out = go(tmp_path, feed(team_unread=1, you_unread=2), steps=[click("tab", tab="team")])
+    assert posts(out) == [("/api/talk/chat/read", {"conversation": "you", "news": []}), ("/api/talk/chat/read", {"conversation": "team"})]
     assert dots(out["els"]["td-head"]) == 0
-    assert re.search(r'class="td-tab act"[^>]*data-tab="you"', out["els"]["td-head"])
-    assert "Only you see this" in out["els"]["td-foot"]
+    assert re.search(r'class="td-tab act"[^>]*data-tab="team"', out["els"]["td-head"])
+    assert "Jonathan, Emma and Matthew see this" in out["els"]["td-foot"]
 
 
 def test_a_hidden_panel_reads_nothing_and_its_opener_carries_the_dot(tmp_path):
@@ -265,7 +265,7 @@ def test_the_feed_is_read_again_every_few_seconds(tmp_path):
 
 # ---- #/talk ----
 def test_the_talk_address_draws_the_same_chat_wide_and_not_the_card_list(tmp_path):
-    out = go(tmp_path, feed(team_unread=1, you_unread=1), hash="#/talk", steps=[CLS], chat=True, held="window.__store['td-tab-talk'] = 'team';")
+    out = go(tmp_path, feed(team_unread=1), hash="#/talk", steps=[CLS], chat=True)
     assert out["steps"][-1]["value"] == ["td-wide"]
     assert 'td-wide-wrap' in out["screen"] and 'id="td-head"' in out["screen"]
     assert "tk-" not in out["screen"] and "/api/talk" not in out["fetched"]
