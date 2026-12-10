@@ -215,3 +215,19 @@ def test_the_script_says_one_error_line_and_exits_1_for_a_page_that_is_not_there
     r = subprocess.run([MINICONDA, str(pincapture.SHOT), "--address", "file:///etc/hosts", "--out", str(tmp_path / "y.png")],
                        capture_output=True, text=True, timeout=30)
     assert r.returncode == 1 and r.stderr.startswith("error: only http")
+
+
+# ---- the capture stays on this laptop ----
+
+def test_only_addresses_on_this_laptop_are_loopback():
+    from gatekeeper import pinshot
+    for ok in ("http://localhost:5173/paste", "http://127.0.0.1:8770/", "http://[::1]:3000/", "https://app.localhost/x"):
+        assert pinshot.is_loopback(ok), ok
+    for bad in ("https://example.com/", "http://localhost.example.com/", "http://127.0.0.1.example.com/", "http://10.0.0.5/", "http:///x"):
+        assert not pinshot.is_loopback(bad), bad
+
+
+def test_an_address_off_this_laptop_is_refused_with_one_error_line_and_exit_1(capsys):
+    from gatekeeper import pinshot
+    assert pinshot.main(["--address", "https://example.com/", "--out", "/nonexistent/x.png"]) == 1
+    assert capsys.readouterr().err == f"error: {pinshot.NOT_HERE}\n"

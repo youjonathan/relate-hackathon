@@ -114,6 +114,28 @@ def test_an_unowned_open_pin_brings_its_part_into_who_takes_with_a_note():
     assert item.note == f"Emma's pin waits on it: {WORDS}." and item.happened == ""
 
 
+def test_several_pins_of_one_person_are_said_once_with_their_words_listed():
+    rows = [a_pin_row(), a_pin_row(id="pin-x-2", words="the clips list needs more room here")]
+    unowned = talknext.unowned_pins(rows, HELPERS, set())
+    take = talkchat.take_part(HELPERS, None, {}, [], {}, unowned)
+    inp = talkchat.Inputs(person="jonathan", turns=[], state=talkchat.empty_state(), found=None, news=None, take=take, handed=[],
+                          people=[], decided={})
+    note = talkchat.take_item(inp).note
+    assert note == f"Emma's pins wait on it: {WORDS}; the clips list needs more room here."
+    assert note.count("wait") == 1
+
+
+def test_done_then_open_in_one_second_reads_open_in_the_talk_reader(world, ups, on):
+    with_agents(world, ups)
+    pin = made(world)
+    for state in ("done", "open", "done", "open"):   # ids are random, so only the change-log order can settle these
+        pins.record_state(world.laptop, pin=pin, state=state, by=JONATHAN)
+    from gatekeeper.pagedata import PageData
+    with PageData(world.laptop) as data:
+        [row] = talknext.pins_read(data)
+    assert row["state"] == "open"
+
+
 def test_a_part_a_helper_serves_or_a_pin_that_is_done_is_not_offered():
     busy = [{**HELPERS[0], "works": [{"id": "work-1", "at": "2026-12-01T09:00:00Z", "choices": [{"id": "part-1"}]}]}, HELPERS[1]]
     assert talknext.unowned_pins([a_pin_row()], busy, {"part-1"}) == {}

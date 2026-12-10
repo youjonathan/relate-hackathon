@@ -100,6 +100,10 @@ def test_a_named_helper_is_added_once_and_the_numbers_run_per_picture(world, run
     assert one["to"] == [LAPTOP_AGENT, CLOUD_AGENT] and one["n"] == 1
     assert make(world, pin_body(pic))["n"] == 2
     assert make(world, pin_body(pic, parts=[]))["to"] == [] and make(world, pin_body(pic))["n"] == 4
+    third = a_picture(world, "c")
+    assert make(world, pin_body(third, parts=[]))["unrouted"] is True   # no parts and no helper: no one hears it
+    assert "unrouted" not in make(world, pin_body(third, parts=[], to=[CLOUD_AGENT]))
+    assert "unrouted" not in make(world, pin_body(third))
     assert make(world, pin_body(pic2))["n"] == 1
 
 

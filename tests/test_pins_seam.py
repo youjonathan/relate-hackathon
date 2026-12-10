@@ -269,12 +269,16 @@ SCREEN = "screen-pins.js"
 LAYER = "pin-layer.js"
 
 
+NO_PINS = {"switched_on": True, "can_record": True, "why": "", "pictures": [], "pins": [], "counts": {}, "parts": [], "helpers": [],
+           "people": []}
+
+
 def test_the_side_bar_row_follows_demo_and_the_address_opens_only_with_the_switch_on():
-    on = run_app({"hash": "#/pins", "answers": {"/api/switches": {"pins": True}}}, LAYER, SCREEN)
+    on = run_app({"hash": "#/pins", "answers": {"/api/switches": {"pins": True}, "/api/pins": NO_PINS}}, LAYER, SCREEN)
     assert on["hash"] == "#/pins" and 'class="ni act" data-go="#/pins"' in on["sb"]
     assert on["sb"].index('data-go="#/demo"') < on["sb"].index('data-go="#/pins"') < on["sb"].index('data-go="#/notes"')
     assert "Pins" in on["screen"] and "pn-h1" in on["screen"]
-    off = run_app({"hash": "#/pins", "answers": {"/api/switches": {"pins": False}}}, LAYER, SCREEN)
+    off = run_app({"hash": "#/pins", "answers": {"/api/switches": {"pins": False}, "/api/pins": NO_PINS}}, LAYER, SCREEN)
     assert 'data-go="#/pins"' not in off["sb"] and "pn-h1" not in off["screen"] and 'id="graphview"' in off["screen"]   # an unknown address opens the Graph
 
 

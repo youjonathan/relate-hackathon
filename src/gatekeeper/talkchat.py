@@ -93,6 +93,7 @@ TAKE_ANSWERS = "{part} answers {n} of the {m} scoring lines ({p} of the {total} 
 TAKE_QUESTION = "Who takes {part}?"
 # stand-in words (picks page)
 TAKE_PIN_WAITS = "{who}'s pin waits on it: {words}"
+TAKE_PINS_WAIT = "{who}'s pins wait on it: {words}"   # one person's several pins: said once, the pins' words listed
 OPEN_PINS = "Open the pins"
 PIN_NOTES_MAX = 3                                  # the pins a "Who takes" note names
 PINS_TEAM_MAX = 40                                 # the newest pin lines in Team
@@ -615,8 +616,11 @@ def take_item(inp: Inputs) -> Item | None:
         more = inp.found["more"] + (1 if inp.found["item"] else 0)
     more += take.get("others", 0)
     note = MORE_WAIT.format(n=more, s="" if more == 1 else "s", es="s" if more == 1 else "") if more else ""
-    waits = " ".join(with_stop(TAKE_PIN_WAITS.format(who=who(p["by"]) or "Someone", words=talknext._fit(p["words"], talknext.QUOTE_MAX)))
-                     for p in (take.get("pins") or [])[:PIN_NOTES_MAX])
+    by_who: dict[str, list] = {}
+    for p in (take.get("pins") or [])[:PIN_NOTES_MAX]:
+        by_who.setdefault(who(p["by"]) or "Someone", []).append(talknext._fit(p["words"], talknext.QUOTE_MAX))
+    waits = " ".join(with_stop((TAKE_PIN_WAITS if len(w) == 1 else TAKE_PINS_WAIT).format(who=name, words="; ".join(w)))
+                     for name, w in by_who.items())
     note = " ".join(x for x in (waits, note) if x)
     free = take["free"]
     if inp.rooms is None:
