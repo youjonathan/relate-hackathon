@@ -205,6 +205,24 @@ def test_done_and_wont_pins_are_not_told_and_a_pin_reopened_is(world, ups):
     assert heard_pins(world, agent_id(world)) == [done_pin]
 
 
+def test_done_then_open_in_one_second_reads_open_by_the_order_written(world, ups):
+    with_task(world, ups)
+    pin = a_pin(world, a_picture(world), to=[agent_id(world)], words="reopened at once")
+    for state in ("done", "open", "done", "open"):   # ids are random, so only the change-log order can settle these
+        open_state(world, pin, state)
+    text = step(world)
+    assert text is not None and "reopened at once" in text
+
+
+def test_a_mistyped_pin_reply_is_refused_naming_pin_reply_and_ask_team_only_with_talk_on(world, monkeypatch):
+    cmd = hooks.pin_reply_command(world.laptop, "pin-laptop-abc", SESSION) + " | cat"
+    why = hooks.near_miss_why(cmd, world.laptop)   # the pins switch is on here, the talk switch is not
+    assert "pin-reply" in why and "ask-team" not in why
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "pins,talk")
+    both = hooks.near_miss_why(cmd, world.laptop)
+    assert "pin-reply" in both and "ask-team" in both
+
+
 def test_with_the_switch_off_nothing_is_told_or_recorded_and_the_command_says_so(world, ups, pins_off):
     with_task(world, ups)
     pic = a_picture(world)

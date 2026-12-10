@@ -6,8 +6,10 @@ page server's `PageData` (`data._read`, `data._rows`), a handful of Relate queri
 at least one helper and every helper it was sent to has a Heard OF it.
 
 `offer_done` (the rule): true when `state` is `open` or `heard` and some helper the pin was SENT_TO has a Heard OF the pin
-and, strictly after that Heard's `at`, a Work that helper TOOK (`Agent TOOK Work`) that SERVES one of the pin's parts and
-CHANGED at least one File. The graph keeps no time for a file, so the Work's own `at` (when it was taken) stands for it.
+and a Work that helper TOOK (`Agent TOOK Work`) that SERVES one of the pin's parts and
+CHANGED a File. The Work is usually taken before the pin and its files change later, so the time that counts is the change
+log's record of the `CHANGED` link (when the file changed), compared with the Heard's `at`; a file changed before the hearing
+does not count.
 A pin with no parts never offers."""
 
 from pathlib import Path
@@ -30,7 +32,7 @@ _REPLIES = ("MATCH (r:PinReply)-[:OF]->(n:Pin) OPTIONAL MATCH (a:Agent)-[:REPLIE
 _STATES = "MATCH (s:PinState)-[:OF]->(n:Pin) RETURN s.id AS id, n.id AS pin, s.at AS at, s.state AS state ORDER BY s.at, s.id"
 # a helper's work that changed a file, with the parts it serves: the pin's "done?" offer reads this
 _CHANGING = ("MATCH (a:Agent)-[:TOOK]->(w:Work)-[:CHANGED]->(:File) MATCH (w)-[:SERVES]->(c:Choice) "
-             "RETURN DISTINCT a.id AS agent, w.id AS work, w.at AS at, c.id AS part ORDER BY w.id, c.id")
+             "RETURN DISTINCT a.id AS agent, w.id AS work, c.id AS part ORDER BY w.id, c.id")
 _AGENTS = f"MATCH (a:Agent) WHERE {sorting.NOT_CREW} RETURN a.id AS id, a.name AS name ORDER BY a.name, a.id"
 _ORDER = {"open": 0, "heard": 0, "done": 1, "wont": 2}
 
@@ -57,22 +59,17 @@ def _parts(rows) -> dict:
     return out
 
 
-def _tied_seqs(data, states) -> dict:
-    """{id: its record's `seq` in the change log} for states (and replies) of one pin written in the same second (`at` is whole
-    seconds). The log is read only then. A copy numbers its own records in the order it wrote them, so two states from one
-    copy tie-break by what was written last; states from different copies that tie fall back to the id."""
-    seen: dict[tuple, list] = {}
-    for s in states:
-        seen.setdefault((s["pin"], _s(s.get("at"))), []).append(s["id"])
-    tied = {i for ids in seen.values() if len(ids) > 1 for i in ids}
-    if not tied:
-        return {}
-    out = {}
-    for e in data._log_entries()[0]:
+def _changed_at(entries) -> dict:
+    """{Work id: [the times the change log recorded a `CHANGED` link from it to a file]}. The graph keeps no time for a file,
+    so the log record of the link is when the file changed."""
+    out: dict[str, list] = {}
+    for e in entries:
+        if e.get("kind") not in ("own", "received"):
+            continue
         rec = e.get("record") or {}
         act = rec.get("action") or {}
-        if act.get("action") == "add_item" and act.get("item_id") in tied and isinstance(rec.get("seq"), int):
-            out[act["item_id"]] = rec["seq"]
+        if act.get("action") == "add_link" and act.get("link") == "CHANGED" and isinstance(rec.get("at"), str):
+            out.setdefault(act.get("from_id"), []).append(rec["at"])
     return out
 
 
@@ -127,19 +124,17 @@ def read(copy_dir, data, person: str | None) -> dict:
         sent.setdefault(s["pin"], [])
         if s["agent"] not in sent[s["pin"]]:
             sent[s["pin"]].append(s["agent"])
-    seqs = _tied_seqs(data, [*r["states"], *r["replies"]])
+    entries = data._log_entries()[0]   # read once: the tie-break and the time of each file change
+    seqs = pins.tied_seqs(entries, [*r["states"], *r["replies"]])
     replies: dict[str, list] = {}
     for x in sorted(r["replies"], key=lambda x: (_s(x.get("at")), seqs.get(x["id"], 0), x["id"])):
         replies.setdefault(x["pin"], []).append({"id": x["id"], "at": _s(x.get("at")), "by": _s(x.get("by")),
                                                  "agent": _s(x.get("agent")), "words": _s(x.get("words"))})
-    newest: dict[str, tuple] = {}
-    for s in r["states"]:
-        key = (_s(s.get("at")), seqs.get(s["id"], 0), s["id"])
-        if s["pin"] not in newest or key > newest[s["pin"]][0]:
-            newest[s["pin"]] = (key, _s(s.get("state")))
+    newest = pins.newest(r["states"], seqs)
+    changed = _changed_at(entries)
     changing: dict[str, list] = {}
     for c in r["changing"]:
-        changing.setdefault(c["agent"], []).append((_s(c.get("at")), c["part"]))
+        changing.setdefault(c["agent"], []).extend((at, c["part"]) for at in changed.get(c["work"], []))
 
     out = []
     for n in r["pins"]:
@@ -147,7 +142,7 @@ def read(copy_dir, data, person: str | None) -> dict:
         parts = pin_parts.get(pid, [])
         part_ids = {p["id"] for p in parts}
         agents = sent.get(pid, [])
-        state = newest[pid][1] if pid in newest else "open"
+        state = _s(newest[pid].get("state")) if pid in newest else "open"
         if state not in pins.STATES:
             state = "open"
         if state == "open" and agents and all((pid, a) in heard for a in agents):

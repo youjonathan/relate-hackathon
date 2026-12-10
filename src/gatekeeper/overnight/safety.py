@@ -247,13 +247,32 @@ def saved_key_path(copy) -> Path | None:
     return Path(value).expanduser() if isinstance(value, str) and value.strip() else None
 
 
-def key_folders(copy) -> list[Path]:
-    """The folders and files a helper may not read: the copy's `keys/`, the kit's config folder and the owner key
-    where `start` saved it (it can be outside both, given with `--key`)."""
+def signin_folders(copy, home=None) -> list[Path]:
+    """The folder of every sign-in in the laptop's signins file (`<kit home>/signins.json`, the copy folder's parent
+    unless `home` is given): each holds a login, so a helper's tools and the merge's test command may not read any of
+    them, the one the helper itself runs under included (Claude Code's own process reads its folder; the model's
+    tools do not). A file that is missing or cannot be read gives none: it names no folder."""
+    from .. import signins  # late: nothing else here needs it
+    if not copy:
+        return []
+    try:
+        entries = signins.load(Path(home) if home else Path(copy).parent)
+    except signins.SignInError:
+        return []
+    return [Path(e["folder"]) for e in entries]
+
+
+def key_folders(copy, home=None) -> list[Path]:
+    """The folders and files a helper may not read: the copy's `keys/`, the kit's config folder, the owner key
+    where `start` saved it (it can be outside both, given with `--key`) and every sign-in's folder
+    (`signin_folders`)."""
     found = [Path(copy) / "keys", config_folder()]
     saved = saved_key_path(copy)
     if saved is not None and saved not in found:
         found.append(saved)
+    for folder in signin_folders(copy, home):
+        if folder not in found:
+            found.append(folder)
     return found
 
 

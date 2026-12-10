@@ -479,14 +479,15 @@ def pins_read(data) -> list[dict]:
             return []
         rows = data._read(lambda: data._rows(_PINS))
         parts, sent, states, steps = (data._read(lambda q=q: data._rows(q)) for q in (_PIN_PARTS, _PIN_SENT, _PIN_STATES, _PIN_STEPS))
+        states = [s for s in states if s.get("at")]
+        latest = pins.newest(states, pins.tied_seqs(data._log_entries()[0], states))   # one rule with the Pins screen and the hook note
     except Exception:   # a copy whose graph has no pins gives none
         return []
     out = []
     for r in rows:
         if not r.get("id") or not r.get("at"):
             continue
-        mine = sorted((s for s in states if s["pin"] == r["id"] and s.get("at")), key=lambda s: (s["at"], s["id"]))
-        newest = mine[-1] if mine else {}
+        newest = latest.get(r["id"]) or {}
         step = next((s["title"] for s in steps if s["pin"] == r["id"] and s.get("title")), "")
         out.append({"id": r["id"], "at": r["at"], "by": r.get("by") or "", "words": r.get("words") or "", "step": step,
                     "parts": [(c["id"], c.get("title") or c["id"]) for c in parts if c["pin"] == r["id"]],

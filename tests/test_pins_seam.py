@@ -10,7 +10,7 @@ import sys
 import pytest
 
 import test_changes
-from gatekeeper import hooks, keys, pins, productdrawing, slips, start
+from gatekeeper import giveback, hooks, keys, pins, productdrawing, signins, slips, start
 from gatekeeper import kinds as kinds_mod
 from gatekeeper import kindsupgrade
 from gatekeeper.copy import Copy, install_slip, load_slipbook
@@ -74,8 +74,8 @@ def test_the_slip_lines_are_slip_lines_and_the_hooks_list_ends_with_them():
 def test_the_newer_team_file_only_adds_to_the_one_before_pins():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == {"Picture", "Pin", "PinReply", "PinState", "ProductDrawing"}
-    assert set(new.links) - set(old.links) == {"PINNED_ON", "REPLIED", "DRAWS", "DRAWN_ON"}
+    assert set(new.fields) - set(old.fields) == {"Picture", "Pin", "PinReply", "PinState", "ProductDrawing", "SignIn", "GiveBack"}   # the work list's two come from the branch that landed first
+    assert set(new.links) - set(old.links) == {"PINNED_ON", "REPLIED", "DRAWS", "DRAWN_ON", "RUNS_UNDER", "TO_SIGNIN", "GIVES_BACK", "RETURNS", "GAVE_BACK", "CARRIES"}
     assert new.signed_kinds == old.signed_kinds and new.signed_links == old.signed_links
 
 
@@ -230,7 +230,7 @@ def old_world(tmp_path, monkeypatch):
     """A laptop copy on the team's kinds before pins, with the helper slip of the lines it then listed."""
     monkeypatch.setattr(test_changes, "TEAM_FILE", OLD_FILE)
     w = World(tmp_path)
-    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], hooks.SLIP_LINES[:-len(pins.SLIP_LINES) - len(productdrawing.SLIP_LINES)], 2)
+    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], hooks.SLIP_LINES[:-len(pins.SLIP_LINES) - len(productdrawing.SLIP_LINES) - len(signins.SLIP_LINES) - len(giveback.SLIP_LINES)], 2)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
     yield w
     w.close_all()
@@ -271,13 +271,16 @@ SCREEN = "screen-pins.js"
 LAYER = "pin-layer.js"
 
 
+NO_PINS = {"switched_on": True, "can_record": True, "why": "", "pictures": [], "pins": [], "counts": {}, "parts": [], "helpers": [],
+           "people": []}
+
+
 def test_the_side_bar_row_follows_demo_and_the_address_opens_only_with_the_switch_on():
-    from test_screen_pins import answer   # the pins read is stubbed: an unanswered address is a 404 and the screen says it could not read
-    on = run_app({"hash": "#/pins", "answers": {"/api/switches": {"pins": True}, "/api/pins": answer()}}, LAYER, SCREEN)
+    on = run_app({"hash": "#/pins", "answers": {"/api/switches": {"pins": True}, "/api/pins": NO_PINS}}, LAYER, SCREEN)
     assert on["hash"] == "#/pins" and 'class="ni act" data-go="#/pins"' in on["sb"]
     assert on["sb"].index('data-go="#/demo"') < on["sb"].index('data-go="#/pins"') < on["sb"].index('data-go="#/notes"')
     assert "Pins" in on["screen"] and "pn-h1" in on["screen"]
-    off = run_app({"hash": "#/pins", "answers": {"/api/switches": {"pins": False}}}, LAYER, SCREEN)
+    off = run_app({"hash": "#/pins", "answers": {"/api/switches": {"pins": False}, "/api/pins": NO_PINS}}, LAYER, SCREEN)
     assert 'data-go="#/pins"' not in off["sb"] and "pn-h1" not in off["screen"] and 'id="graphview"' in off["screen"]   # an unknown address opens the Graph
 
 

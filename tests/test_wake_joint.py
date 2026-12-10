@@ -555,7 +555,7 @@ def test_a_good_wake_file_is_read_without_a_word(world, capsys):
 
 # ---- round 4: the wake thread starts when the switch reads on ------------------------------------------------
 
-def test_the_wake_thread_does_not_start_with_the_switch_off_and_starts_when_it_reads_on(world, monkeypatch, wake_off):
+def test_the_wake_thread_does_not_start_with_the_switch_off_and_starts_when_it_reads_on(world, monkeypatch, wake_off, no_double_take_off):
     from gatekeeper.always_on import AlwaysOn
     from gatekeeper.gatekeeper import Gatekeeper
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
