@@ -61,6 +61,15 @@ def test_the_text_counts_down_a_second_when_the_clock_does_and_counts_up_past_th
     assert [s["value"] for s in out["steps"] if "value" in s] == ["0 sec left", "Deadline passed 2 sec ago"]
 
 
+def test_the_count_passes_the_deadline_by_one_second_not_zero():
+    # time left rounds down, time past rounds up; each tick fires just after the moment the shown second changes
+    steps = [{"eval": TIMER}, {"clock": 501}, {"fire": 500}, {"eval": TIMER}, {"clock": 1501}, {"fire": 999}, {"eval": TIMER},
+             {"clock": 2501}, {"fire": 999}, {"eval": TIMER}]
+    out = run_app(spec(with_seconds(1.5)) | {"steps": steps}, SCREEN)
+    assert [s["value"] for s in out["steps"] if "value" in s] == [
+        "1 sec left", "0 sec left", "Deadline passed 1 sec ago", "Deadline passed 2 sec ago"]
+
+
 def test_a_tick_redraws_nothing_and_a_new_answer_near_the_count_does_not_make_it_jump():
     # the answers come every 3 s (fire 3000): the second says 96 s left at the moment the count is at 97
     steps = [{"clock": 3000}, {"fire": 1000}, {"eval": TIMER}, {"fire": 3000}, {"eval": TIMER}]

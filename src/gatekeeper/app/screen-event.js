@@ -780,8 +780,8 @@
     var h = Math.floor(n / 3600), m = Math.floor(n % 3600 / 60), sec = n % 60;
     return h > 0 ? h + ' hr ' + m + ' min ' + sec + ' sec' : m > 0 ? m + ' min ' + sec + ' sec' : sec + ' sec';
   }
-  function countdownText(left) {
-    return left >= 0 ? span(Math.floor(left)) + ' left' : 'Deadline passed ' + span(Math.floor(-left)) + ' ago';
+  function countdownText(left) {   // time left rounds down, time already past rounds up: "1 sec left", "0 sec left", "Deadline passed 1 sec ago"
+    return left >= 0 ? span(Math.floor(left)) + ' left' : 'Deadline passed ' + span(Math.ceil(-left)) + ' ago';
   }
   function anchor(j) {
     var sl = j && j.clock ? j.clock.seconds_left : null, at = nowMs();
