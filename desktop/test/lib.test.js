@@ -203,20 +203,48 @@ test('node is found on a PATH string by an injected file test; relative entries 
 });
 
 // Y2-2: the answers kept in join-state.json and sent to `join --answer`
-test('join-state.json keeps answers only as {opencode?, sentences?} of "yes" or "no"; the runner gets them; offers are pending until answered', () => {
+test('join-state.json keeps answers only as {opencode?, sentences?, sentences_agents?} of "yes" or "no"; the runner gets them; offers are pending until answered', () => {
   const base = { way: 1, code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', project: '/p/clipboard', finished: false };
   assert.deepEqual(lib.normalizeJoinState({ ...base, answers: { sentences: 'no', opencode: 'yes' } }).answers, { opencode: 'yes', sentences: 'no' });
   for (const bad of [{ opencode: 'maybe' }, { opencode: 'yes', extra: 'yes' }, { other: 'yes' }, {}, [], 'yes', 7, null, { opencode: true }]) assert.equal(lib.normalizeJoinState({ ...base, answers: bad }).answers, null, JSON.stringify(bad));
   assert.equal(lib.emptyJoinState().answers, null);
   assert.deepEqual(lib.joinCheck.answers({ opencode: 'yes' }), { opencode: 'yes' });
-  for (const bad of [{ opencode: 'maybe' }, { sentences: 'yes', x: 'no' }, {}, [], null, 'yes', undefined]) assert.equal(lib.joinCheck.answers(bad), null, JSON.stringify(bad));
+  assert.deepEqual(lib.joinCheck.answers({ sentences_agents: 'no', opencode: 'yes', sentences: 'yes' }), { opencode: 'yes', sentences: 'yes', sentences_agents: 'no' });
+  for (const bad of [{ opencode: 'maybe' }, { sentences: 'yes', x: 'no' }, { sentences_agents: 'maybe' }, {}, [], null, 'yes', undefined]) assert.equal(lib.joinCheck.answers(bad), null, JSON.stringify(bad));
   const w1 = lib.newJoinState(1, base, []);
   assert.equal('answers' in lib.joinRunOptions(w1), false);                    // no answers: the options are as before
   assert.deepEqual(lib.joinRunOptions({ ...w1, answers: { opencode: 'no' } }).answers, { opencode: 'no' });
-  const offers = [{ kind: 'opencode', text: 't' }];
+  const offers = [{ key: 'opencode', kind: 'opencode', text: 't' }];
   assert.equal(lib.offersPending(offers, w1), true);
   assert.equal(lib.offersPending(offers, { ...w1, answers: { opencode: 'yes' } }), false);
+  assert.equal(lib.offersPending([{ kind: 'opencode', text: 't' }], w1), false);          // an offer with no key cannot be answered
   assert.equal(lib.offersPending([], w1), false);
   assert.equal(lib.offersPending(undefined, w1), false);
   assert.equal(lib.resumeDecision({ ...w1, answers: { opencode: 'yes' } }), 'wait');   // a relaunch mid-way runs the join again, with the answers
+});
+
+// Fix-2 finding 2 and 8: the decision main makes at Ready, as a pure helper
+test('offersPending: an offer that first appears on a rerun is pending though the earlier ones are answered', () => {
+  const w1 = { ...lib.newJoinState(1, { code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', project: '/p/clipboard' }, []), answers: { opencode: 'yes', sentences: 'yes' } };
+  const first = [{ key: 'opencode', kind: 'opencode' }, { key: 'sentences', kind: 'sentences' }];
+  assert.equal(lib.offersPending(first, w1), false);
+  assert.equal(lib.offersPending([...first, { key: 'sentences_agents', kind: 'sentences' }], w1), true);
+  assert.equal(lib.offersPending([...first, { key: 'sentences_agents', kind: 'sentences' }], { ...w1, answers: { ...w1.answers, sentences_agents: 'no' } }), false);
+  assert.equal(lib.offersPending([{ key: 'other', kind: 'x' }], w1), false);
+});
+
+test('joinReadyStep: none unless the join is unfinished and at Ready; then offers, wrote or finish', () => {
+  const live = lib.newJoinState(1, { code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', project: '/p/clipboard' }, []);
+  const offer = { key: 'sentences', kind: 'sentences', text: 't' };
+  const ready = { phase: 'ready', offers: [], wrote: [] };
+  assert.equal(lib.joinReadyStep({ ...ready, phase: 'waiting' }, live), 'none');
+  assert.equal(lib.joinReadyStep(ready, { ...live, finished: true }), 'none');
+  assert.equal(lib.joinReadyStep(ready, lib.emptyJoinState()), 'none');
+  assert.equal(lib.joinReadyStep(ready, live), 'finish');
+  assert.equal(lib.joinReadyStep({ phase: 'ready' }, live), 'finish');                       // an older state with no lists at all
+  assert.equal(lib.joinReadyStep({ ...ready, offers: [offer] }, live), 'offers');
+  assert.equal(lib.joinReadyStep({ ...ready, offers: [offer] }, { ...live, answers: { sentences: 'yes' } }), 'finish');
+  assert.equal(lib.joinReadyStep({ ...ready, offers: [offer] }, { ...live, answers: { opencode: 'yes' } }), 'offers');   // a new offer on a rerun is asked, not dropped
+  assert.equal(lib.joinReadyStep({ ...ready, wrote: ['Added the sentences to /p/clipboard/CLAUDE.md. Commit that file.'] }, { ...live, answers: { sentences: 'yes' } }), 'wrote');
+  assert.equal(lib.joinReadyStep({ ...ready, offers: [offer], wrote: ['x'] }, live), 'offers');   // asking comes first
 });

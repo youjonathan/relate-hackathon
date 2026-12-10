@@ -98,7 +98,7 @@ const PRELOAD = fs.readFileSync(path.join(DESKTOP, 'preload.js'), 'utf8');
 test('main: every relate:join-* handler answers bundled pages only', () => {
   const handlers = [...JOIN_BLOCK.matchAll(/ipcMain\.handle\('(relate:join-[a-z-]+)'/g)].map((m) => m[1]);
   assert.deepEqual(handlers.sort(), ['relate:join-answers', 'relate:join-back', 'relate:join-choose-folder', 'relate:join-found', 'relate:join-invites', 'relate:join-line', 'relate:join-match',
-    'relate:join-nomatch', 'relate:join-signin', 'relate:join-state', 'relate:join-switches', 'relate:join-test-line', 'relate:join-wait-again']);
+    'relate:join-nomatch', 'relate:join-open', 'relate:join-signin', 'relate:join-state', 'relate:join-switches', 'relate:join-test-line', 'relate:join-wait-again']);
   for (const h of handlers) {
     const i = JOIN_BLOCK.indexOf(`ipcMain.handle('${h}'`);
     const body = JOIN_BLOCK.slice(i, JOIN_BLOCK.indexOf('\nipcMain.handle', i + 10) > 0 ? JOIN_BLOCK.indexOf('\nipcMain.handle', i + 10) : undefined);
@@ -121,7 +121,7 @@ test('main: show() leaves an unfinished join’s page in place; only the join pa
   assert.match(doShow, /return showJoin\(\)/);
   assert.match(JOIN_BLOCK, /if \(win\.webContents\.getURL\(\)\.endsWith\('\/pages\/join\.html'\)\) return;/);
   // the buttons that end or advance a join
-  assert.match(JOIN_BLOCK, /ready' && joinState\.way && !joinState\.finished\) \{ joinState = lib\.endedJoinState\(joinState, true\); saveJoin\(\); show\(\)/);
+  assert.match(JOIN_BLOCK, /joinReadyStep\(s, joinState\) === 'finish'\) \{ joinState = lib\.endedJoinState\(joinState, true\); saveJoin\(\); show\(\)/);
 });
 
 test('main: a found invite never passes a project; a refused one is kept by file name; Way 2 waits only after "It matches"', () => {
@@ -149,7 +149,7 @@ test('main: a launch brings an unfinished join back, quitting stops the join bef
 test('preload: the join calls exist only for the app’s own bundled pages (file:), never for the team page', () => {
   const setup = PRELOAD.slice(PRELOAD.indexOf("if (location.protocol === 'file:')"));
   const names = [...setup.matchAll(/^    (join\w+): /gm)].map((m) => m[1]);
-  assert.deepEqual(names.sort(), ['joinAnswers', 'joinBack', 'joinChooseFolder', 'joinFound', 'joinInvites', 'joinLine', 'joinMatch', 'joinNoMatch', 'joinSignIn', 'joinState', 'joinSwitches', 'joinTestLine', 'joinWaitAgain']);
+  assert.deepEqual(names.sort(), ['joinAnswers', 'joinBack', 'joinChooseFolder', 'joinFound', 'joinInvites', 'joinLine', 'joinMatch', 'joinNoMatch', 'joinOpen', 'joinSignIn', 'joinState', 'joinSwitches', 'joinTestLine', 'joinWaitAgain']);
   assert.ok(!PRELOAD.slice(0, PRELOAD.indexOf("if (location.protocol === 'file:')")).includes('relate:join'));
   for (const n of names) assert.match(setup, new RegExp(`${n}: .*invoke\\('relate:join-`));
 });
@@ -163,13 +163,22 @@ test('main: relate:join-answers answers bundled pages only, checks the answers�
   assert.match(body, /lib\.joinCheck\.answers\(answers\)/);
   assert.match(body, /!a \|\|/);                                            // no valid answers: refused
   assert.match(body, /lib\.offersPending\(s\.offers, joinState\)/);          // only while offers wait
-  assert.ok(body.indexOf('answers: a') < body.indexOf('saveJoin()') && body.indexOf('saveJoin()') < body.indexOf('runJoin()'));   // kept in join-state.json before the rerun
+  assert.ok(body.indexOf("answers: {") < body.indexOf('saveJoin()') && body.indexOf('saveJoin()') < body.indexOf('runJoin()'));   // kept in join-state.json before the rerun
   assert.match(PRELOAD, /joinAnswers: \(answers\) => ipcRenderer\.invoke\('relate:join-answers', answers\)/);
 });
 
-test('main: a join that is ready with unanswered offers does not end, so the team page waits for the rerun’s ready', () => {
-  const pending = JOIN_BLOCK.indexOf("lib.offersPending(s.offers, joinState)) return;");
-  const ended = JOIN_BLOCK.indexOf('lib.endedJoinState(joinState, true)');
-  assert.ok(pending > 0 && pending < ended);
-  assert.match(JOIN_BLOCK, /offers: s\.phase === 'ready' && lib\.offersPending\(s\.offers, joinState\) \? s\.offers : \[\]/);
+test('main: the end of a join is decided by lib.joinReadyStep (tested in lib.test.js): only `finish` ends it, and the page is shown what the step says', () => {
+  const onChange = JOIN_BLOCK.slice(JOIN_BLOCK.indexOf('onChange: (s) =>'), JOIN_BLOCK.indexOf('const joinIdle'));
+  assert.match(onChange, /lib\.joinReadyStep\(s, joinState\) === 'finish'\) \{ joinState = lib\.endedJoinState\(joinState, true\)/);
+  assert.ok(!/offersPending/.test(onChange));
+  assert.match(JOIN_BLOCK, /offers: step === 'offers' \? s\.offers : \[\], wrote: step === 'wrote' \? s\.wrote : \[\]/);
+});
+
+test('main: relate:join-open ends the join only while a rerun’s written lines wait, and relate:join-answers adds to the kept answers', () => {
+  const i = JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-open'");
+  const body = JOIN_BLOCK.slice(i, JOIN_BLOCK.indexOf('\nipcMain.handle', i + 10));
+  assert.match(body, /lib\.joinReadyStep\(runner\.state\(\), joinState\) !== 'wrote'\) return refuseJoin\(\)/);
+  assert.match(body, /lib\.endedJoinState\(joinState, true\)/);
+  assert.match(JOIN_BLOCK, /answers: \{ \.\.\.\(joinState\.answers \|\| \{\}\), \.\.\.a \}/);
+  assert.match(PRELOAD, /joinOpen: \(\) => ipcRenderer\.invoke\('relate:join-open'\)/);
 });

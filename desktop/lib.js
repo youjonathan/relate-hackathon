@@ -149,8 +149,9 @@ const JOIN_WAIT_SECONDS = 1200;
 const JOIN_STATE_KEYS = ['way', 'code', 'github', 'person', 'project', 'home', 'copy', 'file', 'confirmed', 'finished', 'answers', 'refused'];
 const REFUSED_MAX = 200;
 
-// The yes/no answers to what `join` offered in a project (`join --answer`): only these two keys, only "yes" or "no", at least one; else null.
-const ANSWER_KEYS = ['opencode', 'sentences'];
+// The yes/no answers to what `join` offered in a project (`join --answer`): only these three keys, only "yes" or "no", at least one; else null.
+// `sentences` is the standing sentences in CLAUDE.md, `sentences_agents` the ones in AGENTS.md.
+const ANSWER_KEYS = ['opencode', 'sentences', 'sentences_agents'];
 function checkedAnswers(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const keys = Object.keys(v);
@@ -191,8 +192,22 @@ function joinRunOptions(js) {
   return { code: js.code, github: js.github, person: js.person, project: js.way === 2 ? null : js.project || null, home: null,
     requestOnly: js.way === 2 && !js.confirmed, waitSeconds: JOIN_WAIT_SECONDS, ...(js.answers ? { answers: js.answers } : {}) };
 }
-// True while a join has reached Ready with offers (from `join --events`) the person has not answered: the join page stays and shows them.
-function offersPending(offers, js) { return Array.isArray(offers) && offers.length > 0 && Boolean(js) && !js.answers; }
+// True while the latest `offer` events (from `join --events`) include one, with a key `join --answer` takes, that the kept answers do not cover
+// (so an offer that first appears on a rerun is asked too): the join page stays and shows them.
+function offersPending(offers, js) {
+  if (!Array.isArray(offers) || !js) return false;
+  const given = js.answers || {};
+  return offers.some((o) => o && typeof o === 'object' && ANSWER_KEYS.includes(o.key) && !(given[o.key] === 'yes' || given[o.key] === 'no'));
+}
+// What main does when the runner's state changes and the join is at Ready (the one place the join ends):
+// 'none' (not at Ready, or no unfinished join), 'offers' (offers wait for an answer: the join page asks them), 'wrote' (the rerun wrote
+// something: the join page tells what and where, and its one button opens the team page) or 'finish' (open the team page now).
+function joinReadyStep(s, js) {
+  if (!s || s.phase !== 'ready' || !js || !js.way || js.finished) return 'none';
+  if (offersPending(s.offers, js)) return 'offers';
+  if (Array.isArray(s.wrote) && s.wrote.length > 0) return 'wrote';
+  return 'finish';
+}
 // A new join's state (a Way 1 line, or a Way 2 invite file's basename in `file`).
 function newJoinState(way, fields, refused) {
   return normalizeJoinState({ way, ...fields, confirmed: false, finished: false, refused });
@@ -254,5 +269,5 @@ function selfTestJoinLine(env, isPackaged) {
   return env.RELATE_DESKTOP_SELFTEST && !isPackaged && joinCheck.line(env.RELATE_DESKTOP_SELFTEST_JOIN_LINE || '') ? env.RELATE_DESKTOP_SELFTEST_JOIN_LINE : null;
 }
 
-module.exports = { JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
+module.exports = { JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, productNameFrom };

@@ -3,7 +3,7 @@
 // 127.0.0.1:PORT (github.com's two paths and api.github.com's two, on one port). The first token request
 // answers authorization_pending, the next one gives a token. It logs method, path and the key's title
 // (never a token) to stdout, and keeps the registered keys at GET /_keys. GET /user answers the login in the
-// environment variable RELATE_STANDIN_GITHUB_LOGIN when it is set (default maya-gh).
+// environment variable RELATE_STANDIN_GITHUB_LOGIN when it is set (the stand-in's built-in default login).
 const http = require('node:http');
 const port = Number(process.argv[2]);
 let polls = 0;

@@ -195,13 +195,15 @@ test('runner: a spawn that throws rejects and leaves phase failed', async () => 
 });
 
 // Y2-1: the answers `join --answer` takes, and the offers the runner keeps
-test('joinArgs: answers come last, opencode then sentences, only yes or no', () => {
+test('joinArgs: answers come last, opencode then sentences then sentences_agents, only yes or no', () => {
   const base = ['-u', '-m', 'gatekeeper.join', 'rj1.x', '--events'];
   assert.deepEqual(joinArgs({ code: 'rj1.x', project: '/p/team', answers: { sentences: 'no', opencode: 'yes' } }), [...base, '--answer', 'opencode=yes', '--answer', 'sentences=no']);
   assert.deepEqual(joinArgs({ code: 'rj1.x', project: '/p/team', answers: { sentences: 'yes' } }), [...base, '--answer', 'sentences=yes']);
+  assert.deepEqual(joinArgs({ code: 'rj1.x', project: '/p/team', answers: { sentences_agents: 'no', sentences: 'yes', opencode: 'yes' } }),
+    [...base, '--answer', 'opencode=yes', '--answer', 'sentences=yes', '--answer', 'sentences_agents=no']);
   assert.deepEqual(joinArgs({ code: 'rj1.x', project: '/p/team', github: 'emma-g', person: 'emma-claude', waitSeconds: 1200, answers: { opencode: 'no' } }),
     [...base, '--github', 'emma-g', '--person', 'emma-claude', '--wait-seconds', '1200', '--answer', 'opencode=no']);
-  assert.deepEqual(joinArgs({ code: 'rj1.x', project: '/p/team', answers: { opencode: 'maybe', sentences: '--x', other: 'yes' } }), base);   // nothing but yes or no, nothing but the two keys
+  assert.deepEqual(joinArgs({ code: 'rj1.x', project: '/p/team', answers: { opencode: 'maybe', sentences: '--x', other: 'yes' } }), base);   // nothing but yes or no, nothing but the three keys
   assert.deepEqual(joinArgs({ code: 'rj1.x', project: '/p/team', answers: null }), base);
 });
 
@@ -212,19 +214,42 @@ test('runner: offers from `offer` events are kept as text, before ready, and the
   const s = await h.settled(['ready']);
   await h.exited();
   assert.equal(s.phase, 'ready');
-  assert.equal(s.offers.length, 2);
-  assert.deepEqual(s.offers[0], { kind: 'opencode', text: 'Add the OpenCode plugin to this project?', why: 'OpenCode was found on this laptop.' });
+  assert.equal(s.offers.length, 3);
+  assert.deepEqual(s.offers.map((o) => o.key), ['opencode', 'sentences', 'sentences_agents']);
+  assert.equal(s.offers[0].kind, 'opencode');
+  assert.equal(s.offers[0].why, 'OpenCode was found on this laptop.');
+  assert.equal(s.offers[0].file, '/p/clipboard/.opencode/plugins/relate.ts');
+  assert.match(s.offers[0].text, /\.opencode\/plugins\/relate\.ts/);
   assert.equal(s.offers[1].kind, 'sentences');
   assert.equal(s.offers[1].file, '/p/clipboard/CLAUDE.md');
   assert.deepEqual(s.offers[1].sentences, ['Ask the person before you change a shared file.', 'Say what you did in one line.']);
+  assert.equal(s.offers[2].file, '/p/clipboard/AGENTS.md');
+  assert.deepEqual(s.wrote, []);
   s.offers[0].text = 'changed';                                            // a copy: the runner's own list is not touched
-  assert.equal(h.runner.state().offers[0].text, 'Add the OpenCode plugin to this project?');
-  await h.runner.start({ code: 'rj1.x', project, answers: { opencode: 'yes', sentences: 'no' } });
+  assert.notEqual(h.runner.state().offers[0].text, 'changed');
+  await h.runner.start({ code: 'rj1.x', project, answers: { opencode: 'yes', sentences: 'yes', sentences_agents: 'no' } });
   const again = await h.settled(['ready']);
   await h.exited();
   assert.equal(again.phase, 'ready');
   assert.deepEqual(again.offers, []);
-  assert.deepEqual(logged(h).at(-1).argv.slice(-4), ['--answer', 'opencode=yes', '--answer', 'sentences=no']);
+  assert.deepEqual(again.wrote, ['Wrote the OpenCode plugin to /p/clipboard/.opencode/plugins/relate.ts. Commit that file.', 'Added the sentences to /p/clipboard/CLAUDE.md. Commit that file.']);
+  assert.deepEqual(logged(h).at(-1).argv.slice(-6), ['--answer', 'opencode=yes', '--answer', 'sentences=yes', '--answer', 'sentences_agents=no']);
+});
+
+test('runner: `wrote` events are kept as text only, at most 10, each cut to 500 characters; one with no text is ignored', () => {
+  const stream = new (require('node:stream').PassThrough)();
+  const r = createJoinRunner({ spawn: () => ({ pid: 1, stdout: stream, on() {} }), python: '/r/py', repo: REPO, env: {}, onChange() {} });
+  r.start({ code: 'rj1.x' });
+  const events = [{ event: 'wrote', text: '<img src=x onerror=alert(1)>', files: ['/p/a'] }, { event: 'wrote', files: ['/p/b'] }, { event: 'wrote', text: 'y'.repeat(900) }];
+  for (let i = 0; i < 12; i += 1) events.push({ event: 'wrote', text: `line ${i}` });
+  stream.write(events.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  const w = r.state().wrote;
+  assert.equal(w.length, 10);
+  assert.equal(w[0], '<img src=x onerror=alert(1)>');
+  assert.equal(w[1].length, 500);
+  assert.equal(w[2], 'line 0');
+  w.push('x');                                                              // a copy
+  assert.equal(r.state().wrote.length, 10);
 });
 
 test('runner: at most 4 offers, strings cut to 2000 characters, values kept as text', () => {

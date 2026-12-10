@@ -3,14 +3,15 @@
 // joinArgs(opts) -> string[]: the arguments after the python program, starting ['-u', '-m', 'gatekeeper.join', code, '--events'],
 //   then '--no-project' when opts.project is null, '--home', opts.home when given, '--github', g when opts.github, '--person', p when opts.person,
 //   '--request-only' when opts.requestOnly, '--wait-seconds', String(n) when opts.waitSeconds,
-//   then '--answer', 'opencode=yes|no' and '--answer', 'sentences=yes|no' for each answer given (in that order).
+//   then '--answer', 'opencode=yes|no', '--answer', 'sentences=yes|no' and '--answer', 'sentences_agents=yes|no' for each answer given (in that order).
 //   opts: { code, github = null, person = null, project = null (absolute folder), home = null (absolute), requestOnly = false, waitSeconds = null,
-//           answers = null ({ opencode?: 'yes'|'no', sentences?: 'yes'|'no' }) }
+//           answers = null ({ opencode?, sentences?, sentences_agents?: 'yes'|'no' }) }
 // createJoinRunner({ spawn, python, repo, env, onChange }) -> { start(opts) -> Promise<void>, stop() -> Promise<void>, state() }
 //   state(): { phase: 'idle'|'starting'|'waiting'|'requested'|'ready'|'failed'|'stopped', keyId, grouped, copy, home, shared,
 //              admitted (true once the owner's slips are installed; `up` may still be starting), copyDir, upPid,
 //              lines (the last 50 "say" texts), error, stoppedWaiting, pid,
-//              offers (up to 4 `offer` events, each {kind, text, why | file + sentences}: what `join` did not ask for lack of a terminal) }
+//              offers (up to 4 `offer` events, each {key, kind, text, why | file + sentences}: what `join` did not ask for lack of a terminal),
+//              wrote (the `text` of up to 10 `wrote` events, each cut to 500 characters: what the rerun with answers wrote where) }
 // The child's stdout is one JSON object per line (`join --events`); every value is kept as text and nothing is evaluated.
 const os = require('node:os');
 const path = require('node:path');
@@ -21,7 +22,8 @@ const KILL_AFTER_MS = 5000;
 const MAX_OFFERS = 4;
 const MAX_OFFER_CHARS = 2000;
 const MAX_OFFER_SENTENCES = 20;
-const ANSWER_KINDS = ['opencode', 'sentences'];
+const MAX_WROTE = 10;
+const ANSWER_KINDS = ['opencode', 'sentences', 'sentences_agents'];
 
 function joinArgs(opts) {
   const o = opts || {};
@@ -43,7 +45,7 @@ function text(v) { return v === null || v === undefined ? null : String(v); }
 
 const cut = (v) => (v === null || v === undefined ? null : String(v).slice(0, MAX_OFFER_CHARS));
 function offerFrom(ev) {
-  const o = { kind: cut(ev.kind) ?? '', text: cut(ev.text) ?? '' };
+  const o = { key: cut(ev.key) ?? '', kind: cut(ev.kind) ?? '', text: cut(ev.text) ?? '' };
   if (ev.why !== undefined && ev.why !== null) o.why = cut(ev.why);
   if (ev.file !== undefined && ev.file !== null) o.file = cut(ev.file);
   if (Array.isArray(ev.sentences)) o.sentences = ev.sentences.slice(0, MAX_OFFER_SENTENCES).map((x) => cut(x) ?? '');
@@ -52,7 +54,7 @@ function offerFrom(ev) {
 
 function freshState() {
   return { phase: 'idle', keyId: null, grouped: null, copy: null, home: null, shared: null, admitted: false,
-    copyDir: null, upPid: null, lines: [], error: null, stoppedWaiting: false, pid: null, offers: [] };
+    copyDir: null, upPid: null, lines: [], error: null, stoppedWaiting: false, pid: null, offers: [], wrote: [] };
 }
 
 function createJoinRunner(deps) {
@@ -82,6 +84,7 @@ function createJoinRunner(deps) {
         st.home = text(ev.home); st.shared = text(ev.shared); st.phase = 'waiting';
         break;
       case 'offer': if (st.offers.length < MAX_OFFERS) st.offers.push(offerFrom(ev)); break;
+      case 'wrote': if (st.wrote.length < MAX_WROTE && text(ev.text)) st.wrote.push(text(ev.text).slice(0, MAX_LINE_CHARS)); break;
       case 'waiting': st.phase = 'waiting'; break;
       case 'requested': st.phase = 'requested'; break;
       case 'admitted': st.admitted = true; break;
@@ -165,7 +168,7 @@ function createJoinRunner(deps) {
     return wait.then(() => clearTimeout(timer));
   }
 
-  function state() { return { ...st, lines: [...st.lines], offers: st.offers.map((o) => ({ ...o, ...(o.sentences ? { sentences: [...o.sentences] } : {}) })) }; }
+  function state() { return { ...st, lines: [...st.lines], wrote: [...st.wrote], offers: st.offers.map((o) => ({ ...o, ...(o.sentences ? { sentences: [...o.sentences] } : {}) })) }; }
 
   return { start, stop, state };
 }

@@ -354,8 +354,8 @@ let lastInvite = null;       // the invite the no-copy page last showed (main's 
 const saveJoin = () => writeJson(JOIN_FILE, joinState);
 const runner = createJoinRunner({ spawn: joinProgram.spawn, python: joinProgram.program, repo: REPO, env: process.env, onChange: (s) => {
   if (joinState.way && !joinState.finished && s.home && s.home !== joinState.home) { joinState = { ...joinState, home: s.home }; saveJoin(); }
-  if (s.phase === 'ready' && lib.offersPending(s.offers, joinState)) return;   // the join page shows the offers first; "Done" runs the join again with the answers
-  if (s.phase === 'ready' && joinState.way && !joinState.finished) { joinState = lib.endedJoinState(joinState, true); saveJoin(); show(); }
+  // 'offers': the join page asks them first ("Done" runs the join again with the answers); 'wrote': it tells what the rerun wrote, its button opens the team page
+  if (lib.joinReadyStep(s, joinState) === 'finish') { joinState = lib.endedJoinState(joinState, true); saveJoin(); show(); }
 } });
 const joinIdle = () => lib.resumeDecision(joinState) === 'none';
 const signedInIdentity = () => (identity && !skipped ? identity : null);
@@ -381,9 +381,10 @@ async function showJoin() {
 }
 function joinView() {
   const s = runner.state();
+  const step = lib.joinReadyStep(s, joinState);
   return { way: joinState.way, confirmed: joinState.confirmed, github: joinState.github, person: joinState.person, project: joinState.project,
     phase: s.phase, keyId: s.keyId, grouped: s.grouped, shared: s.shared, admitted: s.admitted, lines: s.lines.slice(-5), error: s.error,
-    stoppedWaiting: s.stoppedWaiting, offers: s.phase === 'ready' && lib.offersPending(s.offers, joinState) ? s.offers : [], ownFingerprint: identity ? identity.fingerprint : null, notice: joinNotice };
+    stoppedWaiting: s.stoppedWaiting, offers: step === 'offers' ? s.offers : [], wrote: step === 'wrote' ? s.wrote : [], ownFingerprint: identity ? identity.fingerprint : null, notice: joinNotice };
 }
 
 ipcMain.handle('relate:join-switches', async (e) => (fromBundledPage(e) ? { join_paths: await joinPathsOn() } : null));
@@ -440,13 +441,19 @@ ipcMain.handle('relate:join-match', async (e) => {
   try { await runJoin(); } catch { return refuseJoin(); }
   return { ok: true };
 });
-// "Done" on the offers step: the same join again in wait mode with the answers; its `ready` (no offers now) opens the team page.
+// "Done" on the offers step: the same join again in wait mode with the answers (added to the ones kept); its `ready` with nothing to ask
+// and nothing written opens the team page, and one that wrote something waits for "open" (relate:join-open) so the person reads what was written.
 ipcMain.handle('relate:join-answers', async (e, answers) => {
   const a = lib.joinCheck.answers(answers);
   const s = runner.state();
   if (!fromBundledPage(e) || !a || joinState.finished || !lib.offersPending(s.offers, joinState) || s.phase !== 'ready') return refuseJoin();
-  joinState = { ...joinState, answers: a }; saveJoin();
+  joinState = { ...joinState, answers: { ...(joinState.answers || {}), ...a } }; saveJoin();
   try { await runJoin(); } catch { return refuseJoin(); }
+  return { ok: true };
+});
+ipcMain.handle('relate:join-open', (e) => {
+  if (!fromBundledPage(e) || lib.joinReadyStep(runner.state(), joinState) !== 'wrote') return refuseJoin();
+  joinState = lib.endedJoinState(joinState, true); saveJoin(); show();
   return { ok: true };
 });
 ipcMain.handle('relate:join-nomatch', async (e) => {

@@ -26,10 +26,12 @@
 <p id="step">One moment&hellip;</p>
 <p id="note" hidden></p>
 <div id="offers" hidden></div>
+<div id="wrote" hidden></div>
 <p>
   <button id="match" class="main" hidden></button>
   <button id="nomatch" hidden></button>
   <button id="done" class="main" hidden></button>
+  <button id="open" class="main" hidden></button>
   <button id="again" class="main" hidden></button>
   <button id="back" hidden></button>
 </p>
@@ -74,7 +76,12 @@
     no: 'No',
     // stand-in words (picks page)
     done: 'Done',
+    // stand-in words (picks page)
+    wroteHead: 'This is what the app wrote in your project.',
+    // stand-in words (picks page)
+    open: 'Open your team page',
   };
+  const OFFER_KEYS = ['opencode', 'sentences', 'sentences_agents'];
   const show = (id, on) => { $(id).hidden = !on; };
   const text = (id, t) => { $(id).textContent = t || ''; show(id, Boolean(t)); };
   // The offers step: a join in a project that ended in `ready` with offers waits for a Yes or No on each; "Done" runs the join again with them.
@@ -86,7 +93,7 @@
     box.textContent = '';
     box.append(elem('p', 'offershead', '', WORDS.offersHead));
     for (const o of offers) {
-      const kind = String(o.kind);
+      const kind = String(o.key);
       const card = elem('div', 'offer-' + kind, 'offer');
       card.append(elem('p', null, '', String(o.text)));
       if (o.why) card.append(elem('p', null, 'small', String(o.why)));
@@ -100,11 +107,27 @@
       box.append(card);
     }
   }
-  function paintOffers(offers) {
+  function paintOffers(given) {
+    const offers = askable(given);
     const key = JSON.stringify([offers, choices]);
     if (key !== shownOffers) { shownOffers = key; drawOffers(offers); }
-    const all = offers.every((o) => choices[String(o.kind)] === 'yes' || choices[String(o.kind)] === 'no');
+    const all = offers.every((o) => choices[String(o.key)] === 'yes' || choices[String(o.key)] === 'no');
     $('done').textContent = WORDS.done; show('done', all);
+  }
+  // The AGENTS.md sentences only apply when the OpenCode plugin is written too: after a No to the plugin they are not asked.
+  const askable = (offers) => offers.filter((o) => !(o.key === 'sentences_agents' && choices.opencode === 'no' && offers.some((x) => x.key === 'opencode')));
+  let shownWrote = '';
+  function paintWrote(lines) {
+    const box = $('wrote');
+    const key = JSON.stringify(lines);
+    if (key !== shownWrote) {
+      shownWrote = key;
+      box.textContent = '';
+      if (lines.length) box.append(elem('p', 'wrotehead', '', WORDS.wroteHead));
+      for (const l of lines) box.append(elem('p', null, 'wroteline', l));
+    }
+    show('wrote', lines.length > 0);
+    $('open').textContent = WORDS.open; show('open', lines.length > 0);
   }
   function stepLine(s) {
     if (s.phase === 'failed') return s.error || WORDS.failed;
@@ -118,10 +141,14 @@
   function paint(s) {
     if (!s || typeof s !== 'object') return;
     const noted = Boolean(s.notice);
-    const offers = !noted && s.phase === 'ready' && Array.isArray(s.offers) ? s.offers.filter((o) => o && (o.kind === 'opencode' || o.kind === 'sentences')) : [];
+    const sent = !noted && s.phase === 'ready' && Array.isArray(s.offers) ? s.offers.filter((o) => o && (o.kind === 'opencode' || o.kind === 'sentences') && OFFER_KEYS.includes(o.key)) : [];
+    const offers = askable(sent);
     const offering = offers.length > 0;
+    const wrote = !noted && !offering && s.phase === 'ready' && Array.isArray(s.wrote) ? s.wrote.map(String) : [];
+    const telling = wrote.length > 0;
     show('offers', offering);
     if (offering) paintOffers(offers); else show('done', false);
+    paintWrote(wrote);
     const hasKey = Boolean(s.grouped) && !noted;
     show('keyblock', hasKey);
     if (hasKey) {
@@ -130,8 +157,8 @@
       text('own', s.ownFingerprint ? WORDS.ownKey + s.ownFingerprint : '');
     }
     text('note', noted ? s.notice : '');
-    $('step').textContent = noted || offering ? '' : stepLine(s);
-    show('step', !noted && !offering);
+    $('step').textContent = noted || offering || telling ? '' : stepLine(s);
+    show('step', !noted && !offering && !telling);
     const choosing = !noted && s.way === 2 && !s.confirmed && s.phase === 'requested';
     $('match').textContent = WORDS.matches; show('match', choosing);
     $('nomatch').textContent = WORDS.noMatch; show('nomatch', choosing);
@@ -145,6 +172,7 @@
   $('match').onclick = press(() => api.joinMatch());
   $('nomatch').onclick = press(() => api.joinNoMatch());
   $('done').onclick = press(() => api.joinAnswers({ ...choices }));
+  $('open').onclick = press(() => api.joinOpen());
   $('again').onclick = press(() => api.joinWaitAgain());
   $('back').onclick = () => api.joinBack();
   tick();
