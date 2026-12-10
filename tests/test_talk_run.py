@@ -18,7 +18,7 @@ from test_talk_routes import AGENT, Live, standin, with_agent  # noqa: F401
 
 PST = ZoneInfo("America/Los_Angeles")
 CTX = {"parts": {"choice-a": "Groundwork", "choice-b": "Keyboard row", "choice-c": "Go to market"},
-       "laptops": ["emma", "jonathan", "matthew"], "current": {}, "kinds": True,
+       "laptops": ["emma", "jonathan", "matthew"], "copy_name": "jonathan", "current": {}, "kinds": True,
        "agents": {"agent-e": {"name": "emma-claude", "person": "emma"}, "agent-m": {"name": "matthew-codex-1", "person": "matthew"}},
        "helper_laptops": {"agent-e": "emma", "agent-m": "matthew"}}
 
@@ -38,7 +38,8 @@ def say(text, now=None, ctx=CTX):
     ("leave emma 30%", "keep"), ("keep a tenth of everyone's usage", "keep"), ("keep half of our usage", "keep"),
     ("run 3 helpers", "helpers"), ("run 3 helpers at once", "helpers"), ("3 helpers at once", "helpers"),
     ("run two helpers on matthew's laptop", "helpers"),
-    ("test with `make test`", "test"), ("tests: make test", "test"), ("use `make test` for tests", "test"),
+    ("test with `make test`", "test"), ("tests: `make test`", "test"), ("use `make test` for tests", "test"),
+    ("test with `make test` please", "test"), ("Please use `make test` for tests.", "test"), ("tests: `make test`.", "test"),
     ("no tests", "test"), ("No test command.", "test"),
     ("give Groundwork to matthew-codex-1", "give"), ("hand Groundwork to emma-claude", "give"),
     ("take Groundwork back", "back"), ("don't build Groundwork tonight", "back"),
@@ -50,14 +51,15 @@ def test_a_message_that_is_wholly_one_command_is_one(text, kind):
 @pytest.mark.parametrize("text", [
     "stop at 6 and then tell Emma", "who should stop at 6?", "stop at 6\nplease", "stop at 6 " + "x" * 200,
     "I think we should stop at 6", "keep half", "why don't we use codex", "test the app", "",
-    "Emma: stop at 6\nJonathan: ok", None, 5, "give Groundwork", "take it easy",
+    "Emma: stop at 6\nJonathan: ok", "Test: does the login page work on Safari?", "Tests: 3 failing, can someone look?",
+    "tests: make test", "test with make test", None, 5, "give Groundwork", "take it easy",
 ])
 def test_anything_else_is_not_a_command(text):
     assert talkrun.grammar(text) is None
 
 
 def test_the_test_command_keeps_its_own_case_and_dots():
-    assert talkrun.grammar("tests: pytest -q .") == ("test", {"cmd": "pytest -q ."})
+    assert talkrun.grammar("tests: `pytest -q .`.") == ("test", {"cmd": "pytest -q ."})
     assert talkrun.grammar("test with `./Run Tests -v`.") == ("test", {"cmd": "./Run Tests -v"})
 
 
@@ -122,7 +124,7 @@ NOW = utc(2026, 12, 11, 18, 0)
 
 
 def test_every_command_records_what_it_says_and_answers_in_fixed_words(seen, pacific):
-    assert say("stop at 6", NOW) == "Done: All-Nighter stops at 6:00 PM, on every laptop."
+    assert say("stop at 6", NOW) == "Done: All-Nighter stops at 6:00 PM PST, on every laptop."
     assert say("don't use codex tonight on emma's laptop") == "Done: no Codex helpers start on emma's laptop tonight."
     assert say("no codex") == "Done: no Codex helpers start on any laptop tonight."
     assert say("use codex") == "Done: Codex helpers may start on any laptop tonight."
@@ -133,15 +135,15 @@ def test_every_command_records_what_it_says_and_answers_in_fixed_words(seen, pac
     assert say("leave emma 30%") == "Done: emma's laptop keeps 30% of its usage free."
     assert say("run 3 helpers at once on matthew's laptop") == "Done: 3 helpers at once on matthew's laptop."
     assert say("3 helpers at once") == "Done: 3 helpers at once on every laptop."
-    assert say("test with `make test`") == "Done: tests run `make test`."
-    assert say("no tests") == "Done: no test command runs."
+    assert say("test with `make test`") == "Done: tests run `make test` on this laptop."
+    assert say("no tests") == "Done: no test command runs on this laptop."
     assert say("give groundwork to Matthew-Codex-1") == "Done: Groundwork goes to matthew-codex-1."
     assert say("take Groundwork back") == "Done: Groundwork is taken back from every laptop."
     assert [r[:4] for r in seen if r[0] == "run"] == [
         ("run", "until", "2026-12-12T02:00:00Z", ""), ("run", "codex", "off", "emma"), ("run", "codex", "off", ""),
         ("run", "codex", "on", ""), ("run", "keep", "50", "emma"), ("run", "keep", "30", "emma"), ("run", "keep", "10", ""),
         ("run", "keep", "50", ""), ("run", "keep", "30", "emma"), ("run", "helpers", "3", "matthew"),
-        ("run", "helpers", "3", ""), ("run", "test", "make test", ""), ("run", "test", "", "")]
+        ("run", "helpers", "3", ""), ("run", "test", "make test", "jonathan"), ("run", "test", "", "jonathan")]
     assert all(r[4] == "jonathan" for r in seen if r[0] == "run")
     assert seen[0][5] == "stop at 6" and seen[1][5] == "don't use codex tonight on emma's laptop"   # the person's own words
     give, back = [r for r in seen if r[0] == "hand"]
@@ -196,8 +198,8 @@ def test_the_extra_hook_is_tried_after_the_commands_and_gets_the_text_the_person
     calls = []
     monkeypatch.setattr(talkrun, "EXTRA", [lambda t, p, c: calls.append((t, p, c)) or None,
                                            lambda t, p, c: "Done: crew." if t == "crew on" else None])
-    assert say("crew on") == "Done: crew." and calls[0][:2] == ("crew on", "jonathan") and calls[0][2] is CTX
-    assert say("no tests") == "Done: no test command runs." and len(calls) == 1   # a command is never offered to EXTRA
+    assert say("crew on") == "Done: crew." and calls[0][:2] == ("crew on", "jonathan") and calls[0][2]["laptops"] is CTX["laptops"] and {"copy_dir", "now", "person", "copy_name"} <= set(calls[0][2])
+    assert say("no tests") == "Done: no test command runs on this laptop." and len(calls) == 1   # a command is never offered to EXTRA
     assert say("something else") is None and len(calls) == 2
 
 
@@ -227,9 +229,9 @@ def test_each_command_is_recorded_through_a_real_up_and_answered_for_everyone(wo
         ask(page, "run 2 helpers at once")
         ask(page, "test with `make test`")
         rows = {(r["setting"], r["laptop"]): r for r in read_of(world.laptop)}
-        assert set(rows) == {("until", ""), ("codex", "laptop"), ("keep", "laptop"), ("helpers", ""), ("test", "")}
+        assert set(rows) == {("until", ""), ("codex", "laptop"), ("keep", "laptop"), ("helpers", ""), ("test", "laptop")}
         assert (rows["until", ""]["by"], rows["until", ""]["why"]) == ("jonathan", f"stop at {later.hour}:{later.minute:02d}")
-        assert [rows[k]["value"] for k in (("codex", "laptop"), ("keep", "laptop"), ("helpers", ""), ("test", ""))] == ["off", "50", "2", "make test"]
+        assert [rows[k]["value"] for k in (("codex", "laptop"), ("keep", "laptop"), ("helpers", ""), ("test", "laptop"))] == ["off", "50", "2", "make test"]
         got = datetime.strptime(rows["until", ""]["value"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
         assert abs((got - later.astimezone(timezone.utc)).total_seconds()) < 120
         # the answer is a shared turn the graph carries (for everyone)
@@ -287,7 +289,9 @@ def test_a_pasted_team_chat_changes_nothing_and_goes_to_the_model(world, ups, st
     try:
         ask(page, "Emma: ok\nMatthew: let's stop at 6\nEmma: and no codex")
         ask(page, "should we stop at 6?")
-        assert standin.calls >= 2 and read_of(world.laptop) == []
+        ask(page, "Tests: 3 failing, can someone look?")
+        ask(page, "Test: does the login page work on Safari?")
+        assert standin.calls >= 4 and read_of(world.laptop) == []
     finally:
         page.stop()
         up.stop()

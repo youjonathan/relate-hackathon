@@ -8,7 +8,10 @@ The change is a run change (`runchange.record`) or a hand-off (`handout.record`)
 person's own words as the reason. `TalkWrites.ask` calls `turn` first, beside the invite request.
 
 `EXTRA` is the hook for later grammars: callables `(text, person, ctx) -> answer or None`, tried after the commands
-here, each given the whole message, the person and `ctx` (`talk.handout_context` plus `helper_laptops` and `root`).
+here, each given the whole message, the person and `ctx`. `ctx` is a dict with `talk.handout_context`'s keys (`parts`,
+`laptops`, `current`, `kinds`, `agents`, `message_kinds`) and `helper_laptops` ({helper id: copy name}), `copy_dir` (the copy
+folder, to pass to `runchange.record` and the like), `copy_name` (this copy's own name), `now` (a UTC datetime), `person`
+(who asked) and `data` (the page server's read-only `PageData`).
 """
 
 import re
@@ -35,9 +38,52 @@ DONE_CODEX_ON = "Done: Codex helpers may start on {where} tonight."  # stand-in 
 DONE_KEEP = "Done: {where} keeps {amount} of its usage free."  # stand-in words (picks page)
 DONE_HELPERS = "Done: {n} helpers at once on {where}."  # stand-in words (picks page)
 DONE_HELPER = "Done: 1 helper at once on {where}."  # stand-in words (picks page)
-DONE_TEST = "Done: tests run `{cmd}`."  # stand-in words (picks page)
-DONE_NO_TEST = "Done: no test command runs."  # stand-in words (picks page)
+DONE_TEST = "Done: tests run `{cmd}` on this laptop."  # stand-in words (picks page)
+DONE_NO_TEST = "Done: no test command runs on this laptop."  # stand-in words (picks page)
 DONE_GIVE = "Done: {part} goes to {helper}."  # stand-in words (picks page)
+DONE_BACK = "Done: {part} is taken back from every laptop."  # stand-in words (picks page)
+BACK_WHY = "Asked for in Talk: “{words}”"
+BASIS = "{person} asked for this in Talk."  # stand-in words (picks page)
+
+NO_LAPTOP_NAMED = "I do not know a laptop called {name}, so nothing was changed."  # stand-in words (picks page)
+NO_PART = "I do not know a part called {name}, so nothing was changed."  # stand-in words (picks page)
+NO_HELPER = "I do not know a helper called {name}, so nothing was changed."  # stand-in words (picks page)
+TWO_HELPERS = "More than one helper is called {name}; say its id, so nothing was changed."  # stand-in words (picks page)
+NO_HELPER_LAPTOP = "{name}'s laptop is not known, so nothing was changed."  # stand-in words (picks page)
+BAD_TIME = "I could not read {text} as a time, so nothing was changed."  # stand-in words (picks page)
+TOO_SOON = "That is less than 15 minutes from now, so nothing was changed."  # stand-in words (picks page)
+TOO_FAR = "That is more than 24 hours from now, so nothing was changed."  # stand-in words (picks page)
+BAD_NUMBER = "Helpers at once must be from 1 to 4, so nothing was changed."  # stand-in words (picks page)
+NO_PLAN = "I could not read the plan just now, so nothing was changed."  # stand-in words (picks page)
+NO_HANDOUTS = handout.NO_KINDS
+
+_EVERY = {"everyone", "everybody", "every", "all", "our", "us", "the team", "team", "every laptop", "all laptops",
+          "everyone's laptop", "our laptop", "our laptops", "every laptops"}
+_FRACTIONS = {"half": 50, "a third": 33, "one third": 33, "a quarter": 25, "one quarter": 25, "a fifth": 20, "one fifth": 20,
+              "a tenth": 10, "one tenth": 10}
+_NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4}
+
+# ---- the grammar --------------------------------------------------------------------------------------
+
+_WHEN = r"(?:\s+(?:tonight|tomorrow|today))?"
+_LAP = (r"(?:\s+on\s+(?P<lap>every\s+laptop|everyone(?:'s)?(?:\s+laptop)?|all\s+laptops|our\s+laptops?"
+        r"|[a-z0-9][\w-]*(?:'s)?(?:\s+laptop)?))?")
+_NUM = r"\d+|one|two|three|four"
+_AMT = r"(?P<amt>half|(?:a|one)\s+(?:third|quarter|fifth|tenth)|\d{1,3}\s*%)"
+
+STOP = re.compile(r"(?:stop|end)(?:\s+all-?nighter)?\s+at\s+(?P<h>\d{1,2})(?::(?P<m>\d{2}))?\s*(?P<ap>[ap]\.?m\.?)?" + _WHEN, re.I)
+CODEX_OFF = re.compile(r"(?:don'?t\s+use|do\s+not\s+use|no|stop\s+using)\s+codex" + _WHEN + _LAP, re.I)
+CODEX_ON = re.compile(r"use\s+codex" + _WHEN + _LAP, re.I)
+KEEP = re.compile(r"keep\s+" + _AMT + r"\s+of\s+(?:(?P<who>[\w-]+)'s|(?P<our>our))\s+(?:weekly\s+)?(?:week|usage)", re.I)
+LEAVE = re.compile(r"leave\s+(?P<who>[\w-]+)\s+" + _AMT, re.I)
+HELPERS = re.compile(r"(?:run\s+(?P<n>" + _NUM + r")\s+helpers?(?:\s+at\s+once)?|(?P<n2>" + _NUM + r")\s+helpers?\s+at\s+once)"
+                     + _LAP, re.I)
+NO_TESTS = re.compile(r"no\s+tests?(?:\s+command)?", re.I)
+_TAIL = r"(?:\s*,?\s*please)?\s*[.!]*"   # outside the backticks only
+TESTS = (re.compile(r"(?:please\s+)?tests?\s*:\s*`(?P<cmd>[^`]+)`" + _TAIL, re.I),
+         re.compile(r"(?:please\s+)?test\s+with\s+`(?P<cmd>[^`]+)`" + _TAIL, re.I),
+         re.compile(r"(?:please\s+)?use\s+`(?P<cmd>[^`]+)`\s+for\s+tests?" + _TAIL, re.I))
+GIVE = "Done: {part} goes to {helper}."  # stand-in words (picks page)
 DONE_BACK = "Done: {part} is taken back from every laptop."  # stand-in words (picks page)
 BACK_WHY = "Asked for in Talk: “{words}”"
 BASIS = "{person} asked for this in Talk."  # stand-in words (picks page)
@@ -104,9 +150,8 @@ def grammar(text) -> tuple | None:
     if not raw or "\n" in raw or "\r" in raw or len(raw) > MAX_CHARS:
         return None
     t = _clean(raw)
-    for pattern in TESTS:   # the command keeps its own case and punctuation
-        m = pattern.fullmatch(raw) if pattern is not TESTS[0] else pattern.fullmatch(re.sub(r"[!]+$", "", raw))
-        if m:
+    for pattern in TESTS:   # a test command is only ever taken from inside backticks, and keeps its own case
+        if (m := pattern.fullmatch(raw)) and m["cmd"].strip():
             return "test", {"cmd": m["cmd"].strip()}
     if NO_TESTS.fullmatch(t):
         return "test", {"cmd": ""}
@@ -221,7 +266,8 @@ def stop_time(parts: dict, now: datetime) -> datetime:
 
 def _clock(when: datetime) -> str:
     local = _local(when)
-    return f"{local.hour % 12 or 12}:{local.minute:02d} {'AM' if local.hour < 12 else 'PM'}"
+    zone = local.strftime("%Z")
+    return f"{local.hour % 12 or 12}:{local.minute:02d} {'AM' if local.hour < 12 else 'PM'}" + (f" {zone}" if zone else "")
 
 
 def _amount(raw: str) -> tuple[str, str]:
@@ -301,6 +347,7 @@ def run(root, person, text, ctx, now: datetime | None = None) -> str | None:
     it). Does the change before it answers. A refusal is its one plain line; nothing is recorded then."""
     found = grammar(text)
     now = now or datetime.now(timezone.utc)
+    ctx = {**ctx, "copy_dir": root, "now": now, "person": person}
     if found is None:
         for extra in EXTRA:
             answer = extra(text, person, ctx)
@@ -318,7 +365,7 @@ def run(root, person, text, ctx, now: datetime | None = None) -> str | None:
                 runchange.check_value("test", parts["cmd"])
             except runchange.RunChangeError as e:
                 raise Refused(str(e)) from None
-            _change(root, person, text, "test", parts["cmd"], "")
+            _change(root, person, text, "test", parts["cmd"], ctx.get("copy_name") or "")   # code that runs on this laptop only
             return DONE_TEST.format(cmd=parts["cmd"]) if parts["cmd"] else DONE_NO_TEST
         if kind == "back" or kind == "give":
             return _give(root, person, text, kind, parts, ctx)
@@ -348,7 +395,7 @@ def context(writes) -> dict | None:
         ctx["helper_laptops"] = {h["id"]: h.get("laptop") or "" for h in writes.data.helpers()["helpers"]}
     except (PageDataError, talk.SortingBusy):
         return None
-    ctx["root"] = writes.root
+    ctx["data"], ctx["copy_name"] = writes.data, client.copy_name(writes.root)
     return ctx
 
 
