@@ -662,7 +662,7 @@ class LiveRunner:
     def __init__(self, copy_dir, project):
         self.copy_dir = Path(copy_dir)
         self.copy = self.copy_dir
-        self.project = Path(project)
+        self.project = Path(project) if project is not None else None   # a page server started without `--project` has none
         self._mu = threading.RLock()
         self._found = None
         self._found_key = None
@@ -705,6 +705,8 @@ class LiveRunner:
         with self._mu:
             if self._found_key is not None and time.monotonic() - self._key_at < KEY_SECONDS:
                 return self._found
+        if self.project is None:
+            return None
         key = self._key()
         with self._mu:
             self._key_at = time.monotonic()
@@ -771,6 +773,8 @@ class LiveRunner:
 
     def checkout(self) -> Path:
         """The throwaway worktree of the project's main branch (made on demand, detached); returns worktree/subdir."""
+        if self.project is None:
+            raise LiveError("there is no project folder to run the product from")   # stand-in words (picks page)
         project = self.project.resolve()
         top, sub = _top_and_sub(project)
         if demotests._git(top, "rev-parse", "--git-dir", timeout=20) is None or not (top / ".git").exists():

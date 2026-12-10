@@ -411,7 +411,8 @@ def test_tool_start_only_prepares_the_checkout(tmp_path, runner):
 
 # ---- state.json
 
-def test_state_json_is_written_and_found_at_only_moves_with_what_is_found(tmp_path, runner):
+def test_state_json_is_written_and_found_at_only_moves_with_what_is_found(tmp_path, runner, monkeypatch):
+    monkeypatch.setattr(pl, "KEY_SECONDS", 0)
     top = web_project(tmp_path)
     r = runner(top)
     path = pl.state_dir(tmp_path / "copy") / "state.json"
@@ -580,3 +581,11 @@ def test_a_vite_command_by_override_gets_the_flags_without_a_double_dash(tmp_pat
     top = make(tmp_path / "w", {pl.OVERRIDE_FILE: 'kind = "website"\nrun = ["npx", "vite"]\n'})
     r = runner(top)
     assert r._command_argv(r.found(), r.checkout(), 4567) == ("npx", "vite", "--port", "4567", "--host", "127.0.0.1", "--strictPort")
+
+
+def test_a_runner_with_no_project_finds_nothing_and_says_why(tmp_path, runner):
+    r = runner(None)
+    assert r.found() is None
+    assert r.start()["error"] == "no product was found in the project"
+    with pytest.raises(pl.LiveError, match="no project folder"):
+        r.checkout()
