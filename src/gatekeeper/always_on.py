@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -24,11 +25,13 @@ from . import sync as sync_mod
 from .client import MAX_LINE, PENDING_LOCK_NAME, socket_address
 from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
 
+LETGO_ENDED_BACK = 3600  # a session the record says ended up to this long before `up` started is still given back
 IDLE_SECONDS = 300  # a connection that sends nothing for this long is closed
 STOP_WAIT = 30.0  # how long a stop waits for the requests in hand
 WORKING_NAME = "pending.working.jsonl"
 PROGRESS_NAME = "pending.working.progress"
 # this laptop's own Agent's readings, newest first (the tick writes a tool again only when its newest differs)
+SIGNIN_NO_KINDS = "this copy's kinds have no sign-ins or room readings yet, so the sign-ins' room is not read; ./start offers the upgrade"   # stand-in words (picks page)
 ROOM_AGENT = "MATCH (a:Agent {id: $a}) RETURN a.id AS id"
 ROOM_NEWEST = ("MATCH (:Agent {id: $a})-[:READ_ROOM]->(r:Room) RETURN r.tool AS tool, r.reading AS reading, "
                "r.left AS left, r.at AS at ORDER BY r.at DESC")
@@ -93,6 +96,8 @@ class AlwaysOn:
         self._wake_thread: threading.Thread | None = None  # started when the switch `wake` is first read on
         self._wake_lock = threading.Lock()
         self._room_thread: threading.Thread | None = None  # started when the switch `room` is first read on
+        self._letgo_thread: threading.Thread | None = None  # started when the switch `no_double_take` is first read on
+        self._started_at = time.time()
         # the demo tests' re-run (docs/always-on.md, "Running a demo test again"): `project` comes only from this
         # laptop's own command line, never from a record; the room reading (`_room_transcripts`) finds Claude Code's
         # transcript folders from it too
@@ -120,6 +125,7 @@ class AlwaysOn:
                      "start": self._op_start, "choice": self._op_choice,
                      "heard": self._op_heard, "may_decide": self._op_may_decide,
                      "rights": self._op_rights, "built": self._op_built, "option": self._op_option,
+                     "holders": self._op_holders,
                      "pin_heard": self._op_pin_heard}
 
     # -- state file --
@@ -266,6 +272,7 @@ class AlwaysOn:
                                "brought": counts, "arrivals": sum(counts.values())}
             self._ensure_wake_thread()
             self._ensure_room_thread()
+            self._ensure_letgo_thread()
             self.wake_now.set()
             self._ensure_tests_thread()
             self.tests_now.set()
@@ -758,6 +765,15 @@ class AlwaysOn:
         from . import questionhooks
         return self._read(lambda conn, last: {"ok": True, **questionhooks.option_info(conn, option)})
 
+    def _op_holders(self, request) -> dict:
+        """Who holds one part now, the Handout in force for it and its title (`claimcheck.facts`): the claim check asks
+        here, so a claim starts no Relate read-only server of its own (docs/holders.md). Never writes."""
+        part = request.get("part")
+        if not isinstance(part, str) or not part:
+            return _error('this needs a "part" (text)')
+        from . import claimcheck
+        return self._read(lambda conn, last: {"ok": True, **claimcheck.facts(conn, part)})
+
     def _op_sync(self, request) -> dict:
         return {"ok": True, "sync": self.sync_round()}
 
@@ -776,6 +792,7 @@ class AlwaysOn:
             self._threads.append(t)
         self._ensure_wake_thread()
         self._ensure_room_thread()
+        self._ensure_letgo_thread()
         self._ensure_tests_thread()
         self.tests_now.set()
 
@@ -791,12 +808,14 @@ class AlwaysOn:
         except Exception as e:  # a reading that cannot be taken must never stop `up`
             print(f"warning: room reading did not finish ({type(e).__name__}: {e})", file=sys.stderr, flush=True)
 
-    def _room_say_once(self, line: str) -> None:
-        if getattr(self, "_room_said", None) != line:
-            self._room_said = line
+    def _room_say_once(self, line: str, key: str = "_room_said") -> None:
+        """Says `line` on stderr unless it is the last line said under `key` (the sign-ins' readings keep their own, so the
+        laptop's readings and theirs do not make each other repeat)."""
+        if getattr(self, key, None) != line:
+            setattr(self, key, line)
             print(f"room: {line}", file=sys.stderr, flush=True)
 
-    def _room_transcripts(self) -> list[str]:
+    def _room_transcripts(self, config_dir=None) -> list[str]:
         """This project's Claude Code transcript folders (`<Claude config dir, CLAUDE_CONFIG_DIR or ~/.claude>/projects/
         <the project folder's path with every character that is not a letter or digit as a hyphen>`, and the same name
         with more after it, which are its worktrees). The project is `up --project`; without it the working folder as
@@ -807,11 +826,70 @@ class AlwaysOn:
         folder = getattr(self, "project", None) or hooks.find_folder(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
         if folder is None:
             return []
-        base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser() / "projects"
+        base = Path(config_dir or os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser() / "projects"
         name = re.sub(r"[^A-Za-z0-9]", "-", str(folder))
         return [str(p) for p in sorted(base.glob(glob.escape(name) + "*")) if p.is_dir()]
 
     def _room_look(self) -> None:
+        try:
+            self._room_look_laptop()
+        finally:  # the sign-ins' readings are separate: a laptop reading that stops early must not hide them
+            if switches.is_on("work_list", self.copy.root):
+                try:
+                    self._room_look_signins()
+                except Exception as e:  # a reading that cannot be taken must never stop `up`
+                    print(f"warning: sign-in room reading did not finish ({type(e).__name__}: {e})",   # stand-in words (picks page)
+                          file=sys.stderr, flush=True)
+
+    def _room_look_signins(self) -> None:
+        """With both `room` and `work_list` on: one reading for each of this laptop's own sign-ins (the laptop's
+        `signins.json`, read here, never synced), written as a `Room` linked from its `SignIn` (`signins.record_room`,
+        only when it differs from the sign-in's newest reading in the plan). Each sign-in is read in its own folder:
+        Codex through `room.read_codex(folder, now)`.
+
+        Claude Code's percent comes from the status line, which writes ONE file for the whole copy
+        (`room.status_file`), not one per config folder, so that file cannot be told apart by sign-in: whichever
+        sign-in's session drew its status line last wrote it. What is chosen: the status file is used only when this
+        laptop has exactly one Claude sign-in (then it can only be that one's); with several, each reads only the
+        limit-hit entries in its own `<folder>/projects` transcripts (a sign-in that hit its limit is `near` with
+        none left) and is `unknown` otherwise. Nothing but a folder path is opened, and no path, token or file
+        content is ever written to the plan."""
+        from datetime import datetime, timezone
+        from . import signins, talkrecords
+        try:
+            entries = signins.load(self.copy.root.parent)
+        except signins.SignInError as e:
+            return self._room_say_once(f"the sign-ins could not be read: {e}", "_signin_said")   # stand-in words (picks page)
+        if not entries:   # a laptop with no sign-ins of its own: nothing to read, nothing to say
+            return None
+        kinds = self.gk.copy.kinds
+        if room.KIND not in kinds.fields or room.LINK not in kinds.links or not signins.kinds_allow(kinds):
+            return self._room_say_once(SIGNIN_NO_KINDS, "_signin_said")
+        slip = self.gk._book.current(self.helper)
+        if not (talkrecords._slip_allows(slip, kinds, room.SLIP_LINES)
+                and talkrecords._slip_allows(slip, kinds, signins.SLIP_LINES)):
+            return self._room_say_once(room.NO_SLIP, "_signin_said")
+        now = datetime.now(timezone.utc)
+        only_claude = sum(1 for e in entries if e["tool"] == "claude") == 1
+        for entry in entries:
+            if entry["tool"] == "claude":
+                status = room.status_file(self.copy.root) if only_claude else Path(entry["folder"]) / ".no-status-file"
+                reading = room.read_claude(status, self._room_transcripts(entry["folder"]), now)
+            elif entry["tool"] == "codex":
+                reading = room.read_codex(entry["folder"], now)
+            else:
+                continue  # OpenCode has no reading
+            records = room.coarse([reading] if reading else [])
+            if not records:
+                continue
+            sid = signins.signin_id(self.copy.name, entry["tool"], entry["label"])
+            ensured = self.__dict__.setdefault("_signins_ensured", set())
+            if sid not in ensured:  # the SignIn item is made once for each run of `up`; being there already counts as done
+                signins.ensure(self.copy.root, entry["tool"], entry["label"])
+                ensured.add(sid)
+            signins.record_room(self.copy.root, sid, records[0]["reading"], records[0]["left"])
+
+    def _room_look_laptop(self) -> None:
         from datetime import datetime, timezone
         from . import actions, decided, sorting, talkrecords
         kinds = self.gk.copy.kinds
@@ -867,6 +945,53 @@ class AlwaysOn:
             t.start()
             self._threads.append(t)
 
+    # -- a holder that has gone lets go (docs/holders.md, switch `no_double_take`) --
+
+    def letgo_tick(self) -> list:
+        """One look for holders of this laptop that have gone (their session ended, or their program's process is gone):
+        each is freed (`Ended`, when only the process says so) and its part given back with a state note on its branch
+        (`holdernote.sweep`). Never on silence; never raises."""
+        from . import holdernote
+
+        class _Gate:
+            down = False
+
+            def submit(gate_self, request, note=False):
+                return self._submit(request).to_dict()
+        since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self._started_at - LETGO_ENDED_BACK))
+        try:
+            done = holdernote.sweep(self.copy.root, self.copy.name, _Gate(), ended_since=since)
+        except Exception as e:  # a look that cannot be taken must never stop `up`
+            print(f"warning: the look for holders that have gone did not finish ({type(e).__name__}: {e})",
+                  file=sys.stderr, flush=True)
+            return []
+        for d in done:
+            where = (f"a note on {d['branch']}" if d.get("note") == "branch" else
+                     "a note on this laptop" if d.get("note") == "local" else "no note")
+            print(f"let go: {d['agent']} no longer holds {d['part']} ({d['gone']}); {where}", file=sys.stderr, flush=True)  # stand-in words (picks page)
+        if any(d.get("freed") and d.get("gone") == "process" for d in done):
+            self.sync_now.set()
+        return done
+
+    def _letgo_loop(self) -> None:
+        from . import holders
+        while not self.stop_event.wait(holders.every_seconds()):
+            if switches.is_on(holders.SWITCH, self.copy.root):
+                self.letgo_tick()
+
+    def _ensure_letgo_thread(self) -> None:
+        """Start the `gatekeeper-letgo` thread once the switch `no_double_take` is read on (at the start and after each
+        sync round); with the switch off no thread is made."""
+        from . import holders
+        with self._wake_lock:
+            if (self._letgo_thread is not None or self.stop_event.is_set()
+                    or not switches.is_on(holders.SWITCH, self.copy.root)):
+                return
+            t = threading.Thread(target=self._letgo_loop, name="gatekeeper-letgo", daemon=True)
+            self._letgo_thread = t
+            t.start()
+            self._threads.append(t)
+
     def stop(self) -> None:
         """Finish the requests in hand, close the gatekeeper cleanly, remove the socket and
         write the state file once more with `up` false."""
@@ -884,7 +1009,7 @@ class AlwaysOn:
         with self._cond:
             self._cond.wait_for(lambda: self._busy == 0, STOP_WAIT)
         for t in self._threads:
-            if t.name in ("gatekeeper-sync", "gatekeeper-wake", "gatekeeper-room", "gatekeeper-demo-tests"):
+            if t.name in ("gatekeeper-sync", "gatekeeper-wake", "gatekeeper-room", "gatekeeper-demo-tests", "gatekeeper-letgo"):
                 t.join(STOP_WAIT)
         error = None
         try:
