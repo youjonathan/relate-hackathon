@@ -591,7 +591,6 @@ class Night:
         self.taking_ended = False       # the ending Taking is written: no refresh may follow it
         self.taking_lock = threading.Lock()   # the main thread and the Taking thread both record
         self.handout_said: set[str] = set()   # the hand-out problems already logged (each is said once)
-        self.slot_wakes: set[threading.Event] = set()   # the waits for a slot going now: a stop ends them (`stop_check`)
         self.load_said = False          # the load is over the line and the log said so (said again only after it came down)
         self.stale_sessions = self._stale_sessions()
 
@@ -681,19 +680,12 @@ class Night:
         return over
 
     def test_slot(self):
-        """Takes a full-test-run slot for a merge's test command (`merge.try_merge`'s `test_slot`): None when the run is
-        stopping, or stopped while it waited."""
-        wake = threading.Event()
-        self.slot_wakes.add(wake)
-        try:
-            if self.stop_reason is not None:
-                return None
-            # no longer than the test command itself may take: the loop does nothing else while a merge waits
-            return slots.take(self.kit.home, "test", wake=wake, timeout=60 * float(self.settings.get("test_timeout_min", 20)),
-                              on_wait=lambda: self.say(
-                "a merge waits for a free full-test-run slot: this laptop's full test runs are all going"))  # stand-in words (picks page)
-        finally:
-            self.slot_wakes.discard(wake)
+        """Takes a full-test-run slot for a merge's test command (`merge.try_merge`'s `test_slot`), waiting no longer than the
+        test command itself may take; None when none came free by then. A stop does not end the wait: a helper that finished
+        before the stop is still merged at the end, and at a stop the helpers holding slots are stopped, which frees them."""
+        return slots.take(self.kit.home, "test", timeout=60 * float(self.settings.get("test_timeout_min", 20)),
+                          on_wait=lambda: self.say(
+                              "a merge waits for a free full-test-run slot: this laptop's full test runs are all going"))  # stand-in words (picks page)
 
     def taking_due(self) -> bool:
         """Whether a fresh Taking is due: none yet, the free slots changed since the last one, or the last one runs out in
@@ -1344,8 +1336,6 @@ class Night:
             self.look_for_stop()
             if self.stop_reason is None:
                 return
-            for wake in list(self.slot_wakes):  # a merge waiting for a test slot gives up its wait
-                wake.set()
             self.stop_running_helpers()
         finally:
             self.check_guard.release()

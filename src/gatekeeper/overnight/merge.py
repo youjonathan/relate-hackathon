@@ -631,8 +631,8 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
     the refusal is one a person must look at: "card_why" is the words of the team's Rights line that applies
     (the token or a key in the history: the line `signin`, named in "card_line" so the run can use its own record's words) or "a call the run does not let a helper make" (the hooks' own
     files changed), and "card_question" is one plain question. `test_slot` (switch `laptop_slots`), when given, is called
-    before the merge begins and returns a held full-test-run slot (`slots.take`), or None when the run stopped while it
-    waited: then nothing is merged; the slot is freed when the test command ends."""
+    before the merge begins and returns a held full-test-run slot (`slots.take`), or None when none came free within the
+    test time limit: then nothing is merged; the slot is freed when the test command ends."""
     tree = Path(integration_worktree)
     if not test_cmd or not str(test_cmd).strip():
         return {"merged": False, "commit": None, "tests_passed": None, "reason": NO_TEST}
@@ -672,8 +672,7 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
             slot.release()
 
 
-SLOT_STOPPED = ("no full-test-run slot came free in time (the run stopped, or the test time limit passed while it waited), "
-                "so nothing was merged")  # stand-in words (picks page)
+SLOT_STOPPED = ("no full-test-run slot came free within the test time limit, so nothing was merged")  # stand-in words (picks page)
 
 
 def _merge_and_test(tree: Path, branch: str, tip: str, test_cmd, timeout_min, log_path, poll, copy) -> dict:
