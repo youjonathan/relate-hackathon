@@ -214,4 +214,5 @@ def anything_left(copy_dir, the_plan: dict, tonight: dict, running_parts, now) -
         return True
     live = {p["id"] for p in the_plan["parts"]}
     gone = set(tonight.get("merged", ())) | set(tonight.get("skipped", ()))
-    return any(h["laptop"] in others and part in live and part not in gone for part, h in got["held"].items())
+    return any(h["laptop"] in others and part in live and part not in gone and not was_acted(h, part, got["acted"])
+               for part, h in got["held"].items())  # a part its holder acted on never comes back (`mine`); a helper still on it is in `holds`
