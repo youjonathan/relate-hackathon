@@ -45,6 +45,8 @@ WAKE_MARKS = (hooks.WAKE_READ, hooks.WAKE_QUIET)
 
 
 def third():
+    # stand-in words (picks page): the two sentences a helper hears below ("You paste from the menu bar, not from the keyboard." and
+    # "the keyboard row is missed")
     return build_statement(JONATHAN, "laptop", V3, "idea-laptop-i1", "You paste from the menu bar, not from the keyboard.",
                            "the keyboard row is missed", V2, ("choice-laptop-history",), (ROW_CHOICE,),
                            [("choice-laptop-menubar", V3, "Menu bar")])

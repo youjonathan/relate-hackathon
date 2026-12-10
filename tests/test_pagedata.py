@@ -655,7 +655,7 @@ def test_a_work_taken_after_the_change_and_before_the_agent_heard_it_is_built_be
     top = max(r["seq"] for r in recs if r["copy"] == "emma")
     w = "work-matthew-latepiece"
     more = [plain_record(top + 1, "emma", "2026-11-28T11:03:00Z", {}, ITEM("Work", w, title="Late piece")),
-            plain_record(top + 2, "emma", "2026-11-28T11:03:01Z", {}, LINK("SERVES", w, "choice-jonathan-clipboarding")),
+            plain_record(top + 2, "emma", "2026-11-28T11:03:01Z", {}, LINK("SERVES", w, "choice-jonathan-history")),
             plain_record(top + 3, "emma", "2026-11-28T11:03:02Z", {}, LINK("TOOK", "agent-matthew-codex2", w))]
     lines = (d / "changes.jsonl").read_text(encoding="utf-8")
     n = len(lines.splitlines())
@@ -668,7 +668,7 @@ def test_a_work_taken_after_the_change_and_before_the_agent_heard_it_is_built_be
     by = {h["id"]: h for h in got["helpers"]}
     codex2 = by["agent-matthew-codex2"]
     assert {b["work"]: b["label"] for b in codex2["built"]} == {
-        "work-matthew-clipboarding": "built before the change", w: "built before it heard"}
+        "work-matthew-history": "built before the change", w: "built before it heard"}
     assert codex2["built_before_heard"] == 1
     assert all(h["built_before_heard"] == (1 if k == "agent-matthew-codex1" else 0)  # matthew-codex-1 has its own record
                for k, h in by.items() if k != "agent-matthew-codex2")
@@ -818,8 +818,8 @@ def _later(d, *acts, at="2026-11-28T11:30:00Z"):
     _write(d, *[st for _, sts in acts for st in sts])
 
 
-NEEDS_GS = (LINK("NEEDS", "choice-jonathan-clipboarding", "choice-jonathan-accountsignin"),
-            [("MATCH (a:Choice {id: 'choice-jonathan-clipboarding'}), (b:Choice {id: 'choice-jonathan-accountsignin'}) CREATE (a)-[:NEEDS]->(b)", {})])
+NEEDS_GS = (LINK("NEEDS", "choice-jonathan-history", "choice-jonathan-accountsignin"),
+            [("MATCH (a:Choice {id: 'choice-jonathan-history'}), (b:Choice {id: 'choice-jonathan-accountsignin'}) CREATE (a)-[:NEEDS]->(b)", {})])
 
 
 def test_every_helpers_opening_is_the_hooks_line_on_the_played_example(tmp_path):

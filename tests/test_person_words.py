@@ -103,10 +103,25 @@ def printed_outside_the_queries(lines):
     return keep
 
 
+def printed_outside_the_team_text(lines):
+    """The lines without the team's own words that Try only quotes: the summary line under each research note's title
+    (`  "title" (researchnote-...)`). BANNED is about words All-Nighter itself writes; a note's summary is the team's text
+    (the example's, word for word from the spec, says "People are told ..."), so it is not held to the list. Every line
+    All-Nighter writes (headings, counts, labels, `added by:`, `source:`, ...) stays checked."""
+    keep, after_title = [], False
+    for line in lines:
+        if after_title and line.startswith("    "):
+            after_title = False
+            continue
+        after_title = bool(re.fullmatch(r'  ".*" \(researchnote-[0-9a-z-]+\)', line))
+        keep.append(line)
+    return keep
+
+
 def test_try_prints_none_of_the_old_words_outside_its_queries():
     lines = trycmd.run([])
-    shown = printed_outside_the_queries(lines)
-    assert len(shown) < len(lines)  # the query lines were left out
+    shown = printed_outside_the_team_text(printed_outside_the_queries(lines))
+    assert len(shown) < len(lines)  # the query lines and the quoted team text were left out
     for line in shown:
         for word in BANNED:
             assert word not in line.lower(), line
