@@ -45,7 +45,7 @@ BAD_TEST = "The test command must be text of at most 500 characters with no cont
 NO_ONE = "A run change needs the name of the person who asked, so nothing was recorded."  # stand-in words (picks page)
 
 _TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
-_BAD_CHAR = re.compile(r"[\x00-\x1f\x7f]")
+_BAD_CHAR = re.compile("[\x00-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]")   # control, C1, line/paragraph and bidirectional marks
 
 ROWS = ("MATCH (a:Agent)-[:CHANGES_RUN]->(c:RunChange) RETURN a.id AS agent, c.id AS id, c.at AS at, "
         "c.setting AS setting, c.value AS value, c.laptop AS laptop, c.by AS by, c.why AS why")
