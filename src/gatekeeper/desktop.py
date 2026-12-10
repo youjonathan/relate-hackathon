@@ -16,14 +16,27 @@ valid slip), as {person, form, github, github_id, github_key, fingerprint}: `for
 "github"; the three github fields are null for a passkey person; `fingerprint` is the key's own
 (`githubkeys.key_fingerprint` for a GitHub key, the passkey's for a passkey). The app starts its page
 server as the person whose `github_key` is the app's own key. Nothing is written.
+
+The join paths (switch `join_paths`) add four more, each printing one JSON value:
+  `switches`: `switches.all_on()` (no copy folder).
+  `parse-line` (the pasted text on stdin, at most 4096 bytes): {"ok": true, code, github, person, copy} or
+          {"ok": false, "reason"}; exit 0 either way (`invitecodes.parse_join_line`).
+  `invites LOGIN`: {"on", "shared", "invites"[, "reason"]}: the invites published in the no-project home's shared
+          folder for that GitHub login; with the switch off nothing is made and nothing is listed.
+  `set-aside HOME`: for a join the person refused in the app: moves a joiner home's `copy/` and `join.json` aside
+          (never deletes), only when its own helper slip is not installed and its `up` is not running.
 """
 
+import hashlib
 import json
+import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
+from . import invitecodes, sshkeys, switches
 from .copy import Copy, CopyError, load_slipbook
-from .start import StartError, default_home, read_json, Home
+from .start import TEAM_KINDS, StartError, default_home, read_json, Home, up_pid
 
 
 def homes_root() -> Path:
@@ -74,6 +87,75 @@ def people(copy_dir: str) -> list[dict]:
     return found
 
 
+def parse_line(raw: bytes) -> dict:
+    """The pasted text (as bytes, at most `LINE_MAX` + 1 read) as `parse_join_line` reads it, never raising."""
+    try:
+        if len(raw) > invitecodes.LINE_MAX:
+            raise invitecodes.JoinError(invitecodes.LINE_WORDS["long"])
+        found = invitecodes.parse_join_line(raw.decode("utf-8"))
+    except UnicodeDecodeError:
+        return {"ok": False, "reason": invitecodes.LINE_WORDS["chars"]}
+    except invitecodes.JoinError as e:
+        return {"ok": False, "reason": str(e)}
+    return {"ok": True, **found}
+
+
+def invites(login: str) -> dict:
+    """The invites in the no-project home's shared folder for `login`; nothing is made with the switch off."""
+    if not switches.is_on("join_paths"):
+        return {"on": False, "shared": None, "invites": []}
+    home = invitecodes.projectless_home()
+    shared = home / "shared"
+    if not shared.is_dir():
+        home.mkdir(parents=True, exist_ok=True, mode=0o700)
+        shared.mkdir(exist_ok=True)
+    if not sshkeys.is_login(login):
+        return {"on": True, "shared": str(shared), "invites": [], "reason": invitecodes.LINE_WORDS["login"].format(login=login)}
+    kinds_sha = hashlib.sha256(TEAM_KINDS.read_bytes()).hexdigest()
+    return {"on": True, "shared": str(shared), "invites": invitecodes.find_invites(shared, login, kinds_sha)}
+
+
+# stand-in words (picks page): every "reason" line `set_aside` answers below
+def set_aside(folder: str) -> dict:
+    """Move a refused join out of the way: `copy/` to `copy.set-aside-<UTC>/` and `join.json` to
+    `join.set-aside-<same>.json`. Only a joiner home that is a direct child of the homes folder, whose own
+    helper slip is not installed and whose `up` is not running; nothing is deleted, `shared/` is not touched."""
+    try:
+        root = Path(folder).resolve()
+        if root.parent != homes_root().resolve() or not root.is_dir():
+            return {"ok": False, "reason": "That is not one of this app's homes."}
+        home = Home(root)
+        try:
+            joined = read_json(root / "join.json")
+        except StartError:
+            return {"ok": False, "reason": "That home's join.json cannot be read; nothing was moved."}
+        if not joined or joined.get("role") != "joiner":
+            return {"ok": False, "reason": "That home is not a machine that joined; nothing was moved."}
+        if home.state.exists():
+            return {"ok": False, "reason": "That home is an owner's; nothing was moved."}
+        if up_pid(home.copy) is not None:
+            return {"ok": False, "reason": "That home's up is still running; nothing was moved."}
+        helper = joined.get("helper")
+        if home.copy.is_dir():
+            try:
+                book, _errors = load_slipbook(Copy.open(home.copy))
+            except CopyError:
+                book = None   # a copy that does not open holds no slip
+            if book is not None and isinstance(helper, str) and book.current(helper) is not None:
+                return {"ok": False, "reason": "The owner's slip is already installed there; nothing was moved."}
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        moved = []
+        for old, new in ((home.copy, root / f"copy.set-aside-{stamp}"), (root / "join.json", root / f"join.set-aside-{stamp}.json")):
+            if os.path.lexists(old):
+                if os.path.lexists(new):
+                    return {"ok": False, "reason": "A set-aside of that name is already there; try again.", "moved": moved}
+                os.rename(old, new)
+                moved.append(str(new))
+        return {"ok": True, "moved": moved}
+    except OSError as e:
+        return {"ok": False, "reason": f"Could not move it ({e.strerror})."}
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv == ["homes"]:
@@ -86,7 +168,20 @@ def main(argv: list[str] | None = None) -> int:
             print(str(e), file=sys.stderr)
             return 1
         return 0
-    print("usage: python -m gatekeeper.desktop homes | people COPY_DIR", file=sys.stderr)
+    if argv == ["switches"]:
+        print(json.dumps(switches.all_on()))
+        return 0
+    if argv == ["parse-line"]:
+        print(json.dumps(parse_line(sys.stdin.buffer.read(invitecodes.LINE_MAX + 1))))
+        return 0
+    if len(argv) == 2 and argv[0] == "invites":
+        print(json.dumps(invites(argv[1]), default=str))   # an invite's "file" is a Path
+        return 0
+    if len(argv) == 2 and argv[0] == "set-aside":
+        print(json.dumps(set_aside(argv[1])))
+        return 0
+    print("usage: python -m gatekeeper.desktop homes | people COPY_DIR | switches | parse-line | invites LOGIN | set-aside HOME",
+          file=sys.stderr)
     return 2
 
 
