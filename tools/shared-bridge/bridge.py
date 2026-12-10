@@ -132,6 +132,12 @@ def parse_args(argv):
                         "read every round); with it, a repo seen public without that answer is never pushed to")
     p.add_argument("--github-repo", metavar="OWNER/REPO",
                    help="git mode: the github.com repo this address stands for, when the caller already worked it out (an ssh alias)")
+    p.add_argument("--push-marker", metavar="PATH",
+                   help="git mode: a file outside the shared folder that `up` writes after a person's change is shared; "
+                        "when it is there, the next round pushes at once, whatever the wait, and removes it")
+    p.add_argument("--push-pace", type=float, default=PUSH_PACE, metavar="SECONDS",
+                   help="git mode, for tests: seconds per laptop between two pushes of this laptop's branch (default 10; "
+                        "a team of N laptops waits this times N)")
     p.add_argument("--visibility-every", type=float, default=600.0, metavar="SECONDS",
                    help="git mode: seconds between looks at whether a github.com repo is public (default 600)")
     p.add_argument("--log")
@@ -154,8 +160,17 @@ def parse_args(argv):
             p.error("--home-id must be 8 to 64 letters, digits, hyphens or underscores")
         if a.visibility_every <= 0:
             p.error("--visibility-every must be above 0")
-    elif a.git_store or a.home_id or a.owner_pub or a.python or a.git_config or a.git_config_file or a.publish_file or a.github_repo:
-        p.error("--git-store, --home-id, --owner-pub, --python, --git-config, --git-config-file, --publish-file and --github-repo go only with a git: REMOTE_SHARED")
+        if a.push_pace < 0:
+            p.error("--push-pace must be 0 or more")
+        if a.push_marker:
+            a.push_marker = os.path.abspath(a.push_marker)
+            shared = os.path.abspath(a.local)
+            if a.push_marker == shared or a.push_marker.startswith(shared + os.sep):
+                p.error("--push-marker must be outside the shared folder (a marker in it would travel)")
+    elif (a.git_store or a.home_id or a.owner_pub or a.python or a.git_config or a.git_config_file or a.publish_file or a.github_repo
+          or a.push_marker or a.push_pace != PUSH_PACE):
+        p.error("--git-store, --home-id, --owner-pub, --python, --git-config, --git-config-file, --publish-file, --github-repo, "
+                "--push-marker and --push-pace go only with a git: REMOTE_SHARED")
     if a.git_config_file:
         try:
             st = os.stat(a.git_config_file)
@@ -336,6 +351,9 @@ MAX_JOIN = 64 * 1024
 MAX_SLIP = 64 * 1024  # as sync.MAX_SLIP_BYTES
 MAX_SIG = 1024
 MAX_SLIP_PAIRS = 200  # slip pairs read from one branch
+MAX_INVITE = HASH_LIMIT  # an invites/ file over this is not carried (the folder bridge does not compare one either)
+MAX_INVITES = 400  # invite files read from one branch, and carried from the local folder
+PUSH_PACE = 10.0  # seconds a laptop waits between its pushes, times the number of laptops (GitHub recommends at most 6 pushes a minute)
 MAX_BRANCHES = 64  # other copies' branches read in one round (copies named in installed slips first)
 MAX_FETCHES = 16  # branches fetched in one round (the rest wait for the next round)
 RESERVED_BRANCHES = 16  # of the 64 reading slots, a quarter always go to the branches looked at longest ago
@@ -511,6 +529,11 @@ class GitBridge:
         self.github = args.github_repo or github_repo(self.url)
         self.visibility, self.visibility_at, self.good_look = None, 0.0, None
         self.fetched = False
+        self.pace = args.push_pace
+        self.marker = args.push_marker
+        self.last_push = {}  # copy -> time.monotonic() when its last push ended (kept in memory only: a new bridge pushes at once)
+        self.paced = 0  # pushes held back by the wait in this round
+        self.laptop_cache = {}  # slip blob id -> the copy a machine slip names (or None)
         self.stop = threading.Event()
         self.child = None
         self.env = {k: v for k, v in os.environ.items() if k not in _GIT_DROP}
@@ -747,21 +770,26 @@ class GitBridge:
         tag = f"relate/{name}"
         if info["commit"] in self.tree_cache:
             return self.tree_cache[info["commit"]]
-        found = {"jsonl": None, "join": None, "slips": {}}
+        found = {"jsonl": None, "join": None, "slips": {}, "invites": {}}
         for mode, typ, oid, size, n in self.ls(info["commit"]):
             if n == f"{name}.jsonl":
                 if mode == "100644" and typ == "blob" and size <= MAX_JSONL:
                     found["jsonl"] = oid
                 else:
                     self.warn((tag, n, oid), f"{tag}: {n} is not a plain file under {MAX_JSONL // 1048576} MB; not taken")
-            elif n in ("joins", "slips") and mode == "040000" and typ == "tree":
-                for m2, t2, o2, s2, n2 in self.ls(oid)[: MAX_SLIP_PAIRS * 2]:
+            elif n in ("joins", "slips", "invites") and mode == "040000" and typ == "tree":
+                for m2, t2, o2, s2, n2 in self.ls(oid)[: MAX_SLIP_PAIRS * 2 if n != "invites" else MAX_INVITES * 2]:
                     ok = m2 == "100644" and t2 == "blob"
                     if n == "joins" and n2 == f"{name}.json":
                         if ok and 0 <= s2 <= MAX_JOIN:
                             found["join"] = o2
                         else:
                             self.warn((tag, n2, o2), f"{tag}: joins/{n2} is not a plain small file; not taken")
+                    elif n == "invites" and n2 and INVITE.fullmatch(n2):
+                        if ok and 0 <= s2 <= MAX_INVITE and len(found["invites"]) < MAX_INVITES:
+                            found["invites"][n2] = o2
+                        else:
+                            self.warn((tag, n2, o2), f"{tag}: invites/{n2} is not a plain file under {MAX_INVITE // 1000} KB; not taken")
                     elif n == "slips" and n2 and GIT_SLIP.fullmatch(n2):
                         if ok and 0 <= s2 <= (MAX_SIG if n2.endswith(".sig") else MAX_SLIP):
                             found["slips"][n2] = o2
@@ -932,6 +960,22 @@ class GitBridge:
             self.state["check_rotor"] = self.state.get("check_rotor", 0) + max(spent, 1)
         return taken
 
+    def take_invites(self, branches):
+        """invites/ files: add-only, as slips are. A file this folder holds is never replaced (different bytes are warned of once)."""
+        taken = 0
+        for x, f in sorted(branches.items()):
+            for n, oid in sorted(f["invites"].items()):
+                p = os.path.join(self.root, "invites", n)
+                if os.path.lexists(p):
+                    have = self.local_id(p, MAX_INVITE)
+                    if have != oid:
+                        self.warn(("invitediff", n, oid), f"invites/{n} differs between this folder and a branch; left as it is")
+                    continue
+                data = self.blob(oid, MAX_INVITE)
+                if data is not None and self.write_local(f"invites/{n}", data):
+                    taken += 1
+        return taken
+
     def take_files(self, branches):
         taken = 0
         for x, f in sorted(branches.items()):
@@ -979,6 +1023,16 @@ class GitBridge:
                     pair[f"slips/{m}"] = (oid, os.path.join(d, m), cap)
             if len(pair) == 2:
                 files.update(pair)
+        d = os.path.join(self.root, "invites")
+        try:
+            names = [] if os.path.islink(d) else sorted(os.listdir(d))
+        except OSError:
+            names = []
+        for n in [n for n in names if INVITE.fullmatch(n)][:MAX_INVITES]:
+            p = os.path.join(d, n)
+            oid = self.local_id(p, MAX_INVITE)
+            if oid:
+                files[f"invites/{n}"] = (oid, p, MAX_INVITE)
         return files
 
     def make_tree(self, files):
@@ -1166,8 +1220,50 @@ class GitBridge:
         self.log.line(event="warning", warning=why)  # said every round, not once
         return why
 
+    # ---- how long this laptop waits between its pushes
+    def laptops(self):
+        """The number of laptops: the copies that installed machine slips (a `key` line and a `copy` line, no passkey) name; at least 1.
+        Read from the slips folder every round, so it follows the slips."""
+        d = os.path.join(self.root, "slips")
+        try:
+            names = [] if os.path.islink(d) else sorted(os.listdir(d))
+        except OSError:
+            names = []
+        copies = set()
+        for n in [n for n in names if GIT_SLIP.fullmatch(n) and not n.endswith(".sig")][:MAX_SLIP_PAIRS * 2]:
+            oid = self.local_id(os.path.join(d, n), MAX_SLIP)
+            if not oid:
+                continue
+            if oid not in self.laptop_cache:
+                data = read_regular(os.path.join(d, n), MAX_SLIP)
+                text = data.decode("utf-8", "replace") if data else ""
+                c = COPY_LINE.search(text)
+                machine = c and re.search(r"^key[ \t]*=", text, re.M) and not re.search(r"^passkey[ \t]*=", text, re.M)
+                if len(self.laptop_cache) >= MAX_SLIP_CACHE:
+                    self.laptop_cache.clear()
+                self.laptop_cache[oid] = c.group(1) if machine else None
+            if self.laptop_cache[oid]:
+                copies.add(self.laptop_cache[oid])
+        return max(1, len(copies))
+
+    def marker_seen(self):
+        """The marker's identity (time, size, inode) when `up` has left one, else None."""
+        if not self.marker:
+            return None
+        try:
+            st = os.lstat(self.marker)
+        except OSError:
+            return None
+        return (st.st_mtime_ns, st.st_size, st.st_ino) if stat.S_ISREG(st.st_mode) else None
+
+    def paced_out(self, copy, urgent):
+        """True when this copy's last push was less than pace x laptops ago (a person's change, `urgent`, never waits)."""
+        if urgent or copy not in self.last_push:
+            return False
+        return time.monotonic() - self.last_push[copy] < self.pace * self.laptops()
+
     # ---- our own branches (pushed first in every round)
-    def sync_own(self, remote, names):
+    def sync_own(self, remote, names, urgent=False):
         pushed, overwritten = 0, False
         own, pend = self.refs(OWN_REFS), self.refs(PENDING_REFS)
         for copy in self.mine:
@@ -1208,6 +1304,9 @@ class GitBridge:
                     self.state["other_home_rounds"] += 1
                     self.log.line(event="warning", warning=f"relate/{copy}'s last commit names another home ({m.group(1)}): "
                                   "two homes use this copy name; this laptop pushes its own files anyway")
+            if self.paced_out(copy, urgent):
+                self.paced += 1  # something new to push, but the wait is not over: the next round looks again
+                continue
             blockers = [f":refs/heads/relate/{n}" for n in names if n.startswith(copy + "/")]
             if blockers:  # a branch under relate/<copy>/ stops relate/<copy> from existing: removed in its own push
                 try:
@@ -1226,8 +1325,10 @@ class GitBridge:
             try:
                 r = self.git("push", "--force", "-q", "--no-verify", "--", self.url, f"{commit}:refs/heads/relate/{copy}", timeout=120)
             except subprocess.TimeoutExpired:
+                self.last_push[copy] = time.monotonic()
                 self.say(f"push {copy}", "cannot reach the remote (the push timed out); work stays local and catches up when it is back")
                 continue
+            self.last_push[copy] = time.monotonic()  # the wait counts from the end of the push, so two pushes are never closer than the wait
             if r.returncode != 0:
                 self.say(f"push {copy}", self.push_failure(copy, r))
                 continue
@@ -1244,6 +1345,7 @@ class GitBridge:
         t0 = time.time()
         self.fetched = False
         self.skipped = {}
+        self.paced = 0
         self.checks_left = MAX_SLIP_CHECKS
         try:
             self.state["rounds"] += 1
@@ -1257,7 +1359,12 @@ class GitBridge:
             self.fetched = listing is not None
             valid, names = listing or ({}, [])
             paused = self.publish_check()
-            pushed = 0 if paused else self.sync_own(valid if listing else None, names)  # our own push comes first and never waits on the reading below
+            marked = self.marker_seen()  # a person's change is waiting to go: this round pushes whatever the wait
+            pushed = 0 if paused else self.sync_own(valid if listing else None, names, marked is not None)  # our own push comes first and never waits on the reading below
+            if marked is not None and listing and not paused and not any(k.startswith("push ") and v for k, v in self.said.items()):
+                if self.marker_seen() == marked:  # one left meanwhile is for the next round
+                    with contextlib.suppress(OSError):
+                        os.unlink(self.marker)
             local = self.refs(REMOTE_REFS)
             if listing:
                 for n in [n for n in local if n not in valid]:
@@ -1318,7 +1425,7 @@ class GitBridge:
                         self.warn(("notcommit", name, info["commit"]), f"relate/{name} is not a commit; skipped")
                         continue
                     branches[name] = self.tree_of(name, info)
-                taken += self.take_slips(branches, inuse) + self.take_files(branches)  # slips before records
+                taken += self.take_slips(branches, inuse) + self.take_invites(branches) + self.take_files(branches)  # slips before records
 
             first = [n for n in order if n in inuse]
             others = [n for n in order if n not in inuse]
@@ -1326,7 +1433,7 @@ class GitBridge:
             phase(others, [([n for n in need if n not in inuse and n not in self.backoff], False),
                            ([n for n in need if n not in inuse and n in self.backoff], True)])  # ones that failed before: one at a time, last
             secs = round(time.time() - t0, 3)
-            self.log.line(event="round", pulled=taken, pushed=pushed, fetched=self.fetched, seconds=secs)
+            self.log.line(event="round", pulled=taken, pushed=pushed, paced=self.paced, fetched=self.fetched, seconds=secs)
             self.state["last_round_seconds"], self.state["skipped_last_round"] = secs, dict(self.skipped)
             if secs > SLOW_SECONDS or self.skipped:
                 if secs > SLOW_SECONDS:

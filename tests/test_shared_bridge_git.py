@@ -976,3 +976,211 @@ def test_git_settings_in_a_private_file_never_show_on_any_command_line(world, tm
     cfg2.write_text("core.hooksPath=/x\n")
     r = subprocess.run([*base[:-1], str(cfg2), "--once"], capture_output=True, text=True, env=ENV)
     assert r.returncode == 2 and "only core.sshCommand" in r.stderr
+
+
+# ---- push pacing, a person's change at once, invites/ (docs/sync.md, "Git mode")
+
+def count_pushes(world):
+    """Real pushes, counted at the remote: a post-receive hook appends one line (the time and the branch) per branch updated."""
+    log = world.tmp / "pushes.log"
+    hook = world.remote / "hooks" / "post-receive"
+    hook.write_text(f"#!{sys.executable}\nimport sys, time\n"
+                    f"for line in sys.stdin.read().splitlines():\n"
+                    f"    open({str(log)!r}, 'a').write(repr(time.time()) + ' ' + line.split()[-1] + chr(10))\n")
+    hook.chmod(0o755)
+    return log
+
+
+def push_lines(log):
+    try:
+        return [(float(x.split()[0]), x.split()[1]) for x in log.read_text().splitlines()]
+    except OSError:
+        return []
+
+
+def push_times(log):
+    return [t for t, _ in push_lines(log)]
+
+
+def start_bridge(world, lap, *extra):
+    return subprocess.Popen([sys.executable, str(BRIDGE), str(lap["shared"]), world.url, "--mine", lap["copy"],
+                             "--git-store", str(lap["store"]), "--home-id", lap["home"], "--owner-pub", str(world.pub),
+                             "--python", sys.executable, "--log", str(lap["log"]), "--every", "0.2", *extra],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ENV)
+
+
+def stop_all(procs):
+    for p in procs:
+        if p.poll() is None:
+            p.terminate()
+    for p in procs:
+        try:
+            p.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+
+
+def machine_slips(world, laps):
+    """Every laptop's folder holds the three machine slips (a key line and a copy line), so each counts three laptops."""
+    _, pub = keys.generate_keypair()
+    keyfile = world.tmp / "machine.pub"
+    keys.save_public_key(pub, keyfile)
+    key = keyfile.read_text().strip()
+    for lap in laps:
+        for other in laps:
+            world.slip(lap["shared"], helper=f"{other['copy']}-helper", extra=f'key = "{key}"\ncopy = "{other["copy"]}"\n')
+
+
+def test_three_laptops_changing_every_second_push_at_most_six_times_a_minute(world):
+    """Scaled 20 to 1: --push-pace 0.5 stands for 10 s, so three laptops wait 1.5 s (30 s really), and 3 s of the test stand
+    for the real minute: no 3 s window may hold more than 6 pushes, and no laptop pushes twice within 1.5 s."""
+    import threading
+    import time
+    laps = [world.laptop(c) for c in ("alpha", "beta", "gamma")]
+    machine_slips(world, laps)
+    log = count_pushes(world)
+    procs = [start_bridge(world, lap, "--push-pace", "0.5") for lap in laps]
+    stop = threading.Event()
+
+    def writer():
+        n = 0
+        while not stop.is_set():
+            n += 1
+            for lap in laps:
+                with open(lap["shared"] / f"{lap['copy']}.jsonl", "a") as f:
+                    f.write(f"change {n}\n")
+            stop.wait(0.2)  # a change every 0.2 s of test time is every 4 s really; the pace is what holds the pushes back
+
+    t = threading.Thread(target=writer)
+    t.start()
+    try:
+        time.sleep(11)
+    finally:
+        stop.set()
+        t.join()
+        stop_all(procs)
+    times = sorted(push_times(log))
+    assert len(times) >= 9, times  # they do push (first pushes at once, then one a wait): 3 laptops over 11 s
+    for t0 in times:
+        assert len([x for x in times if t0 <= x < t0 + 3.0]) <= 6, times  # at most 6 in any real minute
+    for lap in laps:  # the cause: each laptop's own pushes are at least its wait (3 x 0.5 s) apart
+        own = sorted(t for t, ref in push_lines(log) if ref == f"refs/heads/relate/{lap['copy']}")
+        assert len(own) >= 3 and all(y - x >= 1.5 for x, y in zip(own, own[1:])), own
+    assert all(p.poll() is not None for p in procs)
+
+
+def test_a_persons_change_is_pushed_in_the_next_round_even_in_the_middle_of_the_wait(world):
+    import time
+    a = world.laptop("alpha")
+    marker = world.tmp / "push-now"
+    log = count_pushes(world)
+    (a["shared"] / "alpha.jsonl").write_text("one\n")
+    proc = start_bridge(world, a, "--push-pace", "600", "--push-marker", str(marker))
+    try:
+        end = time.time() + 30
+        while len(push_times(log)) < 1 and time.time() < end:
+            time.sleep(0.1)
+        assert len(push_times(log)) == 1
+        (a["shared"] / "alpha.jsonl").write_text("one\ntwo\n")
+        time.sleep(2.0)  # many rounds (0.2 s each) inside a 600 s wait: nothing is pushed
+        assert len(push_times(log)) == 1
+        marker.write_text("now\n")
+        t0 = time.time()
+        while len(push_times(log)) < 2 and time.time() - t0 < 10:
+            time.sleep(0.05)
+        assert len(push_times(log)) == 2, "the marker did not make the bridge push"
+        assert time.time() - t0 < 3.0  # one round (0.2 s) plus the push, not the 600 s wait
+        end = time.time() + 5
+        while marker.exists() and time.time() < end:
+            time.sleep(0.05)
+        assert not marker.exists()
+        assert world.branch_commit("relate/alpha")
+    finally:
+        stop_all([proc])
+
+
+def test_a_marker_with_nothing_new_pushes_nothing_and_is_removed(world):
+    a = world.laptop("alpha")
+    marker = world.tmp / "push-now"
+    (a["shared"] / "alpha.jsonl").write_text("one\n")
+    assert world.run(a, extra=["--push-marker", str(marker)]).returncode == 0
+    marker.write_text("now\n")
+    assert world.run(a, extra=["--push-marker", str(marker)]).returncode == 0
+    assert world.state(a)["pushes"] == 1 and not marker.exists()
+
+
+def test_the_wait_follows_the_machine_slips_in_the_folder(world):
+    mod = load_bridge()
+    a = world.laptop("alpha")
+    args = mod.parse_args([str(a["shared"]), world.url, "--mine", "alpha", "--git-store", str(a["store"]), "--home-id", a["home"],
+                           "--owner-pub", str(world.pub), "--push-pace", "2"])
+    b = mod.GitBridge(args, mod.Logger(None))
+    assert b.laptops() == 1  # no slips: at least one
+    _, pub = keys.generate_keypair()
+    keyfile = world.tmp / "m.pub"
+    keys.save_public_key(pub, keyfile)
+    key = keyfile.read_text().strip()
+    world.slip(a["shared"], helper="alpha-helper", extra=f'key = "{key}"\ncopy = "alpha"\n')
+    world.slip(a["shared"], helper="beta-helper", extra=f'key = "{key}"\ncopy = "beta"\n')
+    world.slip(a["shared"], helper="beta-helper", version=2, extra=f'key = "{key}"\ncopy = "beta"\n')  # the same laptop again
+    world.slip(a["shared"], helper="emma", extra=f'key = "{key}"\ncopy = "beta"\npasskey = "p"\n')  # a person's slip: no laptop of its own
+    world.slip(a["shared"], helper="no-key")  # names no copy
+    assert b.laptops() == 2
+    world.slip(a["shared"], helper="gamma-helper", extra=f'key = "{key}"\ncopy = "gamma"\n')
+    assert b.laptops() == 3  # read again when the slips change
+    assert b.paced_out("alpha", urgent=False) is False  # nothing pushed yet
+    b.last_push["alpha"] = __import__("time").monotonic()
+    assert b.paced_out("alpha", urgent=False) is True and b.paced_out("alpha", urgent=True) is False
+
+
+def test_the_push_marker_and_pace_are_for_git_mode_and_the_marker_stays_out_of_the_shared_folder(world):
+    a = world.laptop("alpha")
+    base = [sys.executable, str(BRIDGE), str(a["shared"]), world.url, "--mine", "alpha", "--git-store", str(a["store"]),
+            "--home-id", a["home"], "--owner-pub", str(world.pub), "--once"]
+    r = subprocess.run([*base, "--push-marker", str(a["shared"] / "push-now")], capture_output=True, text=True)
+    assert r.returncode != 0 and "outside the shared folder" in r.stderr
+    r = subprocess.run([sys.executable, str(BRIDGE), str(a["shared"]), str(a["shared"]), "--mine", "alpha", "--push-marker",
+                        str(world.tmp / "m"), "--once"], capture_output=True, text=True)
+    assert r.returncode != 0 and "only with a git:" in r.stderr
+
+
+def invite_name(login="emma-gh", n="0123456789abcdef"):
+    return f"{login}.{n}.json"
+
+
+def test_invites_travel_both_ways_add_only_and_a_changed_one_is_warned_of_once(world):
+    a, b = world.laptop("alpha"), world.laptop("beta")
+    (a["shared"] / "alpha.jsonl").write_text("a\n")
+    (b["shared"] / "beta.jsonl").write_text("b\n")
+    n1, n2 = invite_name(), invite_name("matthew-gh", "fedcba9876543210")
+    (a["shared"] / "invites").mkdir()
+    (a["shared"] / "invites" / n1).write_text('{"invite": 1}')
+    (b["shared"] / "invites").mkdir()
+    (b["shared"] / "invites" / n2).write_text('{"invite": 2}')
+    (a["shared"] / "invites" / "notes.txt").write_text("not an invite name")
+    (a["shared"] / "invites" / invite_name("big-one", "0000000000000001")).write_bytes(b"x" * 1_000_001)
+    for lap in (a, b, a, b):
+        assert world.run(lap).returncode == 0
+    assert (b["shared"] / "invites" / n1).read_text() == '{"invite": 1}'
+    assert (a["shared"] / "invites" / n2).read_text() == '{"invite": 2}'
+    assert not (b["shared"] / "invites" / "notes.txt").exists()
+    assert not (b["shared"] / "invites" / invite_name("big-one", "0000000000000001")).exists()
+    # a file the other side holds is never replaced; different bytes are warned of once (by one running bridge, over several rounds)
+    (b["shared"] / "invites" / n1).write_text('{"invite": "changed"}')
+    (a["shared"] / "alpha.jsonl").write_text("a\nmore\n")
+    world.run(a)
+    mod = load_bridge()
+    args = mod.parse_args([str(b["shared"]), world.url, "--mine", "beta", "--git-store", str(b["store"]), "--home-id", b["home"],
+                           "--owner-pub", str(world.pub), "--python", sys.executable, "--log", str(b["log"])])
+    running = mod.GitBridge(args, mod.Logger(args.log))
+    running.check_start()
+    for _ in range(3):
+        running.round()
+    assert (b["shared"] / "invites" / n1).read_text() == '{"invite": "changed"}'
+    assert (a["shared"] / "invites" / n1).read_text() == '{"invite": 1}'
+    assert len([w for w in world.warnings(b) if f"invites/{n1} differs" in w]) == 1
+    # nothing else travels: a branch holding other files under invites/ gives them to nobody
+    world.junk_branch("relate/evil", {"evil.jsonl": "e\n", "invites/readme.txt": "x", "invites/emma-gh.0123456789abcdeg.json": "x"})
+    world.run(a)
+    assert sorted(p.name for p in (a["shared"] / "invites").iterdir()) == sorted([n1, n2, "notes.txt", invite_name("big-one", "0000000000000001")])

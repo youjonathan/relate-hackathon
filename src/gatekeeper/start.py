@@ -423,12 +423,18 @@ def start_page_server(home: Home, port: int, person: str, project: Path | None =
     return proc.pid
 
 
-def start_up(home: Home, copy: Copy, helper: str, project: Path | None = None) -> int:
+def push_marker_path(home: Home) -> Path:
+    """Where `up` leaves the mark that a person's change is to be pushed at once (git mode); in the home, never in `shared/`."""
+    return home.root / "push-now"
+
+
+def start_up(home: Home, copy: Copy, helper: str, project: Path | None = None, push_marker: Path | None = None) -> int:
     project = project if project is not None else project_of(Path.cwd())  # `start` and `join` run in the project's folder
     log_path = home.logs / "up.log"
     offset = log_path.stat().st_size if log_path.exists() else 0
     proc = spawn([sys.executable, "-m", "gatekeeper", "up", str(home.copy), "--shared", str(home.shared),
-                  "--helper", helper, "--project", str(project)], log_path, home.root,
+                  "--helper", helper, "--project", str(project),
+                  *(["--push-marker", str(push_marker)] if push_marker is not None else [])], log_path, home.root,
                  drop=("ANTHROPIC_API_KEY",))   # `up` never needs the key; the page server holds its own copy
 
     def ready():
@@ -996,7 +1002,8 @@ def start_bridge(home: Home, copy_name: str, home_id: str, url: str, git_config:
     proc = spawn([py, "-u", str(BRIDGE_SCRIPT), str(home.shared), f"git:{url}", "--mine", copy_name,
                   "--git-store", str(home.plan), "--home-id", home_id, "--owner-pub", str(home.copy / "owner.pub"),
                   "--python", py, "--log", str(home.logs / "bridge.log"),
-                  "--publish-file", str(home.root / "publish.json"), *(["--github-repo", slug] if slug else []),
+                  "--publish-file", str(home.root / "publish.json"), "--push-marker", str(push_marker_path(home)),
+                  *(["--github-repo", slug] if slug else []),
                   *(["--git-config-file", str(config_file)] if git_config else [])], log_path, home.root,
                  drop=("ANTHROPIC_API_KEY",))   # no git, ssh or credential-helper program the bridge runs can read the key
     record = {"up": True, "pid": proc.pid, "store": str(home.plan), "url": url, "log": str(log_path)}
@@ -2013,7 +2020,7 @@ def run(args) -> int:
         stop_up(home)
         up = None
     if up is None:
-        up = start_up(home, copy, helper, project)
+        up = start_up(home, copy, helper, project, push_marker_path(home) if git else None)
         say(f"Started up for {helper} (process id {up}).")
 
     # -- the bridge (git mode), after up --

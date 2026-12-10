@@ -953,7 +953,9 @@ def cmd_join(args) -> int:
     # -- up, then the hooks --
     up = start.up_pid(home.copy)
     if up is None:
-        up = start_up_without_project(home, copy, helper) if project is None else start.start_up(home, copy, helper, project)
+        marker = start.push_marker_path(home) if git else None
+        up = (start_up_without_project(home, copy, helper, marker) if project is None
+              else start.start_up(home, copy, helper, project, marker))
         say(f"Started up for {helper} (process id {up}).")
     stop = f"{shlex.quote(str(JOIN_SCRIPT))} --stop --home {shlex.quote(str(home.root))}"
     if project is None:   # no project folder: no hooks, no CLAUDE.md sentences, no status line
@@ -994,13 +996,14 @@ def cmd_join(args) -> int:
     return 0
 
 
-def start_up_without_project(home: JoinHome, copy: Copy, helper: str) -> int:
+def start_up_without_project(home: JoinHome, copy: Copy, helper: str, push_marker: Path | None = None) -> int:
     """`start.start_up` for a machine with no project folder: the same start and the same checks, but `up` gets no
     `--project` (`start.start_up` would fall back to the working folder, which is not this machine's project)."""
     log_path = home.logs / "up.log"
     offset = log_path.stat().st_size if log_path.exists() else 0
     proc = start.spawn([sys.executable, "-m", "gatekeeper", "up", str(home.copy), "--shared", str(home.shared),
-                        "--helper", helper], log_path, home.root, drop=("ANTHROPIC_API_KEY",))
+                        "--helper", helper, *(["--push-marker", str(push_marker)] if push_marker is not None else [])],
+                       log_path, home.root, drop=("ANTHROPIC_API_KEY",))
 
     def ready():
         if proc.poll() is not None:
