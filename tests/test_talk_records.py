@@ -68,11 +68,11 @@ def test_the_slip_lines_are_the_design_lines_and_every_one_is_a_line_a_slip_may_
     for line in talkrecords.SLIP_LINES:
         slips.parse_grant(line, kinds)
     assert "TalkTurn" not in kinds.signed_kinds and not any("TalkTurn" in l for l in kinds.signed_links)
-    from gatekeeper import alreadybuilt, demotests, room, taking   # taking's lines come last, room's before them, the already-built lines before those, the demo test lines before those
-    own = hooks.SLIP_LINES[:-len(taking.SLIP_LINES) - len(room.SLIP_LINES) - len(alreadybuilt.SLIP_LINES) - len(demotests.SLIP_LINES)]
+    from gatekeeper import alreadybuilt, demotests, pins, room, taking   # pins' lines come last, taking's before them, room's before them, the already-built lines before those, the demo test lines before those
+    own = hooks.SLIP_LINES[:-len(pins.SLIP_LINES) - len(taking.SLIP_LINES) - len(room.SLIP_LINES) - len(alreadybuilt.SLIP_LINES) - len(demotests.SLIP_LINES)]
     assert own[-len(talkrecords.SLIP_LINES):] == talkrecords.SLIP_LINES
     assert own[:-len(talkrecords.SLIP_LINES)] == hooks._HOOK_SLIP_LINES + handoutheard.SLIP_LINES + research.SLIP_LINES
-    assert hooks.SLIP_LINES[len(own):] == demotests.SLIP_LINES + alreadybuilt.SLIP_LINES + room.SLIP_LINES + taking.SLIP_LINES
+    assert hooks.SLIP_LINES[len(own):] == demotests.SLIP_LINES + alreadybuilt.SLIP_LINES + room.SLIP_LINES + taking.SLIP_LINES + pins.SLIP_LINES
 
 
 def test_the_ids_start_as_a_team_copy_wants_and_never_repeat():
@@ -338,8 +338,8 @@ def test_the_newer_team_file_only_adds_to_the_one_before_talk_turns():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
     assert {"TalkTurn"} <= set(new.fields) - set(old.fields) <= {"TalkTurn", "Handout", "Message", "Question", "Option", "Pick",
-                                                                                "Session", "Ended", "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency", "Raised", "TestRun", "Room", "Taking"}   # room readings
-    assert {"ASKED", "RESTS_ON"} <= set(new.links) - set(old.links) <= {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS, "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ADDED", "CREATED", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "LISTED_BY", "ENDED_BY", "READ_ROOM", "TAKES"}
+                                                                                "Session", "Ended", "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency", "Raised", "TestRun", "Room", "Taking", "Picture", "Pin", "PinReply", "PinState"}   # room readings
+    assert {"ASKED", "RESTS_ON"} <= set(new.links) - set(old.links) <= {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS, "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ADDED", "CREATED", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "LISTED_BY", "ENDED_BY", "READ_ROOM", "TAKES", "PINNED_ON", "REPLIED"}
     assert new.signed_kinds - old.signed_kinds <= {"Question", "Option", "Pick", "Rights", "RightsLine", "RightsClass", "AskAnswer"}   # the open questions' own, from their line, and the rights'
     assert {l for l in new.signed_links - old.signed_links if l[0] not in QUESTION_LINKS} == {("ANSWERS", "AskAnswer", "Ask"), ("LISTED_IN", "RightsClass", "Rights"), ("LISTED_IN", "RightsLine", "Rights"),
           ("OVERTURNS", "Overturn", "Decided"), ("RECORDED_BY", "AskAnswer", "Person"), ("RECORDED_BY", "Rights", "Person"),
