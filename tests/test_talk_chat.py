@@ -403,7 +403,7 @@ def test_the_sentences_follow_what_the_record_says():
     assert talkchat.free_sentence(f(("emma", True))) == "emma is free, since its part was dropped."
     assert talkchat.free_sentence(f(("ana", False))) == "ana is free."
     assert talkchat.free_sentence(f(("a", True), ("b", True), ("c", True), ("d", False), ("e", False))) == \
-        "a, b and c are free, since their parts were cut. d and e are free."
+        "a, b and c are free, since their parts were dropped. d and e are free."
 
 
 def test_a_handed_part_is_not_unbuilt_and_the_sig_changes_with_the_set_of_free_helpers_and_the_version():
@@ -601,7 +601,7 @@ def test_after_a_tap_on_the_opening_item_the_next_one_comes_as_a_next_step_with_
     status, body = reply(fullpage, step["id"], "go")
     assert status == 200, body
     full = by_id(body, "team", "take:choice-jonathan-groundwork:q")
-    assert full and full["text"] == "matthew-codex-1 is free, since its part was cut. Who takes Groundwork?" and by_id(body, "team", ":step") is None
+    assert full and full["text"] == "matthew-codex-1 is free, since its part was dropped. Who takes Groundwork?" and by_id(body, "team", ":step") is None
     assert [m["text"] for m in body["team"]["messages"] if m["from"] == "me"][-1] == "Go on"
 
 
@@ -642,7 +642,7 @@ def test_a_pick_reads_question_tap_hand_off_next_in_the_order_it_happened(fullpa
     status, body = reply(fullpage, q["id"], "helper:agent-emma-claude1")
     assert status == 200, body
     assert _shape(body) == [("agent", "Keyboard row", False), ("agent", "emma-claude ", False), ("me", "emma-claude", False),
-                            ("agent", "Handed Keybo", True), ("agent", "Next: Ground", True)]
+                            ("agent", "Handed Keybo", True), ("agent", "Next: Who ta", True)]
     msgs = body["team"]["messages"]
     assert msgs[1]["text"].endswith("Who takes Keyboard row?") and msgs[1]["answered"] is True
     assert msgs[3]["edit"] and msgs[3]["note"].startswith("Brief for the helper")      # the brief note and "Edit the brief"
@@ -656,7 +656,7 @@ def test_a_pick_then_go_on_keeps_the_next_turn_and_the_new_question_comes_last(f
     status, body = reply(fullpage, by_id(body, "team", ":step")["id"], "go")
     assert status == 200, body
     assert _shape(body) == [("agent", "Keyboard row", False), ("agent", "emma-claude ", False), ("me", "emma-claude", False),
-                            ("agent", "Handed Keybo", True), ("agent", "Next: Ground", False), ("me", "Go on", False),
+                            ("agent", "Handed Keybo", True), ("agent", "Next: Who ta", False), ("me", "Go on", False),
                             ("agent", "Groundwork a", False), ("agent", "matthew-code", True)]
     msgs = body["team"]["messages"]
     assert msgs[4]["text"].endswith("After that, 5 more things wait.")
@@ -674,7 +674,7 @@ def test_a_pick_then_later_keeps_the_next_turn_and_the_question_after_it_does_no
     assert status == 200, body
     shape = _shape(body)
     assert shape[:6] == [("agent", "Keyboard row", False), ("agent", "emma-claude ", False), ("me", "emma-claude", False),
-                         ("agent", "Handed Keybo", True), ("agent", "Next: Ground", False), ("me", "Later", False)]
+                         ("agent", "Handed Keybo", True), ("agent", "Next: Who ta", False), ("me", "Later", False)]
     assert not any(m["id"].startswith("take:choice-jonathan-groundwork:q") for m in body["team"]["messages"])
 
 
