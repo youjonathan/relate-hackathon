@@ -292,6 +292,16 @@ def test_a_version_with_no_drawing_shows_the_plain_fallback(copy):
     json.dumps(got)
 
 
+def test_a_part_with_no_builder_of_its_own_takes_its_nearest_nested_parts():
+    helpers = [{"name": "far", "works": [{"choices": [{"id": "deep"}]}]}, {"name": "near", "works": [{"choices": [{"id": "mid2"}]}]},
+               {"name": "own", "works": [{"choices": [{"id": "own-top"}]}]}]
+    data = types.SimpleNamespace(change=lambda v: {"helpers": helpers})
+    rows = [{"id": "top", "parent": None}, {"id": "mid1", "parent": "top"}, {"id": "mid2", "parent": "top"}, {"id": "deep", "parent": "mid1"},
+            {"id": "own-top", "parent": None}, {"id": "own-kid", "parent": "own-top"}, {"id": "bare", "parent": None}]
+    got = productdrawing._builders(data, "v", rows)
+    assert got["top"] == "near" and got["mid1"] == "far" and got["own-top"] == "own" and "bare" not in got
+
+
 def test_parts_carry_their_builder_and_parent(copy):
     got = read(copy, "version-1")
     by = {p["id"]: p for p in got["parts"]}

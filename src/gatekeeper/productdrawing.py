@@ -563,9 +563,10 @@ def _plan_order(live: dict, version_id: str) -> list[dict]:
     return rows
 
 
-def _builders(data, version_id: str) -> dict[str, str]:
+def _builders(data, version_id: str, rows: list[dict] | None = None) -> dict[str, str]:
     """`{part id: the name of the helper building it}`: the first helper (the page's order) whose work serves the part or a
-    part nested inside it. A replaced version, or one the sorting cannot read, has none."""
+    part nested inside it (a part with no helper of its own takes the one of its nearest nested part that has one, by the rows'
+    order). A replaced version, or one the sorting cannot read, has none."""
     from . import sorting
     from .pagedata import NotFound, PageDataError
     try:
@@ -577,6 +578,21 @@ def _builders(data, version_id: str) -> dict[str, str]:
         for w in h.get("works", ()):
             for c in w.get("choices", ()):
                 serving.setdefault(c["id"], h["name"])
+    kids: dict[str, list[str]] = {}
+    for r in rows or ():
+        if r.get("parent"):
+            kids.setdefault(r["parent"], []).append(r["id"])
+    for r in rows or ():
+        if r["id"] in serving:
+            continue
+        level, seen = kids.get(r["id"], []), {r["id"]}
+        while level:   # nearest nested part first
+            found = next((k for k in level if k in serving), None)
+            if found is not None:
+                serving[r["id"]] = serving[found]
+                break
+            seen.update(level)
+            level = [k for p in level for k in kids.get(p, []) if k not in seen]
     return serving
 
 
@@ -688,7 +704,7 @@ def read(copy, data, person, version_id) -> dict:
         answer["from_version"] = shown_version
         dropped = {p: f for p, f in shown_live.items() if p not in live}
     answer["frames"] = _frames_for(answer["frame"])
-    builders = _builders(data, version_id)
+    builders = _builders(data, version_id, rows)
     parts = []
     for r in rows:
         p = r["id"]
