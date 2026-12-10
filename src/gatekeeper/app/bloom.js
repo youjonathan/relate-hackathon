@@ -23,8 +23,10 @@
   var NUDGES = [0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16, 20, -20, 25, -25, 30, -30];
   var SECOND_LINES = ['Not heard yet', 'Cannot hear', 'Not heard for 99 h 59 min', 'Heard it, stopped after 99 h 59 min', 'Heard it, warned after 99 h 59 min', 'Heard it, carried on after 99 h 59 min'];
   var DOT_W = 13;   // the 8 px dot and its 5 px gap before the second line
-  var WORK = 0;          // search steps taken so far in this layout; the search stops starting new tries past WORK_LIMIT
+  var WORK = 0;          // search steps taken so far in this layout; no more arrangements are tried past WORK_LIMIT
   var WORK_LIMIT = 25000;
+  var WORK_EACH = 3000;   // the most one arrangement (variant) may use, so a hard first one does not take the budget of the others
+  var LIMIT = WORK_LIMIT; // the work count the arrangement being made stops its search at
   var ANNEAL_STEPS = 1500;   // the random search's steps, when the first arrangements leave an overlap
   // the arrangements tried in turn (see build): the first ring's fraction, a turn in degrees, how the siblings start (null = the tree's own
   // order, 'mirror', or a seed for a fixed shuffle) and whether marks may leave their sector for a label (relaxed: only ring neighbours bound them)
@@ -389,9 +391,10 @@
     var best = null;
     WORK = 0;
     for (var v = 0; v < (typeof process !== 'undefined' && process.env.NV ? +process.env.NV : VARIANTS.length); v++) {
+      LIMIT = Math.min(WORK_LIMIT, WORK + WORK_EACH);
       var m = buildVariant(graph, version, measure, size, v);
       if (!best || m.cross < best.cross || (m.cross === best.cross && (m.hard < best.hard || (m.hard === best.hard && m.overlaps < best.overlaps)))) best = m;
-      if ((best.cross === 0 && best.overlaps === 0) || WORK > WORK_LIMIT) break;
+      if ((best.cross === 0 && best.overlaps === 0) || WORK >= WORK_LIMIT) break;
     }
     return best;
   }
@@ -599,7 +602,7 @@
     // helpers first (outer ring, widest labels), then parts, then tasks
     var labelled = order.filter(function (n) { return n.label.show; });
     var pad = 3, best = null;
-    for (var rs = 0; rs < 3 && (!best || best.score > 0) && (!best || WORK <= WORK_LIMIT); rs++) {
+    for (var rs = 0; rs < 3 && (!best || best.score > 0) && (!best || WORK <= LIMIT); rs++) {
       var res = attempt(model, labelled, rs, pad);
       if (!best || res.hard < best.hard || (res.hard === best.hard && res.score < best.score)) best = res;
     }
@@ -765,7 +768,7 @@
       var iters = root.__iters || ANNEAL_STEPS, T0 = Math.max(c0 / 20, 200);
       var cardBox = { x: model.card.x - 8, y: model.card.y - 8, w: model.card.w + 16, h: model.card.h + 16 };
       var fu = model.fur;
-      for (var it = 0; it < iters && best > 0 && WORK <= WORK_LIMIT; it++) {
+      for (var it = 0; it < iters && best > 0 && WORK <= LIMIT; it++) {
         var T = T0 * (1 - it / iters) + 1;
         var n = model.list[Math.floor(rand() * model.list.length)];
         if (rand() < 0.6) {   // aim at a mark that is part of an overlap more often
@@ -810,12 +813,12 @@
   function polish(model, labelled, s, pad) {
     var cardBox = { x: model.card.x - 8, y: model.card.y - 8, w: model.card.w + 16, h: model.card.h + 16 }, fu = model.fur;
     var span = [0, 4, -4, 8, -8, 12, -12, 18, -18, 26, -26];
-    for (var pass = 0; pass < 4 && WORK <= WORK_LIMIT; pass++) {
+    for (var pass = 0; pass < 4 && WORK <= LIMIT; pass++) {
       var improved = false;
       for (var i = 0; i < model.list.length; i++) {
         var n = model.list[i];
         var here = partial(model, labelled, n, pad, fu, cardBox, model.size);
-        if (here <= 0 || WORK > WORK_LIMIT) continue;
+        if (here <= 0 || WORK > LIMIT) continue;
         var oda = n.da, odf = n.df, oside = n.side, bestC = here, bda = oda, bdf = odf, bside = oside;
         var sides = n.label.show ? ALLSIDES : [oside];
         for (var a = 0; a < span.length; a++) {
