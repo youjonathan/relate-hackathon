@@ -124,7 +124,7 @@ def test_a_resumed_subagent_on_the_same_work_is_not_finished_while_a_new_version
     assert rows(world, MARKS, a=sub) == []              # an end alone writes no mark
     time.sleep(1.1)
     out = inner_works(world, "inner2.py")               # resumed: a moment other than its end, on the same Work
-    assert "stop:" in context(out) or "Volunteers sign up" in context(out)   # still told, as a running sub-helper is
+    assert out is None                                  # it has heard the only version: nothing to tell, as for a never-ended one
     assert [r["id"] for r in rows(world, MARKS, a=sub)] == [hooks.resume_item_id("laptop", sub, 1)]
     sign(world, up, second())                           # a new version it has not heard yet
     assert finished_now(world) == {}                    # running again, so counted as not heard, not finished
@@ -136,6 +136,11 @@ def test_a_resumed_subagent_on_the_same_work_is_not_finished_while_a_new_version
     assert [h for h in row["heard"] if h["version"] == "version-laptop-v2"] == [
         {"version": "version-laptop-v2", "heard": False, "at": None}]
     assert "0 of 1 have heard version-laptop-v2" in helpers["coverage"]
+    time.sleep(1.1)
+    out = inner_works(world, "inner3.py")               # resumed and running: told the new version, as a running sub-helper is
+    assert "You paste earlier copies from the keyboard, not from an app." in context(out)
+    assert len(rows(world, MARKS, a=sub)) == 1          # being told is no second resume mark
+    time.sleep(1.1)
     assert hook(world, "SubagentStop", extra=INNER)[0] is None   # nothing printed on the second end
     assert sorted(e["item"] for e in ended_of(world)) == sorted(
         [hooks.ended_item_id("laptop", sub), hooks.ended_item_id("laptop", sub, 1)])
