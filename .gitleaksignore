@@ -166,3 +166,12 @@ a5482c714d722c0a33e1b7d1f88bf966aab5de6d:tests/test_git_permission.py:generic-ap
 08a0df08cc4e3671b75d94506bbf56285bdd7b67:web/sessions/try/story.json:generic-api-key:1
 a54bb7b8d592562832af4f33867ec4ce5b4e7278:web/sessions/try/story.json:generic-api-key:1
 a54bb7b8d592562832af4f33867ec4ce5b4e7278:web/sessions/example/replay.json:generic-api-key:1
+c2cab3d601f09bd4aa7bf6ea75b546d7e0e4fb3c:web/sessions/example/replay.json:generic-api-key:1
+c2cab3d601f09bd4aa7bf6ea75b546d7e0e4fb3c:web/sessions/try/story.json:generic-api-key:1
+da708aa76dbe749884e5e64583c12907dbd79025:demo/sessions/example/records/jonathan.jsonl:generic-api-key:72
+da708aa76dbe749884e5e64583c12907dbd79025:demo/sessions/example/records/jonathan.jsonl:generic-api-key:81
+da708aa76dbe749884e5e64583c12907dbd79025:demo/sessions/example/records/jonathan.jsonl:generic-api-key:82
+da708aa76dbe749884e5e64583c12907dbd79025:demo/sessions/example/records/jonathan.jsonl:generic-api-key:83
+da708aa76dbe749884e5e64583c12907dbd79025:demo/sessions/example/records/jonathan.jsonl:generic-api-key:84
+da708aa76dbe749884e5e64583c12907dbd79025:web/sessions/example/replay.json:generic-api-key:1
+f7abd44bd6c8472437b1a05adc90cdb812f61247:web/sessions/try/story.json:generic-api-key:1
