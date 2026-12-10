@@ -7,12 +7,14 @@ import subprocess
 
 import pytest
 
-from gatekeeper import hooks, join, start
+from gatekeeper import hooks, join, passkeys, start
 from gatekeeper.invitecodes import JoinHome
+from test_start import PASSPHRASE, World
 
 PLUGIN = hooks.OPENCODE_PLUGIN_PATH
 CLAUDE = hooks.SHARED_SETTINGS
 LAUNCHER = hooks.LAUNCHER_PATH
+NO_BROWSER = {"RELATE_NO_BROWSER": "1"}
 
 
 class Tty:
@@ -55,6 +57,15 @@ def terminal(monkeypatch, answers):
 
 def no_terminal(monkeypatch):
     monkeypatch.setattr(start, "ask", lambda prompt: pytest.fail("asked without a terminal"))
+
+
+@pytest.fixture
+def world():
+    w = World()
+    try:
+        yield w
+    finally:
+        w.cleanup()
 
 
 @pytest.fixture(autouse=True)
@@ -147,11 +158,11 @@ def test_no_terminal_keeps_nothing_and_prints_the_command_with_codex_when_wanted
     out = capsys.readouterr().out
     assert "opencode_hooks" not in state and not home.state.exists() and not (project / PLUGIN).exists()
     assert "Not asked (no terminal): OpenCode was found" in out
-    assert (f"python -m gatekeeper.hooks install {project} --shared --copy {home.copy} --person jonathan --mode tell "
-            "--codex --opencode") in out
+    again = f"{start.START_SCRIPT} --home {home.root} --person jonathan"   # the form `start` prints its other commands in
+    assert f"run this again in a terminal: {again}" in out and "hooks install" not in out
     state = {}
     start.hooks_step(project, home, state, "jonathan", "tell")
-    assert "--mode tell --opencode" in capsys.readouterr().out and "opencode_hooks" not in state
+    assert f"run this again in a terminal: {again}" in capsys.readouterr().out and "opencode_hooks" not in state
 
 
 def test_a_kept_yes_installs_without_asking_and_a_kept_answer_means_no_search(tmp_path, monkeypatch):
@@ -210,11 +221,52 @@ def test_agents_offer_for_opencode_only_when_agents_md_exists_and_never_creates_
     assert start.agents_offer_wanted(project, {"codex_hooks": "yes"}) and not (project / "AGENTS.md").exists()
 
 
-def test_the_main_flow_makes_the_agents_offer_by_that_rule():
-    import inspect
-    src = inspect.getsource(start.run)
-    assert "agents_offer_wanted(project, state)" in src and 'SENTENCES, "AGENTS.md", "_agents"' in src
-    assert 'for kept in ("codex_hooks", "opencode_hooks")' in src   # carried from the saved start.json
+def run_to_opencode_question(world):
+    """`start` under a pseudo-terminal, as test_start_codex.py runs it, as far as the OpenCode question."""
+    (world.second / ".opencode").mkdir()
+    r = world.run(env_extra=NO_BROWSER)
+    r.expect("New passphrase for the owner key:")
+    r.send(PASSPHRASE)
+    r.expect("Same passphrase again:")
+    r.send(PASSPHRASE)
+    r.expect("Waiting for it.")
+    world.admit(passkeys.SoftwarePasskey())
+    r.expect("Does the page show the same fingerprint? (yes/no)")
+    r.send("yes")
+    r.expect("Owner key passphrase")
+    r.send(PASSPHRASE)
+    r.expect("OpenCode was found in this project")
+    r.expect("(yes/no) ")
+    return r
+
+
+def test_the_whole_command_offers_the_sentences_to_an_existing_agents_md_and_carries_the_answer_over(world):
+    (world.project / "AGENTS.md").write_text("# Agents\n")
+    r = run_to_opencode_question(world)
+    r.send("yes")
+    r.expect("AGENTS.md")
+    r.expect("(yes/no) ")
+    r.send("y")
+    code, out = r.finish()
+    assert code == 0, out
+    assert (world.project / PLUGIN).is_file()
+    assert start.SAY_BACK_SENTENCE in (world.project / "AGENTS.md").read_text()
+    state = json.loads((world.home / "start.json").read_text())
+    assert state["opencode_hooks"] == "yes" and state["say_back_sentence_agents"] == "added"
+    code, again = world.run(env_extra=NO_BROWSER).finish(timeout=90)   # a prompt would hang: nobody types
+    assert code == 0 and "OpenCode was found" not in again, again
+    assert json.loads((world.home / "start.json").read_text())["opencode_hooks"] == "yes"   # carried over from the saved start.json
+
+
+def test_the_whole_command_never_creates_agents_md_for_opencode(world):
+    r = run_to_opencode_question(world)
+    r.send("yes")
+    code, out = r.finish()
+    assert code == 0, out
+    assert (world.project / PLUGIN).is_file() and not (world.project / "AGENTS.md").exists()
+    assert "AGENTS.md" not in out
+    state = json.loads((world.home / "start.json").read_text())
+    assert state["opencode_hooks"] == "yes" and "say_back_sentence_agents" not in state
 
 
 # ---- join ----------------------------------------------------------------------------------------
@@ -232,6 +284,27 @@ def test_join_with_the_plugin_committed_asks_nothing_and_writes_nothing(tmp_path
     no_terminal(monkeypatch)
     assert join.join_opencode(project, home, state, "jonathan", "tell") is False
     assert "opencode_hooks" not in state and (project / PLUGIN).read_bytes() == before
+
+
+def test_a_plugin_that_arrives_by_git_pull_gets_its_state_folder_excluded_on_the_next_join(tmp_path, monkeypatch, capsys):
+    project, _second, home, state = join_world(tmp_path)
+    start.install_hooks(project, home.copy, "jonathan", "tell")   # the owner's committed Claude files, no plugin yet
+    join.join_hooks(project, home.copy, "jonathan", "tell")
+    exclude = hooks.exclude_file(project)
+    assert "/.opencode/relate-hooks/" not in exclude.read_text().splitlines()
+    (project / PLUGIN).parent.mkdir(parents=True)   # what `git pull` does: the committed plugin appears
+    (project / PLUGIN).write_bytes(hooks.OPENCODE_PLUGIN_SOURCE.read_bytes())
+    assert not start.hooks_in_place(project, home.copy, "jonathan", "tell")   # the exclude line is still missing
+    no_terminal(monkeypatch)   # the second run asks nothing it was already answered
+    join.join_hooks(project, home.copy, "jonathan", "tell")
+    assert join.join_opencode(project, home, state, "jonathan", "tell") is False and "opencode_hooks" not in state
+    assert "/.opencode/relate-hooks/" in exclude.read_text().splitlines()
+    assert start.hooks_in_place(project, home.copy, "jonathan", "tell")
+    (project / ".opencode" / "relate-hooks").mkdir()
+    (project / ".opencode" / "relate-hooks" / "ses.json").write_text("{}")
+    status = subprocess.run(["git", "-C", str(project), "status", "--porcelain", "--untracked-files=all"],
+                            capture_output=True, text=True).stdout
+    assert "relate-hooks" not in status
 
 
 def test_join_asks_once_where_the_plugin_is_absent_and_yes_writes_only_the_plugin(tmp_path, monkeypatch, capsys):
@@ -263,9 +336,11 @@ def test_join_no_is_kept_and_not_asked_again_and_no_terminal_prints_the_command(
     monkeypatch.setattr(start, "processes_in", lambda folders: [])
     monkeypatch.setattr(start.shutil, "which", lambda name: None)
     fresh = {"version": 1, "project": str(project)}
-    assert join.join_opencode(project, home, fresh, "jonathan", "tell") is False
+    again = f"{join.JOIN_SCRIPT} CODE --home {home.root}"
+    assert join.join_opencode(project, home, fresh, "jonathan", "tell", again) is False
     out = capsys.readouterr().out
-    assert "Not asked (no terminal): OpenCode was found" in out and "--person jonathan --mode tell --opencode" in out
+    assert "Not asked (no terminal): OpenCode was found" in out and f"run this again in a terminal: {again}" in out
+    assert "hooks install" not in out   # never a command that rewrites the files the owner committed
     assert "opencode_hooks" not in fresh and not (project / PLUGIN).exists()
 
 

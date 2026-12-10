@@ -969,6 +969,8 @@ def hooks_in_place(project: Path, copy_root: Path, person: str, mode: str, codex
         return False   # every moment's group as the code writes it now, so a project gets a moment added since
     if opencode and not hooks.opencode_plugin_current(main):
         return False
+    if not hooks.excludes_present(main, hooks.opencode_state_excludes(main)):
+        return False   # a plugin that came by `git pull` after the last run: its state folder is still to be excluded
     kit = hooks.read_kit(main)
     return bool(kit and kit.get("RELATE_COPY") == str(Path(copy_root).resolve()) and kit.get("RELATE_PERSON") == person
                 and kit.get("RELATE_MODE") == mode)
@@ -1075,9 +1077,11 @@ def opencode_found(project: Path) -> str | None:
     folders = hooks.worktrees(project)
     for f in folders:
         if hooks.opencode_plugin_state(f) in ("current", "older"):
+            # stand-in words (picks page)
             return f"the OpenCode plugin is already in {f}"
     for f in folders:
         if (f / hooks.OPENCODE_PLUGIN_PATH.parent.parent).is_dir():
+            # stand-in words (picks page)
             return f"a .opencode folder in {f}"
     if shutil.which(OPENCODE_PROGRAM) is None:   # no opencode program here: no process to look for, and no scan
         return None
@@ -1085,6 +1089,7 @@ def opencode_found(project: Path) -> str | None:
     for pid, name, cmd in processes_in(folders) or []:
         if pid not in mine and looks_like_helper(cmd, name) and (
                 name == OPENCODE_PROGRAM or OPENCODE_COMMAND.search(cmd.split(" -", 1)[0])):
+            # stand-in words (picks page)
             return f"an OpenCode process, id {pid}, is working in this project"
     return None
 
@@ -1099,11 +1104,9 @@ def opencode_hooks_wanted(project: Path, home: Home, state: dict, person: str, m
     if why is None:
         return False
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        codex = "--codex " if state.get("codex_hooks") == "yes" else ""
         # stand-in words (picks page)
-        say(f"Not asked (no terminal): OpenCode was found in this project ({why}). To install the plugin for "
-            f"OpenCode too, run: python -m gatekeeper.hooks install {shlex.quote(str(project))} --shared --copy "
-            f"{shlex.quote(str(home.copy))} --person {shlex.quote(person)} --mode {mode} {codex}--opencode")
+        say(f"Not asked (no terminal): OpenCode was found in this project ({why}). To be asked, and to install the "
+            f"plugin for OpenCode too, run this again in a terminal: {command_line(home, '--person ' + shlex.quote(person))}")
         return False
     # stand-in words (picks page)
     answer = ask(f"OpenCode was found in this project ({why}). Install the plugin for OpenCode too, so OpenCode "

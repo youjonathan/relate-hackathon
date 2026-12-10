@@ -91,6 +91,7 @@ SWITCH_ROOM = "room"  # the switch for room readings, which needs the status lin
 CODEX_APPROVE = ("Codex runs these hooks only after a person approves them: open Codex in this folder, trust "
                  "the folder when asked, then type /hooks and trust each Relate hook. A reinstall that changes "
                  "the mode, copy or person needs approving again.")
+# stand-in words (picks page)
 OPENCODE_NOTE = ("OpenCode loads a project's plugins when it starts, with no approval step: a session started in this "
                  "folder after {plugin} is there hears the team. The plugin reads this clone's kit file at "
                  "every moment, so a mode change needs no new copy of it.")  # `.format(plugin=OPENCODE_PLUGIN_PATH)`
@@ -4179,6 +4180,22 @@ def add_excludes(folder: Path, lines) -> None:
                 f.write("\n".join(add) + "\n")
 
 
+def excludes_present(folder: Path, lines) -> bool:
+    """Whether every one of LINES is in FOLDER's git exclude file."""
+    ex = exclude_file(folder)
+    if ex is None:
+        return True   # no exclude file to hold them (not a git folder): nothing to be missing
+    have = ex.read_text(encoding="utf-8").splitlines() if ex.exists() else []
+    return all(line in have for line in lines)
+
+
+def opencode_state_excludes(folder) -> tuple:
+    """The exclude line for `.opencode/relate-hooks/` when FOLDER has a file at the plugin's path (committed
+    by the owner or written here), whatever switches this run has: a plugin that arrives by `git pull` still
+    makes state files there."""
+    return OPENCODE_EXCLUDES if opencode_plugin_state(folder) != "absent" else ()
+
+
 def tracked(folder: Path, rel: Path) -> bool:
     """Whether git tracks this file in this working folder."""
     try:
@@ -4532,8 +4549,10 @@ def uninstall_opencode(folder: Path) -> list[str]:
         for d in (folder / OPENCODE_PLUGIN_PATH.parent, folder / OPENCODE_PLUGIN_PATH.parent.parent):
             with contextlib.suppress(OSError):
                 d.rmdir()  # only when nothing else is in it
+        # stand-in words (picks page)
         out.append(f"{folder}: deleted {OPENCODE_PLUGIN_PATH}")
     elif opencode_plugin_state(folder) == "foreign":
+        # stand-in words (picks page)
         out.append(f"{folder}: left {OPENCODE_PLUGIN_PATH} (it is not ours)")
     remove_excludes(folder, OPENCODE_EXCLUDES)
     return out
@@ -4545,12 +4564,14 @@ def write_opencode_plugin(folder) -> list[str]:
     has no plugin. A file there that is not ours is refused."""
     folder = Path(folder)
     if opencode_plugin_state(folder) == "foreign":
+        # stand-in words (picks page)
         raise HooksError(f"{folder / OPENCODE_PLUGIN_PATH} is a file that is not ours; move it away or delete it first")
     out = []
     if opencode_plugin_state(folder) != "current":
         plugin = folder / OPENCODE_PLUGIN_PATH
         plugin.parent.mkdir(parents=True, exist_ok=True)
         plugin.write_bytes(OPENCODE_PLUGIN_SOURCE.read_bytes())
+        # stand-in words (picks page)
         out.append(f"{folder}: wrote {OPENCODE_PLUGIN_PATH}")
     add_excludes(folder, OPENCODE_EXCLUDES)
     return out
@@ -4573,6 +4594,7 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool, openco
     claude_data, claude_text = read_settings(folder / SHARED_SETTINGS)  # refuse before changing anything
     codex_data, codex_text = read_settings(folder / CODEX_SETTINGS) if codex else ({}, None)
     if opencode and opencode_plugin_state(folder) == "foreign":
+        # stand-in words (picks page)
         raise HooksError(f"{folder / OPENCODE_PLUGIN_PATH} is a file that is not ours; move it away or delete it first")
     out = []
     launcher = folder / LAUNCHER_PATH
@@ -4605,7 +4627,8 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool, openco
     out.append(f"{folder}: {'wrote' if changed else 'kept'} this clone's kit file {kit_file} ({mode} mode)")
     if opencode:
         out += write_opencode_plugin(folder)
-    add_excludes(folder, (str(Path("/") / STATE_DIR) + "/",) + ((str(Path("/") / CODEX_STATE_DIR) + "/",) if codex else ()))
+    add_excludes(folder, (str(Path("/") / STATE_DIR) + "/",) + ((str(Path("/") / CODEX_STATE_DIR) + "/",) if codex else ())
+                 + opencode_state_excludes(folder))
     if codex:
         remove_excludes(folder, ("/.codex/hooks.json",))
     for f in worktrees(folder):
@@ -4630,6 +4653,7 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool, openco
     for rel in files:
         if ignored(folder, Path(rel)):
             out.append(f"warning: git ignores {rel} here, so it cannot be committed; take it out of the ignore list")
+    # stand-in words (picks page)
     out.append(f"commit these {len(files)} files: {', '.join(files)}")
     out.append("Every working folder made from a commit that has them gets the hooks with nothing else done; "
                "a working folder on an older commit gets them when it merges that commit. A teammate without "
@@ -4641,6 +4665,7 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool, openco
                    "the folder when asked, then type /hooks and trust each Relate hook. The command line is the "
                    "same in every mode, so a mode change needs no new approval.")
     if opencode:
+        # stand-in words (picks page)
         out.append(OPENCODE_NOTE.format(plugin=OPENCODE_PLUGIN_PATH))
     return out
 
@@ -4711,6 +4736,7 @@ def uninstall_shared(folder) -> list[str]:
         (common / KIT_NAME).unlink()
         out.append(f"{folder}: removed this clone's kit file {common / KIT_NAME}")
     if out and any("deleted" in line or "removed" in line for line in out):
+        # stand-in words (picks page)
         out.append("commit the removal: " + ", ".join(str(r) for r in (LAUNCHER_PATH, SHARED_SETTINGS, CODEX_SETTINGS)
                                                        + ((OPENCODE_PLUGIN_PATH,) if plugin_there else ())))
     return out
@@ -4766,7 +4792,7 @@ def write_kit(folder, copy_dir, person: str, mode: str) -> str:
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(kit)
     os.replace(tmp, kit_file)
-    add_excludes(folder, (str(Path("/") / STATE_DIR) + "/",) + (OPENCODE_EXCLUDES if opencode_plugin_state(folder) != "absent" else ()))
+    add_excludes(folder, (str(Path("/") / STATE_DIR) + "/",) + opencode_state_excludes(folder))
     return str(kit_file)
 
 
@@ -4816,8 +4842,10 @@ def shared_status(folders: list[Path]) -> list[str]:
             elif sh:
                 parts.append(f"{name}: the shared files are here but this clone has no kit file, so they do nothing")
         if oc and kit is not None:
+            # stand-in words (picks page)
             parts.append("OpenCode: the plugin with this clone's kit file")
         elif oc:
+            # stand-in words (picks page)
             parts.append("OpenCode: the plugin is here but this clone has no kit file, so it does nothing")
         out.append(f"{f}: covered by " + "; ".join(parts) if parts else f"{f}: not covered")
     out.append("this clone's kit file: " + (f"yes ({kit.get('RELATE_MODE')} mode, copy {kit.get('RELATE_COPY')}, "
@@ -4884,6 +4912,7 @@ def main(argv=None) -> int:
     i.add_argument("--person", required=True)
     i.add_argument("--mode", choices=MODES, required=True)
     i.add_argument("--codex", action="store_true", help="also write the entries into .codex/hooks.json")
+    # stand-in words (picks page)
     i.add_argument("--opencode", action="store_true",
                    help="with --shared: also write the OpenCode plugin .opencode/plugins/relate.ts (the person commits it)")
     i.add_argument("--shared", action="store_true",
@@ -4953,6 +4982,7 @@ def main(argv=None) -> int:
             if not (Path(args.copy) / "copy.toml").is_file():
                 raise HooksError(f"{args.copy} is not a copy folder")
             if args.opencode and not args.shared:
+                # stand-in words (picks page)
                 raise HooksError("--opencode needs --shared: the OpenCode plugin reads only this clone's kit file, "
                                  "which `install --shared` writes")
             if args.shared:
@@ -5001,9 +5031,11 @@ def main(argv=None) -> int:
             for row in rows:
                 oc = row["opencode"]
                 if oc["installed"]:
+                    # stand-in words (picks page)
                     print(f"{row['folder']}: OpenCode plugin installed ({'current' if oc['current'] else 'an older copy'})")
             print(f"{sum(1 for r_ in rows if r_['installed'])} of {len(rows)} working folders have the hooks")
             print(f"Codex: {sum(1 for r_ in rows if r_['codex']['installed'])} of {len(rows)} working folders have the hooks")
+            # stand-in words (picks page)
             print(f"OpenCode: {sum(1 for r_ in rows if r_['opencode']['installed'])} of {len(rows)} working folders have the plugin")
             for line in shared_status(folders):
                 print(line)

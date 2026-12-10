@@ -158,10 +158,11 @@ def test_an_opencode_patch_that_adds_a_file_counts_as_a_file_it_made(tmp_path):
     from gatekeeper import alreadybuilt
     patch = "*** Begin Patch\n*** Add File: src/new.py\n+x = 1\n*** End Patch\n"
     for program, codex, opencode in (("opencode", False, True), ("codex", True, False)):
-        run = SimpleNamespace(codex=codex, opencode=opencode, folder=tmp_path, cwd=tmp_path,
-                              data={"tool_name": "apply_patch", "tool_input": {"patch": patch}})
-        assert alreadybuilt._patch_added(run) == ["src/new.py"], program
-        assert alreadybuilt._created(run, ["src/new.py", "src/old.py"]) == ["src/new.py"], program
+        for key in ("patch", "patchText"):   # OpenCode's apply_patch names its text `patchText`
+            run = SimpleNamespace(codex=codex, opencode=opencode, folder=tmp_path, cwd=tmp_path,
+                                  data={"tool_name": "apply_patch", "tool_input": {key: patch}})
+            assert alreadybuilt._patch_added(run) == ["src/new.py"], (program, key)
+            assert alreadybuilt._created(run, ["src/new.py", "src/old.py"]) == ["src/new.py"], (program, key)
     claude = SimpleNamespace(codex=False, opencode=False, folder=tmp_path, cwd=tmp_path,
                              data={"tool_name": "apply_patch", "tool_input": {"patch": patch}})
     assert alreadybuilt._patch_added(claude) == []

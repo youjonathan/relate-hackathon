@@ -554,7 +554,7 @@ def wait_for_own_slip(copy: Copy, home: JoinHome, helper: str, helper_b64: str, 
                      + f"Run the same command again to carry on: {again}")
 
 
-def join_opencode(project: Path, home: JoinHome, state: dict, person: str, mode: str) -> bool:
+def join_opencode(project: Path, home: JoinHome, state: dict, person: str, mode: str, again: str | None = None) -> bool:
     """join's OpenCode step. Our plugin committed in the project is all OpenCode needs (the kit file join already
     wrote): nothing more. Where it is absent and OpenCode is found on this laptop, asked once on a terminal (the
     answer kept in `state["opencode_hooks"]`); yes writes only the plugin file and its exclude line, a missing
@@ -572,10 +572,11 @@ def join_opencode(project: Path, home: JoinHome, state: dict, person: str, mode:
         if why is None:
             return False
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            # (`hooks install --shared` would rewrite the files the owner committed, which join never does: join, run
+            # again in a terminal, asks and writes only the plugin file)
             # stand-in words (picks page)
-            say(f"Not asked (no terminal): OpenCode was found in this project ({why}). To install the plugin for "
-                f"OpenCode, run: python -m gatekeeper.hooks install {shlex.quote(str(project))} --shared --copy "
-                f"{shlex.quote(str(home.copy))} --person {shlex.quote(person)} --mode {mode} --opencode")
+            say(f"Not asked (no terminal): OpenCode was found in this project ({why}). To be asked, and to install "
+                f"the plugin for OpenCode, run this again in a terminal: {again or 'the join command you ran'}")
             return False
         # stand-in words (picks page)
         answer = ask(f"OpenCode was found in this project ({why}). Write the plugin for OpenCode here too, so "
@@ -700,7 +701,7 @@ def cmd_join(args) -> int:
         say(f"Started up for {helper} (process id {up}).")
     join_hooks(project, home.copy, person, mode)
     rows = start.hook_rows(project)
-    changed = join_opencode(project, home, state, person, mode)
+    changed = join_opencode(project, home, state, person, mode, again)
     changed = join_sentences(project, state) or changed
     if changed:
         write_json(home.join, state)

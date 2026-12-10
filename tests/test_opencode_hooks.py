@@ -203,7 +203,7 @@ def test_a_signed_change_is_told_to_a_prompt_with_the_signers_words(world, ups):
     out, code, _ = ohook(world, "UserPromptSubmit", extra={"prompt": "\"Please make hello.txt\""})
     assert code == 0 and out["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
     text = context(out)
-    assert 'Sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in text
+    assert f'Sentence from {MAYA}, word for word: "Volunteers sign up by text message, not in an app."' in text
     assert "This change drops:" in text and '"Calendar view"' in text and '"Drag-to-swap"' in text
     assert "say-back --copy" in text
     assert heard(world)[-1] == V2
@@ -381,7 +381,7 @@ def test_stop_blocks_with_the_facts_once_and_a_clean_stop_answers_nothing(world,
     out, code, err = ohook(world, "Stop", extra={"stop_hook_active": False})
     assert code == 0, err
     assert set(out) == {"decision", "reason"} and out["decision"] == "block"
-    assert 'Sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in out["reason"]
+    assert f'Sentence from {MAYA}, word for word: "Volunteers sign up by text message, not in an app."' in out["reason"]
     assert heard(world)[-1] == V2
     for active in (True, False, True):  # the Heard record stops a loop
         assert ohook(world, "Stop", extra={"stop_hook_active": active})[0] is None
@@ -471,7 +471,7 @@ def test_the_waiter_wakes_an_idle_session_with_the_facts_and_the_next_prompt_wri
     sign(world, up, second())
     out, err, code = owait(world)
     assert code == 2 and out == ""
-    assert 'Sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in err
+    assert f'Sentence from {MAYA}, word for word: "Volunteers sign up by text message, not in an app."' in err
     assert err.rstrip().endswith(hooks.WAKE_READ) and f"--version {V2}" in err
     assert V2 not in heard(world)  # printed, not yet confirmed: the waiter writes no Heard
     assert ohook(world, "UserPromptSubmit", extra={"prompt": "\"go on\""})[0] is None  # confirms, tells nothing again
