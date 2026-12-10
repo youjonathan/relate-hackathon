@@ -263,12 +263,25 @@ def settled(page, want, what):
     wait_until(test, "the %s screen to finish drawing" % what, 40)
 
 
-def take(page, out, name, hash_, want, port, errors, play=None):
+def talk_dock(page, open_):
+    """Opens or hides Talk's dock if it is not already so (the choice is kept in the browser, so it is put back after a picture)."""
+    page.evaluate("(on) => { var b = document.body.classList.contains('td-open');"
+                  " if (b && !on) { var h = document.querySelector('.td-hide'); if (h) h.click(); }"
+                  " else if (!b && on) { var o = document.querySelector('.td-opener'); if (o) o.click(); } }", open_)
+    nap(0.5)
+
+
+def take(page, out, name, hash_, want, port, errors, play=None, talk=True):
+    """One picture of a route; `talk=False` hides Talk's dock for it (the Notes pictures are taken with the chat closed)."""
+    if not talk:
+        talk_dock(page, False)
     page.evaluate("(h) => { location.hash = h; }", hash_)
     settled(page, want, name)
     clock = session_clock(port)
     path = os.path.join(out, name + ".png")
     page.screenshot(path=path)
+    if not talk:
+        talk_dock(page, True)
     say("Took %s (%s) at session time %s UTC." % (path, hash_, clock.strftime("%H:%M:%S") if clock else "unknown"))
     return clock
 
@@ -325,7 +338,7 @@ def run(args):
             moment.append(take(page, out, "change", "#/change/" + enc(v2["id"]), {"sel": [".ch-task"]}, port, errors))
             moment.append(take(page, out, "helpers", "#/helpers/" + enc(helper_id), {"sel": [".hp-name"]}, port, errors))
             moment.append(take(page, out, "graph", "#/graph", {"sel": [".gwrap .gcard", "[data-helper]"]}, port, errors))
-            moment.append(take(page, out, "notes", "#/notes", {"notes": True, "sel": []}, port, errors))
+            moment.append(take(page, out, "notes", "#/notes", {"notes": True, "sel": []}, port, errors, talk=False))
             moment.append(take(page, out, "new", "#/new", {"sel": ['[data-nw="drop"]']}, port, errors))   # step 1; nothing is typed or sent
             context.close()
             stop_children_of(server, "first page server")
@@ -442,7 +455,7 @@ def run(args):
             nap(0.4)
             page.screenshot(path=os.path.join(out, "research-open.png"))
             take(page, out, "new-research", "#/new", {"sel": [".nw-side", ".nw-r .srow"]}, port4, errors)
-            take(page, out, "notes-research", "#/notes", {"sel": [".nt-col", ".asst"]}, port4, errors)
+            take(page, out, "notes-research", "#/notes", {"sel": [".nt-col", ".asst"]}, port4, errors, talk=False)
             take(page, out, "event-research", "#/event", {"sel": [".ev-row[data-line]", ".ev-side"]}, port4, errors)
             context.close()
         finally:
