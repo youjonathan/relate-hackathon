@@ -2499,12 +2499,27 @@ ASK_TEAM_FORM = lazy_re(_START + rf"ask-team(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 PIN_REPLY_FORM = lazy_re(_START + rf"pin-reply(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 
 
+# one design-start or design-done command and nothing else on the line: the flags `designhooks.job_lines` prints, each with
+# path-safe words or quoted strings (design-done's titles and why may hold commas and apostrophes)
+_DESIGN_FLAG = rf"(?:[ \t]+--(?:copy|round|session|repo|folder)[ \t]+{_LINE_WORD}+)"
+DESIGN_START_FORM = lazy_re(_START + rf"design-start{_DESIGN_FLAG}*[ \t]*\Z")
+DESIGN_DONE_FORM = lazy_re(_START + rf"design-done(?:{_DESIGN_FLAG}|[ \t]+--pick[ \t]+{_LINE_WORD}+|[ \t]+--why[ \t]+{_LINE_WORD}+"
+                           rf"|[ \t]+--title[ \t]+{_LINE_WORD}+[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+
+
+def design_on(copy_dir) -> bool:
+    from . import design
+    return design.switched_on(copy_dir)
+
+
 def helper_form(cmd: str, copy_dir=None) -> bool:
     """Whether the command is exactly one `claim`, `say-back`, `decide`, `note` or `note-link` command (and
-    `ask-team`, with the `talk` switch on, and `pin-reply`, with the `pins` switch on) and nothing else."""
+    `ask-team`, with the `talk` switch on, `pin-reply`, with the `pins` switch on, and `design-start` or `design-done`,
+    with the design options switch on) and nothing else."""
     return bool(CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd) or DECIDE_FORM.match(cmd)
                 or NOTE_FORM.match(cmd) or (ASK_TEAM_FORM.match(cmd) and talk_on(copy_dir))
                 or (PIN_REPLY_FORM.match(cmd) and switches.is_on(PINS_SWITCH, copy_dir))
+                or ((DESIGN_START_FORM.match(cmd) or DESIGN_DONE_FORM.match(cmd)) and design_on(copy_dir))
                 or (GIVE_BACK_FORM.match(cmd) and switches.is_on(SWITCH_WORK_LIST, copy_dir)))
 
 
@@ -2516,6 +2531,7 @@ FORM_MAX = 4000
 NEAR_MISS = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back|decide|note-link|note)\b")
 NEAR_MISS_ASK_TEAM = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+ask-team\b")
 NEAR_MISS_PIN_REPLY = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+pin-reply\b")
+NEAR_MISS_DESIGN = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+design-(?:start|done)\b")
 NEAR_MISS_WHY = ("this looks like a claim, say-back, decide, note or note-link command but is not one the hooks pass: it must be "
                  "that one command alone, at most 4000 characters, with each argument a plain word, "
                  "one double-quoted string with no \" $ ` or backslash inside, or one single-quoted "
@@ -2524,13 +2540,17 @@ NEAR_MISS_WHY = ("this looks like a claim, say-back, decide, note or note-link c
 NEAR_MISS_REST = NEAR_MISS_WHY.split("this looks like a claim, say-back, decide, note or note-link ")[1]
 NEAR_MISS_ASK_WHY = "this looks like a claim, say-back, decide, note, note-link or ask-team " + NEAR_MISS_REST   # the talk switch on
 NEAR_MISS_PIN_WHY = "this looks like a claim, say-back, decide, note, note-link or pin-reply " + NEAR_MISS_REST   # the pins switch on, talk off
+NEAR_MISS_DESIGN_WHY = "this looks like a design-start or design-done " + NEAR_MISS_REST   # the design options switch on
 NEAR_MISS_BOTH_WHY = "this looks like a claim, say-back, decide, note, note-link, ask-team or pin-reply " + NEAR_MISS_REST
 
 
 def near_miss_why(cmd: str, copy_dir=None) -> str | None:
     """The refusal reason for a command that starts like one of the helper's commands but is not the strict form,
-    or None. `ask-team` is named only with the `talk` switch on, and `pin-reply` only with the `pins` switch on; with
-    them off the words are what they were."""
+    or None. `ask-team` is named only with the `talk` switch on, and `pin-reply` only with the `pins` switch on;
+    `design-start` and `design-done` have their own reason, with the design options switch on; with them off the words
+    are what they were."""
+    if NEAR_MISS_DESIGN.match(cmd) and design_on(copy_dir):
+        return NEAR_MISS_DESIGN_WHY
     talk, pinned = talk_on(copy_dir), switches.is_on(PINS_SWITCH, copy_dir)
     if (talk or pinned) and (NEAR_MISS.match(cmd) or (talk and NEAR_MISS_ASK_TEAM.match(cmd))
                              or (pinned and NEAR_MISS_PIN_REPLY.match(cmd))):  # a command whose switch is off is any other command
