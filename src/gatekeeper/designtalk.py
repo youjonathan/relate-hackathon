@@ -81,8 +81,10 @@ def messages(rounds: list, person) -> list:
             count = f"{len(versions)} version{'' if len(versions) == 1 else 's'}"
             text = READY.format(owner=owner or advice.get("who") or advice["by"] or DISPLAY_NAME, count=count, about=about(r))
             text += READY_ADVICE.format(name=owner or advice.get("who") or DISPLAY_NAME, n=advice["n"], why=advice["why"])
+            waits = person is not None and r["state"] == "ready" and not r.get("pick")   # a pick is typed (`talkchat.REPLY_PICK`) only while the round waits for one
             line = msg(f"design:{r['id']}:ready", "agent", text, advice["at"] or r["at"],
-                       buttons=[button("open", OPEN_SIDE_BY_SIDE, "open", f"#/compare/{r['id']}")])
+                       buttons=[button("open", OPEN_SIDE_BY_SIDE, "open", f"#/compare/{r['id']}"),
+                                *[button(f"pick:{v['n']}", v["title"] or str(v["n"]), "reply") for v in versions if waits]])
             line["compare"] = compare(r, person is not None and r["state"] in ("ready", "picked"))
             out.append(line)
         k = r.get("pick")

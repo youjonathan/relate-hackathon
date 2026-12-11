@@ -69,7 +69,7 @@ def test_the_answer_to_a_tap_and_the_next_read_show_the_hand_off_and_no_live_que
             ids = [m["id"] for m in answer["team"]["messages"]]
             assert f"take:{CAL}:q" not in ids, ids
             said = by_id(answer, "team", f"handed:{CAL}")
-            assert said and said["text"] == "Handed Background saver to laptop helper on laptop's laptop. Reply with brief: and your own words."
+            assert said and said["text"] == "Handed Background saver to laptop helper on laptop's laptop."
             assert said["buttons"] and said["edit"]
     finally:
         p.stop()
@@ -156,7 +156,7 @@ def test_a_part_handed_a_second_time_shows_its_hand_off_after_the_second_tap():
     team = talkchat.build(inp)["team"]["messages"]
     assert team[-1]["kind"] == "acts" and team[-1]["summary"] == "Handed out 1 part"
     texts = [m["text"] for m in talkacts.flat(team)]            # the hand-off is an action inside the group
-    assert texts[-2:] == ["matthew-codex-1", "Handed Keyboard row to matthew-codex-1 on matthew's laptop. Reply with brief: and your own words."], texts
+    assert texts[-2:] == ["matthew-codex-1", "Handed Keyboard row to matthew-codex-1 on matthew's laptop."], texts
     assert sum(t.startswith("Handed Keyboard row to matthew-codex-1 on matthew's laptop.") for t in texts) == 1   # said once (with the words that change its brief after it)
     assert texts[:2] == ["emma-claude is free. Who takes Keyboard row?", "emma-claude"]
 

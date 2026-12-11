@@ -166,6 +166,7 @@ class Inputs:
     design_tab: bool = False         # the switch `tabs_seven`: a pin line's button says "Open Design" and goes to `#/design`; off, "Open the pins" and `#/pins`
     notes: dict | None = None        # `{"edits", "seen"}` (the Notes edits and the person's notes seen mark), filled only while `tabs_seven` and `notes_writer` are on; else None (Talk is then as it was)
     design: list = field(default_factory=list)   # `design.read`'s rounds, filled only while design options are on
+    demo_versions: list = field(default_factory=list)   # the times of the current versions: each demo version gets its own "Open the demo" link
 
 
 # ---- small words ---------------------------------------------------------------------------------
@@ -848,9 +849,12 @@ REPLY_EDIT = "Reply with {first}, or {key}: and your own words."   # stand-in wo
 REPLY_EDIT_ONLY = "Reply with {key}: and your own words."   # stand-in words (picks page)
 EDIT_KEYS = ((":handout", "brief"), (":message", "message"), (":helperq", "answer"))   # the end of a message's id, the word before the colon that carries the new words
 # the plain forms of the answers that have no label of their own to type; each is a whole typed message (case and punctuation ignored)
-PLAIN = {"notyet": ("not yet", "no", "nope", "nah", "not now", "skip", "pass", "later", "no thanks"),
-         "later": ("later", "not yet", "not now", "skip", "no", "nope"),
-         "go": ("go on", "go", "yes", "yep", "yeah", "ok", "okay", "sure", "continue", "next", "go ahead")}
+# only the words a question names dismiss it: a "no" is a person pushing back, never a way to hide the question
+PLAIN = {"notyet": ("not yet", "later"),
+         "later": ("later", "not yet"),
+         "go": ("go on",)}
+REPLY_PICK = "Reply with pick and a number."   # stand-in words (picks page)
+PICK_TYPED = re.compile(r"(?:pick )?(?:version |number |option |no |n |#)?(\d{1,3})")
 
 
 def words_of(text) -> str:
@@ -901,10 +905,27 @@ def reply_hint(m: dict) -> str:
     return REPLY_WITH.format(words=join_or([b["label"].lower() for b in replies]))
 
 
-def say_answers(messages: list) -> None:
-    """Ends the text of each message that asks for a choice with the sentence that says what to type (`reply_hint`)."""
+def is_pick(m: dict) -> bool:
+    """A design round's message that waits for a pick: it has one reply button for each version."""
+    return m["id"].startswith("design:") and m["id"].endswith(":ready") and any(b["id"].startswith("pick:") for b in m["buttons"] if b["kind"] == "reply")
+
+
+def say_answers(messages: list, waiting: set = frozenset()) -> None:
+    """Ends the text of the question that waits now with the sentence that says what to type (`reply_hint`): the item Talk is
+    asking (`waiting`, its message ids), the newest helper question, the round waiting for a pick and the standing pull line.
+    An older message that still has buttons reads as plain history."""
+    flat = talkacts.flat(messages)
+    now = set(waiting) | {"pull:q"}
+    asks = [m["id"] for m in flat if m["id"].endswith((":helperq", ":handout", ":message")) and any(b["kind"] == "reply" for b in m["buttons"])]
+    if asks:   # the newest agent question or offer that waits for a tap
+        now.add(asks[-1])
+    picks = [m["id"] for m in flat if is_pick(m)]
+    if picks:
+        now.add(picks[-1])
     for m in messages:
-        hint = reply_hint(m)
+        if m["id"] not in now:
+            continue
+        hint = REPLY_PICK if is_pick(m) else reply_hint(m)
         if hint and hint not in m["text"]:
             m["text"] = with_stop(m["text"]) + " " + hint
 
@@ -916,6 +937,14 @@ def _one_button(m: dict, typed: str):
     word = words_of(typed)
     if not replies or not word:
         return None
+    if m["id"].endswith(":helperq"):
+        return None   # a helper's question is answered only by "answer: <words>": a bare label has no words to send
+    if is_pick(m):   # "pick 2", "2" or the version's title
+        found = PICK_TYPED.fullmatch(word)
+        if found:
+            return next((b for b in replies if b["id"] == "pick:" + found.group(1)), None)
+        titled = [b for b in replies if words_of(b["label"]) == word]
+        return titled[0] if len(titled) == 1 else None
     exact = [b for b in replies if words_of(b["label"]) == word]
     if len(exact) == 1:
         return exact[0]
@@ -928,7 +957,7 @@ def _one_button(m: dict, typed: str):
         if found and 1 <= int(found.group(1)) <= len(options):
             return options[int(found.group(1)) - 1]
     if len(word) >= 2:
-        starts = [b for b in replies if words_of(b["label"]).startswith(word)]
+        starts = [b for b in replies if b["id"] not in PLAIN and words_of(b["label"]).startswith(word)]   # a start never dismisses: "no" is not "not yet"
         if len(starts) == 1:
             return starts[0]
     return None
@@ -1040,7 +1069,12 @@ def keep_news(state: dict, messages: list, looked_at: str, upto: str) -> None:
         state["tied"] = {"at": upto, "ids": ([*state["tied"]["ids"], *ids] if same else ids)[-TIED_KEPT:]}
 
 
-def news_messages(news: dict | None, later: list, kept: list = (), notes: list = ()) -> list:
+def demo_version_of(at: str, versions) -> str:
+    """The demo version a line belongs to: the time of the newest current version at or before the line's own time ("" before any)."""
+    return max((v for v in versions if v <= (at or "")), default="")
+
+
+def news_messages(news: dict | None, later: list, kept: list = (), notes: list = (), versions=()) -> list:
     """What the news shows in You: the lines kept at an earlier read (unless set aside with "Later"), then what is
     new now, all in time order."""
     now = (news or {}).get("kept_lines") or {}   # a kept line reads as it reads now (a message heard since, or said back)
@@ -1049,7 +1083,8 @@ def news_messages(news: dict | None, later: list, kept: list = (), notes: list =
                link=_kept_link(k))
            for k in kept if k["id"][len("news:"):] not in later]
     have = {m["id"] for m in out}
-    out += [m for m in _live_news(news, later, any((m.get("link") or {}).get("href") == DEMO_HREF for m in out)) if m["id"] not in have]
+    linked = {demo_version_of(m["at"], versions) for m in out if (m.get("link") or {}).get("href") == DEMO_HREF}
+    out += [m for m in _live_news(news, later, linked, versions) if m["id"] not in have]
     have |= {m["id"] for m in out}
     out += [m for m in notes if m["id"] not in have and m["id"][len("news:"):] not in later]   # the notes' lines, kept or set aside like any other
     out = sorted(out, key=lambda m: (m["id"] == "news:more", not m["at"], m["at"]))   # "and N more" last: after the lines it follows, the notes' lines (placed by their own time) before it
@@ -1079,23 +1114,25 @@ def _kept_link(k: dict) -> dict | None:
     return None
 
 
-def _live_news(news: dict | None, later: list, demo_linked: bool = False) -> list:
+def _live_news(news: dict | None, later: list, linked=frozenset(), versions=()) -> list:
     """The news lines. No line has a button. A part report's line links to its report (the chat opens it); the live frame's line
-    links to Product; the demo is linked once, on the first line (by its time) whose part the demo shows, and never again
-    in the conversation (`demo_linked`: a kept line already carries it)."""
+    links to Product; the demo is linked once for each demo version (`versions`, the times of the current versions), on the
+    first line of that version (by its time) whose part the demo shows; `linked` holds the versions a kept line already links."""
     if not news:
         return []
     out = []
     lines = [l for l in news.get("lines") or [] if l["id"] not in later]
-    first = min((l for l in lines if l.get("shown") and not l.get("report") and not l["id"].startswith("productlive:live:")),
-                key=lambda l: l.get("at") or "", default=None)
+    firsts = {}   # demo version -> the first line (by its time) whose part the demo shows
+    for l in sorted((l for l in lines if l.get("shown") and not l.get("report") and not l["id"].startswith("productlive:live:")),
+                    key=lambda l: l.get("at") or ""):
+        firsts.setdefault(demo_version_of(l.get("at"), versions), l["id"])
     for l in lines:
         link = None
         if l["id"].startswith("productlive:live:"):   # the live frame's line: a link to the Product screen
             link = {"label": OPEN_PRODUCT, "href": "#/product"}
         elif l.get("report"):   # a part report's line opens the full report in the chat (talk-chat.js reads GET /api/reports/<id>)
             link = {"label": partreport.OPEN_REPORT, "href": "", "report": l["report"]}
-        elif l is first and not demo_linked:
+        elif firsts.get(demo_version_of(l.get("at"), versions)) == l["id"] and demo_version_of(l.get("at"), versions) not in linked:
             link = {"label": OPEN_DEMO, "href": DEMO_HREF}
         out.append(msg(f"news:{l['id']}", "agent", plain_times(l["line"]), l.get("at") or "", note=plain_times(l.get("check") or ""), link=link))
     if news.get("more"):
@@ -1249,8 +1286,9 @@ def build(inp: Inputs) -> dict:
             m.pop("conv", None)
     convs["team"] = merge_by_time(convs["team"], pin_messages(inp.pins, inp.design_tab))   # so does each pin line
     convs["team"] = merge_by_time(convs["team"], designtalk.messages(inp.design, person))   # and each design round line
-    convs["you"] = merge_by_time(convs["you"], news_messages(inp.news, inp.state["later"], inp.state["news"], notes_news(inp.notes)))   # and so does each news line
+    convs["you"] = merge_by_time(convs["you"], news_messages(inp.news, inp.state["later"], inp.state["news"], notes_news(inp.notes), inp.demo_versions))   # and so does each news line
     item = the_item(inp)
+    asking = set()   # the ids of the message Talk is asking now
     if item is not None:
         conv = conversation_of(item.for_people, person)
         if conv is not None:
@@ -1258,11 +1296,13 @@ def build(inp: Inputs) -> dict:
             if inp.state["step"].get(item.id) == "wait" and item.subject:
                 convs[conv].append(msg(item.id + ":step", "agent", next_line(item), "", to=to,
                                        buttons=[button("go", GO_ON), button("later", LATER)]))
+                asking.add(item.id + ":step")
             else:
                 if item.happened:
                     convs[conv].append(msg(item.id + ":happened", "agent", item.happened, "", to=to))
                 question = msg(item.id + ":q", "agent", item.text, "", to=to, note=item.note, buttons=item.buttons, edit=item.edit)
                 convs[conv].append(question)
+                asking.add(question["id"])
     # the answer's first line, shown at the tap, goes once the run's own line (read by then) says the same; so does the
     # answer to the typed start words (a word command's one answer), as the run's own line was recorded before it
     own = [m["text"] for m in convs["team"] if not m["id"].startswith("said:pull-")]
@@ -1275,7 +1315,7 @@ def build(inp: Inputs) -> dict:
     if inp.pull:   # the standing message is no item: it never takes the one-waiting-thing slot and has no "Not yet"
         convs["team"].append(msg("pull:q", "agent", PULL_LINE, "", buttons=[button("pull", PULL_BUTTON)]))
     for c in CONVERSATIONS:
-        say_answers(convs[c])   # every question ends with the words that answer it
+        say_answers(convs[c], asking)   # the question waiting now ends with the words that answer it
         convs[c] = talkacts.fold(convs[c])   # each run's actions become one group, before unread is counted
     out = {"person": person}
     names = [who(n) for n in inp.people]

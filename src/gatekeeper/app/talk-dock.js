@@ -25,7 +25,7 @@
   var TAB_KEY = 'td-tab-';  // localStorage: the tab the person picked by hand on a screen (this plus the screen's name)
   var DAY_KEY = 'td-day';   // localStorage: the local date of the last day the dock opened
   var HINT = 'Ask, ask for a change, or answer a question';   // stand-in words (picks page)
-  var HINT_RESEARCH = 'Ask the team, or ask for research…';   // the final mock's words, with the switch `research` on
+  var HINT_RESEARCH = 'Ask, ask for research, or answer a question…';   // stand-in words (picks page), with the switch `research` on
   var HINT_PICKED = 'Reply, or pick more reports…';   // the final mock's words, while report chips are in the box
   var QUOTE_GONE = 'Remove the quote';   // stand-in words (picks page)
   var CHIP_GONE = 'Leave this report out';   // stand-in words (picks page)
@@ -154,7 +154,7 @@
     ui.busy = true; ui.err = '';
     App.post('/api/talk', body).then(function (r) {
       ui.busy = false;
-      if (r.status === 202 && r.body && r.body.id) { ui.text = ''; ui.err = ''; ui.quote = null; setPicked([]); reload(); }
+      if (r.status === 202 && r.body && (r.body.id || r.body.replied === true)) { ui.text = ''; ui.err = ''; ui.quote = null; setPicked([]); reload(); }
       else ui.err = (r.body && r.body.reason) || REASONS[r.status] || 'The server answered ' + r.status + '.';
       App.redraw();
     }, function () { ui.busy = false; ui.err = 'The server could not be reached.'; App.redraw(); });

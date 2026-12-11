@@ -122,7 +122,7 @@ def test_the_panel_has_both_tabs_hide_the_box_with_its_send_arrow_and_the_who_li
     assert "see this" not in head and 'data-td="hide">Hide</button>' in head   # the head has only the tabs and Hide
     assert '<div class="td-who">Jonathan, Emma and Matthew see this</div>' in foot and foot.index("</div><div class=\"td-who\"") > foot.index("td-box")
     assert 'placeholder="Ask, ask for a change, or answer a question"' in foot and 'data-td="ask" aria-label="Ask"><svg' in foot and ">Ask</button>" not in foot
-    assert 'placeholder="Ask the team, or ask for research…"' in go(tmp_path, feed(), extra={"/api/switches": {"talk": True, "research": True}})["els"]["td-foot"]
+    assert 'placeholder="Ask, ask for research, or answer a question…"' in go(tmp_path, feed(), extra={"/api/switches": {"talk": True, "research": True}})["els"]["td-foot"]
     assert out["steps"][-1]["value"] == ["td-open"]
     assert "/api/talk/chat" in out["fetched"]
     assert "/api/talk" not in out["fetched"] and "/api/talk/next" not in out["fetched"]
@@ -216,6 +216,14 @@ def test_the_enter_key_asks_and_an_empty_box_asks_nothing_and_the_box_clears_aft
     assert out["steps"][-1]["prevented"] is True
     assert "></textarea>" in out["els"]["td-foot"]
     assert out["fetched"].count("/api/talk/chat") >= 2   # read again after the ask
+
+
+def test_a_typed_answer_the_server_took_replies_with_no_id_and_the_box_clears_without_an_error(tmp_path):
+    out = go(tmp_path, feed(), extra={"/api/talk": {"$status": 202, "$body": {"ok": True, "id": "", "replied": True}}},
+             steps=ask_steps("answer: use the blue one"))
+    foot = out["els"]["td-foot"]
+    assert "></textarea>" in foot and "The server answered" not in foot and "use the blue one" not in foot
+    assert out["fetched"].count("/api/talk/chat") >= 2   # read again after the answer
 
 
 def test_a_refused_ask_shows_the_servers_line_and_keeps_the_words(tmp_path):

@@ -138,10 +138,19 @@
     }, function () { /* the next poll shows it */ });
   }
 
+  // a design round's versions in Talk are pictures: no Pick button, no mix box (a pick is typed) and no Pin a note link (pins are made on the Design screen)
+  function plainCompare(c) {
+    var out = {};
+    Object.keys(c).forEach(function (k) { out[k] = c[k]; });
+    out.can_pick = false;
+    out.items = (c.items || []).map(function (it) { var o = {}; Object.keys(it).forEach(function (k) { o[k] = it[k]; }); o.picture = ''; return o; });
+    return out;
+  }
+
   // one message that is not a group and not a sentence of an answer
   function message(S, m) {
     var mine = m.from === 'me' || m.from === 'person';
-    var cmp = m.compare && App.compare && App.switchOn('pins_options') ? (App.compare.attach(S.el), App.compare.html(m.compare, { compact: true })) : '';   // a design round's versions side by side
+    var cmp = m.compare && App.compare && App.switchOn('pins_options') ? (App.compare.attach(S.el), App.compare.html(plainCompare(m.compare), { compact: true })) : '';   // a design round's versions side by side
     var lk = m.card ? '' : linkOf(m);   // a card is its own link: a message has at most one
     var text = mine ? bubble(m, m.status === 'failed' ? 'tc-failed' : '') : say(m, lk);
     var body = (m.to ? '<span class="tc-to">' + nb(m.to) + '</span>' : '') + text + (mine && lk ? lk : '') + cmp +

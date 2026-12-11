@@ -39,7 +39,7 @@ def test_typing_a_helpers_name_answers_who_takes_as_the_tap_does(fullpage, monke
     assert mine(feed(fullpage)) == ["Emma."]   # the typed words are the person's turn
 
 
-def test_not_yet_answers_a_step_and_a_question_and_no_is_a_plain_form_of_it(fullpage, monkeypatch):
+def test_not_yet_answers_a_step_and_a_question_and_later_is_a_plain_form_of_it(fullpage, monkeypatch):
     held = {}
     monkeypatch.setattr("gatekeeper.talkchatwrites.handout.record", lambda root, part, laptop, why, **k: held.update(
         {part: {"handout": "handout-jonathan-0123456789abcdef", "laptop": laptop, "by": "jonathan", "why": why, "at": "2026-11-28T12:00:00Z",
@@ -81,17 +81,17 @@ def queue_question(options, kind="question"):
     inp = talkchat.Inputs(person="jonathan", turns=[], state=talkchat.empty_state(), found=found, news=None, take=None, handed=[], people=[], decided={})
     item = talkchat.queue_item(inp)
     m = talkchat.msg(item.id + ":q", "agent", item.text, "", buttons=item.buttons, note=item.note)
-    talkchat.say_answers([m])
+    talkchat.say_answers([m], {m["id"]})
     return m
 
 
 def test_a_queue_question_lists_its_options_by_number_and_the_number_answers_it():
     m = queue_question([("o1", "Blue"), ("o2", "Green")])
     assert m["text"] == "The team’s call: Which colour? Reply with 1 for Blue, 2 for Green, or not yet."
-    for typed, button in (("2", "opt:o2"), ("option 1", "opt:o1"), ("#2", "opt:o2"), ("green", "opt:o2"), ("Not yet", "notyet"), ("no", "notyet"), ("bl", "opt:o1")):
+    for typed, button in (("2", "opt:o2"), ("option 1", "opt:o1"), ("#2", "opt:o2"), ("green", "opt:o2"), ("Not yet", "notyet"), ("bl", "opt:o1")):
         found = talkchat.match_typed([m], typed)
         assert found is not None and found[1] == button, typed
-    for typed in ("3", "0", "maybe blue and green", "why", ""):
+    for typed in ("3", "0", "maybe blue and green", "why", "", "no", "nope", "skip", "pass"):
         assert talkchat.match_typed([m], typed) is None, typed
 
 
@@ -106,7 +106,7 @@ def test_a_local_note_is_answered_by_its_two_labels():
     inp = talkchat.Inputs(person="jonathan", turns=[], state=talkchat.empty_state(), found=found, news=None, take=None, handed=[], people=[], decided={})
     item = talkchat.queue_item(inp)
     m = talkchat.msg("next:n1:q", "agent", item.text, "", buttons=item.buttons)
-    talkchat.say_answers([m])
+    talkchat.say_answers([m], {m["id"]})
     assert m["text"].endswith("Reply with share with the team or keep it here.")
     assert talkchat.match_typed([m], "Share with the team")[1] == "share"
     assert talkchat.match_typed([m], "keep")[1] == "keep"
@@ -118,7 +118,7 @@ def test_the_notes_question_says_to_type_and_not_yet_answers_it():
                           notes={"edits": [{"id": "e1", "at": "2026-11-28T11:00:00Z", "who": [], "undecided": ["Who pays?"]}], "seen": None})
     item = talkchat.the_item(inp)
     m = talkchat.msg(item.id + ":q", "agent", item.text, "", buttons=item.buttons)
-    talkchat.say_answers([m])
+    talkchat.say_answers([m], {m["id"]})
     assert m["text"] == "Not decided yet: Who pays? Type your own words to talk about it, or reply with not yet."
     assert [b["kind"] for b in m["buttons"]] == ["fill", "reply"]   # the data keeps the buttons
     assert talkchat.match_typed([m], "not yet")[1] == "notyet"
@@ -131,7 +131,7 @@ def test_an_invite_step_says_what_to_type():
                           invites=[{"name": "dana", "status": "asked", "key_id": "abcd efgh", "person": "Dana"}])
     item = invitetalk.item(inp)
     m = talkchat.msg(item.id + ":q", "agent", item.text, "", buttons=item.buttons, note=item.note)
-    talkchat.say_answers([m])
+    talkchat.say_answers([m], {m["id"]})
     assert m["text"].endswith("Reply with not yet.")
     assert talkchat.match_typed([m], "Not yet.")[1] == "notyet"
 

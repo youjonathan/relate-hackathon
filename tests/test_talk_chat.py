@@ -96,7 +96,7 @@ def test_the_feed_for_the_example_has_the_item_in_team_and_the_news_in_you(fullp
     assert [m["from"] for m in news] == ["agent"] * len(news) and news[0]["id"].startswith("news:")
     assert not any(m["buttons"] for m in news if m["id"].startswith("news:"))   # a news line carries no button, "Open the demo" or "Later"
     linked = [m for m in news if m.get("link")]
-    assert linked and all(m["link"]["label"] == "Open the demo" and m["link"]["href"] == "#/demo" for m in linked) and len(linked) == 1   # one demo link for the one demo version
+    assert linked and all(m["link"]["label"] == "Open the demo" and m["link"]["href"] == "#/demo" for m in linked) and len(linked) == 2   # one demo link for each of the example's two demo versions, where it first shows
     assert f["decided"] == {"count": 4, "line": "Agents decided 4 things without a person.", "link": "#/product"}
     assert not any("T11:" in m["text"] + m["note"] for m in news)   # the times in the words read as this laptop's own
 
@@ -165,7 +165,7 @@ def test_an_offer_a_draft_and_the_teams_call_become_messages_with_the_buttons_th
     assert hand["edit"] == {"label": "Brief for the helper", "text": "Build it.", "max": 2000}
     assert [b["label"] for b in got["message"]["buttons"]] == ["Send to matthew-codex-1"] and got["message"]["edit"]["text"] == "Check the text"
     ask = got["ask"]
-    assert ask["text"] == "Which colour? Reply with ask the team." and ask["buttons"] == [{"id": "ask", "label": "Ask the team", "kind": "reply"}]
+    assert ask["text"] == "Which colour?" and ask["buttons"] == [{"id": "ask", "label": "Ask the team", "kind": "reply"}]
     assert ask["note"].startswith("The team’s call: look and feel.")
     assert got["decided"]["text"] == "Decided by All-Nighter: Use blue." and got["decided"]["note"] == "Why: It is calmer Anyone on the team can overturn it."
 
@@ -248,7 +248,7 @@ def test_a_tap_on_who_takes_hands_the_part_to_that_helpers_laptop_and_the_agent_
     body = feed(fullpage)
     assert by_id(body, "team", "take:choice-jonathan-keyboardrow:q") is None
     said = by_id(body, "team", "handed:choice-jonathan-keyboardrow")
-    assert said["text"] == f"Handed Keyboard row to emma-claude on {laptop}'s laptop. Reply with brief: and your own words."
+    assert said["text"] == f"Handed Keyboard row to emma-claude on {laptop}'s laptop."
     assert said["handed_to"] == "emma-claude"   # the helper's name is its own field, which the screens read
     assert said["edit"] == {"label": "Brief for the helper", "text": "Take Keyboard row, please.", "max": 2000, "opener": "Edit brief"}
     assert said["note"] == "Brief for the helper: Take Keyboard row, please."   # the brief shows once, as the note

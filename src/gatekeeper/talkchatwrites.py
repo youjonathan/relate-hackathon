@@ -134,6 +134,7 @@ class TalkChatWrites:
         except Exception:
             event = None
         versions = [c["id"] for c in changes if c.get("current")]
+        demo_versions = sorted(c["at"] for c in changes if c.get("current") and c.get("at"))
         titles = {p["id"]: p["title"] or p["id"] for p in (event or {}).get("parts") or []}
         listed = []
         if switches.is_on("invite", self.root) and switches.is_on("invite_talk", self.root):
@@ -164,7 +165,7 @@ class TalkChatWrites:
             except Exception:   # a copy whose notes cannot be read says nothing about them
                 notes = None
         return talkchat.Inputs(
-            notes=notes, design_tab=switches.is_on("tabs_seven", self.root), research=self._research(data, turns), pins=talknext.pin_events(pins), design=rounds,
+            demo_versions=demo_versions, notes=notes, design_tab=switches.is_on("tabs_seven", self.root), research=self._research(data, turns), pins=talknext.pin_events(pins), design=rounds,
             rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
             auto=handoutauto.enabled(self.root), pull=self._pull_offered(),
             person=self.person, turns=turns, state=cstate, found=found, news=news,
@@ -437,6 +438,12 @@ class TalkChatWrites:
             return None
         if mid.endswith(":helperq") and bid == "answer":
             self.talk.answer_helper(mid[:-len(":helperq")], {"words": edited or ""})
+            return None
+        if mid.startswith("design:") and mid.endswith(":ready") and bid.startswith("pick:"):   # a typed pick: the route the button on the version posted to
+            routes = getattr(self.server, "design", None)
+            if routes is None:
+                raise WriteError(409, "this page server has no design routes, so nothing was picked")
+            routes.post("pick", mid[len("design:"):-len(":ready")], {"n": int(bid[len("pick:"):])}, self.data)
             return None
         if mid.endswith(":ask") and bid == "ask":
             return self._ask_team(mid[:-len(":ask")], inp, state)
