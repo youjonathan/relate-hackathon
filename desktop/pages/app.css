@@ -1,0 +1,57 @@
+/* The look of the desktop app's own pages: the same night, fonts, text colours, buttons, cards and fields as the app
+   (src/gatekeeper/app/look.css and sky.css, where the values come from). One file for every page here; always dark.
+   The sky is a still picture of the app's night: the same gradient stops, a few faint stars, no script. */
+@font-face{font-family:"Atkinson Hyperlegible Next";font-style:normal;font-weight:200 800;font-display:swap;src:url("fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-var.woff2") format("woff2")}
+@font-face{font-family:"PT Serif Caption";font-style:normal;font-weight:400;font-display:swap;src:url("fonts/pt-serif-caption/PTSerifCaption-Regular.woff2") format("woff2")}
+:root{
+  --font-heading:"PT Serif Caption",Georgia,serif; --font-text:"Atkinson Hyperlegible Next",system-ui,sans-serif;
+  --bg:#070B15; --panel:#0C1222; --raised:#131A2D; --overlay:#19223A; --line:#19223A; --line2:#28324F;
+  --text:#EEF2FA; --text2:#B6C0D6; --text3:#97A3BC;
+  --accent-fill:#EEF2FA; --on-fill:#070B15; --light:#8FE3FF; --lit-edge:rgba(143,227,255,.55);
+  --attn:#F2BE5C; --stop:#FF7A73;
+  color-scheme:dark;
+}
+html{min-height:100%;background-color:var(--bg);background-attachment:fixed;background-repeat:no-repeat;
+  background-image:
+    radial-gradient(circle at 9% 14%,rgba(238,242,250,.55) 0,rgba(238,242,250,.55) 1px,transparent 2.5px),
+    radial-gradient(circle at 21% 62%,rgba(238,242,250,.35) 0,rgba(238,242,250,.35) 1px,transparent 2.5px),
+    radial-gradient(circle at 33% 31%,rgba(206,219,252,.45) 0,rgba(206,219,252,.45) 1px,transparent 3px),
+    radial-gradient(circle at 47% 8%,rgba(238,242,250,.4) 0,rgba(238,242,250,.4) 1px,transparent 2.5px),
+    radial-gradient(circle at 58% 77%,rgba(206,219,252,.3) 0,rgba(206,219,252,.3) 1px,transparent 2.5px),
+    radial-gradient(circle at 71% 22%,rgba(238,242,250,.5) 0,rgba(238,242,250,.5) 1px,transparent 2.5px),
+    radial-gradient(circle at 83% 54%,rgba(206,219,252,.4) 0,rgba(206,219,252,.4) 1px,transparent 3px),
+    radial-gradient(circle at 92% 12%,rgba(238,242,250,.35) 0,rgba(238,242,250,.35) 1px,transparent 2.5px),
+    radial-gradient(circle at 95% 86%,rgba(238,242,250,.3) 0,rgba(238,242,250,.3) 1px,transparent 2.5px),
+    radial-gradient(circle at 5% 91%,rgba(206,219,252,.35) 0,rgba(206,219,252,.35) 1px,transparent 2.5px),
+    linear-gradient(in oklab 180deg,oklch(0.13 0.035 268) 0%,oklch(0.17 0.045 265) 40%,oklch(0.21 0.05 260) 70%,oklch(0.24 0.05 257) 90%,oklch(0.27 0.05 255) 100%)}
+body{font:15px/22px var(--font-text);max-width:36em;margin:9vh auto;padding:0 1.5em;color:var(--text);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+h1,h2{font-family:var(--font-heading);font-weight:400;font-synthesis-weight:none;letter-spacing:-.012em;color:var(--text);text-wrap:balance}
+h1{font-size:28px;line-height:34px;margin:0 0 .5em}
+h2{font-size:20px;line-height:26px;margin:1em 0 .3em}
+p{margin:.7em 0}
+strong,b{font-weight:600}
+code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--raised);border:1px solid var(--line);padding:.1em .4em;border-radius:4px;color:var(--text)}
+a{color:var(--text2)}
+[hidden]{display:none !important}
+.small{font-size:13px;line-height:18px;color:var(--text3);overflow-wrap:anywhere}
+.warn{color:var(--attn)}
+/* buttons: the app's .btn (a quiet raised button) and .btn.pri (the pale main button, dark words) */
+button{font:600 13px/16px var(--font-text);min-height:32px;padding:7px 12px;border-radius:6px;border:1px solid var(--line2);background:var(--raised);color:var(--text);cursor:pointer}
+button:hover{background:var(--overlay);border-color:#3A3D47}
+button:active{background:var(--panel)}
+button:focus-visible{outline:none;box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--light)}
+button.main{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--on-fill)}
+button.main:hover{background:var(--accent-fill);border-color:var(--accent-fill)}
+button.main:active{background:#B6C0D6;border-color:#B6C0D6}
+button.wide{display:block;width:100%;text-align:left;margin:.6em 0}
+button:disabled{opacity:.4;cursor:default}
+/* cards: the judge block (ice-blue edge, as a lit card) and the join block (the quiet line) */
+#judge,.judge,#found,.card{background:rgba(19,26,45,.72);border:1px solid var(--line2);border-radius:10px;padding:.2em 1em .6em;margin:1em 0}
+#judge,.judge,#found{border-color:var(--lit-edge)}
+#judge li,.judge li{margin:.3em 0}
+ul{padding-left:1.2em}
+/* text fields: a soft rounded field a shade lighter than the card, a quiet border, an ice-blue ring on focus */
+input[type=text]{box-sizing:border-box;font:15px/22px var(--font-text);width:100%;padding:7px 10px;border-radius:8px;border:1px solid var(--line2);background:#1A2340;color:var(--text)}
+input[type=text]::placeholder{color:var(--text3)}
+input[type=text]:focus{outline:none;border-color:var(--lit-edge);box-shadow:0 0 0 2px rgba(143,227,255,.22)}
+label{color:var(--text2)}
