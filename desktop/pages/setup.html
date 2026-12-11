@@ -1,6 +1,6 @@
 <!doctype html>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; script-src 'unsafe-inline'">
 <title>Set up</title>
 <link rel="stylesheet" href="app.css">
 <style>
@@ -58,17 +58,7 @@
 <div id="choose" hidden>
   <div class="welcome">
     <section class="hero">
-      <svg class="mark" viewBox="0 0 112 112" aria-hidden="true">
-        <defs>
-          <linearGradient id="marksky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1B2647"/><stop offset="1" stop-color="#0A1020"/></linearGradient>
-          <mask id="markmoon"><rect width="112" height="112" fill="#fff"/><circle cx="66" cy="38" r="20" fill="#000"/></mask>
-        </defs>
-        <rect x="4" y="4" width="104" height="104" rx="26" fill="url(#marksky)" stroke="#3A4870" stroke-width="1.5"/>
-        <circle cx="54" cy="48" r="23" fill="#EEF2FA" mask="url(#markmoon)"/>
-        <path d="M84 24l1.6 4.4 4.4 1.6-4.4 1.6L84 36l-1.6-4.4L78 30l4.4-1.6z" fill="#8FE3FF"/>
-        <path d="M24 86c9-7 19-10.5 32-10.5S79 79 88 86" fill="none" stroke="#28324F" stroke-width="2" stroke-linecap="round"/>
-        <circle cx="38" cy="80" r="4" fill="#97A3BC"/><circle cx="56" cy="75.5" r="4" fill="#8FE3FF"/><circle cx="74" cy="80" r="4" fill="#97A3BC"/>
-      </svg>
+      <img class="mark" src="brand/all-nighter-mark.svg" alt="">
       <h1 class="appname">All-Nighter</h1>
       <p class="tagline">Keeps every AI agent on your team working from the latest plan.</p>
       <p class="stepno" id="stepchoose" hidden></p>

@@ -77,10 +77,12 @@ FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-scre
     "fonts/pt-serif-caption/PTSerifCaption-Regular.woff2": "font/woff2",
     "fonts/pt-serif-caption/PTSerifCaption-Italic.woff2": "font/woff2", "fonts/pt-serif-caption/LICENSE.txt": "text/plain",
     "fonts/doto/Doto-var.woff2": "font/woff2", "fonts/doto/OFL.txt": "text/plain"}
+BRAND_MARK = "brand/all-nighter-mark.svg"   # the real mark: the one name to change if the file arrives as a .png (then also BRAND_MARK_KIND, app.js BRAND_MARK and the desktop pages' src)
+BRAND_MARK_KIND = "image/svg+xml"
 APP_FILES = {"index.html": "text/html", "look.css": "text/css", "invite.js": "text/javascript", "invite.css": "text/css",
              "tour.js": "text/javascript",   # the judge's path: the example's mark and the tour (docs/judge-path.md)
              "screen-firstplan.js": "text/javascript", "screen-firstplan.css": "text/css",   # the first plan after setup (switch app_setup)
-             "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES, **CONNECTION_FILES, **SKY_FILES, **FONT_FILES,
+             "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES, **CONNECTION_FILES, **SKY_FILES, **FONT_FILES, BRAND_MARK: BRAND_MARK_KIND,
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
              **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}  # the only names under /app/
 PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
