@@ -46,8 +46,19 @@ def test_a_pin_made_is_a_news_line_and_a_team_line_with_a_link(world, ups, on):
         assert line["id"] == f"news:pin:{pin}" and line["text"] == f"Emma pinned a note on a picture: {WORDS}"
         [team] = pin_lines(f, "team")
         assert team["id"] == f"pin:pin:{pin}" and team["text"] == line["text"] and team["at"] == line["at"]
-        assert [(b["id"], b["label"], b["kind"], b["href"]) for b in team["buttons"]] == [("pins", "Open Design", "open", "#/pins")]
+        assert [(b["id"], b["label"], b["kind"], b["href"]) for b in team["buttons"]] == [("pins", "Open Design", "open", "#/design")]
         assert team["from"] == "agent"
+    finally:
+        page.stop()
+
+
+def test_with_tabs_seven_off_the_pin_line_says_open_the_pins_and_goes_to_the_pins(world, ups, on, tabs_seven_off):
+    with_agents(world, ups)
+    made(world)
+    page = Live(world.laptop)
+    try:
+        [team] = pin_lines(feed(page), "team")
+        assert [(b["id"], b["label"], b["kind"], b["href"]) for b in team["buttons"]] == [("pins", "Open the pins", "open", "#/pins")]
     finally:
         page.stop()
 

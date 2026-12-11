@@ -1,6 +1,6 @@
 # The page judges open in a browser
 
-A web page, `web/index.html`, that shows the saved example (and any other saved session listed for it) with nothing to install. Relate runs inside the page: Relate 1.3.0's WebAssembly build, the same version as the pinned `relate` program, vendored in `web/vendor/relate-wasm/` (`SOURCE.md` there names the package, its npm integrity and the sha256 of each file). The app's own screens (Product, the page for one change, agents, the Graph) read their answers from that database, and a time control moves through the session.
+A web page, `web/index.html`, that shows the saved example (and any other saved session listed for it) with nothing to install. Relate runs inside the page: Relate 1.3.0's WebAssembly build, the same version as the pinned `relate` program, vendored in `web/vendor/relate-wasm/` (`SOURCE.md` there names the package, its npm integrity and the sha256 of each file). The app's own screens (Product, the page for one change, Agents, the Graph) read their answers from that database, and a time control moves through the session.
 
 ## Why it replays statements
 

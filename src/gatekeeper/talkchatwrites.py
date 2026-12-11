@@ -155,7 +155,7 @@ class TalkChatWrites:
             except Exception:   # a copy whose notes cannot be read says nothing about them
                 notes = None
         return talkchat.Inputs(
-            notes=notes, pins=talknext.pin_events(pins), rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
+            notes=notes, design=switches.is_on("tabs_seven", self.root), pins=talknext.pin_events(pins), rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
             auto=handoutauto.enabled(self.root), pull=self._pull_offered(),
             person=self.person, turns=turns, state=cstate, found=found, news=news,
             take=talkchat.take_part(helpers, event, held, versions, cstate["held"], **unowned), handed=talkchat.handed_of(held, titles),

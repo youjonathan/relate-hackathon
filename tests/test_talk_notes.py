@@ -3,12 +3,11 @@
 Only while `tabs_seven` and `notes_writer` are on. The pure parts run on handmade inputs; the routes on a real copy with
 real Notes edits, a page server in this process on a port the system gives (never 8770), the model a stand-in."""
 
-import pytest
-
-from gatekeeper import notesrecords, noteswrites, talkchat
-from test_always_on import ENV, wait_for
+from gatekeeper import notesrecords, noteswrites, talkchat, talknext
+from test_always_on import wait_for
 from test_notes_writes import team  # noqa: F401  (a signed copy with a page server for jonathan)
 from test_talk_chat import by_id, feed, reply
+from test_talk_chat_fixe import dock_read, patch_news, things
 
 Q1, Q2 = "Who pays for the cloud?", "Does the clipboard keep images?"
 
@@ -52,6 +51,7 @@ def test_the_card_carries_the_question_waiting_for_you_and_two_buttons():
     assert item.text == "Not decided yet: " + Q1 and item.note == "Waiting for you." and item.id == talkchat.notes_id(Q1)
     assert [(b["id"], b["label"], b["kind"]) for b in item.buttons] == [("talk", "Talk about it", "fill"), ("notyet", "Not yet", "reply")]
     assert item.buttons[0]["text"] == Q1 and item.after == 1
+    assert item.for_people == ["jonathan"] and talkchat.conversation_of(item.for_people, "jonathan") == "you"   # for the person, not the team
 
 
 def test_a_hidden_question_stays_hidden_and_the_next_shows_and_a_dropped_one_goes():
@@ -68,8 +68,8 @@ def test_the_other_items_keep_their_place_and_with_no_notes_the_feed_is_as_it_wa
     base = talkchat.build(inputs(None))
     withnotes = talkchat.build(inputs({"edits": EDITS, "seen": None}))
     assert base["you"]["messages"] == [] and base["team"]["messages"] == []
-    assert [m["id"] for m in withnotes["you"]["messages"]] == ["news:notes-notesedit-c"]
-    assert [m["id"] for m in withnotes["team"]["messages"]] == [talkchat.notes_id(Q2) + ":q"]
+    assert [m["id"] for m in withnotes["you"]["messages"]] == ["news:notes-notesedit-c", talkchat.notes_id(Q2) + ":q"]   # the card is for the person: it sits in You, after the news
+    assert withnotes["team"]["messages"] == []
 
 
 # ---- on a real copy ------------------------------------------------------------------------------------
@@ -85,59 +85,77 @@ def record(world, who, undecided, by="matthew"):
     return eid
 
 
+def news_lines(f):
+    return [m for m in f["you"]["messages"] if m["id"].startswith("news:notes-")]
+
+
 def notes_lines(f, conv):
     return [m for m in f[conv]["messages"] if m["id"].startswith(("news:notes-", "notes:"))]
 
 
-@pytest.fixture
-def on(monkeypatch):
-    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "tabs_seven")
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "tabs_seven")
-
-
-def test_a_new_edit_is_one_news_line_that_reading_keeps_and_the_notes_seen_mark_moves(team, on):
+def test_a_new_edit_is_one_news_line_that_reading_keeps_and_the_notes_seen_mark_moves(team):
     world, page, _ = team
     first = record(world, ["Teams"], [])
     second = record(world, ["Teams"], [Q1])
     f = feed(page)
-    [line] = notes_lines(f, "you")
+    [line] = news_lines(f)
     assert line["id"] == f"news:notes-{second}" and line["text"] == f"The notes changed: added “{Q1}” under Not decided yet."
     assert f["you"]["unread"] >= 1
     status, got = page.post("/api/talk/chat/read", {"conversation": "you", "news": [line["id"]]})
     assert status == 200, got
     assert noteswrites.read_seen(world.laptop, "jonathan")["edit"] == second
     f = feed(page)
-    [kept] = notes_lines(f, "you")
+    [kept] = news_lines(f)
     assert kept["id"] == line["id"] and f["you"]["unread"] == 0   # shown once, kept, never again as new
     status, notes = page.get("/api/notes")
     assert status == 200 and notes["seen"]["edit"] == second and first != second
 
 
-def test_a_question_is_a_card_not_yet_hides_that_one_and_a_dropped_question_goes(team, on):
+def test_a_question_is_a_card_not_yet_hides_that_one_and_a_dropped_question_goes(team):
     world, page, _ = team
     record(world, ["Teams"], [Q1, Q2])
-    q = by_id(feed(page), "team", talkchat.notes_id(Q1) + ":q")
+    q = by_id(feed(page), "you", talkchat.notes_id(Q1) + ":q")
+    assert by_id(feed(page), "team", talkchat.notes_id(Q1) + ":q") is None   # the card is for the person, not the team
     assert q["text"] == "Not decided yet: " + Q1 and q["note"].startswith("Waiting for you.")
     assert [b["label"] for b in q["buttons"]] == ["Talk about it", "Not yet"]
     status, got = reply(page, q["id"], "notyet")
     assert status == 200, got
     f = feed(page)
-    assert by_id(f, "team", talkchat.notes_id(Q1) + ":q") is None and by_id(f, "team", talkchat.notes_id(Q2) + ":q") is not None
+    assert by_id(f, "you", talkchat.notes_id(Q1) + ":q") is None and by_id(f, "you", talkchat.notes_id(Q2) + ":q") is not None
     record(world, ["Teams"], [Q1])   # the writer drops Q2 (decided): its card goes; Q1 stays hidden
     f = feed(page)
-    assert [m["id"] for m in notes_lines(f, "team")] == []
+    assert [m["id"] for m in notes_lines(f, "team")] == [] and by_id(f, "you", talkchat.notes_id(Q2) + ":q") is None
     record(world, ["Teams"], [Q1, "A brand new question?"])
-    assert by_id(feed(page), "team", talkchat.notes_id("A brand new question?") + ":q") is not None
+    assert by_id(feed(page), "you", talkchat.notes_id("A brand new question?") + ":q") is not None
 
 
-def test_with_tabs_seven_off_talk_says_nothing_of_the_notes(team):
+def test_a_notes_edit_newer_than_the_waiting_news_never_moves_looked_at_past_lines_not_shown(team, monkeypatch):
+    world, page, _ = team
+    patch_news(monkeypatch, [60])   # 60 waiting news lines, 40 of them drawn; the notes edit below is newer than line 50
+    record(world, ["Teams"], [Q1])
+    f = feed(page)
+    assert things(f) == [f"Thing {i} happened." for i in range(40)] and len(news_lines(f)) == 1
+    dock_read(page, f)
+    assert talknext.read_state(world.laptop, "jonathan")["looked_at"] == "2026-11-28T10:00:39Z"   # line 39, not the edit's time
+    f = feed(page)
+    assert {f"Thing {i} happened." for i in range(40, 60)} <= set(things(f)) and f["you"]["unread"] == 20
+
+
+def test_the_notes_lines_never_set_the_time_a_read_moves_looked_at_to():
+    news = [talkchat.msg("news:event-1", "agent", "a", "2026-11-28T10:00:01Z"), talkchat.msg("news:notes-x", "agent", "n", "2026-12-10T10:00:00Z")]
+    ids, upto = talkchat.read_news(news, None)
+    assert ids == ["news:event-1", "news:notes-x"] and upto == "2026-11-28T10:00:01Z"
+    assert talkchat.read_news(news[1:], None) == (["news:notes-x"], "")
+
+
+def test_with_tabs_seven_off_talk_says_nothing_of_the_notes(team, tabs_seven_off):
     world, page, _ = team
     record(world, ["Teams"], [Q1])
     f = feed(page)
     assert notes_lines(f, "you") == [] and notes_lines(f, "team") == []
 
 
-def test_with_notes_writer_off_talk_says_nothing_of_the_notes(team, on, notes_writer_off):
+def test_with_notes_writer_off_talk_says_nothing_of_the_notes(team, notes_writer_off):
     world, page, _ = team
     record(world, ["Teams"], [Q1])
     f = feed(page)

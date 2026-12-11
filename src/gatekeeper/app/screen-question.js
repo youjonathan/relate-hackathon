@@ -14,6 +14,7 @@
   var STATE_WORD = { 'open': 'Open', 'picked': 'Picked', 'set aside': 'Set aside, kept' };
   function T7() { return !!(App.switchOn && App.switchOn('tabs_seven')); }   // with the switch on, AI helpers are called Agents
   function aih(one, many) { return T7() ? (one ? 'agent' : 'agents') : (one ? 'AI helper' : 'AI helpers'); }
+  function aihCap(one) { var w = aih(one); return w.charAt(0).toUpperCase() + w.slice(1); }   // at a sentence start: Agents / AI helpers
   function confirmed() { return 'Confirmed. Every ' + aih(true) + ' hears it at its next step.'; }
   var BEST_REASON = 'Our best call: nothing clear came back';
 
@@ -304,7 +305,7 @@
     fillRaised();
     var a = S.ask, v = askValues(ctx);
     var h = '<div class="qu-kicker">New question</div><h1 class="qu-h1">Ask the team a question</h1>' + raisedNote() +
-      '<div class="qu-plain t2">An open question names the options the team is choosing between. ' + aih(false) + ' can build each option on its own branch until a person picks one.</div>' +
+      '<div class="qu-plain t2">An open question names the options the team is choosing between. ' + aihCap(false) + ' can build each option on its own branch until a person picks one.</div>' +
       '<label class="qu-f qu-top"><span class="qu-fl">The question</span><input class="qu-in" type="text" maxlength="' + TITLE_MAX + '" data-jf="qu:ask-title" placeholder="Which sign-up flow?" value="' + esc(a.title) + '"></label>' +
       '<label class="qu-f"><span class="qu-fl">About</span>' + partSelect(ctx, 'qu:ask-under', v.under) + '</label>' +
       '<div class="qu-f"><span class="qu-fl">Options</span>';

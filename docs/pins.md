@@ -243,7 +243,7 @@ a version (`docs/hooks.md`, "Waking an idle session"). A helper never writes a P
 - **Design screen** and the side bar row, above.
 - **Talk.** Pasting or dropping a picture on the dock's box uploads and records it and opens `#/pins/<picture id>`. Team shows a
   line when a pin is made ("Emma pinned a note on the Paste step's picture: move this above the keyboard row") and when one is
-  marked done or won't do, each with a button "Open Design" (`talkchat.pin_messages`; the newest 40). A part that has an
+  marked done or won't do, each with a button ("Open Design" to `#/design` with `tabs_seven` on, "Open the pins" to `#/pins` with it off; `talkchat.pin_messages`; the newest 40). A part that has an
   open pin and no helper whose current task serves it is offered by "Who takes <part>?" even when it answers no scoring line,
   and the item names up to three of those pins (`talknext.unowned_pins`).
 - **Since you last looked** carries the same events (`talknext.pin_events`), each with the pin's parts.
