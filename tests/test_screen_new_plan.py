@@ -5,7 +5,7 @@ import json
 import re
 
 from test_screen_new import answers, click, drafted, drafts_posts, paths, run, statement, type_
-from test_screen_talk import text
+from talkscreen_util import text
 
 PLAN_ID = "suggestion-20261206-ab12cd34"
 ROUTE = "#/new/plan/" + PLAN_ID

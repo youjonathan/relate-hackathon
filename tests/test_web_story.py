@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 import relate
 
-from gatekeeper import sorting
+from gatekeeper import sorting, talkacts
 
 ROOT = Path(__file__).resolve().parents[1]
 STORY = ROOT / "web" / "sessions" / "try" / "story.json"
@@ -117,7 +117,7 @@ def test_the_step_numbers_keep_the_order_rule(story):
 
 def test_each_choice_is_the_person_giving_keyboard_row_to_a_helper_other_than_the_one_all_nighter_chose(story, cast):
     tap = _tap(story)
-    feed = _in_force(story, 3)["GET /api/talk/chat"]["body"]["team"]["messages"]
+    feed = talkacts.flat(_in_force(story, 3)["GET /api/talk/chat"]["body"]["team"]["messages"])
     [message] = [m for m in feed if m["id"] == tap["message"]]
     assert message["from"] == "agent" and message["text"].startswith("Handed Keyboard row to ") and not message.get("buttons")
     assert "Who takes" not in json.dumps(_in_force(story, 3))
@@ -133,7 +133,7 @@ def test_each_choice_is_the_person_giving_keyboard_row_to_a_helper_other_than_th
 def test_every_says_id_is_in_its_feed_and_every_held_text_in_an_answer(story):
     for n, beat in enumerate(story["beats"], 1):
         for part in beat.get("choices", [beat]):
-            ids = {m["id"] for m in _in_force(story, n, part if "choices" in beat else None)["GET /api/talk/chat"]["body"]["team"]["messages"]}
+            ids = {m["id"] for m in talkacts.flat(_in_force(story, n, part if "choices" in beat else None)["GET /api/talk/chat"]["body"]["team"]["messages"])}
             assert part["says"] and set(part["says"]) <= ids
     strings = []
 
@@ -154,6 +154,7 @@ def test_every_says_id_is_in_its_feed_and_every_held_text_in_an_answer(story):
 
 def test_held_follows_the_stand_in_marks_in_talkchat(story, recorder):
     named = {name for name, _ in recorder.stand_ins()}
+    assert story["held"] == recorder.held_lines(story["beats"])   # every marked line that the recorded answers show is held, no other
     held = {h["source"].split()[-1] for h in story["held"]}
     assert "AUTO_HANDED" in held and held <= named   # the story is made with `orchestrator_decides` on: All-Nighter's own hand-out line is a stand-in, held whole
     assert all(len(h["text"]) > 40 for h in story["held"] if h["source"].endswith("AUTO_HANDED"))
@@ -246,7 +247,7 @@ def test_the_permission_layer_is_in_step_0_once_and_not_remade(story):
 
 
 def test_the_file_is_small(story):
-    assert STORY.stat().st_size < 550_000   # the first step sets up every kind and slip line; the cap covers those of the work list, pins and the product drawing
+    assert STORY.stat().st_size < 600_000   # the first step sets up every kind and slip line; the cap covers those of the work list, pins, the product drawing and the design options
 
 
 # ---- 4. no private key, and only 127.0.0.1 ------------------------------------------------------------

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import handout, pageserver, questiondraft, talkchat, talkrecords
+from gatekeeper import handout, pageserver, questiondraft, talkacts, talkchat, talkrecords
 from gatekeeper.sync import sync
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 from test_changes import L, JONATHAN, first
@@ -45,7 +45,7 @@ def feed(p):
 
 
 def by_id(f, conv, suffix):
-    return next((m for m in f[conv]["messages"] if m["id"].endswith(suffix)), None)
+    return next((m for m in talkacts.flat(f[conv]["messages"]) if m["id"].endswith(suffix)), None)   # an action may sit inside a group
 
 
 def reply(p, message, button, text=None):
@@ -114,7 +114,10 @@ def test_a_question_asked_to_everyone_is_in_team_and_a_turn_for_another_person_a
     page.done(body["id"])
     f = feed(page)
     assert [m["text"] for m in f["team"]["messages"] if m["id"].startswith(body["id"])][0] == "Who has not heard the change?"
-    assert not any(m["id"].startswith(body["id"]) for m in f["you"]["messages"])
+    # the stand-in turn is kept to this laptop (`shared` false while ready), so its answer is read in You and Team holds
+    # the question and the one ":routed" line in its place
+    assert [m["id"] for m in f["team"]["messages"] if m["id"].startswith(body["id"])] == [body["id"] + ":asked", body["id"] + ":routed"]
+    assert any(m["id"].startswith(body["id"] + ":s") for m in f["you"]["messages"])
     put_turn(page.copy, id="talkturn-jonathan-aaaaaaaaaaaaaaaa", **{"for": ["emma"]})
     put_turn(page.copy, id="talkturn-jonathan-bbbbbbbbbbbbbbbb", **{"for": ["emma", "matthew"]})
     f = feed(page)
@@ -142,7 +145,7 @@ def test_an_offer_a_draft_and_the_teams_call_become_messages_with_the_buttons_th
              decided={"chose": "Use blue", "why": "It is calmer", "line": "x"}, decided_problem="",
              changed=[], offers_held_back=False)
     f = feed(page)
-    got = {m["id"].split(":", 1)[1]: m for m in f["you"]["messages"] if m["id"].startswith(TURN)}
+    got = {m["id"].split(":", 1)[1]: m for m in talkacts.flat(f["you"]["messages"]) if m["id"].startswith(TURN)}
     draft = got["draft"]
     assert draft["text"] == "Drafted change: Drop Background saver." and draft["note"] == "Nothing changes until someone confirms it."
     assert draft["buttons"] == [{"id": "open", "label": "Open in New change", "kind": "open", "href": "#/new/suggested/suggestion-1"}]
@@ -236,7 +239,7 @@ def test_a_tap_on_who_takes_hands_the_part_to_that_helpers_laptop_and_the_agent_
     said = by_id(body, "team", "handed:choice-jonathan-keyboardrow")
     assert said["text"] == f"Handed Keyboard row to emma-claude on {laptop}'s laptop."
     assert said["handed_to"] == "emma-claude"   # the helper's name is its own field, which the screens read
-    assert said["edit"] == {"label": "Brief for the helper", "text": "Take Keyboard row, please.", "max": 2000, "opener": "Edit the brief"}
+    assert said["edit"] == {"label": "Brief for the helper", "text": "Take Keyboard row, please.", "max": 2000, "opener": "Edit brief"}
     assert said["note"] == "Brief for the helper: Take Keyboard row, please."   # the brief shows once, as the note
     assert [b["label"] for b in said["buttons"]] == ["Save the brief"]
     seen.clear()
@@ -642,10 +645,11 @@ def test_a_pick_reads_question_tap_hand_off_next_in_the_order_it_happened(fullpa
     status, body = reply(fullpage, q["id"], "helper:agent-emma-claude1")
     assert status == 200, body
     assert _shape(body) == [("agent", "Keyboard row", False), ("agent", "emma-claude ", False), ("me", "emma-claude", False),
-                            ("agent", "Handed Keybo", True), ("agent", "Next: Who ta", True)]
+                            ("agent", "Handed out 1", False), ("agent", "Next: Who ta", True)]
     msgs = body["team"]["messages"]
     assert msgs[1]["text"].endswith("Who takes Keyboard row?") and msgs[1]["answered"] is True
-    assert msgs[3]["edit"] and msgs[3]["note"].startswith("Brief for the helper")      # the brief note and "Edit the brief"
+    assert msgs[3]["kind"] == "acts" and msgs[3]["acts"][0]["id"] == "handed:choice-jonathan-keyboardrow"      # the hand-off is an action inside the group
+    assert msgs[3]["acts"][0]["edit"] and msgs[3]["acts"][0]["note"].startswith("Brief for the helper")      # the brief note and "Edit the brief"
     assert [b["label"] for b in msgs[4]["buttons"]] == ["Go on", "Later"]
     assert body["team"]["unread"] == 2                                                  # the hand-off and the next step; the kept question is not unread again
 
@@ -656,7 +660,7 @@ def test_a_pick_then_go_on_keeps_the_next_turn_and_the_new_question_comes_last(f
     status, body = reply(fullpage, by_id(body, "team", ":step")["id"], "go")
     assert status == 200, body
     assert _shape(body) == [("agent", "Keyboard row", False), ("agent", "emma-claude ", False), ("me", "emma-claude", False),
-                            ("agent", "Handed Keybo", True), ("agent", "Next: Who ta", False), ("me", "Go on", False),
+                            ("agent", "Handed out 1", False), ("agent", "Next: Who ta", False), ("me", "Go on", False),
                             ("agent", "Groundwork a", False), ("agent", "matthew-code", True)]
     msgs = body["team"]["messages"]
     assert msgs[4]["text"].endswith("After that, 5 more things wait.")
@@ -674,7 +678,7 @@ def test_a_pick_then_later_keeps_the_next_turn_and_the_question_after_it_does_no
     assert status == 200, body
     shape = _shape(body)
     assert shape[:6] == [("agent", "Keyboard row", False), ("agent", "emma-claude ", False), ("me", "emma-claude", False),
-                         ("agent", "Handed Keybo", True), ("agent", "Next: Who ta", False), ("me", "Later", False)]
+                         ("agent", "Handed out 1", False), ("agent", "Next: Who ta", False), ("me", "Later", False)]
     assert not any(m["id"].startswith("take:choice-jonathan-groundwork:q") for m in body["team"]["messages"])
 
 

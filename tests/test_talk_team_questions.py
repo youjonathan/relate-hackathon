@@ -90,8 +90,8 @@ def test_with_questions_on_the_team_sees_a_fixed_turn_and_a_drafted_question_and
 
 
 def test_the_talk_screens_button_ties_the_question_draft_to_the_turn(world, ups, standin, on):
-    """The Talk screen's own button (`screen-talk.js` `askTeam`): the question draft names the turn (`talk_turn`) and
-    the draft's version is kept under the turn's `became`."""
+    """A question draft that names the turn (`talk_turn`), as a page's "Ask the team" posts it: the draft's version is kept
+    under the turn's `became`."""
     turn = asked(world, ups)
     standin.reply = team_reply()
     page = Live(world.laptop)
@@ -113,7 +113,7 @@ def test_the_talk_screens_button_ties_the_question_draft_to_the_turn(world, ups,
 
 def test_the_team_chats_button_ties_the_question_draft_to_the_turn(world, ups, standin, on):
     """The Team chat's "Ask the team" (`POST /api/talk/reply`, as the page's tap sends it) keeps the draft's version under
-    the turn's `became`, as the Talk screen's own button does."""
+    the turn's `became`, as a draft posted with `talk_turn` does."""
     asked(world, ups)
     standin.reply = team_reply()
     page = Live(world.laptop)

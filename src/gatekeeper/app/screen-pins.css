@@ -77,3 +77,8 @@ textarea.pn-in{resize:vertical}
 .pn-card .pn-fl{justify-content:space-between}
 .pn-ta{min-height:64px}
 @media (max-width:760px){.pn-row{flex-direction:column}.pn-thumb,.pn-away{width:100%}.pn-draft{flex-direction:column}.pn-prev{max-width:100%;width:100%}}
+/* the options check box on the pin card, and the compare strip under the big picture */
+.pn-opt{cursor:pointer}
+.pn-opt input{accent-color:var(--accent)}
+.pn-opts{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.pn-round{display:flex;flex-direction:column;gap:6px;min-width:0}

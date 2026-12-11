@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 567,
-  "next_rel_id": 1078,
-  "checkpoint_lsn": 293,
-  "commit_ts": 293,
+  "next_node_id": 591,
+  "next_rel_id": 1098,
+  "checkpoint_lsn": 297,
+  "commit_ts": 297,
   "node_parts": [
     {
-      "path": "nodes/0-262144-a0f1703f919dfbcad12a25e171ac710b.parquet",
+      "path": "nodes/0-262144-1f3fce06b674f810b0cb23bd524bd3ca.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 567,
-      "bytes": 33808
+      "rows": 591,
+      "bytes": 32906
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-8e8be1df59a9b5c65d68aa6284d00bdb.parquet",
+      "path": "relationships/0-262144-aa550c4042b2c06355f930d65d17d10e.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 1078,
-      "bytes": 14079
+      "rows": 1098,
+      "bytes": 14349
     }
   ],
-  "bytes_per_node": 59.62610229276896,
-  "bytes_per_rel": 13.060296846011132,
+  "bytes_per_node": 55.67851099830795,
+  "bytes_per_rel": 13.068306010928962,
   "codec": "parquet",
   "indexes": [
     {
@@ -89,6 +89,26 @@
     {
       "name": "item_id_Dependency",
       "label": "Dependency",
+      "property": "id"
+    },
+    {
+      "name": "item_id_DesignAdvice",
+      "label": "DesignAdvice",
+      "property": "id"
+    },
+    {
+      "name": "item_id_DesignPick",
+      "label": "DesignPick",
+      "property": "id"
+    },
+    {
+      "name": "item_id_DesignRound",
+      "label": "DesignRound",
+      "property": "id"
+    },
+    {
+      "name": "item_id_DesignVersion",
+      "label": "DesignVersion",
       "property": "id"
     },
     {
@@ -491,6 +511,50 @@
         "relationship": false,
         "labels": [
           "Dependency"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_DesignAdvice": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "DesignAdvice"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_DesignPick": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "DesignPick"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_DesignRound": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "DesignRound"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_DesignVersion": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "DesignVersion"
         ],
         "properties": [
           "id"
@@ -1051,6 +1115,10 @@
       "item_id_Demo": {},
       "item_id_DemoStep": {},
       "item_id_Dependency": {},
+      "item_id_DesignAdvice": {},
+      "item_id_DesignPick": {},
+      "item_id_DesignRound": {},
+      "item_id_DesignVersion": {},
       "item_id_Ended": {},
       "item_id_Event": {},
       "item_id_Field": {},

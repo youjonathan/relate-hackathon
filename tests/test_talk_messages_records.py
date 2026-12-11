@@ -134,11 +134,11 @@ def test_the_slip_lines_end_with_the_message_lines_for_and_mentions():
     kinds = kinds_mod.load(TEAM_FILE)
     for line in talkrecords.SLIP_LINES:
         slips.parse_grant(line, kinds)
-    from gatekeeper import alreadybuilt, demotests, giveback, notesrecords, partreport, pins, productdrawing, room, runchange, signins, taking   # (pins' and the product drawing's lines last) the talk lines, then the demo tests' lines, then the already-built lines, then room's lines, then taking's, then the work list's
+    from gatekeeper import alreadybuilt, demotests, giveback, notesrecords, design, partreport, pins, productdrawing, room, runchange, signins, taking   # (pins' and the product drawing's lines last) the talk lines, then the demo tests' lines, then the already-built lines, then room's lines, then taking's, then the work list's
     tail = (len(demotests.SLIP_LINES) + len(alreadybuilt.SLIP_LINES) + len(room.SLIP_LINES) + len(taking.SLIP_LINES) + len(runchange.SLIP_LINES) + len(signins.SLIP_LINES)
-            + len(giveback.SLIP_LINES) + len(notesrecords.SLIP_LINES) + len(pins.SLIP_LINES) + len(productdrawing.SLIP_LINES) + len(partreport.SLIP_LINES))
+            + len(giveback.SLIP_LINES) + len(notesrecords.SLIP_LINES) + len(pins.SLIP_LINES) + len(productdrawing.SLIP_LINES) + len(partreport.SLIP_LINES) + len(design.SLIP_LINES))
     assert hooks.SLIP_LINES[-tail:] == (demotests.SLIP_LINES + alreadybuilt.SLIP_LINES + room.SLIP_LINES + taking.SLIP_LINES + runchange.SLIP_LINES + signins.SLIP_LINES
-                                        + giveback.SLIP_LINES + notesrecords.SLIP_LINES + pins.SLIP_LINES + productdrawing.SLIP_LINES + partreport.SLIP_LINES)
+                                        + giveback.SLIP_LINES + notesrecords.SLIP_LINES + pins.SLIP_LINES + productdrawing.SLIP_LINES + partreport.SLIP_LINES + design.SLIP_LINES)
     assert hooks.SLIP_LINES[:-tail][-len(talkrecords.SLIP_LINES):] == talkrecords.SLIP_LINES
 
 

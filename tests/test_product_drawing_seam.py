@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import hooks, pageserver, productdrawing, productsketch, schema, switches
+from gatekeeper import design, hooks, pageserver, productdrawing, productsketch, schema, switches
 from test_hooks import CHOICE_MATCH
 from test_pagedata import make_copy
 from test_pins_records import PERSON, a_picture, refused as pins_refused  # noqa: F401
@@ -50,8 +50,7 @@ def no_person(copy, monkeypatch):
 def test_the_switch_is_shipped_on_and_before_the_live_one(monkeypatch):
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     shipped = json.loads(switches.FILE.read_text(encoding="utf-8"))
-    names = list(shipped)
-    assert shipped["product_drawn"] is True and names.index("product_drawn") < names.index("product_live")
+    assert list(shipped)[-5:] == ["product_drawn", "fresh_helper", "part_reports", "pins_options", "product_live"] and shipped["product_drawn"] is True
     assert pageserver.switches()["product_drawn"] is True
 
 
@@ -116,8 +115,8 @@ def test_the_kinds_links_and_slip_lines_are_the_contract():
     assert not {"DRAWS", "DRAWN_ON"} & set(schema.SYSTEM_LINKS)
     for line in productdrawing.SLIP_LINES:
         slips.parse_grant(line, team)
-    from gatekeeper import partreport   # the part reports' lines come after the product drawing's
-    after = len(partreport.SLIP_LINES)
+    from gatekeeper import design, partreport   # the part reports' lines come after the product drawing's
+    after = len(partreport.SLIP_LINES) + len(design.SLIP_LINES)
     assert hooks.SLIP_LINES[-after - len(productdrawing.SLIP_LINES):-after] == productdrawing.SLIP_LINES
 
 

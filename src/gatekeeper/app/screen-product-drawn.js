@@ -104,7 +104,10 @@
   function handedTo(partId) {   // who a tap on Talk's "Who takes <part>?" handed the part to, until that helper's claim arrives
     var feed = window.App.talkDock && window.App.talkDock.state ? window.App.talkDock.state().feed : null;
     var msgs = (feed && feed.team && feed.team.messages) || [];
-    for (var i = 0; i < msgs.length; i++) if (msgs[i].id === 'handed:' + partId) return String(msgs[i].handed_to || '');
+    for (var i = 0; i < msgs.length; i++) {   // the hand-off sits in an actions group once the feed is folded
+      var inside = msgs[i].kind === 'acts' ? msgs[i].acts || [] : [msgs[i]];
+      for (var j = 0; j < inside.length; j++) if (inside[j].id === 'handed:' + partId) return String(inside[j].handed_to || '');
+    }
     return '';
   }
 

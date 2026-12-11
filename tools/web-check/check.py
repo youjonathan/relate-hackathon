@@ -223,17 +223,26 @@ TRY_SCAN = """([held, keep]) => {
   document.querySelectorAll('[data-tc-reply]').forEach((b) => { const pair = b.getAttribute('data-tc-msg') + '|' + b.getAttribute('data-tc-reply'); if (!keep.includes(pair)) out.push('button:' + pair.slice(0, 60)); });
   return out;
 }"""
-# the shared agent's messages on screen: each carries the tag
+# the shared agent's replies on screen (plain text, no bubble): each carries the tag; the grey summary line of what it did is no reply and has none;
+# every reply message of the feed that has words (not an act, not a sentence of a group) is found in a tagged row
 TRY_TAGS = """() => {
   const ui = window.App.talkDock.state(); const conv = ui.feed[ui.tab];
-  const rows = [...document.querySelectorAll('.tc > .tc-row')];
-  const tagged = rows.filter((r) => r.querySelector('.tr-tag')).map((r) => (r.querySelector('.tc-b') || {}).textContent);
-  const want = conv.messages.filter((m) => m.from === 'agent' && m.text).map((m) => m.text);
-  return { want, tagged, tagTexts: [...document.querySelectorAll('.tr-tag')].map((t) => t.textContent) };
+  const rows = [...document.querySelectorAll('.tc > .tc-row.tc-agent')];
+  const says = rows.filter((r) => r.querySelector('.tc-say'));
+  const tagged = says.filter((r) => r.querySelector('.tr-tag')).map((r) => r.querySelector('.tc-say').textContent);
+  const untaggedSay = says.filter((r) => !r.querySelector('.tr-tag')).map((r) => r.querySelector('.tc-say').textContent);
+  const sumTagged = rows.filter((r) => r.querySelector('.tc-sum') && r.querySelector('.tr-tag')).length;
+  const flat = (t) => String(t).replace(/\\s+/g, ' ').trim();
+  const want = conv.messages.filter((m) => m.from === 'agent' && m.text && m.kind !== 'acts' && !m.goto).map((m) => flat(m.text));
+  const have = tagged.map(flat).join(' ');
+  return { want: want.filter((w) => !have.includes(w)), tagged: untaggedSay, tagTexts: [...document.querySelectorAll('.tr-tag')].map((t) => t.textContent), sumTagged };
 }"""
 SIGNATURE = re.compile(r"[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}")
 # typed sentences that are not the decision (the opposite, or only a mention of it): each writes nothing
 OPPOSITES = ["Keep the app; no keyboard.", "No keyboard row.", "Who takes Keyboard row?", "You paste earlier copies from an app, not from the keyboard.", "What is the weather in Paris?"]
+
+
+DRAFT_LINE = "() => [...document.querySelectorAll('[data-tc-conv] .tc-sum')].some(b => /drafted/i.test(b.textContent))"   # the grey line of the drafted change
 
 
 def try_checks(browser, base, out):
@@ -249,9 +258,11 @@ def try_checks(browser, base, out):
     # the typed decision: other case and other punctuation
     variants = [pick.upper(), re.sub(r"[,.]", "", pick).replace(" ", "  ").title() + "!", pick]
     choice0 = tap["choices"][0]
-    done_line = [m["text"] for m in choice0["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"] if m["from"] == "agent" and m["text"].startswith("Done:")][0]
-    tap_message = [m for m in beats["confirm"]["answers"]["GET /api/talk/chat"]["body"]["you"]["messages"] + beats["confirm"]["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"] if m["id"] == tap["message"]][0]
-    start_texts = [m["text"] for m in story["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"] if m["text"]]
+    def flat(ms):   # each group of actions replaced by its actions (the chat feed folds a run's actions)
+        return [x for m in ms for x in (m["acts"] if m.get("kind") == "acts" else [m])]
+    done_line = [m["text"] for m in flat(choice0["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"]) if m["from"] == "agent" and m["text"].startswith("Done:")][0]
+    tap_message = [m for m in flat(beats["confirm"]["answers"]["GET /api/talk/chat"]["body"]["you"]["messages"] + beats["confirm"]["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"]) if m["id"] == tap["message"]][0]
+    start_texts = [m["text"] for m in flat(story["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"]) if m["text"]]
     ctx = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT})
     page = ctx.new_page()
     watch = Watch(page, False)
@@ -269,10 +280,10 @@ def try_checks(browser, base, out):
             page.click('[data-td="tab"][data-tab="%s"]' % tab)
             page.wait_for_timeout(300)
             got = page.evaluate(TRY_TAGS)
-            missing = [w for w in got["want"] if w not in got["tagged"]]
-            extra = [t for t in got["tagged"] if t not in got["want"]]
-            if missing or extra or any(t != "Scripted reply" for t in got["tagTexts"]):
-                tagbad.append("%s, %s tab: missing %r, extra %r" % (label, tab, missing[:1], extra[:1]))
+            missing = got["want"]          # a reply of the feed that is on no tagged row
+            extra = got["tagged"]          # a reply on screen with no tag
+            if missing or extra or got["sumTagged"] or any(t != "Scripted reply" for t in got["tagTexts"]):
+                tagbad.append("%s, %s tab: reply without a tag %r, reply not on a tagged row %r, tagged summary lines %d" % (label, tab, extra[:1], missing[:1], got["sumTagged"]))
         page.click('[data-td="tab"][data-tab="team"]')
 
     def versions():
@@ -308,7 +319,7 @@ def try_checks(browser, base, out):
             assert "one scripted story" in dock() and pick in page.inner_text(".td-err") and "Pick it" in page.inner_text(".td-err"), "no plain line with the decision for %r: %r" % (sentence, dock()[-200:])
             bubbles = page.evaluate("[...document.querySelectorAll('.tc-b')].map((b) => b.textContent)")
             assert pick not in bubbles and sentence not in bubbles, "a bubble shows words he did not type for %r" % sentence
-            assert versions() == n0 and not page.query_selector('a.tc-open[href*="#/new/"]') and page.inner_text("#tr-panel") == panel0, "%r wrote something" % sentence
+            assert versions() == n0 and not page.query_selector('a[href*="#/new/"]') and not page.evaluate(DRAFT_LINE) and page.inner_text("#tr-panel") == panel0, "%r wrote something" % sentence
         scan("after the off-story lines")
     check("Try ask: %d sentences that are not the decision (the opposite, a mention of the keyboard row) get one plain line and write nothing" % len(OPPOSITES), off_story)
 
@@ -330,14 +341,20 @@ def try_checks(browser, base, out):
             else:
                 page.fill('[data-td="in"]', how)
                 page.click('[data-td="ask"]')
-            page.wait_for_selector('a.tc-open[href*="#/new/"]', timeout=20000)
+            page.wait_for_function(DRAFT_LINE, timeout=20000)   # the drafted change is one grey line that opens to a row and its link
             scan("after the ask")
             tags("after the ask")
             state["n0"] = n0
         check("Try ask (%s): the decision is sent and the drafted change appears" % label, the_ask)
 
         def card():
-            page.click('a.tc-open[href*="#/new/"]')
+            line = page.locator('[data-tc-conv] .tc-sum', has_text="rafted").last
+            if line.get_attribute("aria-expanded") != "true":
+                line.click()
+            row = page.locator('[data-tc-conv] .tc-col:has(.tc-sum:has-text("rafted")) .tc-step').last
+            if row.get_attribute("aria-expanded") != "true":   # a line or row opened in an earlier run stays open while the page lives
+                row.click()
+            page.click('a.tc-link[href*="#/new/"]')
             page.wait_for_selector("#tr-card", timeout=10000)
             text = page.inner_text("#tr-card")
             assert confirm["statement"] in page.inner_text("#tr-card .tr-statement"), "the exact statement is not on the card"
@@ -435,7 +452,7 @@ def try_checks(browser, base, out):
             if hide:
                 hide.click()
             page.click('[data-tr="reset"]')
-            page.wait_for_function("document.querySelector('#tr-panel') && document.querySelector('#tr-panel').innerText.includes('Tell All-Nighter') && !document.querySelector('a.tc-open[href*=\"#/new/\"]')", timeout=20000)
+            page.wait_for_function("document.querySelector('#tr-panel') && document.querySelector('#tr-panel').innerText.includes('Tell All-Nighter') && ![...document.querySelectorAll('[data-tc-conv] .tc-sum')].some((b) => /drafted/i.test(b.textContent))", timeout=20000)
             page.wait_for_timeout(1500)
             assert not page.query_selector('.tc-pill[data-tc-msg="%s"]' % tap["message"]), "the tap's buttons are still there"
             assert page.query_selector('[data-td="in"]'), "the Talk panel is still hidden after Reset"
