@@ -15,7 +15,7 @@
 .dz-phone .pk-device .pk-home{background:#111114}
 .dz-ph-base{height:clamp(420px,calc(100vh - 150px),1000px);aspect-ratio:424 / 896}
 .dz-ph-ver{width:100%;aspect-ratio:424 / 896;max-height:calc(100vh - 330px)}   /* as wide as its tile, in the phone's own shape */
-.pk-root .dz-ph-in{flex:1;min-height:0;margin-bottom:21px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:var(--pk-bg,#0c0c0f);line-height:0}
+.pk-root .dz-ph-in{flex:1;min-height:0;margin-bottom:21px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:transparent;line-height:0}   /* the screen's own colours show beside a narrower picture */
 /* the screen between the status bar (54) and the home bar (21) is 402 x 799 in the phone's own pixels */
 .dz-pic{position:relative;border:1px solid var(--line2);border-radius:14px;overflow:hidden;background:var(--raised);cursor:crosshair;line-height:0}
 .dz-ph-in .dz-pic{flex:none;width:min(100%,calc(799px * var(--r,.5)));aspect-ratio:var(--r,auto);max-height:100%;border:0;border-radius:0}
