@@ -803,7 +803,7 @@ def test_a_working_folder_made_after_start_and_a_commit_is_covered_and_a_rerun_c
     assert f"Commit these files in {repo.resolve()}: {names}." in said   # Windows writes the `.cmd` launcher too
     assert "so every working folder made from a commit that has them gets the hooks" in said and "Nothing is committed for you" in said
     assert [r["installed"] for r in rows] == [True]
-    assert hooks_git("status", "--porcelain", "--untracked-files=all", cwd=repo).count("\n") == 3   # the two files and .gitattributes, uncommitted
+    assert hooks_git("status", "--porcelain", "--untracked-files=all", cwd=repo).count("\n") == 3 + (os.name == "nt")   # the two files and .gitattributes (and the Windows `.cmd` launcher), uncommitted
     # the shared files hold no laptop path, mode, copy or person
     shared_text = (repo / hooks.SHARED_SETTINGS).read_text()
     assert all(x not in shared_text for x in (str(world.laptop), JONATHAN, "tell", sys.executable))

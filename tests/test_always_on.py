@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import cli, client
+from gatekeeper import cli, client, oscompat
 from gatekeeper.client import GatekeeperDown, NoAnswer
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.records import parse_entry
@@ -163,10 +163,10 @@ def test_state_file_socket_mode_and_clean_exit(world, ups):
         data = json.loads(path.read_text()) if path.exists() else {}
         return data if data.get("last_sync") else None
     state = wait_for(synced, "a sync in the state file")
-    assert state["copy"] == "laptop" and state["up"] is True and state["pid"] == up.pid
+    assert state["copy"] == "laptop" and state["up"] is True and (state["pid"] == up.pid or (WINDOWS and oscompat.parent_pid(state["pid"]) == up.pid))   # Windows: the venv `python.exe` is a launcher, the file holds its child
     assert state["last_sync"]["at"] and "brought" in state["last_sync"]
     assert state["last_change"] >= 1 and isinstance(state["positions"], dict)
-    assert up.call({"op": "status"})["status"]["pid"] == up.pid
+    assert up.call({"op": "status"})["status"]["pid"] == state["pid"]
     assert (world.laptop / ".gatekeeper.running").exists()
     assert up.stop() == 0
     assert not list(world.laptop.glob(".state.json*.tmp"))  # checked after the clean exit: while `up` runs it rewrites the file every round

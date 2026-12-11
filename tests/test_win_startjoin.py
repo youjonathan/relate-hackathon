@@ -281,7 +281,7 @@ def test_pasted_words_on_posix_are_shlex_quoted_as_before(monkeypatch):
     from gatekeeper import cli
     monkeypatch.setattr(cli.oscompat, "IS_WINDOWS", False)
     assert cli.shell_quote("/a b/it's") == "'/a b/it'\"'\"'s'" and cli.shell_quote("/plain/path") == "/plain/path"
-    assert cli.script_command(Path("/a b/start")) == "'/a b/start'"
+    assert cli.script_command("/a b/start") == "'/a b/start'"
     assert cli.cd_then("/a b", "x --y") == "cd '/a b' && x --y"
 
 

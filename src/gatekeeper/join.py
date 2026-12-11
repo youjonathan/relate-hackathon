@@ -1131,7 +1131,7 @@ def start_up_without_project(home: JoinHome, copy: Copy, helper: str, push_marke
             state = read_json(copy.state_path)
         except StartError:
             return False
-        return bool(state and state.get("up") is True and state.get("pid") == proc.pid
+        return bool(state and state.get("up") is True and start.is_started_up(state.get("pid"), proc)
                     and copy.socket_path.exists())
 
     try:
@@ -1141,12 +1141,13 @@ def start_up_without_project(home: JoinHome, copy: Copy, helper: str, push_marke
             with contextlib.suppress(OSError):
                 proc.terminate()
         raise
-    if proc.poll() is not None or start.up_pid(home.copy) != proc.pid:
+    running = start.up_pid(home.copy)
+    if proc.poll() is not None or running is None or not start.is_started_up(running, proc):
         if proc.poll() is None:
             with contextlib.suppress(OSError):
                 proc.terminate()
         raise StartError(f"`up` did not start (log: {log_path}): {start.log_tail(log_path, offset)}")
-    return proc.pid
+    return running
 
 
 def own_slip_state_quiet(copy: Copy, helper: str, helper_b64: str, github: dict | None = None) -> bool:

@@ -152,6 +152,14 @@ def log_tail(path: Path, offset: int = 0, lines: int = 6) -> str:
     return "\n".join(text.strip().splitlines()[-lines:])
 
 
+def is_started_up(pid, proc: subprocess.Popen) -> bool:
+    """Whether the process id an `up` wrote in its state file is the one `proc` started. On Windows the venv's
+    `python.exe` is a launcher that runs the real Python as its child, so the file holds the child's id."""
+    if pid == proc.pid:
+        return True
+    return bool(oscompat.IS_WINDOWS and isinstance(pid, int) and oscompat.parent_pid(pid) == proc.pid)
+
+
 def spawn(argv: list[str], log_path: Path, cwd: Path, drop: tuple = ()) -> subprocess.Popen:
     """Start a program that keeps running after this command ends: a new session, no input,
     its output in a log. `drop` names environment variables the program does not get."""
@@ -446,7 +454,7 @@ def start_up(home: Home, copy: Copy, helper: str, project: Path | None = None, p
             state = read_json(copy.state_path)
         except StartError:
             return False
-        return bool(state and state.get("up") is True and state.get("pid") == proc.pid
+        return bool(state and state.get("up") is True and is_started_up(state.get("pid"), proc)
                     and copy.socket_path.exists())
 
     try:
@@ -456,12 +464,13 @@ def start_up(home: Home, copy: Copy, helper: str, project: Path | None = None, p
             with contextlib.suppress(OSError):
                 proc.terminate()
         raise
-    if proc.poll() is not None or up_pid(home.copy) != proc.pid:
+    running = up_pid(home.copy)
+    if proc.poll() is not None or running is None or not is_started_up(running, proc):
         if proc.poll() is None:
             with contextlib.suppress(OSError):
                 proc.terminate()
         raise StartError(f"`up` did not start (log: {log_path}): {log_tail(log_path, offset)}")
-    return proc.pid
+    return running
 
 
 def open_in_browser(url: str) -> None:

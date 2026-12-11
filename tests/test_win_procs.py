@@ -94,6 +94,13 @@ def test_the_override_keeps_a_windows_path_whole(monkeypatch):
     assert claudecode.command() == [r"C:\Program Files\Python\python.exe", r"C:\a\standin.py"]
 
 
+def test_the_override_on_windows_also_drops_single_quotes_around_a_part(monkeypatch):
+    windows(monkeypatch)   # the tests build the stand-in line with `shlex.quote`, which single-quotes a Windows path
+    monkeypatch.delenv("RELATE_CREW_CLAUDE", raising=False)
+    monkeypatch.setenv(claudecode.COMMAND_ENV, r"'C:\py\python.exe' 'C:\a b\standin.py'")
+    assert claudecode.command() == [r"C:\py\python.exe", r"C:\a b\standin.py"]
+
+
 def test_on_posix_the_override_is_split_as_before(monkeypatch):
     monkeypatch.setattr(oscompat, "IS_WINDOWS", False)   # the POSIX branch, whatever system runs this
     monkeypatch.delenv("RELATE_CREW_CLAUDE", raising=False)
@@ -164,6 +171,15 @@ def test_windows_stop_all_stops_a_run_in_flight_with_its_tree(tmp_path):
     assert not t.is_alive() and gone(grandchild)
 
 
+def real_program(dest):
+    """A copy of this Python under the name `dest`. A venv's `python.exe` is a launcher that reads `pyvenv.cfg` beside
+    itself (or its parent folder) and stops with exit code 106 when it finds none, so the venv's file goes along."""
+    shutil.copy(sys.executable, dest)
+    cfg = Path(sys.prefix) / "pyvenv.cfg"
+    if cfg.is_file():
+        shutil.copy(cfg, Path(dest).parent / "pyvenv.cfg")
+
+
 @WINDOWS
 @pytest.mark.parametrize("ext", ["cmd", "exe"])
 def test_windows_claude_cmd_and_claude_exe_are_found_and_run(tmp_path, monkeypatch, ext):
@@ -174,7 +190,7 @@ def test_windows_claude_cmd_and_claude_exe_are_found_and_run(tmp_path, monkeypat
     if ext == "cmd":
         (folder / "claude.cmd").write_text(f'@echo off\r\n"{sys.executable}" -c "print(7)"\r\n')
     else:
-        shutil.copy(sys.executable, folder / "claude.exe")   # a real program under the name `claude.exe`
+        real_program(folder / "claude.exe")   # a real program under the name `claude.exe`
     monkeypatch.setenv("PATH", str(folder))
     found = claudecode.command()
     assert found and Path(found[0]).name.lower() == f"claude.{ext}"   # `which` gives the PATHEXT spelling (`claude.CMD`)
@@ -273,7 +289,7 @@ def test_windows_an_npm_shim_run_delivers_every_flag_and_the_whole_prompt(tmp_pa
     script = npm / "node_modules" / "@anthropic-ai" / "claude-code" / "cli.js"
     script.parent.mkdir(parents=True)
     script.write_text(ARGV_DUMP)
-    shutil.copy(sys.executable, npm / "node.exe")   # a real program under the name `node.exe`
+    real_program(npm / "node.exe")   # a real program under the name `node.exe`
     (npm / "claude.cmd").write_text(NPM_SHIM)
     out = tmp_path / "argv.json"
     cmd = claudecode.launchable([str(npm / "claude.cmd"), str(out)])
@@ -405,6 +421,7 @@ def test_on_windows_the_overnight_routes_refuse_up_front_with_the_command_lines_
 
 
 def test_on_posix_the_routes_do_not_refuse(monkeypatch):
+    monkeypatch.setattr(oscompat, "IS_WINDOWS", False)   # a Windows run of this test is still the POSIX branch
     assert agentroutes._windows_refusal() is None
 
 
