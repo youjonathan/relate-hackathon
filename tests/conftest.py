@@ -117,6 +117,19 @@ def off(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture
+def options_off(monkeypatch, tmp_path_factory):
+    """The `pins_options` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`.
+    A test that checks the off case of the design options uses this and does not rely on the shipped file."""
+    _switches_off(monkeypatch, tmp_path_factory, "pins_options")
+
+
+@pytest.fixture
+def options_off_later(monkeypatch, tmp_path_factory):
+    """The same as `options_off`, as a function a test calls part way through (after it checked the on case)."""
+    return lambda: _switches_off(monkeypatch, tmp_path_factory, "pins_options")
+
+
+@pytest.fixture
 def decided_off(monkeypatch, tmp_path_factory):
     """The `decided` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`.
     A test that needs both off asks for `off` and `decided_off` together (the second file wins, so it sets both)."""

@@ -353,7 +353,8 @@
     if (!pic) return h + '<div class="note">' + esc(S.loaded ? W.bigMissing : '') + '</div></div>';
     if (pic.here === false) return h + '<div class="pn-away s12 t3">' + esc(W.onItsWay) + '</div></div>';
     var add = canRecord();
-    h += '<div class="pn-stage"><div class="pn-lay" id="pn-big"></div>';
+    var lw = Number(pic.width);   // the holder is as wide as the picture will be (up to the page), so the stage and the card keep their size while the picture loads
+    h += '<div class="pn-stage"><div class="pn-lay" id="pn-big"' + (lw > 0 && isFinite(lw) ? ' style="width:min(100%,' + Math.round(lw) + 'px)"' : '') + '></div>';
     if (add && S.mark) {
       h += '<div class="pn-card">' +
         '<textarea class="pn-in pn-ta" data-field="words" placeholder="' + esc(W.cardPh) + '" aria-label="' + esc(W.cardPh) + '" maxlength="500" rows="3"></textarea>' +

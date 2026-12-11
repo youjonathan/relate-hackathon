@@ -49,8 +49,8 @@ def test_the_job_lines_hold_commands_the_guard_passes(switch):
     assert len(commands) == 1 and all(hooks.helper_form(c, COPY) for c in commands)
 
 
-@pytest.mark.parametrize("names", ["", "pins", "talk"])   # pins is on in the shipped file, so pins_options alone is the on case
-def test_with_the_switch_off_neither_passes_and_no_design_reason_is_given(switch, names):
+@pytest.mark.parametrize("names", ["", "pins", "talk"])   # the file has pins_options off for this test, so no name in the environment turns it on
+def test_with_the_switch_off_neither_passes_and_no_design_reason_is_given(options_off, switch, names):
     switch(names)
     for cmd in (start(), done()):
         assert not hooks.helper_form(cmd, COPY)
@@ -67,7 +67,7 @@ def test_a_chained_or_altered_command_is_refused_with_its_own_reason(switch):
     assert not hooks.helper_form(done().replace('"it\'s', '"$HOME it\'s'), COPY)
 
 
-def test_the_before_a_tool_call_guard_passes_the_printed_commands_and_refuses_a_chained_one(world, ups):
+def test_the_before_a_tool_call_guard_passes_the_printed_commands_and_refuses_a_chained_one(world, ups, options_off):
     started(world, ups, "stop")
     copy = world.laptop
 
