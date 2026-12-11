@@ -290,7 +290,7 @@ test('Start or join shows "Sign in with GitHub" while nobody is signed in, and i
   const page = makePage('setup.html', BASE, { search: '?step=choose' });
   await page.settle();
   assert.equal(page.els.signinbox.hidden, false);
-  assert.match(page.html, /<button id="signinbtn" class="wide main">Sign in with GitHub<\/button>/);
+  assert.match(page.html, /<button id="signinbtn" class="wide">Sign in with GitHub<\/button>/);
   page.els.signinbtn.onclick();
   assert.deepEqual(page.called('setupGo'), [['setupGo', 'signin-now']]);
   const signed = makePage('setup.html', { ...BASE, setupState: async () => ({ step: 'choose', signedIn: true, login: 'emma-gh' }) }, { search: '?step=choose' });
