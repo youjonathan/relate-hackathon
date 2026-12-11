@@ -42,7 +42,7 @@
   };
 
   var ui = { open: null, tab: 'team', feed: null, rev: 0, text: '', busy: false, err: '', started: false,
-    reading: {}, readDone: {}, seq: 0, newest: {}, scrolled: 0, route: '', at: null, seen: {}, quote: null, picked: [], titles: {}, focus: false, pin: false, saving: false };
+    reading: {}, readDone: {}, seq: 0, newest: {}, scrolled: 0, route: '', at: null, seen: {}, cmpSeen: {}, quote: null, picked: [], titles: {}, focus: false, pin: false, saving: false };
 
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; } }
   function isOpen() {
@@ -271,9 +271,14 @@
     return m ? m.id + ':' + m.status : '';
   }
 
-  function newestHasCompare(c) {
-    var m = c && c.messages && c.messages.length ? c.messages[c.messages.length - 1] : null;
-    return !!(m && m.compare);
+  function freshCompare(c) {   // a design round's message whose id the dock has not shown before, wherever it sits in the list
+    var ms = (c && c.messages) || [], i, fresh = false;
+    for (i = 0; i < ms.length; i++) if (ms[i].compare && ms[i].id != null && !ui.cmpSeen[ms[i].id]) { fresh = true; break; }
+    return fresh;
+  }
+
+  function markCompareSeen(c) {
+    ((c && c.messages) || []).forEach(function (m) { if (m.compare && m.id != null) ui.cmpSeen[m.id] = true; });
   }
 
   function cmpRow(el) {
@@ -302,15 +307,20 @@
       el._tdKey = key;
       if (App.talkChat) App.talkChat(el, ui.tab, f, onReply); else plainBody(el, f[ui.tab]);
     }
+    var fresh = freshCompare(f[ui.tab]) && !!cmpRow(el);   // a design round's versions: its top, not its end, is what the person reads first
+    var a = typeof document !== 'undefined' ? document.activeElement : null;   // not while the person types in a box of the chat
+    var inBox = !!(a && a.getAttribute && a.getAttribute('data-tc-edit') != null && el._tdTab === ui.tab);
+    if (fresh) {
+      markCompareSeen(f[ui.tab]);
+      ui.newest[ui.tab] = newestKey(f[ui.tab]); el._tdTab = ui.tab;
+      if (wasNear && !inBox) { el._tdPin = { tab: ui.tab, top: 0 }; alignCmp(el); }
+      return;
+    }
     var n = newestKey(f[ui.tab]);   // a new message (or a waiting one that is ready) scrolls the chat to the newest
     if (ui.newest[ui.tab] !== n || el._tdTab !== ui.tab) {
       ui.newest[ui.tab] = n;
-      var a = typeof document !== 'undefined' ? document.activeElement : null;   // not while the person types in a box of the chat
-      var inBox = !!(a && a.getAttribute && a.getAttribute('data-tc-edit') != null && el._tdTab === ui.tab);
       el._tdTab = ui.tab;
-      if (newestHasCompare(f[ui.tab]) && cmpRow(el)) {   // a design round's versions: its top, not its end, is what the person reads first
-        if (wasNear && !inBox) { el._tdPin = { tab: ui.tab, top: 0 }; alignCmp(el); }
-      } else if (el._tdPin) {   // later lines come after the round: its top stays in view until the person scrolls
+      if (el._tdPin) {   // later lines come after the round: its top stays in view until the person scrolls
         alignCmp(el);
       } else if (!inBox && !(el._tdLeft && !wasNear)) { el._tdLeft = false; el.scrollTop = el.scrollHeight || 0; ui.scrolled++; }   // a person who scrolled away from the round keeps their place
     } else if (redrawn && el._tdPin) alignCmp(el);

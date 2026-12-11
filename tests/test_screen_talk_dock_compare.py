@@ -56,3 +56,17 @@ def test_a_line_after_the_versions_keeps_their_top_in_view(tmp_path):
 def test_a_person_who_scrolled_after_the_versions_is_left_alone_when_a_line_follows(tmp_path):
     out = run(tmp_path, [{"fire": 4000}, {"eval": "window.__body.scrollTop = 900"}, {"fire": 4000}, SCROLL], CMP_FEED, LATER)
     assert out["steps"][3]["value"] == 900
+
+
+# the dock lists the versions message above older lines, so it is not the last message
+UNDER = [msg(1, "a"), msg(2, "emma-claude made 4 versions", **CMP), msg(3, "Jonathan made a change at 11:02")]
+
+
+def test_versions_listed_above_an_older_line_still_have_their_top_at_the_top_of_the_list(tmp_path):
+    out = run(tmp_path, [{"fire": 4000}, SCROLL], UNDER)
+    assert out["steps"][1]["value"] == 600
+
+
+def test_versions_already_shown_do_not_pin_again(tmp_path):
+    out = run(tmp_path, [{"fire": 4000}, {"eval": "window.__body.scrollTop = 900"}, {"fire": 4000}, SCROLL], UNDER, UNDER + [msg(4, "later")])
+    assert out["steps"][3]["value"] == 900
