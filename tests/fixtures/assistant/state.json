@@ -1,7 +1,7 @@
 {
   "version": "version-jonathan-v2",
   "idea": "Clipboard",
-  "product": "Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; you sign in so your copies follow you to your laptop.",
+  "product": "A phone app for iPhone users who miss clipboard history. It saves everything you copy so you can find it again on any of your devices.",
   "parts": [
     {
       "id": "background-saver",

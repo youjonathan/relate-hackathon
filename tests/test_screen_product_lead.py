@@ -153,7 +153,7 @@ def test_the_scoring_lines_are_one_row_each_in_the_events_order_with_what_answer
     assert rows == [("30", "Relate and connected context", "History answers it."),
                     ("25", "Functionality and completeness", "Pins and Keyboard row answer it."),
                     ("20", "Usefulness", "Keyboard row answers it."), ("15", "Documentation and reproducibility", "Groundwork answers it."),
-                    ("10", "Creativity", "Laptop link answers it."), ("5", "Nobody&#39;s", "Nothing answers it.")]
+                    ("10", "Creativity", "Laptop link answers it."), ("5", "Nobody&#39;s", "Nothing in the plan answers it yet.")]
     three = [line("a", "A", 7, answered=[("x", "One"), ("y", "Two"), ("z", "Three")])]
     assert "One, Two and Three answer it." in lead(event=event_with(lines=three))["screen"]
     assert "out of 7 points" in lead(event=event_with(lines=three))["screen"]

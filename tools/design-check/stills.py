@@ -12,8 +12,8 @@ No real model, no real `claude`, no key. Then, on `#/design`: the product pictur
 the Keyboard row, the card (`.dz-card`) opens naming emma-claude, "the row is ugly, show me options" is typed and `Show me options`
 (`button.dz-options`) pressed, the marker (`.dz-marker`) sits on the spot, the owner hears the pin note, runs design-start, makes the
 four versions, commits and runs design-done with pick 2; the screen turns into the stage (`.dz-stage`) with four `.cv-item` tiles
-and the advised one outlined; `Use this` (`button.cv-pick[data-cv-pick="2"]`) is pressed.
-Pictures: design-point.png, design-card.png, design-working.png, design-options.png, design-used.png.
+and the advised one outlined; a click on version 2 opens it large (`.dz-zoom`), ArrowRight steps to 3, Escape closes; `Use this` (`button.cv-pick[data-cv-pick="2"]`) is pressed.
+Pictures: design-point.png, design-card.png, design-working.png, design-options.png, design-zoom.png, design-zoom-next.png, design-used.png.
 It prints one PASS or FAIL line per step, writes stills.json and stills.log into OUT_DIR, stops every process it started by its
 process id (also on Ctrl-C), removes its folders and exits 1 on any FAIL or page console error.
 
@@ -194,6 +194,8 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context
     step(page.locator("#td-foot .td-cant").count() == 0 and "Talk needs Claude Code" not in page.inner_text("body"),
          "the Talk dock offers its ask box and does not say Talk needs Claude Code (the setup reads as signed in)")
     shot(page, out, "design-point.png")
+    phone_h = page.evaluate("() => { var d = document.querySelector('.pk-device'); return d ? d.getBoundingClientRect().height : 0; }")
+    S.say("The single product phone (.pk-device) is %s px high." % phone_h)
     box = pic.bounding_box()
     if args.video:
         # the recording starts here: a context of its own, the page loaded again, the setup above is not on it
@@ -316,6 +318,44 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context
     if was_tab:
         page.locator('.td-tab[data-tab="%s"]' % was_tab).click()
         S.nap(0.5)
+
+    # ---- a version large in the phone: open, step on, close ----
+    S.nap(pause)
+    tile = page.locator('.cv-stage .cv-item[data-cv-n="2"]').first
+    inner = tile.locator("img").first
+    (inner if inner.count() else tile).click()
+    S.wait_until(lambda: page.query_selector('.dz-zoom[data-dz-zoom-n="2"]') is not None, "the large view of version 2 (.dz-zoom)", 20, 0.2)
+    S.wait_until(lambda: page.evaluate("() => { var i = document.querySelector('.dz-zoom img.dz-zoom-img'); return !!i && i.complete && i.naturalWidth > 0; }"),
+                 "the large picture to load", 30, 0.2)
+    S.nap(0.5)
+    step(page.locator('.dz-zoom[role="dialog"][data-dz-zoom-n="2"]').count() == 1 and page.locator(".dz-zoom .dz-zoom-phone img.dz-zoom-img").count() == 1,
+         "a click on version 2 opens it large in the drawn phone (.dz-zoom, dialog)")
+    zoom = page.evaluate("""() => {
+        var d = document.querySelector('.dz-zoom .pk-device'), a = document.activeElement;
+        return {h: d ? d.getBoundingClientRect().height : 0, focus: !!a && a.matches('button[data-dz="zoom-close"]'),
+                title: ((document.querySelector('.dz-zoom-title') || {}).innerText || '').slice(0, 60)};
+    }""")
+    S.say("Large view: %s; the single product phone was %s px high." % (zoom, phone_h))
+    step(zoom["h"] > 0 and bool(phone_h) and zoom["h"] >= phone_h,
+         "the large view's phone (.pk-device) is at least as high as the single product phone (%.0f px against %.0f px)" % (zoom["h"], phone_h or 0))
+    step(zoom["focus"], "focus is on the large view's close button")
+    shot(page, out, "design-zoom.png")
+    S.nap(pause)
+    page.keyboard.press("ArrowRight")
+    S.wait_until(lambda: page.query_selector('.dz-zoom[data-dz-zoom-n="3"]') is not None, "the large view of version 3 after ArrowRight", 20, 0.2)
+    S.wait_until(lambda: page.evaluate("() => { var i = document.querySelector('.dz-zoom img.dz-zoom-img'); return !!i && i.complete && i.naturalWidth > 0; }"),
+                 "the next large picture to load", 30, 0.2)
+    S.nap(0.5)
+    step(page.locator('.dz-zoom[data-dz-zoom-n="3"]').count() == 1, "ArrowRight steps to version 3 in the large view")
+    shot(page, out, "design-zoom-next.png")
+    S.nap(pause)
+    page.keyboard.press("Escape")
+    S.wait_until(lambda: page.query_selector(".dz-zoom") is None and page.query_selector(".cv-stage") is not None,
+                 "the large view to close and the stage to come back", 20, 0.2)
+    S.nap(0.3)
+    back = page.evaluate("() => { var a = document.activeElement; return !!a && a.matches('.cv-item[data-cv-n=\"3\"]'); }")
+    step(page.locator(".dz-zoom").count() == 0 and page.locator(".cv-stage").count() == 1 and back,
+         "Escape closes the large view, the stage is back and focus is on version 3's tile (%s)" % back)
 
     # ---- use the advised one ----
     S.nap(pause)

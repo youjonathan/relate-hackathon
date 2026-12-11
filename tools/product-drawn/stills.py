@@ -113,7 +113,7 @@ def scene_main(ctx, at):
     if not pins:
         raise base.Failure("The played copy has no part named Pins.")
     page = ctx["page"]()
-    page.goto("http://localhost:%d/#/product" % port)
+    page.goto("http://localhost:%d/#/product/requirements" % port)
     settled(page)
     shoot(page, ctx["out"], "nothing-selected", ctx["files"])
     page.evaluate("h => { location.hash = h; }", "#/product/" + pins[0])
@@ -130,7 +130,7 @@ def scene_plain(ctx, at):
     wait_for_time(port, "11:01")
     base.stop_one(play)
     page = ctx["page"]()
-    page.goto("http://localhost:%d/#/product" % port)
+    page.goto("http://localhost:%d/#/product/requirements" % port)
     settled(page)
     shoot(page, ctx["out"], "plain-fallback", ctx["files"])
     base.stop_one(server)
@@ -187,7 +187,7 @@ def scene_plan_change(ctx, at):
     port = ctx["port"]()
     server = serve(folder, port)
     page = ctx["page"]()
-    page.goto("http://localhost:%d/#/product" % port)
+    page.goto("http://localhost:%d/#/product/requirements" % port)
     base.wait_until(lambda: page.evaluate("() => !!document.querySelector('.pd .pd-wait')"), "the new parts to wait for a drawing", 40)
     settled(page)
     shoot(page, ctx["out"], "plan-change-being-drawn", ctx["files"])
@@ -275,7 +275,7 @@ def scene_frames(ctx, at):
     base.wait_until(lambda: base.get_json(port, "/api/product/drawing?version=" + ver["id"]).get("can_record") is True,
                     "the gatekeeper to answer so the frame can be switched", 60, 0.5)
     page = ctx["page"]()
-    page.goto("http://localhost:%d/#/product" % port)
+    page.goto("http://localhost:%d/#/product/requirements" % port)
     settled(page)
     for frame in ("browser", "diagram"):
         status, answer = post_json(port, "/api/product/drawing/frame", {"version": ver["id"], "frame": frame})

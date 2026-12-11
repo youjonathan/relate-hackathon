@@ -32,11 +32,11 @@ def with_marks():
 def test_a_scoring_lines_does_not_count_line_sits_in_its_row_under_what_answers_it_not_in_the_fold():
     html = run(with_marks())["screen"]
     r = row(html, "data-line", "line-1")
-    said = 'A mark on “Account sign-in” does not count: Jonathan cut it at 28 Nov, 11:02.'
+    said = '“Account sign-in” no longer counts: Jonathan cut it at 28 Nov, 11:02.'
     assert said in text(outside_folds(r)), text(r)
-    assert r.index("answers it.") < r.index("does not count") < r.index("The contest’s words")
+    assert r.index("answers it.") < r.index("no longer counts") < r.index("The contest’s words")
     folded = "".join(re.findall(r"<details.*?</details>", r, flags=re.S))
-    assert "does not count" not in folded and "How useful it is." in folded
+    assert "no longer counts" not in folded and "How useful it is." in folded
     assert text(folded).replace("The contest’s words", "").strip() == "Usefulness (20 points): How useful it is."
 
 
@@ -44,12 +44,12 @@ def test_a_required_items_does_not_count_line_sits_in_its_row_whatever_its_fold_
     html = run(with_marks())["screen"]
     for id_ in ("item-1", "item-2"):   # item-1 has a fold (what shows it), item-2 has none
         r = row(html, "data-item", id_)
-        assert "does not count" in text(outside_folds(r)), id_
-        assert "does not count" not in "".join(re.findall(r"<details.*?</details>", r, flags=re.S)), id_
+        assert "no longer counts" in text(outside_folds(r)), id_
+        assert "no longer counts" not in "".join(re.findall(r"<details.*?</details>", r, flags=re.S)), id_
     assert "Shown by “Paste from the keyboard row”, worked." in text(row(html, "data-item", "item-1"))
 
 
 def test_a_row_with_no_mark_that_does_not_count_draws_no_extra_line():
     html = run(answer())["screen"]
-    assert "does not count" not in row(html, "data-line", "line-1")
-    assert "does not count" not in row(html, "data-item", "item-1")
+    assert "no longer counts" not in row(html, "data-line", "line-1")
+    assert "no longer counts" not in row(html, "data-item", "item-1")

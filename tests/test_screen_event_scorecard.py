@@ -17,7 +17,7 @@ def test_each_scoring_line_has_its_points_large_at_the_left_and_what_answers_it_
     s = run()["screen"]
     assert s.count('class="ev-big"') == 2 and ">20</span>" in s and ">10</span>" in s
     t = text(s)
-    assert "Scoring lines out of 30 points" in t and "Background saver answers it." in t and "Nothing answers it." in t
+    assert "Scoring lines out of 30 points" in t and "Background saver answers it." in t and "Nothing in the plan answers it yet." in t
     assert 'class="tag ev-pts"' not in s
 
 
