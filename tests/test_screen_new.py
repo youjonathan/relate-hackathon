@@ -147,7 +147,7 @@ PARTS = [("choice-bgs", "Background saver", VER), ("choice-alert", "Copy alerts"
          ("choice-acct", "Account sign-in", VER), ("choice-link", "Laptop link", VER), ("choice-pins", "Pins", VER)]
 NOTES = [{"part": "choice-link", "name": "Laptop link", "text": "Laptop link follows your copies by Account sign-in"},
          {"part": "choice-pins", "name": "Pins", "text": "Pinned copies stay at the top"}]
-PRODUCT = "Everything you copy on your iPhone is saved in one app."
+PRODUCT = "A phone app for iPhone users who miss clipboard history. It saves everything you copy so you can find it again on any of your devices."
 
 
 def answers(first=False, person="jonathan", helpers=None):
@@ -212,7 +212,7 @@ def statement(**over):
           "sentence": "You paste earlier copies from the keyboard", "reason": "Nobody opens a clipboard app in the middle of typing", "replaces": VER,
           "stays": ["choice-pins", "choice-acct", "choice-link"], "goes": ["choice-bgs"],
           "adds": ["choice-jonathan-t1|version-jonathan-bbbb2222|Keyboard row"],
-          "product": "Everything you copied today is one tap away, in a row above the keyboard.",
+          "product": "A phone app for iPhone users who miss clipboard history. What you copied today is one tap away while you type, on your phone and your laptop.",
           "part_notes": ["choice-pins|Pinned copies stay at the top", "choice-jonathan-t1|Tap a copy to paste it",
                          "choice-link|Laptop link follows your copies by device name"],
           "drop_reasons": ["choice-bgs|Nobody opens a saver|"]}
@@ -245,7 +245,7 @@ def test_a_replacing_version_sends_exactly_the_draft_the_person_wrote(tmp_path):
         click("drop", id="choice-bgs"), type_("dw:choice-bgs", "Nobody opens a saver"),
         click("add"), type_("at:1", "Keyboard row"), type_("ad:1", "Tap a copy to paste it"),
         click("add"), type_("at:2", "Plain"),
-        type_("product", "Everything you copied today is one tap away, in a row above the keyboard."),
+        type_("product", "A phone app for iPhone users who miss clipboard history. What you copied today is one tap away while you type, on your phone and your laptop."),
         {"nw": "review"}]
     out = run({"steps": steps, "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}}, tmp_path)
     body = drafts_posts(out)[0]["body"]
@@ -255,7 +255,7 @@ def test_a_replacing_version_sends_exactly_the_draft_the_person_wrote(tmp_path):
         "add": ["Keyboard row", "Plain"],
         # every kept part carries its current description; the dropped part and the part nested under it carry none
         "part_notes": [["choice-link", NOTES[0]["text"]], ["choice-pins", NOTES[1]["text"]], ["Keyboard row", "Tap a copy to paste it"]],
-        "product": "Everything you copied today is one tap away, in a row above the keyboard."}
+        "product": "A phone app for iPhone users who miss clipboard history. What you copied today is one tap away while you type, on your phone and your laptop."}
     assert "person" not in body
 
 

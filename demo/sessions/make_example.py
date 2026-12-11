@@ -495,9 +495,9 @@ CREW_CARDS = [
 # what the editor said; the runner's own `build_report` checks every id and counts what it drops
 CREW_REPORT_TEXT = (
     "The crew checked the two lines it can check with proof. Functionality and completeness: the keyboard tests pass, the laptop "
-    "link has no passing test and demo step 3 is broken by the cut. Documentation and reproducibility: the README has the "
-    "template's headings, but its setup steps were never run. It listed the facts for Relate and connected context. "
-    "Usefulness, Creativity and the Relate line wait for the team: each has one question, and no helper scored them.")
+    "link has no passing test and demo step 3 broke when Account sign-in was cut. Documentation and reproducibility: the README "
+    "has all four headings, but no one has tried its setup steps yet. It listed the facts for Relate and connected context. "
+    "Usefulness, Creativity and the Relate line wait for the team: each has one question, and no helper scored them.")  # stand-in words (picks page)
 CREW_SUGGESTIONS = [
     {"sentence": "You paste earlier copies from the keyboard, and passwords and codes are never kept.",
      "reason": "A copied password would sit in the history and show up in the keyboard row.",
