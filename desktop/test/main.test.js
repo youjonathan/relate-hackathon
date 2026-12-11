@@ -223,7 +223,7 @@ test('main.js: doShow asks needsSignIn with the Keychain item, and the item is r
   assert.match(MAIN, /keep\.needsSignIn\(\{ identity, keepOn: Boolean\(kept\), kept: keptHas \}\)/);
   assert.match(MAIN, /const keptRead = kept \? kept\.has\(\)\.then\(\(v\) => \{ keptHas = v; \}\) : Promise\.resolve\(\)/);
   assert.ok(!/kept\.read\(/.test(MAIN), 'main never reads the token');
-  assert.match(MAIN, /onSignedIn: async \(id\) => \{ identity = id; if \(kept\) keptHas = true; await show\(\); \}/);
+  assert.match(MAIN, /onSignedIn: async \(id\) => \{ identity = id; setSkipped\(false\); if \(kept\) keptHas = true; await show\(\); \}/);
   assert.ok(!MAIN.includes('showMessageBox'));
 });
 
@@ -246,7 +246,7 @@ test('main.js: relate:setup-state adds only keep; the sign-out handler answers o
   assert.match(out, /else keptHas = await kept\.has\(\);/);
   const preload = fs.readFileSync(path.join(DESKTOP, 'preload.js'), 'utf8');
   assert.match(preload, /signOut: \(\) => ipcRenderer\.invoke\('relate:setup-signout'\),/);
-  assert.equal([...preload.matchAll(/^    (\w+): \(\) =>/gm)].map((m) => m[1]).join(), 'state,start,openGitHub,continueWithout,recheck,signOut,commands,hasCopy,joinSwitches,joinChooseFolder,joinSignIn,joinInvites,joinState,joinMatch,joinNoMatch,joinOpen,joinWaitAgain,joinBack,updateState,updateRetry,updateBack,joinTestLine,judgeStart,setupState,claudeCheck,startState');   // the join methods are the join_paths switch's; judgeStart is judge_path's
+  assert.equal([...preload.matchAll(/^    (\w+): \((?:stay)?\) =>/gm)].map((m) => m[1]).join(), 'state,start,openGitHub,continueWithout,recheck,signOut,commands,hasCopy,joinSwitches,joinChooseFolder,joinSignIn,joinInvites,joinState,joinMatch,joinNoMatch,joinOpen,joinWaitAgain,joinBack,updateState,updateRetry,updateBack,joinTestLine,judgeStart,setupState,claudeCheck,startState');   // the join methods are the join_paths switch's; judgeStart is judge_path's
 });
 
 test('main.js: the Sign out menu entry exists only when the permission is kept, and the token goes nowhere', () => {
