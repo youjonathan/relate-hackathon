@@ -95,6 +95,7 @@ def test_the_override_keeps_a_windows_path_whole(monkeypatch):
 
 
 def test_on_posix_the_override_is_split_as_before(monkeypatch):
+    monkeypatch.setattr(oscompat, "IS_WINDOWS", False)   # the POSIX branch, whatever system runs this
     monkeypatch.delenv("RELATE_CREW_CLAUDE", raising=False)
     monkeypatch.setenv(claudecode.COMMAND_ENV, "python3 '/a b/standin.py'")
     assert claudecode.command() == ["python3", "/a b/standin.py"]
@@ -176,7 +177,7 @@ def test_windows_claude_cmd_and_claude_exe_are_found_and_run(tmp_path, monkeypat
         shutil.copy(sys.executable, folder / "claude.exe")   # a real program under the name `claude.exe`
     monkeypatch.setenv("PATH", str(folder))
     found = claudecode.command()
-    assert found and Path(found[0]).name == f"claude.{ext}"
+    assert found and Path(found[0]).name.lower() == f"claude.{ext}"   # `which` gives the PATHEXT spelling (`claude.CMD`)
     args = [*found, "-c", "print(7)"] if ext == "exe" else found
     out = claudecode._run(args, dict(os.environ), "", str(tmp_path), 30)
     assert out is not None and out[0] == 0 and out[1].strip() == "7"
@@ -285,7 +286,8 @@ def test_windows_an_npm_shim_run_delivers_every_flag_and_the_whole_prompt(tmp_pa
 
 # ---- demotests: the run line, the lock, the environment ---------------------------------------------------
 
-def test_the_run_line_is_bin_sh_on_posix():
+def test_the_run_line_is_bin_sh_on_posix(monkeypatch):
+    monkeypatch.setattr(oscompat, "IS_WINDOWS", False)
     assert demotests._shell_argv("echo hi") == ["/bin/sh", "-c", "echo hi"]
 
 
@@ -325,6 +327,7 @@ def test_the_windows_lock_folder_is_under_localappdata(monkeypatch, tmp_path):
 
 
 def test_a_test_gets_the_windows_variables_only_on_windows(monkeypatch):
+    monkeypatch.setattr(oscompat, "IS_WINDOWS", False)
     monkeypatch.setenv("SYSTEMROOT", r"C:\Windows")
     assert "SYSTEMROOT" not in demotests._environment("s", "c")
     windows(monkeypatch)
@@ -370,6 +373,7 @@ def test_on_windows_the_overnight_runner_stops_at_once_with_one_line(monkeypatch
 
 
 def test_on_posix_the_overnight_parser_still_runs(monkeypatch):
+    monkeypatch.setattr(oscompat, "IS_WINDOWS", False)
     with pytest.raises(SystemExit) as e:   # the parser's own error, as before
         refusal(["--bogus"])
     assert e.value.code == 1
