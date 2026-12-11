@@ -2,12 +2,38 @@
 // the server saves it as an unsigned draft, and the person reads exactly what the statement holds and
 // signs it with their passkey (step 2, "Review and sign"). No language model is involved: what is
 // shown on step 2 is read from the statement text the server returned, not from the form.
-(function () {
+(function (Real) {
   'use strict';
+  // The screen and the change block (App.changeBlock, below) share these functions. Each of them reads one state, S: the
+  // screen's own, or the block's while the block's code runs. A block's asks and timers hand S back when they answer, through
+  // this App, whose get, post, signDraft and watch do that while a block's code is running (bctx) and are Real's own otherwise.
+  var App = Object.create(Real);
   var U = App.util, esc = U.esc;
 
   var S = null;          // this screen's own state, made fresh each time the screen is entered
+  var bctx = null;       // the block whose code is running, or null (the screen's)
   var listeners = null;  // the document listeners to remove on leaving
+
+  function inState(st, f) {   // f, run later with the block's state as S (nothing, once the block is gone)
+    return function (v) {
+      var ps = S, pb = bctx;
+      S = st.dead ? null : st; bctx = S;
+      try { return f(v); } finally { S = ps; bctx = pb; }
+    };
+  }
+  function withState(st, f) {
+    var ps = S, pb = bctx;
+    S = st; bctx = st;
+    try { return f(); } finally { S = ps; bctx = pb; }
+  }
+  function sticky(p, st) {   // a promise whose handlers run in the block's state
+    return { then: function (ok, no) { return sticky(p.then(ok && inState(st, ok), no && inState(st, no)), st); } };
+  }
+  App.get = function (path) { var p = Real.get(path); return bctx ? sticky(p, bctx) : p; };
+  App.post = function (path, obj) { var p = Real.post(path, obj); return bctx ? sticky(p, bctx) : p; };
+  App.signDraft = function (id, shown) { var p = Real.signDraft(id, shown); return bctx ? sticky(p, bctx) : p; };
+  App.watch = function (path, everyMs, onAnswer) { return Real.watch(path, everyMs, bctx && onAnswer ? inState(bctx, onAnswer) : onAnswer); };
+  function later(f, ms) { setTimeout(bctx ? inState(bctx, f) : f, ms); }
 
   function fresh() {
     return {
@@ -26,6 +52,7 @@
       pass: null,          // what GET /api/passkey last said: { person, state, fingerprint, slip_origin }
       admittedNow: false,  // the state turned to admitted while this screen was open
       ctx: null, changes: null,
+      cb: null,            // a change block's own parts (App.changeBlock); null on the screen
       key: null,           // the route's own parameters, so a new suggestion starts the screen afresh
       sg: null,            // suggested mode: { id, data, status, acc, sugOf, filled, again }
       jd: null,            // judgment mode (#/new/judgment/<judgment id>): { judgment, filled, missing }
@@ -370,7 +397,7 @@
       }, function () { if (S && S.pl && S.pl.id === id) S.pl.missing = true; }).then(function () {
         if (!S || !S.pl || S.pl.id !== id) return;
         render();
-        if (S.pl.data && S.pl.data.status === 'writing') setTimeout(tick, PLAN_EVERY_MS);
+        if (S.pl.data && S.pl.data.status === 'writing') later(tick, PLAN_EVERY_MS);
       });
     }
     tick();
@@ -656,7 +683,7 @@
       }).then(function () {
         if (S && S.sg && S.sg.id === id) {
           render();
-          if (!S.sg.missing && (!S.sg.data || S.sg.data.status === 'writing')) setTimeout(tick, SUG_EVERY_MS);
+          if (!S.sg.missing && (!S.sg.data || S.sg.data.status === 'writing')) later(tick, SUG_EVERY_MS);
         }
       });
     }
@@ -712,7 +739,7 @@
     App.signDraft(q.data.id, q.data.statement).then(function (res) {
       if (!S || S.qd !== q) return;
       q.busy = false;
-      if (res.ok) { q.done = true; App.go('#/graph'); return; }
+      if (res.ok) { q.done = true; signedOk(res.outcome); return; }
       S.foot = { text: res.passkey ? App.signWords().none : res.reason };
       render();
     });
@@ -1006,6 +1033,12 @@
   function render() { App.redraw(); }
 
   function refuse(r) { S.foot = why(r); }
+  function signedOk(body) {   // the screen goes to the graph; a block turns into one settled line
+    if (!S.cb) { App.go('#/graph'); return; }
+    S.working = false;
+    S.cb.settled = { id: (body && body.id) || (S.draft && S.draft.id) || (S.qd && S.qd.id) || '' };
+    render();
+  }
 
   function review() {
     var ctx = S.ctx;
@@ -1057,7 +1090,7 @@
 
   function sign() {
     var ctx = S.ctx;
-    if (S.working || S.step !== 2 || !S.draft || !ctx) return;
+    if (S.working || (!S.cb && S.step !== 2) || !S.draft || !ctx) return;
     if (githubInBrowser()) { S.foot = { text: App.BROWSER_GITHUB }; render(); return; }
     var text = S.draft.statement, id = encodeURIComponent(S.draft.id), got = null;
     S.working = true; S.foot = null;
@@ -1065,7 +1098,7 @@
     if (App.inDesktop()) {   // the desktop app confirms in its own dialog (App.signDraft)
       App.signDraft(S.draft.id, text).then(function (res) {
         if (!S) return;
-        if (res.ok) { App.go('#/graph'); return; }
+        if (res.ok) { signedOk(res.outcome); return; }
         S.foot = { text: res.reason };
         S.working = false; render();
       });
@@ -1099,7 +1132,7 @@
       });
     }).then(function (r) {
       if (!r || !S) return;
-      if (r.status === 200 && r.body && r.body.ok) { App.go('#/graph'); return; }
+      if (r.status === 200 && r.body && r.body.ok) { signedOk(r.body); return; }
       refuse(r);
     }, function (e) {
       if (S) S.foot = { text: 'Not confirmed: ' + (e && e.message ? e.message : 'the server could not be reached.') };
@@ -1194,6 +1227,7 @@
   }
   function onKey(e) {
     if (!S) return;
+    if (closestOf(e.target, '.cb')) return;   // a change block in Talk's list or dock has its own keys
     var t = e.target, isField = t && t.getAttribute && t.getAttribute('data-f') != null;
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       if (e.preventDefault) e.preventDefault();
@@ -1209,10 +1243,319 @@
   // The server answers 503 to /api/passkey without a person, so it is asked only once the page knows the person
   // (the copy's answer can arrive after the screen is mounted).
   function watchPasskey(ctx) {
-    if (!S || S.pw || !ctx.person) return;
+    if (!S || (S.pw && !S.pw.stopped) || !ctx.person) return;
     S.pw = App.watch('/api/passkey', 2000, onPasskey);
-    S.pass = S.pw.last();
+    S.pass = S.pw.last() || S.pass;
   }
+
+  // ---- the change block (App.changeBlock): one change, made inside Talk's conversation ----
+  // The same fields, the same server asks and the same passkey steps as the screen above, drawn as one card. Every block has its
+  // own state (made by fresh()) and its own persistent element; Talk calls attach after each redraw of its list.
+  var blocks = {};       // key -> the block's state; S.cb holds its element and its own parts
+  var blockKeys = false; // the document's key listener is added once
+  var TYPING_MS = 1000;
+
+  function handOpen() { return typeof location !== 'undefined' && /\/change/.test(String(location.hash)); }   // opened by hand (#/talk/change)
+  function cbEmpty() {
+    return !nonEmpty(S.sentence) && !nonEmpty(S.reason) && !nonEmpty(S.name) && !titledAdds().length && !Object.keys(S.drops).length;
+  }
+  function cbReady() { return !!S.draft && S.cb.sig !== null && S.cb.ready === S.cb.sig && !S.busy && !S.working; }
+  function cbNeedsPasskey(ctx) {   // the passkey panel stands in place of Confirm
+    var a = S.pass;
+    if (!ctx.person || !a) return false;
+    if (a.state === 'admitted') return false;
+    if (a.state === 'github') return !App.inDesktop();
+    return true;
+  }
+  function cbFieldsOk(m) {
+    if (m.first && !nonEmpty(S.name)) return false;
+    return nonEmpty(S.sentence) && (m.first || nonEmpty(S.reason));
+  }
+
+  // The draft and its preview are made by themselves once the sentence and the why are filled and the person is not typing;
+  // a change to any field after that drops the old draft and makes a new one.
+  function autoDraft() {
+    var ctx = S.ctx, b = S.cb;
+    if (!ctx || b.settled || S.qd || b.pending) return;
+    var m = model(ctx);
+    if (!m.ready || (S.sg && !sgCurrent(ctx))) return;
+    if (!cbFieldsOk(m)) {
+      if (b.sig !== null) { b.seq++; b.sig = null; b.ready = null; S.draft = null; S.preview = null; S.breaks = null; S.breaksNote = ''; S.busy = false; }
+      return;
+    }
+    var f = fields(m), sig = JSON.stringify(f);
+    if (sig === b.sig) return;
+    b.sig = sig; b.ready = null; b.seq++;
+    S.draft = null; S.preview = null; S.breaks = null; S.breaksNote = ''; S.busy = true; S.foot = null;
+    var seq = b.seq, made = null;
+    App.post('/api/drafts', f).then(function (r) {
+      if (!S || b.seq !== seq) return null;
+      if (r.status !== 201 || !r.body || !r.body.id) { refuse(r); return null; }
+      made = { id: r.body.id, statement: r.body.statement };
+      if (m.first) return { status: 200, body: { preview: null } };
+      return App.post('/api/drafts/' + encodeURIComponent(made.id) + '/preview', {}).then(function (p) {
+        if (!S || b.seq !== seq) return null;
+        if (p.status !== 200 || !p.body || !p.body.preview) { refuse(p); return null; }
+        return p;
+      });
+    }).then(function (p) {
+      if (p && S && b.seq === seq) {
+        S.draft = made; S.preview = p.body.preview; S.breaks = breaksOf(p.body); S.breaksNote = noteOf(p.body); S.foot = null; b.ready = sig;
+        if (S.sg) sgAll(ctx);
+      }
+    }, function () {
+      if (S && b.seq === seq) S.foot = { text: 'The server could not be reached.' };
+    }).then(function () { if (S && b.seq === seq) { S.busy = false; render(); } });
+  }
+  function cbAfter() { autoDraft(); render(); }
+
+  // ---- drawing ----
+  function cbLink(act, text, extra) { return '<span class="cb-link" role="link" tabindex="0" data-nw="' + act + '"' + (extra || '') + '>' + esc(text) + '</span>'; }
+  function cbClose() { return handOpen() ? cbLink('cb-close', 'Close') : ''; }
+  function cbQuiet(text) { return '<div class="cb-quiet">' + esc(text) + '</div>' + (handOpen() ? '<div class="cb-foot">' + cbClose() + '</div>' : ''); }
+  function cbAi(key, shown) { return aiLine(key, shown) ? '<div class="cb-ai">' + aiMark() + '</div>' : ''; }
+  function cbRow(label, inner, cls) { return '<div class="cb-r' + (cls ? ' ' + cls : '') + '"><div class="cb-k">' + label + '</div><div class="cb-v">' + inner + '</div></div>'; }
+
+  function cbGate(ctx, m) {   // the one quiet line a suggestion, plan or draft shows while it cannot be confirmed; '' when the form shows
+    if (S.sg) {
+      var d = S.sg.data;
+      if (!d) return cbQuiet(S.sg.missing ? 'No suggestion was found.' : 'Reading the draft.');   // stand-in words (picks page)
+      if (d.status === 'writing') return cbQuiet('Writing the change.');   // stand-in words (picks page)
+      if (d.status === 'failed') return cbQuiet('No change could be written. ' + sentence(d.reason));   // stand-in words (picks page)
+      if (sgNoFit(d)) return cbQuiet(sentence(d.suggestion.why_not));
+      if (!sgCurrent(ctx)) return cbQuiet('A newer version replaced this suggestion.');   // stand-in words (picks page)
+    }
+    if (S.pl) {
+      var x = S.pl.data;
+      if (!x) return cbQuiet(S.pl.missing ? 'That plan is not on this laptop.' : 'Reading the plan.');   // stand-in words (picks page)
+      if (x.status === 'writing') return cbQuiet('Writing the plan.');   // stand-in words (picks page)
+      if (x.status === 'failed') return cbQuiet('No plan could be written.');   // stand-in words (picks page)
+      if (!planOf(x)) return cbQuiet('That is not a drafted plan.');   // stand-in words (picks page)
+      if (ctx.ver) return cbQuiet('A newer version replaced this plan.');   // stand-in words (picks page)
+    }
+    if ((S.cr && S.cr.missing && crewActive()) || (S.jd && S.jd.missing && judgmentActive())) {
+      return '<div class="cb-quiet">' + (S.cr ? crewLines() : judgmentLines()) + '</div>' + (handOpen() ? '<div class="cb-foot">' + cbClose() + '</div>' : '');
+    }
+    return '';
+  }
+
+  function cbParts(m) {
+    var h = '<div class="cb-parts">';
+    m.top.forEach(function (id) {
+      var cut = !!S.drops[id];
+      h += '<span class="cb-part' + (cut ? ' cut' : '') + '" role="checkbox" tabindex="0" aria-checked="' + (cut ? 'false' : 'true') + '" data-nw="cb-toggle" data-id="' + esc(id) + '">' + esc(m.nameOf(id)) + '</span>';
+    });
+    h += '</div>';
+    return h + (m.top.length ? '<div class="cb-hint">Click a part to cut it. Click it again to keep it.</div>' : '');   // stand-in words (picks page)
+  }
+  function cbAdds() {
+    return S.adds.map(function (a) {
+      return '<div class="cb-add">' + field('at:' + a.key, a.title, 'Name of the part', 'input') + field('ad:' + a.key, a.desc, 'What it does', 'input') +   // stand-in words (picks page)
+        cbLink('cb-rm', 'Remove', ' data-key="' + a.key + '"') + '</div>' + cbAi('at:' + a.key, a.title) + cbAi('ad:' + a.key, a.desc);
+    }).join('');
+  }
+  function cbNeeds(m) {
+    var b = S.cb, pairs = needPairs(m), names = {}, h = '';
+    candidates(m).forEach(function (c) { names[c.ref] = c.name; });
+    pairs.forEach(function (n) {
+      h += '<div class="cb-need"><span>' + esc(names[n.from]) + ' needs ' + esc(names[n.to]) + '</span>' + cbLink('cb-needrm', 'Remove', ' data-id="' + esc(n.from) + '" data-to="' + esc(n.to) + '"') + '</div>';
+    });
+    if (b.needStep === 1) {
+      h += '<div class="cb-pick"><span class="cb-hint">Pick the part that needs another.</span>' + candidates(m).map(function (c) {   // stand-in words (picks page)
+        return '<span class="cb-opt" data-nw="cb-needfrom" data-id="' + esc(c.ref) + '">' + esc(c.name) + '</span>';
+      }).join('') + '</div>';
+    } else if (b.needStep === 2) {
+      h += '<div class="cb-pick"><span class="cb-hint">Pick the part it needs.</span>' + candidates(m).filter(function (c) {   // stand-in words (picks page)
+        return c.ref !== b.needFrom && !inGraph(S.ctx, b.needFrom, c.ref);
+      }).map(function (c) {
+        return '<span class="cb-opt" data-nw="cb-needto" data-id="' + esc(c.ref) + '">' + esc(c.name) + '</span>';
+      }).join('') + '</div>';
+    }
+    return h;
+  }
+  function cbBased() {
+    var ids = basedIds();
+    if (!ids.length) return '';
+    var title = {};
+    ((S.research && S.research.notes) || []).forEach(function (n) { if (n && n.id) title[n.id] = n.title; });
+    return cbRow('Based on', ids.map(function (id) {
+      return '<div class="cb-note"><span class="tag">Note</span><span>' + esc(title[id] || id) + '</span>' + (aiBased(id) ? aiMark() : '') + '</div>';
+    }).join(''));
+  }
+  function cbCut(m) {   // "Before the cut": step 2's own reads of the preview, drawn from the draft's statement
+    var b = S.cb;
+    if (!S.draft || b.ready !== b.sig) return S.busy && cbFieldsOk(m) && !m.first ? '<div class="cb-quiet">Checking which demo steps this breaks.</div>' : '';   // stand-in words (picks page)
+    var st = null, h = '';
+    try { st = JSON.parse(S.draft.statement); } catch (e) { st = null; }
+    if (S.preview) h += previewGroups(S.ctx);
+    h += breaksHtml(S.breaks, S.breaksNote);
+    if (h) h = '<div class="cb-lab">Before the cut</div>' + h;   // stand-in words (picks page)
+    return (h ? '<div class="cb-cut">' + h + '</div>' : '') + cutCards(st);
+  }
+
+  function cbSettled(ctx) {
+    var s = S.cb.settled, n = S.qd ? null : U.versionNumber(ctx.versions, s.id);
+    var go = S.qd || !s.id ? '#/graph' : '#/change/' + encodeURIComponent(s.id);
+    return '<div class="cb-done"><span class="dot go"></span><span>' + (S.qd ? 'Confirmed.' : 'Confirmed. ' + (n ? 'Version ' + n + ' is live.' : 'It is live.')) +   // stand-in words (picks page)
+      '</span><span class="cb-link" role="link" tabindex="0" data-go="' + esc(go) + '">' + (S.qd ? 'See the graph' : 'See the change') + '</span></div>';   // stand-in words (picks page)
+  }
+  function cbQuestion() {
+    var q = S.qd, d = q.data;
+    if (!d) return cbQuiet(q.missing ? 'That draft is not here.' : 'Reading the draft.');   // stand-in words (picks page)
+    var h = '<div class="nw-title"><span class="cb-s">' + esc(d.sentence || '') + '</span></div>';
+    if (d.reason) h += cbRow('Why', esc(d.reason));
+    h += qdLines(d).map(function (l) { return '<div class="cb-r"><div class="cb-v cb-line">' + esc(l) + '</div></div>'; }).join('');
+    return h + '<div class="cb-foot">' + (S.foot ? footText({ text: '' }) : '<span class="cb-hint">Check the lines, then confirm it yourself.</span>') + '<span class="grow"></span>' + cbClose() +
+      '<span class="btn pri' + (q.busy ? ' off' : '') + '" data-nw="qd-confirm">' + (q.busy ? SPIN : '') + 'Confirm</span></div>';
+  }
+
+  function blockHtml(ctx) {
+    var b = S.cb;
+    if (b.settled) return cbSettled(ctx);
+    if (S.qd) return cbQuestion();
+    var m = model(ctx);
+    if (!m.ready) return cbQuiet('Reading the product.');   // stand-in words (picks page)
+    var gate = cbGate(ctx, m);
+    if (gate) return gate;
+    var idea = m.first ? (nonEmpty(S.name) ? S.name.trim() : '') : m.ver.idea;
+    var h = crewLines() + judgmentLines();
+    h += '<div class="nw-title">' + field('sentence', S.sentence, 'Say the change in one sentence') + '</div>' + cbAi('sentence', S.sentence);
+    if (m.first) h += cbRow('Name', field('name', S.name, 'Name the idea', 'input'));   // stand-in words (picks page)
+    h += cbRow('Why', field('reason', S.reason, 'Say why') + cbAi('reason', S.reason));
+    if (m.first || S.product != null) {
+      h += cbRow(m.first ? 'What ' + (idea ? esc(idea) : 'it') + ' is' : 'What ' + esc(idea) + ' becomes', field('product', S.product != null ? S.product : '', '') + cbAi('product', S.product));
+    }
+    var parts = m.first ? '' : cbParts(m);
+    parts += cbAdds();
+    parts += '<div class="cb-links">' + cbLink('cb-add', 'Add a part') + (candidates(m).length > 1 ? cbLink('cb-need-add', b.needStep ? 'Cancel' : 'Add a need') : '') + '</div>';   // stand-in words (picks page)
+    h += cbRow('Parts', parts);
+    if (!m.first) {
+      chosenGoes(m).forEach(function (id) {
+        h += cbRow('Why ' + esc(m.nameOf(id)) + ' goes', field('dw:' + id, S.dropWhy[id] || '', 'Say why it goes', 'input') + cbAi('dw:' + id, S.dropWhy[id]), 'cb-sub');   // stand-in words (picks page)
+      });
+    }
+    var needs = cbNeeds(m);
+    if (needs) h += cbRow('Needs', needs);
+    h += cbBased();
+    h += cbCut(m);
+    var hint = cbFieldsOk(m) ? '' : 'Add ' + (m.first ? 'a name, a sentence and a why' : 'a sentence and a why') + ' to confirm.';   // stand-in words (picks page)
+    h += '<div class="cb-foot">';
+    if (cbNeedsPasskey(ctx)) {
+      h += '<div class="cb-pk">' + passkeyFirst(ctx) + '</div>' + cbClose();
+    } else {
+      h += (S.foot ? footText({ text: '' }) : hint ? '<span class="cb-hint">' + esc(hint) + '</span>' : '') + '<span class="grow"></span>' + cbClose() +
+        '<span class="btn pri' + (cbReady() ? '' : ' off') + '" data-nw="cb-confirm">' + (S.working ? SPIN : '') + 'Confirm</span>';
+    }
+    return h + '</div>';
+  }
+
+  function cbDraw(st, ctx) {
+    withState(st, function () {
+      var b = S.cb;
+      S.ctx = ctx;
+      if (!b.started) { b.started = true; syncRoute({ params: b.key ? b.key.split('/') : [] }); S.ctx = ctx; }
+      if (!b.settled) {
+        if (!S.cw || S.cw.stopped) { S.cw = App.watch('/api/changes', 2000, function (j) { if (S) S.changes = j; }); S.changes = S.cw.last() || S.changes; }
+        if (!S.sg && !S.qd && (!S.rw || S.rw.stopped)) { S.rw = App.watch('/api/research', 5000, function (j) { if (S) S.research = j; }); S.research = S.rw.last() || S.research; }
+        watchPasskey(ctx);
+        crewFill(ctx); judgmentFill(ctx); planFill(ctx);
+        autoDraft();
+      }
+      var html = blockHtml(ctx), el = b.el;
+      if (el._html === html) return;
+      var a = typeof document !== 'undefined' ? document.activeElement : null;
+      var key = a && a.getAttribute && el.contains && el.contains(a) ? a.getAttribute('data-f') : null, s0, s1;
+      if (key != null) { s0 = a.selectionStart; s1 = a.selectionEnd; }
+      App.keepJudgeFocus(el, function () { U.setHtml(el, html); });
+      if (key != null && el.querySelector) {
+        var n = el.querySelector('[data-f="' + key + '"]');
+        if (n) { n.focus(); try { n.setSelectionRange(s0, s1); } catch (e) { /* not a text field */ } }
+      }
+    });
+  }
+
+  // ---- doing things ----
+  function forgetBlock(key) {
+    var st = blocks[key];
+    if (!st) return;
+    st.dead = true;
+    [st.cw, st.rw, st.pw].forEach(function (w) { if (w && w.stop) w.stop(); });
+    var el = st.cb.el;
+    if (el.parentNode && el.parentNode.removeChild) el.parentNode.removeChild(el);
+    delete blocks[key];
+  }
+  function cbShut(st) {   // the block's own Close: the block goes, and a hand-opened one takes its route off the address
+    var hand = handOpen();
+    forgetBlock(st.cb.key);
+    if (hand) App.go(location.hash.replace(/\/change.*$/, ''));
+  }
+  function cbClick(e) {
+    if (S.jc && S.jc.click(e)) return;
+    var n = closestOf(e.target, '[data-nw]');
+    if (!n) return;
+    var a = n.getAttribute('data-nw'), id = n.getAttribute('data-id'), b = S.cb;
+    if (a === 'cb-toggle') { if (S.drops[id]) delete S.drops[id]; else S.drops[id] = true; S.foot = null; }
+    else if (a === 'cb-add') { S.adds.push({ key: S.nextKey++, title: '', desc: '' }); }
+    else if (a === 'cb-rm') { var key = Number(n.getAttribute('data-key')); S.adds = S.adds.filter(function (x) { return x.key !== key; }); S.foot = null; }
+    else if (a === 'cb-need-add') { b.needStep = b.needStep ? 0 : 1; b.needFrom = null; }
+    else if (a === 'cb-needfrom') { b.needFrom = id; b.needStep = 2; }
+    else if (a === 'cb-needto') { toggleNeed(b.needFrom, id); b.needStep = 0; b.needFrom = null; S.foot = null; }
+    else if (a === 'cb-needrm') { toggleNeed(id, n.getAttribute('data-to')); S.foot = null; }
+    else if (a === 'cb-confirm') { if (cbReady()) sign(); return; }
+    else if (a === 'cb-close') { cbShut(S); return; }
+    else { onClick(e); }
+    cbAfter();
+  }
+  function cbInput(e) {
+    var t = e.target, f = t && t.getAttribute ? t.getAttribute('data-f') : null;
+    onInput(e);
+    if (f == null) return;
+    var b = S.cb, mine = ++b.typed;   // the draft waits until the person stops typing for a moment, or leaves the field
+    b.pending = true;
+    later(function () { if (S && b.typed === mine && b.pending) { b.pending = false; cbAfter(); } }, TYPING_MS);
+  }
+  function onBlockKey(e) {   // one listener on the document for every block: a key typed inside a block's own element
+    if (e._cb) return;
+    var ct = closestOf(e.target, '.cb'), st = null;
+    if (!ct) return;
+    Object.keys(blocks).forEach(function (k) { if (blocks[k].cb.el === ct) st = blocks[k]; });
+    if (!st) return;
+    e._cb = true;
+    withState(st, function () {
+      var t = e.target, isField = t && t.getAttribute && t.getAttribute('data-f') != null;
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+        if (e.preventDefault) e.preventDefault();
+        if (S.qd) qdConfirm(); else if (cbReady()) sign();
+      } else if (e.key === 'Enter' && isField && t.tagName === 'TEXTAREA') {
+        if (e.preventDefault) e.preventDefault();   // a statement holds no line break
+      } else if (e.key === 'Escape' && isField) {
+        if (handOpen() && cbEmpty()) cbShut(st); else if (t.blur) t.blur();
+      }
+    });
+  }
+  function cbMake(key) {
+    var st = fresh();
+    var el = document.createElement('div');
+    el.className = 'cb';
+    st.cb = { key: key, el: el, started: false, pending: false, typed: 0, seq: 0, sig: null, ready: null, settled: null, needStep: 0, needFrom: null };
+    el.addEventListener('click', function (e) { withState(st, function () { cbClick(e); }); });
+    el.addEventListener('input', function (e) { withState(st, function () { cbInput(e); }); });
+    el.addEventListener('focusout', function () { withState(st, function () { st.cb.pending = false; cbAfter(); }); });
+    if (!blockKeys) { blockKeys = true; document.addEventListener('keydown', onBlockKey); }
+    return st;
+  }
+
+  Real.changeBlock = {
+    attach: function (host, key, ctx) {
+      key = key == null ? '' : String(key);
+      if (!host || !ctx) return;
+      var st = blocks[key] || (blocks[key] = cbMake(key));
+      if (st.cb.el.parentNode !== host) host.appendChild(st.cb.el);
+      cbDraw(st, ctx);
+    },
+    forget: function (key) { forgetBlock(key == null ? '' : String(key)); },
+    open: function (key) { var st = blocks[key == null ? '' : String(key)]; return !!st && !st.dead && !st.cb.settled; }
+  };
 
   // ---- the screen ----
   function crumb() {   // with tabs_seven on, the Notes row is gone and #/notes opens Product
@@ -1229,7 +1572,7 @@
     mount: function (el, ctx) {
       S = fresh();
       S.ctx = ctx;
-      var w = App.watch('/api/changes', 2000, function (j) { S.changes = j; });
+      var w = App.watch('/api/changes', 2000, function (j) { if (S) S.changes = j; });
       S.changes = w.last();
       if (!(ctx.params && ctx.params[0] === 'suggested')) {   // the plain form only: no answer (an older server) means no picker
         var rw = App.watch('/api/research', 5000, function (j) { if (S) S.research = j; });
@@ -1275,4 +1618,4 @@
       S = null;
     }
   });
-})();
+})(App);

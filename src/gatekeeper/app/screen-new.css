@@ -101,3 +101,56 @@ body.td-open .nw-wrap .np:has(>.nw-side),body.td-open .nw-wrap .np:has(>.nw-l){f
 body.td-open .nw-wrap .np:is(:has(>.nw-side),:has(>.nw-l))>:is(.nw-main,.nw-r){flex:none;overflow:visible}
 body.td-open .nw-side{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:28px 49px 24px;overflow:visible}
 body.td-open .np>.nw-l{order:2;width:auto;flex:none;border-right:0;border-top:1px solid var(--line);padding:0 49px 24px;overflow:visible}
+
+/* the change block in Talk's conversation (App.changeBlock): one quiet card, only cb- classes and the design's own tokens */
+.cb{container-type:inline-size;box-sizing:border-box;width:100%;max-width:680px;margin:6px 0;padding:16px 18px 12px;border:1px solid var(--line);border-radius:14px;background:var(--raised);color:var(--text);font:400 13px/19px var(--font-text);overflow-wrap:anywhere;text-wrap:pretty}
+.cb *{box-sizing:border-box}
+.cb .nw-title{padding:0 0 4px}
+.cb .nw-title .nw-in,.cb .cb-s{flex:1 1 auto;max-width:100%;font-size:18px;line-height:25px}
+.cb .nw-in{font:400 13px/19px var(--font-text);padding:1px 0}
+.cb .nw-title .nw-in{font-size:18px;line-height:25px}
+.cb input.nw-in{width:100%}
+.cb .nw-in:hover,.cb .nw-in:focus{background:transparent}
+.cb-r{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px;padding:8px 0;border-top:1px solid var(--line);min-width:0}
+.cb-r.cb-sub{border-top:0;padding-top:0}
+.cb-k{font:600 12px/19px var(--font-text);color:var(--text3);overflow:hidden;text-overflow:ellipsis}
+.cb-v{min-width:0;display:flex;flex-direction:column;gap:4px}
+.cb-line{grid-column:1 / -1}
+.cb-r:has(>.cb-line){grid-template-columns:minmax(0,1fr)}
+.cb-parts{display:flex;flex-wrap:wrap;gap:2px 14px}
+.cb-part{cursor:pointer;color:var(--text)}
+.cb-part:hover{color:var(--accent)}
+.cb-part.cut{text-decoration:line-through;color:var(--text3)}
+.cb-part:focus-visible,.cb-link:focus-visible,.cb-opt:focus-visible{outline:2px solid var(--line2);outline-offset:2px;border-radius:3px}
+.cb-hint{font-size:12px;line-height:17px;color:var(--text3)}
+.cb-add{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
+.cb-add .nw-in{flex:1 1 120px;min-width:0}
+.cb-links{display:flex;gap:16px}
+.cb-link{cursor:pointer;font-size:12px;line-height:17px;color:var(--text2);text-decoration:underline;text-decoration-color:var(--text3);text-underline-offset:3px}
+.cb-link:hover{color:var(--text)}
+.cb-need{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline}
+.cb-pick{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline}
+.cb-pick .cb-hint{flex:1 0 100%}
+.cb-opt{cursor:pointer;color:var(--text2);text-decoration:underline;text-decoration-color:var(--line2);text-underline-offset:3px}
+.cb-opt:hover{color:var(--text)}
+.cb-note{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;color:var(--text2)}
+.cb-note .tag{flex:none}
+.cb-ai{padding:0 0 2px}
+.cb .nw-ai{margin-left:0}
+.cb-quiet{color:var(--text3);padding:2px 0}
+.cb-cut{border-top:1px solid var(--line);padding-top:10px;margin-top:2px}
+.cb-lab{font:600 12px/16px var(--font-text);color:var(--text3);padding:0 0 4px}
+.cb-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
+.cb-foot .grow{flex:1 1 0}
+.cb-pk{flex:1 1 100%;min-width:0}
+.cb-pk .nw-pk{max-width:none;margin:0}
+.cb-pk .nw-pkbody{padding:0}
+.cb-pk .lbl{padding:0 0 4px;font:700 12px/16px var(--font-text);color:var(--text2)}
+.cb-done{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;color:var(--text)}
+.cb .jc-sec{margin-top:10px}
+/* the narrow dock (about 360 px): the labels sit over their lines, and the three answer columns of "On confirming" stack */
+@container (max-width:460px){
+  .cb-r{grid-template-columns:minmax(0,1fr);gap:2px}
+  .cb-r.cb-sub{padding-top:0}
+  .cb [style*="repeat(3"]{grid-template-columns:minmax(0,1fr) !important;row-gap:8px}
+}
