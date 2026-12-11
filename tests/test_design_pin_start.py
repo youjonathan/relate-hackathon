@@ -42,7 +42,7 @@ def test_a_pin_on_a_version_picture_starts_a_further_round_after_it(world, runni
     page = Live(world.laptop)
     try:
         status, got = page.post("/api/pins", pin_body(shot, words="tighter"))[:2]
-        assert status == 200 and got["round"]
+        assert status == 200 and got.get("round"), got
         assert query(world.laptop, "MATCH (r:DesignRound {id: $i})-[:ROUND_AFTER]->(v:DesignVersion) RETURN v.id AS v", i=got["round"]) == [{"v": v1}]
         assert query(world.laptop, "MATCH (r:DesignRound {id: $i})-[:ROUND_FOR]->(a:Agent) RETURN a.id AS a", i=got["round"]) == [{"a": LAPTOP_AGENT}]
     finally:
