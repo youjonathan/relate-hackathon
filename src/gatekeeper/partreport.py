@@ -71,6 +71,15 @@ WHY_LABELS = {
     "failed": "Why it stopped",   # stand-in words (picks page)
 }
 
+OPEN_REPORT = "Open the report"   # stand-in words (picks page)
+AND_MORE_REPORTS = "and {n} more report{s}"   # stand-in words (picks page)
+
+
+def more_reports_line(hidden: int) -> str:
+    """The news line that follows the part reports shown: how many more there are."""
+    return AND_MORE_REPORTS.format(n=hidden, s="" if hidden == 1 else "s")   # stand-in words (picks page)
+
+
 OFF = "Part reports are switched off here (the switch part_reports in src/gatekeeper/app/switches.json)."   # stand-in words (picks page)
 NO_KINDS = "This copy's kinds have no part reports yet; ./start offers the upgrade."   # stand-in words (picks page)
 NO_SLIP = "This laptop's helper slip does not allow part reports yet; ./start offers a newer one."   # stand-in words (picks page)

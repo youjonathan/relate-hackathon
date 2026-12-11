@@ -76,7 +76,7 @@ def test_three_parts_end_three_ways_and_the_plan_talk_and_the_summary_tell_the_s
     by_part = {r["part"]: r for r in every}
     assert (by_part[first]["end"], by_part[first]["by"], by_part[first]["note"]) == ("done", "helper", partreport.report_path(first))
     assert "Did: the whole part." in by_part[first]["text"]
-    assert (by_part[second]["end"], by_part[second]["by"]) == ("failed", "program") and "was not merged" in by_part[second]["text"]
+    assert (by_part[second]["end"], by_part[second]["by"]) == ("failed", "program") and "the run's own check of its work failed" in by_part[second]["text"] and "its branch was not merged" in by_part[second]["text"]
     assert (by_part[third]["end"], by_part[third]["by"], by_part[third]["note"]) == ("given-back", "program", giveback.note_path(third))
     assert [r["part"] for r in every] == [third, second, first]   # the run ended them in this order, a second or more apart
     assert len({r["at"] for r in every}) == 3

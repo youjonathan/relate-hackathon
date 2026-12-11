@@ -973,7 +973,13 @@ class Night:
             "cap": "the run stopped it at its usage cap",   # stand-in words (picks page)
             "error": "its process ended without finishing",   # stand-in words (picks page)
             "needs-person": "it stopped to ask a person",   # stand-in words (picks page)
-            "checklist-failed": "it finished, but its “done when” list was not all met"}   # stand-in words (picks page)
+            "checklist-failed": "it finished, but its “done when” list was not all met",   # stand-in words (picks page)
+            "checks-failed": "it finished, but the run's own check of its work failed, so the part was given back and its branch was not merged"   # stand-in words (picks page)
+                             + (f" ({(record.get('given_back') or {}).get('line')})" if (record.get("given_back") or {}).get("line") else ""),   # stand-in words (picks page)
+            "max-turns": "it ran out of turns before it finished",   # stand-in words (picks page)
+            "stop-time": "the run stopped it at the stop time",   # stand-in words (picks page)
+            "dropped": "its part left the plan, so the run stopped it",   # stand-in words (picks page)
+            "claim-missing": "it did not take its part, so the run stopped it"}   # stand-in words (picks page)
         if gave:
             end, why = "given-back", giveback.REASON_WHY.get(gave.get("reason"), "")
         elif reason == "finished" and record.get("merge"):

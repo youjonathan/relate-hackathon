@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import handout, sorting, talknext
+from . import handout, partreport, sorting, talknext
 from .name import DISPLAY_NAME
 
 STATE_DIR = ("talk", "chat")
@@ -71,13 +71,11 @@ HELPER_ALSO = "{who} also answered, later: “{words}”"
 NOT_YET = "Not yet"
 LATER = "Later"
 OPEN_DEMO = "Open the demo"
-OPEN_REPORT = "Open the report"   # stand-in words (picks page)
 MORE_REPORTS_ID = "news:reports_more"   # "and N more reports": never a news line to keep or read, like "news:more"
 REPORT_ID = "news:report:"   # the id of a part report's news line in You (switch `part_reports`): "news:report:<report id>"
 OPTIONS = "Options: "
 DRAFTED = "Drafted: {what}. It waits in New change until a person confirms it."
 MORE_WAIT = "{n} more thing{s} wait{es} after this one."
-AND_MORE_REPORTS = "and {n} more report{s}"   # stand-in words (picks page)
 AND_MORE = "and {n} more"                          # the design's own words for the news's rest
 UPDATE_BRIEF = "Save the brief"
 EDIT_BRIEF = "Edit the brief"
@@ -777,7 +775,7 @@ def news_messages(news: dict | None, later: list, kept: list = ()) -> list:
     reports = [m for m in out if m["id"].startswith(REPORT_ID)]
     if reports:   # the part reports first, newest first, then the rest as they were
         hidden = (news or {}).get("reports_more") or 0
-        note = [msg(MORE_REPORTS_ID, "agent", AND_MORE_REPORTS.format(n=hidden, s="" if hidden == 1 else "s"), reports[-1]["at"])] if hidden else []   # stand-in words (picks page)
+        note = [msg(MORE_REPORTS_ID, "agent", partreport.more_reports_line(hidden), reports[-1]["at"])] if hidden else []
         return [*reversed(reports), *note, *[m for m in out if m not in reports]]
     return out
 
@@ -791,7 +789,7 @@ def _live_news(news: dict | None, later: list) -> list:
             continue
         buttons = [button("demo", OPEN_DEMO, "open", "#/demo"), button("later", LATER)] if l.get("shown") else []
         if l.get("report"):   # a part report's line opens the full report in the chat (talk-chat.js reads GET /api/reports/<id>)
-            buttons = [button("report", OPEN_REPORT, "report"), *buttons]
+            buttons = [button("report", partreport.OPEN_REPORT, "report"), *buttons]
         out.append(msg(f"news:{l['id']}", "agent", plain_times(l["line"]), l.get("at") or "", note=plain_times(l.get("check") or ""),
                        buttons=buttons))
     if news.get("more"):

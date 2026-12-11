@@ -177,7 +177,7 @@ def test_the_dock_lists_the_report_lines_first_newest_first_each_with_its_open_b
         assert status == 200
         news_msgs = [m for m in f["you"]["messages"] if m["id"].startswith("news:")]
         assert [m["id"] for m in news_msgs[:3]] == [f"news:report:{r}" for r in reversed(made)]
-        assert all(any(b == {"id": "report", "label": talkchat.OPEN_REPORT, "kind": "report"} for b in m["buttons"]) for m in news_msgs[:3])
+        assert all(any(b == {"id": "report", "label": partreport.OPEN_REPORT, "kind": "report"} for b in m["buttons"]) for m in news_msgs[:3])
         assert not any(m["id"].startswith("news:report:") for m in news_msgs[3:]) and news_msgs[3:]
         assert f["you"]["unread"] == len(news_msgs)
         status, after = page.post("/api/talk/chat/read", {"conversation": "you", "news": [m["id"] for m in news_msgs]})
@@ -364,7 +364,7 @@ def test_the_dock_says_how_many_reports_it_left_out_right_after_the_reports_show
         shown = [i for i in ids if i.startswith(talkchat.REPORT_ID)]
         note = [m for m in f["you"]["messages"] if m["id"] == talkchat.MORE_REPORTS_ID]
         assert len(shown) == talknext.REPORT_LINES_MAX and len(note) == 1
-        assert note[0]["text"] == talkchat.AND_MORE_REPORTS.format(n=25 - len(shown), s="s")
+        assert note[0]["text"] == partreport.AND_MORE_REPORTS.format(n=25 - len(shown), s="s")
         assert ids.index(talkchat.MORE_REPORTS_ID) == ids.index(shown[-1]) + 1
         assert f["you"]["unread"] == len([i for i in ids if i.startswith("news:") and i not in NOTES])
     finally:

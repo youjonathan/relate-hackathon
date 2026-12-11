@@ -142,7 +142,7 @@ def test_a_refused_merge_is_a_failed_report_that_says_so(reports_on, kitchen):
     part = leaves(kitchen.world.laptop)[0]
     run_one(kitchen)
     [report] = [r for r in reports(kitchen.world.laptop) if r["part"] == part]
-    assert report["end"] == "failed" and "was not merged" in report["text"]
+    assert report["end"] == "failed" and "the run's own check of its work failed" in report["text"] and "was not merged" in report["text"]
     assert not first_record(kitchen, part).get("merge")
 
 
