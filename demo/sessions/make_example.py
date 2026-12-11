@@ -31,7 +31,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from gatekeeper import actions, changes, crew, demo, demotests, event, eventtext, hooks, gatekeeper as gk_module, keys, passkeys, research, saidback, session, slips, team_example as ex
+from gatekeeper import actions, changes, crew, decided, demo, demotests, event, eventtext, hooks, gatekeeper as gk_module, keys, notesrecords, passkeys, research, saidback, session, slips, sorting, team_example as ex
 from gatekeeper.copy import Copy, init_copy, install_slip, store_helper_key
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.kinds import load as load_kinds
@@ -56,6 +56,7 @@ HELPER_ALLOW = [
     "add Decided (chose, why, over, type, at)", "link Agent DECIDED Decided", "link Decided ABOUT Work",
     *research.SLIP_LINES,
     *demotests.SLIP_LINES,
+    *notesrecords.SLIP_LINES,
 ]
 IDEA_TITLE = ex.IDEA_TITLE
 V1_SENTENCE = "An app saves everything you copy, so you can paste it again later."  # the spec's words
@@ -193,6 +194,45 @@ def record_ai_decisions(s: "Script", ids: dict, until: str, inclusive: bool = Fa
                       "fields": {"chose": chose, "why": why, "over": over, "type": kind}})
         s.do(laptop, {"action": "add_link", "link": "DECIDED", "from_id": ids[agent], "to_id": did})
         s.do(laptop, {"action": "add_link", "link": "ABOUT", "from_id": did, "to_id": work})
+
+
+# THE EXAMPLE'S TWO NOTES EDITS (docs/notes.md, docs/example.md). Each is written as `notesrecords.record_edit` writes one,
+# through Jonathan's laptop's helper identity with the talk box's Agent: a NotesEdit item and the WROTE_NOTES link (no
+# NOTES_FROM, as the example has no talk turn). Each is (time on the script's clock, edit id suffix, from, who, undecided,
+# said). The lines are the made-up team's content (Clipboard), whole sections after each edit.
+NOTES_AGENT_AT = "10:58:20"
+NOTES_WHO_1 = "People who copy several things on an iPhone and paste them later, in another app."
+NOTES_UNDECIDED_IMAGES = "Whether images are saved at all."
+NOTES_EDITS = [
+    ("10:58:30", "1", "a pasted chat, 6 lines",
+     [NOTES_WHO_1], [NOTES_UNDECIDED_IMAGES],
+     "Started Notes from Jonathan's paste: who it is for and one open question."),
+    ("11:03:00", "2", "a pasted chat, 9 lines",
+     [NOTES_WHO_1, "People who type fast and will not stop to open an app to find a copy."],
+     ["How long a copy is kept without a pin: the helpers chose 8 hours; the team has not.",
+      NOTES_UNDECIDED_IMAGES,
+      "Whether one-time codes are kept out on purpose, or only by the helper's choice."],
+     "Added who it is for from the team's chat, and two open questions about what is kept."),
+]
+
+
+def record_notes_edits(s: "Script", until: str, after: str) -> None:
+    """The NOTES_EDITS (and, before the first, the talk box's Agent) whose time is after `after` and not after `until`,
+    each through Jonathan's laptop, by Jonathan's words (`by`), as `notesrecords.record_edit` writes one."""
+    agent = "agent-jonathan-talkbox"
+    if after < NOTES_AGENT_AT <= until:
+        s.at(NOTES_AGENT_AT)
+        s.do("jonathan", {"action": "add_item", "kind": "Agent", "item_id": agent,
+                          "fields": {"name": decided.TALKBOX_NAME, "tool": sorting.TALKBOX_TOOL}})
+    for hms, n, source, who, undecided, said in NOTES_EDITS:
+        if not after < hms <= until:
+            continue
+        s.at(hms)
+        fields = notesrecords.fields_of({"by": "jonathan", "who": who, "undecided": undecided, "said": said,
+                                         "from": source, "seq": int(n)})
+        eid = f"{actions.id_prefix(notesrecords.KIND, 'jonathan')}{hooks.sha16('notes', n)}"
+        s.do("jonathan", {"action": "add_item", "kind": notesrecords.KIND, "item_id": eid, "fields": fields})
+        s.do("jonathan", {"action": "add_link", "link": notesrecords.WROTE, "from_id": agent, "to_id": eid})
 
 
 def record_test_runs(s, laptop: str) -> None:
@@ -772,6 +812,7 @@ def build(work: Path, target: Path) -> Path:
             ev, answers = event_statements()
             s.at(EVENT_AT)
             s.sign_demo(ev)
+            record_notes_edits(s, "10:59:00", "00:00:00")  # 10:58:20 the talk box's Agent, 10:58:30 the first Notes edit
             s.swap()
             ids = {}  # agent id -> item id; file path -> item id
             notes = {}  # note key -> the ResearchNote's id
@@ -859,6 +900,7 @@ def build(work: Path, target: Path) -> Path:
                 s.do("emma", {"action": "add_item", "kind": "SaidBack", "item_id": said, "fields": {"line": line}})
                 s.do("emma", {"action": "add_link", "link": "SAID", "from_id": ids[aid], "to_id": said})
                 s.do("emma", {"action": "add_link", "link": "OF", "from_id": said, "to_id": v2})
+            record_notes_edits(s, "11:03:30", "10:59:00")  # 11:03:00 the second Notes edit, on Jonathan's laptop
             s.swap()
             # 11:04:00 Matthew's first helper, whose task serves Account sign-in and has not heard version 2 yet, changes
             # one Account sign-in file: a new piece of work written after Jonathan signed and before it hears
