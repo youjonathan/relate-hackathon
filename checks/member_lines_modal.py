@@ -70,16 +70,19 @@ LINE_A = (
 )
 READ_R = (
     """A=$(ls -d /Applications/All-Nighter.app ~/Applications/All-Nighter.app 2>/dev/null | head -1); """
-    """R=$(sed -n 's/.*"repo": *"\\([^"]*\\)".*/\\1/p' "$A/Contents/Resources/build-info.json"); """
+    """R=$(sed -n 's/.*"repo": *"\\([^"]*\\)".*/\\1/p' "$A/Contents/Resources/build-info.json" 2>/dev/null); """
 )
+GUARD = """[ -n "$R" ] || { echo "No All-Nighter app found: paste line (a) first."; false; } && """
 START_ARGS = """--port 8780 --key ~/.config/all-nighter-member-test/owner.key --person jonathan"""
-LINE_B = READ_R + """cd ~/"All-Nighter Clipboard" && "$R/start" """ + START_ARGS
+LINE_B = READ_R + GUARD + """cd ~/"All-Nighter Clipboard" && "$R/start" """ + START_ARGS
 LINE_C = (
     READ_R
-    + """O=$(git -C "$R" rev-parse HEAD); git -C "$R" fetch -q origin && """
-    """if git -C "$R" diff --quiet "$O" origin/main -- desktop setup requirements.txt pyproject.toml; then """
+    + """O=$(sed -n 's/.*"commit": *"\\([^"]*\\)".*/\\1/p' "$A/Contents/Resources/build-info.json" 2>/dev/null); """
+    + GUARD
+    + """git -C "$R" fetch -q origin && """
+    """if git -C "$R" diff --quiet "$O" origin/main -- desktop setup requirements.txt pyproject.toml install.sh src/gatekeeper/name.py; then """
     """osascript -e 'quit app "All-Nighter"' 2>/dev/null; git -C "$R" checkout -q --detach origin/main && """
-    """cd ~/"All-Nighter Clipboard" && "$R/start" --stop && "$R/start" """ + START_ARGS + """ --no-open && open -a All-Nighter; """
+    """cd ~/"All-Nighter Clipboard" && { "$R/start" --stop; "$R/start" """ + START_ARGS + """ --no-open && open -a All-Nighter; }; """
     """else echo "The app itself changed: paste line (a) again."; fi"""
 )
 
@@ -291,8 +294,107 @@ def work(out, s_sha, old_sha):
     sh(out, f'cd "{clip}" && {kit}/start --stop', env)
 
 
+def work_c(out, s_sha, old_sha):
+    """The second round: only lines (b) and (c), with the guard, the killed-server case and the no-app case."""
+    home = Path("/home/tester/fakehome")
+    home.mkdir(exist_ok=True)
+    bin_dir, mac_bin = home / "bin", home / "macbin"
+    bin_dir.mkdir()
+    mac_bin.mkdir()
+    for name, body in (("osascript", 'echo "[stub osascript] $*"'), ("open", 'echo "[stub open] $*"')):
+        (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n")
+        (bin_dir / name).chmod(0o755)
+    (mac_bin / "uname").write_text('#!/bin/sh\ncase "$1" in -s) echo Darwin;; *) exec /usr/bin/uname "$@";; esac\n')
+    (mac_bin / "sw_vers").write_text('#!/bin/sh\necho 14.0\n')
+    (mac_bin / "xcode-select").write_text('#!/bin/sh\nexit 0\n')
+    for p in mac_bin.iterdir():
+        p.chmod(0o755)
+    base_path = f"{bin_dir}:/usr/local/bin:/usr/bin:/bin"
+    env = {"HOME": str(home), "USER": "tester", "PATH": base_path, "DO_NOT_TRACK": "1", "TERM": "xterm",
+           "LANG": "C.UTF-8", "GIT_TERMINAL_PROMPT": "0"}
+    mac_env = {**env, "PATH": f"{mac_bin}:{base_path}"}
+    sh(out, "git config --global user.name tester; git config --global user.email tester@example.com", env)
+    out("\n\n########## ROUND 2 (after review): lines (b) and (c) with the guard, the killed-server case and the no-app case ##########")
+    kit = home / "All-Nighter"
+    sh(out, f"curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash -s -- --release {s_sha} --stop-after 3", mac_env)
+    out("\n-- NO APP on the Mac: lines (b) and (c) run from a folder that is a git repo (the kit), to show nothing acts on it")
+    for line in (LINE_B, LINE_C):
+        sh(out, line, env, cwd=str(kit), show_cmd=line)
+    sh(out, f"git -C {kit} status --short | wc -l; git -C {kit} rev-parse HEAD", env)
+    res = home / "Applications" / "All-Nighter.app" / "Contents" / "Resources"
+    res.mkdir(parents=True)
+    (res / "build-info.json").write_text(json.dumps(
+        {"name": "all-nighter", "displayName": "All-Nighter", "version": "0.0.0", "repo": str(kit), "commit": s_sha}, indent=2) + "\n")
+    sh(out, "./setup </dev/null 2>&1 | tail -3", env, cwd=str(kit), timeout=1200)
+    clip = home / "All-Nighter Clipboard"
+    sh(out, f'cd {kit} && PYTHONPATH=src .venv/bin/python -m gatekeeper.judgepath make "{clip}" | head -c 80', env)
+    sys.path.insert(0, str(kit / "src"))
+    from gatekeeper import passkeys
+    import http.client
+    passkey = passkeys.SoftwarePasskey()
+
+    def admit():
+        """posts a software passkey to the page server"""
+        c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=60)
+        body = json.dumps({"name": "jonathan", "passkey": passkeys.b64u_encode(passkey.public_key_spki_der),
+                           "credential": passkeys.b64u_encode(passkey.credential_id),
+                           "origin": f"http://localhost:{PORT}"}).encode()
+        c.putrequest("POST", "/api/admission", skip_host=True)
+        c.putheader("Host", f"localhost:{PORT}")
+        c.putheader("Origin", f"http://localhost:{PORT}")
+        c.putheader("Content-Type", "application/json")
+        c.putheader("Content-Length", str(len(body)))
+        c.endheaders()
+        c.send(body)
+        c.getresponse().read()
+        c.close()
+
+    replies = [("New passphrase for the owner key:", PASSPHRASE), ("Same passphrase again:", PASSPHRASE),
+               ("Waiting for it.", admit), ("Does the page show the same fingerprint? (yes/no)", "yes"),
+               ("Owner key passphrase", PASSPHRASE), ("sentences to /", "yes")]
+    out("\n-- line (b), first run, with the guard in place")
+    run_pty(out, LINE_B, env, str(home), replies, "line (b)")
+    bare, work_clone = home / "remote.git", home / "workclone"
+    sh(out, f"git clone -q --bare {kit} {bare} && git -C {kit} remote set-url origin file://{bare} && git -C {kit} fetch -q origin && git clone -q file://{bare} {work_clone}", env)
+    cc_replies = [("Put these kinds in force in this copy? (yes/no)", "yes"), ("Owner key passphrase", PASSPHRASE)]
+
+    def land(subdir, name, message):
+        sh(out, f"cd {work_clone} && mkdir -p {subdir} && echo probe > {subdir}/{name} && git add {subdir}/{name} && git commit -q -m '{message}' && git push -q origin HEAD:main && git rev-parse HEAD", env)
+
+    def kill_servers():
+        ps = subprocess.run(["ps", "-eo", "pid,args"], capture_output=True, text=True).stdout
+        pids = [int(l.split()[0]) for l in ps.splitlines()[1:] if "All-Nighter-Clipboard-" in l and "ps -eo" not in l and "run_pty" not in l]
+        for pid in pids:
+            try:
+                os.kill(pid, 9)
+            except OSError:
+                pass
+        time.sleep(1)
+        return pids
+
+    out("\n-- landing 1: src only; line (c) as the review wants it (commit read from the build record)")
+    land("src/gatekeeper", "member_lines_probe.txt", "probe: src only")
+    run_pty(out, LINE_C, env, str(home), cc_replies, "line (c), src-only landing")
+    sh(out, f"git -C {kit} rev-parse HEAD; git -C {kit} rev-parse origin/main; curl -s -o /dev/null -w 'page server answers: %{{http_code}}\\n' --max-time 10 http://localhost:8780/", env)
+    out("\n-- SIMULATED MAC RESTART: the page server, up and relate are killed (by process id); their files still say 'up'")
+    pids = kill_servers()
+    out(f"   [driver: killed process ids {pids}]")
+    sh(out, "curl -s -o /dev/null -w 'page server answers: %{http_code}\\n' --max-time 5 http://localhost:8780/; cd ~/'All-Nighter Clipboard' && " + f"{kit}/start --stop; echo 'start --stop exit status:' $?", env)
+    land("src/gatekeeper", "member_lines_probe2.txt", "probe: src only again")
+    run_pty(out, LINE_C, env, str(home), cc_replies, "line (c) after the restart, src-only landing")
+    sh(out, "curl -s -o /dev/null -w 'page server answers: %{http_code}\\n' --max-time 10 http://localhost:8780/", env)
+    out("\n-- HALF-FINISHED LINE (a): the checkout has moved (here: installed record says S, checkout is at the newest main) and a landing touches desktop/; the record's commit is the old one, so line (c) says to paste (a)")
+    land("desktop", "member_lines_probe.txt", "probe: desktop")
+    run_pty(out, LINE_C, env, str(home), cc_replies, "line (c), desktop landing")
+    land("src/gatekeeper", "name.py", "probe: name.py")
+    out("-- (the install.sh and name.py paths are in the list the line checks)")
+    sh(out, f"cd {kit} && git diff --quiet {s_sha} origin/main -- install.sh src/gatekeeper/name.py; echo 'diff --quiet exit (1 means: paste line (a) again):' $?", env)
+    out("\n-- stop what the lines started")
+    sh(out, f'cd "{clip}" && {kit}/start --stop', env)
+
+
 @app.function(image=image, cpu=2, memory=4096, timeout=2400, retries=0)
-def run(s_sha, old_sha):
+def run(s_sha, old_sha, round2=False):
     import pwd
     out = Out()
     shutil.copytree("/stage", REPO_IN_BOX, symlinks=True, dirs_exist_ok=True)
@@ -322,7 +424,7 @@ def run(s_sha, old_sha):
                     w.flush()
 
             try:
-                work(Tee(), s_sha, old_sha)
+                (work_c if round2 else work)(Tee(), s_sha, old_sha)
             except BaseException as e:   # shown, never hidden
                 import traceback
                 w.write("\nDRIVER FAILED:\n" + traceback.format_exc() + "\n")
@@ -339,12 +441,13 @@ def run(s_sha, old_sha):
 
 
 @app.local_entrypoint()
-def main(out: str):
+def main(out: str, round2: bool = False):
     def git(*a):
         return subprocess.run(["git", *a], cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
     s_sha = git("rev-parse", "origin/main")
     old_sha = git("rev-parse", "origin/main~5")
-    text = run.remote(s_sha, old_sha)
+    text = run.remote(s_sha, old_sha, round2)
     Path(out).parent.mkdir(parents=True, exist_ok=True)
-    Path(out).write_text(text)
+    with open(out, "a" if round2 else "w") as f:
+        f.write("\n\n=========== ROUND 2 (after review) ===========\n" + text if round2 else text)
     print(f"\nFULL OUTPUT SAVED: {out} ({len(text.splitlines())} lines)")
