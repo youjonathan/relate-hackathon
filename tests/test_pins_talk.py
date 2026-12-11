@@ -145,7 +145,7 @@ def test_a_part_a_helper_serves_or_a_pin_that_is_done_is_not_offered():
     assert talkchat.take_part(HELPERS, None, {}, [], {}, None) is None
 
 
-def test_the_take_item_shows_in_the_chat_for_a_real_unowned_pin(world, ups, on):
+def test_the_take_item_shows_in_the_chat_for_a_real_unowned_pin(orchestrator_decides_off, world, ups, on):
     with_agents(world, ups)
     made(world, to=[])
     page = Live(world.laptop)
@@ -157,6 +157,33 @@ def test_the_take_item_shows_in_the_chat_for_a_real_unowned_pin(world, ups, on):
         assert by_id(f, "team", ":happened") is None
     finally:
         page.stop()
+
+
+def test_with_the_switch_on_a_real_unowned_pins_part_is_handed_out_by_all_nighter_and_no_take_item_shows(world, ups, on, tmp_path, monkeypatch):
+    from gatekeeper import handoutauto, talknext
+    from gatekeeper.pagedata import PageData
+    from test_handout_auto import LINES, Plan, event, helper
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "orchestrator_decides,talk,pins")
+    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "orchestrator_decides,talk,pins")
+    with_agents(world, ups)
+    made(world, to=[])
+    page = Live(world.laptop)
+    try:
+        assert not [m for m in feed(page)["team"]["messages"] if m["id"].startswith("take:")]   # no "Who takes" question
+    finally:
+        page.stop()
+    data = PageData(world.laptop)
+    try:
+        rows = talknext.pins_read(data)   # the real pin, read from the copy
+    finally:
+        data.close()
+    assert [r["parts"][0][0] for r in rows] == [CHOICE_MATCH]
+    monkeypatch.setattr(talknext, "pins_read", lambda data: rows)
+    handoutauto._RECENT.clear(), handoutauto._SEEN.clear(), handoutauto._WAIT.clear()
+    plan = Plan(monkeypatch, tmp_path, "one", [helper("x", laptop="one")], ev=event([CHOICE_MATCH], LINES))   # the part answers no scoring line
+    plan.tick()
+    assert [(c["part"], c["laptop"], c["by"]) for c in plan.calls] == [(CHOICE_MATCH, "one", "")]
+    assert "it has an open pin from Emma" in plan.calls[0]["why"]
 
 
 def test_the_take_item_does_not_show_for_a_pin_with_the_switch_off(world, ups, monkeypatch, pins_off):

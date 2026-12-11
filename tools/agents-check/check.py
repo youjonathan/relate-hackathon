@@ -59,7 +59,8 @@ SHELL = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
 FIRST_PORT = 8830
 
 # the throwaway world has the `overnight` switch on through the environment (added to what is there), never by editing switches.json
-SWITCHES_ON = ",".join([n for n in os.environ.get("RELATE_SWITCHES_ON", "").split(",") if n.strip()] + ["overnight"])
+# the check drives the Agents screen with its settings panel, so `orchestrator_decides` stays off in the world, whatever the environment says
+SWITCHES_ON = ",".join([n.strip() for n in os.environ.get("RELATE_SWITCHES_ON", "").split(",") if n.strip() and n.strip() != "orchestrator_decides"] + ["overnight"])
 ENV = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1", RELATE_NO_BROWSER="1", RELATE_SWITCHES_ON=SWITCHES_ON)
 for _k in ("ANTHROPIC_API_KEY", "RELATE_ANTHROPIC_URL", "RELATE_HOME", "RELATE_CONFIG"):
     ENV.pop(_k, None)   # a real key or the owner's folders never reach a process of this check

@@ -746,6 +746,7 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
     server.notes.start()   # the thread that writes Notes from the Team's turns (while the switch `notes_writer` is on)
     server.talk_next = TalkNextWrites(copy_dir, person, data, project)
     server.talk_chat = TalkChatWrites(copy_dir, person, data, server.talk, server.talk_next, server.writes, project)
+    server.talk_chat.server = server   # the tap on "Pull an all-nighter" starts its run through this server and clears its cache
     server.invite = InviteWrites(copy_dir, person)
     server.video = VideoRoutes(copy_dir, person, project, server.writes, data)
     server.pins = pinroutes.PinRoutes(copy_dir, person, project)

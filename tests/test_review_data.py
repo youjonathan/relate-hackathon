@@ -153,7 +153,7 @@ def commit_branch(kitchen, run, name, subject, body):
     subprocess.run(["git", "-C", repo, "worktree", "remove", str(folder)], check=True)
 
 
-def test_the_diff_route_carries_the_review_and_hides_a_token(page, kitchen, monkeypatch):
+def test_the_diff_route_carries_the_review_and_hides_a_token(orchestrator_decides_off, page, kitchen, monkeypatch):
     from gatekeeper.overnight import safety
     token = "sk-ant-oat01-MADEUPMADEUPMADEUP"
     monkeypatch.setattr(safety, "stored_token", lambda: token)
@@ -194,7 +194,7 @@ def commit_edit(kitchen, run, name, edit):
     subprocess.run(["git", "-C", repo, "worktree", "remove", str(folder)], check=True)
 
 
-def test_the_files_list_names_a_renamed_file_by_its_new_path_and_a_non_ascii_name_whole(page, kitchen):
+def test_the_files_list_names_a_renamed_file_by_its_new_path_and_a_non_ascii_name_whole(orchestrator_decides_off, page, kitchen):
     run = ended_run(page, kitchen, [CHOICE_MATCH], slow(1))
     integration = json.loads(run.run_json.read_text())["integration_branch"]
     tracked = subprocess.run(["git", "-C", str(kitchen.repo), "ls-tree", "-r", "--name-only", integration],
@@ -219,7 +219,7 @@ def test_the_files_list_names_a_renamed_file_by_its_new_path_and_a_non_ascii_nam
     assert "rename to moved dir/renamed.txt" in answer["diff"] or 'rename to "moved dir/renamed.txt"' in answer["diff"]
 
 
-def test_a_helper_merged_by_something_else_is_marked_in_the_route(page, kitchen):
+def test_a_helper_merged_by_something_else_is_marked_in_the_route(orchestrator_decides_off, page, kitchen):
     run = ended_run(page, kitchen, [CHOICE_MATCH], slow(1))
     integration = json.loads(run.run_json.read_text())["integration_branch"]
     branch = f"overnight/{run.root.name}/elsewhere"
@@ -238,7 +238,7 @@ def test_a_helper_merged_by_something_else_is_marked_in_the_route(page, kitchen)
     assert other["review"]["merged_elsewhere"] is False
 
 
-def test_the_diff_route_reuses_the_cached_sessions_read(page, kitchen, monkeypatch):
+def test_the_diff_route_reuses_the_cached_sessions_read(orchestrator_decides_off, page, kitchen, monkeypatch):
     from gatekeeper import agentroutes
     run = ended_run(page, kitchen, [CHOICE_MATCH], slow(1))
     calls = []

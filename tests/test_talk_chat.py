@@ -741,3 +741,9 @@ def test_a_line_about_two_parts_neither_shown_offers_no_open_the_demo_button():
     assert talknext.check_shown(four, {"c": [{"state": "worked", "at": "t1"}]}) is True
     line = {"id": "a", "line": "Keyboard row and Pins changed.", "at": "2026-11-28T11:00:00Z", "check": check, "shown": talknext.check_shown(parts, {})}
     assert [m["buttons"] for m in talkchat._live_news({"lines": [line]}, [])] == [[]]
+
+
+@pytest.fixture(autouse=True)
+def _the_who_takes_question_as_it_was(orchestrator_decides_off):
+    """These tests check Talk's question "Who takes <part>?" and its buttons, which the switch `orchestrator_decides` (on in the
+    shipped file) takes away: each starts with it off. `tests/test_handout_auto.py` and `tests/test_talk_run.py` hold the on case."""
