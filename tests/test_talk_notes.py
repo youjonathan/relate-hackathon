@@ -139,7 +139,7 @@ def test_a_notes_edit_newer_than_the_waiting_news_never_moves_looked_at_past_lin
     dock_read(page, f)
     assert talknext.read_state(world.laptop, "jonathan")["looked_at"] == "2026-11-28T10:00:39Z"   # line 39, not the edit's time
     f = feed(page)
-    assert {f"Thing {i} happened." for i in range(40, 60)} <= set(things(f)) and f["you"]["unread"] == 20
+    assert {f"Thing {i} happened." for i in range(40, 60)} <= set(things(f)) and f["you"]["unread"] == 1   # the 20 lines are one folded group, unread while any is
 
 
 def test_the_notes_lines_never_set_the_time_a_read_moves_looked_at_to():
