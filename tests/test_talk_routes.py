@@ -266,7 +266,9 @@ def test_the_fourth_question_at_once_is_refused_and_the_three_are_answered(page,
         gate.set()
     for i in ids:
         assert page.done(i)["status"] == "ready"
-    assert page.post("/api/talk", {"asked": WHO})[0] == 202   # room again
+    status, body = page.post("/api/talk", {"asked": WHO})   # room again
+    assert status == 202, body
+    page.done(body["id"])   # answered before the test ends: a turn still being written would land in the next test's talk folder
 
 
 @pytest.mark.parametrize("mode, line", [("401", "Anthropic did not accept the key this page server has."),
