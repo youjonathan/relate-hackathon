@@ -312,6 +312,11 @@
     return w > 0 && h > 0 ? { w: w, h: h } : null;
   }
 
+  function lc(tone, hex) {   // a legend swatch colour from Bloom's table; the hex when Bloom is not loaded
+    var c = window.Bloom && window.Bloom.colours;
+    return (c && c[tone]) || hex;
+  }
+
   function mount(el) {
     if (kept && el.appendChild) {   // back on the Graph: the same drawing area, so the opening light does not play again
       el.appendChild(kept.view);
@@ -323,17 +328,18 @@
       '<div class="split" id="graphview"><div class="canvas" id="canvas"><div class="halo"></div>' +
       '<div class="gwrap" id="gwrap"></div>' +
       '<div id="toastbox"></div>' +
-            // legend: one swatch per line colour in bloom.js (COL); stand-in words (picks page): "cannot hear", "not on the change's route"
+      // legend: one swatch per line colour in bloom.js (Bloom.colours; the hex is the fallback); dashed grey is the kind `soon`
+      // (cannot hear and still inside the wait: "not heard yet"), dashed amber is `late`; stand-in words (picks page): "not heard yet", "late"
       '<div class="glegend" style="right:16px;flex-wrap:wrap;gap:6px 16px;color:var(--text2)">' +
-      '<span><i style="border-top-color:#FF7A73"></i>stopped</span><span><i style="border-top-color:#C6CEDD"></i>warned</span>' +
-      '<span><i style="border-top-color:#6DD6A2"></i>carried on</span>' +
-      '<span><i style="border-top:2px dashed #97A3BC"></i>cannot hear</span>' +
-      '<span><i style="border-top:2px dashed #F2BE5C"></i>not heard yet</span>' +
-      '<span><i style="border-top-color:#2A3552"></i>not on the change\'s route</span>' +
+      '<span><i style="border-top-color:' + lc('stop', '#FF7A73') + '"></i>stopped</span><span><i style="border-top-color:' + lc('warned', '#C6CEDD') + '"></i>warned</span>' +
+      '<span><i style="border-top-color:' + lc('go', '#6DD6A2') + '"></i>carried on</span>' +
+      '<span><i style="border-top:2px dashed ' + lc('wait', '#97A3BC') + '"></i>not heard yet</span>' +
+      '<span><i style="border-top:2px dashed ' + lc('late', '#F2BE5C') + '"></i>late</span>' +
+      '<span><i style="border-top-color:' + lc('dim', '#2A3552') + '"></i>not on the change\'s route</span>' +
       '<span style="display:flex;align-items:center;gap:6px;margin-left:8px"><span class="mk stays"><i></i></span>part</span>' +
       '<span style="display:flex;align-items:center;gap:6px"><span class="tk"><i style="background:none;border:1.5px solid var(--text3);box-sizing:border-box"></i></span>task</span>' +
       '<span style="display:flex;align-items:center;gap:6px"><span class="av" style="width:14px;height:14px;line-height:14px;font-size:9px">T</span>AI helper</span></div>' +
-'</div><aside class="props" id="props" style="width:288px"></aside></div>';
+      '</div><aside class="props" id="props" style="width:288px"></aside></div>';
     ['canvas', 'gwrap', 'toastbox', 'props'].forEach(function (id) { els[id] = el.querySelector('#' + id); });
     els.canvas.addEventListener('click', onCanvasClick);
     els.gwrap.addEventListener('pointerover', onGraphOver);   // delegated: one listener, whatever Bloom draws

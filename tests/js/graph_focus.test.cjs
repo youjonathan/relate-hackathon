@@ -150,7 +150,7 @@ test('a redraw while hovering keeps the lighting on the new elements', () => {
   assert.deepStrictEqual(lit(p.gwrap), ['card', 'h1', 'h3', 'line:card h1', 'line:card h1/tag', 'line:h1 h3', 'line:h1 h3/tag'].sort());
 });
 
-test('keyboard focus in a mark lights it like hover; focus out clears', () => {
+test('focus inside a mark (a focusable element in the drawing, if any) lights it like hover; focus out clears', () => {
   const p = load();
   p.gwrap.listeners.focusin.forEach((f) => f({ target: find(p.gwrap, 'data-node', 'h2')[0] }));
   assert.deepStrictEqual(lit(p.gwrap), ['card', 'h2', 'line:card h2', 'line:card h2/tag']);
