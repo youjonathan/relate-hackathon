@@ -100,6 +100,29 @@ With the switch `invite` on (`CLAUDE.md`, "The invite switch"), the owner makes 
 
 The owner's laptop keeps its nine steps when the invite is made in the app (the new first half is a form in place of a Terminal command and a message); the gain is that the line is right the first time and nobody has to know the flags. The three ways cut the teammate's steps instead: in way 2 the owner sends nothing at all, and in way 3 one pasted line does the install and the join. From Noor's second laptop's `up` starting, the helper hears a change in the same way as before: the change is signed, the record travels through the shared folder and the helper hears it (`docs/sync.md`).
 
+## Confirming in the app (the switch `app_setup`)
+
+With the switch `app_setup` on, the desktop app makes the invite and confirms the joining machine itself, so the owner does not need Terminal. The two trust checks stay: the key id, and for a GitHub teammate the fingerprint of the teammate's `Relate ` key, read to the teammate by voice, video or in person. Nothing the page does admits anyone.
+
+**The command.** `join invite ... --events --owner-key-stdin` (the two flags go together) is the same command as the Terminal one (one code path; the plain command line is unchanged), with the questions and the key moved off the terminal. Stdout is one JSON object per line and nothing else; every line the Terminal way prints also comes as `{"event":"say","text":...}`. The events, in order:
+
+| event | fields |
+|---|---|
+| `invite` | `code`, `join_line`, `install_line` (null unless `join_paths` is on), `copy`, `github`, `person`, `already_admitted_as_machine` |
+| `waiting` | `copy` |
+| `request` | `copy`, `key_id` (in groups of four), `owner_key_file` (`encrypted`, `plain` or `none`: what is at the owner key's path), and for a GitHub invite `github`, `person`, `fingerprint`, `key_title` |
+| `admitted` | `copy`, `person`, `github`, `already` |
+| `refused` | `copy`, `text` (a no, or a check that failed: nothing was admitted) |
+| `error` | `text`, `stopped_waiting` |
+
+After `request` the command reads stdin. First one line `{"answer":"yes"}` or `{"answer":"no"}`: the app asks the key id and the fingerprint at once on one sheet, and one yes means both matched (for a GitHub teammate the fingerprint is read from GitHub before `request`, so the sheet can show it; the collaborator and name checks are made first, as in Terminal). On a yes, one line `{"owner_key_pem": "..."}` (`ownerkeyio.read_owner_key`): the owner key, which is checked against the key the copy was made with before anything is signed. Then the slips are signed and installed exactly as in Terminal, and `admitted` follows. Anything else on stdin (no line, not JSON, another answer) is an `error` and nothing is signed. The owner key is never printed, logged or part of an error.
+
+**The sheet.** On `request` the app opens its own window, `desktop/pages/admit.html`, a modal child of the app window (sandboxed, no navigation, its own preload `desktop/preload-admit.js` that gives the page `view()`, `answer(bool)` and `onShown(callback)`, and nothing else). It shows the key id and the teammate's key fingerprint side by side with "Read this fingerprint to the teammate by voice, video or in person". "They match" is off for the first second after the sheet is shown and focused, "They don't match" is focused, and Escape means "They don't match". "They match" asks `ownerkey.use`, whose own macOS prompt (Touch ID or the Keychain's) is the owner's approval; the page never shows a prompt and never holds the key, which goes from the Keychain to the command's stdin and nowhere else.
+
+**An owner key kept on disk.** The app signs only with an owner key it holds in the login Keychain. When it does not hold one (the team's owner key is an encrypted `owner.key` file with a passphrase, which the app never asks for, or none is in the Keychain), the sheet shows the one Terminal line instead (`~/All-Nighter/join invite --name COPY`), nothing is signed, and the invite stays good for that line.
+
+**The page.** The team page's Invite panel calls `relateDesktop.invite({github, person})`, then reads `relateDesktop.inviteState()` every moment: the code and the line to send (and the install line), "Waiting for NAME to join…", "NAME joined". `relateDesktop.inviteCancel()` stops it. The calls are answered only for the app's own window at the page server's address. On the joining machine, the join page's heading is "Waiting for OWNER to confirm" with the key id and the app's own key fingerprint, which are what the owner checks.
+
 ## Git mode
 
 When the owner's `start` chose git mode (`docs/start.md`, "Git mode": the default when the project has an `origin`), the team's plan travels on `all-nighter/records/<copy>` branches of the project's own repo (`relate/<copy>` for a team started before the prefix was kept; the `rj2` code carries the prefix, and a code without one means `relate/`), and nothing else changes in the steps above:
