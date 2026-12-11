@@ -408,7 +408,7 @@ def test_cli_team_copy_end_to_end(tmp_path):
 
     status = cli(home, "status", copy_dir)
     assert status.returncode == 0, status.stderr
-    assert "kinds: team, 52 kinds" in status.stdout and "Choice" in status.stdout
+    assert "kinds: team, 53 kinds" in status.stdout and "Choice" in status.stdout
     may = cli(home, "may", copy_dir, LAPTOP)
     assert may.returncode == 0, may.stderr
     assert "add choices (text, title)" in may.stdout
