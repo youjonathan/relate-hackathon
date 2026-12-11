@@ -3,6 +3,7 @@ section. Runs in node (tests/js/app_harness.cjs) with stand-in screens that note
 
 import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -39,11 +40,11 @@ def rows(sb):
 
 def test_switch_on_draws_seven_rows_and_the_gear(stubs):
     _, sb = shown(stubs, ON, "#/product", person="jonathan")
-    assert rows(sb) == ["talk", "event", "product", "comments", "research", "agents", "graph"]
+    assert rows(sb) == ["talk", "event", "product", "design", "research", "agents", "graph"]
     assert "Sky behind" not in sb and 'class="sky' not in sb
     me = re.search(r'<div class="me">.*?</div>', sb).group(0)
     assert 'data-go="#/settings"' in me and 'aria-label="Settings"' in me and me.index("you") < me.index("gear")
-    assert "Comments" in sb and "Pins" not in sb and "Agents" in sb and "AI helpers" not in sb
+    assert "Design" in sb and "Comments" not in sb and "Pins" not in sb and "Agents" in sb and "AI helpers" not in sb
 
 
 def test_gear_alone_without_a_person_and_active_on_settings(stubs):
@@ -51,9 +52,10 @@ def test_gear_alone_without_a_person_and_active_on_settings(stubs):
     assert re.search(r'<div class="me"><button type="button" class="gear act" data-go="#/settings"', sb)
 
 
-def test_comments_and_agents_rows_are_active_on_their_screens(stubs):
-    _, sb = shown(stubs, ON, "#/comments")
-    assert re.search(r'class="ni act" data-go="#/comments"', sb)
+def test_design_and_agents_rows_are_active_on_their_screens(stubs):
+    for hash_ in ("#/design", "#/comments", "#/pins"):
+        _, sb = shown(stubs, ON, hash_)
+        assert re.search(r'class="ni act" data-go="#/design"', sb)
     _, sb = shown(stubs, ON, "#/agents")
     assert re.search(r'class="ni act" data-go="#/agents"', sb)
 
@@ -71,7 +73,7 @@ def test_switch_off_side_bar_is_the_old_one(stubs):
 
 
 @pytest.mark.parametrize("hash_,name,section", [
-    ("#/comments", "pins", None), ("#/pins", "pins", None), ("#/demo", "event", "demo"), ("#/notes", "product", None),
+    ("#/design", "pins", None), ("#/comments", "pins", None), ("#/pins", "pins", None), ("#/demo", "event", "demo"), ("#/notes", "product", None),
     ("#/rights", "settings", "rights"), ("#/settings", "settings", None), ("#/agents", "helpers", None),
     ("#/agents/", "helpers", None), ("#/agents/run1", "helpers", None), ("#/work", "helpers", None), ("#/helpers", "helpers", None),
     ("#/agents/run1/x", "agents", None), ("#/event", "event", None),
@@ -88,9 +90,10 @@ def test_addresses_with_the_switch_on_ignore_the_other_switches_for_agents_and_w
     assert got["shown"]["name"] == "helpers"
 
 
-def test_comments_needs_the_pins_switch_and_settings_needs_its_screen(stubs, tmp_path):
-    got, _ = shown(stubs, dict(ON, pins=False), "#/comments")
-    assert got["shown"]["name"] == "product"   # the default route
+def test_design_needs_the_pins_switch_and_settings_needs_its_screen(stubs, tmp_path):
+    for hash_ in ("#/design", "#/comments"):
+        got, _ = shown(stubs, dict(ON, pins=False), hash_)
+        assert got["shown"]["name"] == "product"   # the default route
     only = tmp_path / "only.js"
     only.write_text("App.screen('product', {built: true, nav: 'product', draw: function (el, ctx) { window.shown = {name: 'product', section: ctx.section}; }});", encoding="utf-8")
     spec = {"hash": "#/settings", "answers": {"/api/switches": ON}, "steps": [{"eval": "JSON.stringify(window.shown)"}]}
@@ -98,10 +101,17 @@ def test_comments_needs_the_pins_switch_and_settings_needs_its_screen(stubs, tmp
 
 
 @pytest.mark.parametrize("hash_,name,section", [
-    ("#/comments", "product", None), ("#/settings", "product", None), ("#/demo", "demo", None), ("#/notes", "notes", None),
+    ("#/design", "product", None), ("#/comments", "product", None), ("#/settings", "product", None), ("#/demo", "demo", None), ("#/notes", "notes", None),
     ("#/rights", "rights", None), ("#/agents", "agents", None), ("#/work", "work", None), ("#/pins", "pins", None),
     ("#/helpers", "helpers", None),
 ])
 def test_addresses_with_the_switch_off_are_as_before(stubs, hash_, name, section):
     got, _ = shown(stubs, OFF, hash_)
     assert got["shown"]["name"] == name and got["section"] is None
+
+
+def test_switch_off_side_bar_is_byte_for_byte_main_apps(stubs):
+    """The fixture is the side bar main's app.js (bcf79ba4) draws for this same spec with the same stand-in screens."""
+    _, sb = shown(stubs, OFF, "#/product", person="jonathan")
+    fixture = Path(__file__).parent / "fixtures" / "side_bar_main_switch_off.html"
+    assert sb == fixture.read_text(encoding="utf-8")

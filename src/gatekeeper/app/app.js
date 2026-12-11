@@ -320,7 +320,7 @@
   var screens = {};
   var current = { name: null, watches: [] };
   var cameFrom = null;   // the screen shown before the current one (the review of a part names the screen it was opened from)
-  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, agents: 1, review: 1, rights: 1, work: 1, research: 1, talk: 1, question: 1, video: 1, pins: 1, settings: 1, comments: 1 };
+  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, agents: 1, review: 1, rights: 1, work: 1, research: 1, talk: 1, question: 1, video: 1, pins: 1, settings: 1, comments: 1, design: 1 };
 
   function screen(name, def) { screens[name] = def || {}; }
   function screenDef(name) {   // the registered definition, so a screen's plain functions can hang on it and tests reach them
@@ -336,7 +336,7 @@
   // With the switch `tabs_seven` on, seven side bar rows stand for more screens: an address that no longer has a row opens the
   // screen that took its place (`section` says where on it). null when the address is not one of those.
   function sevenRoute(name, params) {
-    if (name === 'comments') return { name: 'pins', params: params, section: null, needs: 'pins' };   // Comments is the Pins screen
+    if (name === 'design' || name === 'comments') return { name: 'pins', params: params, section: null, needs: 'pins' };   // Design is the Pins screen
     if (name === 'demo') return { name: 'event', params: [], section: 'demo' };
     if (name === 'notes') return { name: 'product', params: [], section: null };
     if (name === 'rights') return { name: 'settings', params: [], section: 'rights' };
@@ -361,7 +361,7 @@
       } catch (e7) { /* a malformed hash is an unknown one */ }
     }
     if (m && Object.prototype.hasOwnProperty.call(ROUTE_NAMES, m[1]) && screens[m[1]] &&
-        ((m[1] !== 'settings' && m[1] !== 'comments') || seven) &&   // Settings' and Comments' addresses are unknown while tabs_seven is off
+        ((m[1] !== 'settings' && m[1] !== 'comments' && m[1] !== 'design') || seven) &&   // Settings', Comments' and Design's addresses are unknown while tabs_seven is off
         (m[1] !== 'talk' || switchOn('talk')) &&   // Talk's address is unknown while its switch is off
         (m[1] !== 'agents' || switchOn('overnight')) &&   // so is Agents' while the All-Nighter's switch is off
         (m[1] !== 'review' || switchOn('overnight')) &&   // and the review of a part's
@@ -796,7 +796,7 @@
       if (switchOn('talk')) h += navItem('talk', ICON.talk, 'Talk', '', nav === 'talk');
       h += navItem('event', ICON.event, 'Event', '', nav === 'event');
       h += navItem('product', ICON.product, 'Product', '', nav === 'product');
-      if (switchOn('pins')) h += navItem('comments', ICON.pins, 'Comments', '', nav === 'pins');
+      if (switchOn('pins')) h += navItem('design', ICON.pins, 'Design', '', nav === 'pins');
       if (switchOn('research')) h += navItem('research', ICON.research, 'Research', '', nav === 'research');
       h += navItem('agents', ICON.helpers, 'Agents', dot + (nHelpers == null ? '' : nHelpers), nav === 'helpers');
       h += navItem('graph', ICON.graph, 'Graph', '', nav === 'graph');
