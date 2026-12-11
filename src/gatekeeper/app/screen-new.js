@@ -1259,7 +1259,14 @@
   function cbEmpty() {
     return !nonEmpty(S.sentence) && !nonEmpty(S.reason) && !nonEmpty(S.name) && !titledAdds().length && !Object.keys(S.drops).length;
   }
-  function cbReady() { return !!S.draft && S.cb.sig !== null && S.cb.ready === S.cb.sig && !S.busy && !S.working; }
+  function cbSigNow() {   // the fields as they are now, in the form the draft was made from; null when they cannot be drafted
+    var m = S.ctx ? model(S.ctx) : null;
+    return m && m.ready && cbFieldsOk(m) ? JSON.stringify(fields(m)) : null;
+  }
+  function cbReady() {   // the draft and its preview are for exactly the fields on show
+    var now = cbSigNow();
+    return !!S.draft && now !== null && S.cb.ready === now && !S.busy && !S.working;
+  }
   function cbNeedsPasskey(ctx) {   // the passkey panel stands in place of Confirm
     var a = S.pass;
     if (!ctx.person || !a) return false;

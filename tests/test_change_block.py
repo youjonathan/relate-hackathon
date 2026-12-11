@@ -15,7 +15,7 @@ import pytest
 from pathlib import Path
 
 from test_screen_new import PREVIEW, VER, answers, b64u, challenge_of, statement
-from test_screen_suggested import ROUTE as _ROUTE, SUG_ID, SUG_URL, saved
+from test_screen_suggested import SUG_ID, SUG_URL, saved
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "src" / "gatekeeper" / "app"
