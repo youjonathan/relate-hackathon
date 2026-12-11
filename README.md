@@ -14,7 +14,7 @@ The pictures below are of an example team: Jonathan, Matthew and Emma are buildi
 
 **Building, with the work split up.** Each agent takes a part of the plan, and the Agents screen lists each agent with its task. <!-- waits on landing: the Agents panels -->
 
-**Design.** On the Design screen you point at a spot in your product, and the agent that owns that part builds three or four versions in real code, side by side, and names its pick. Click a version to see it up close. <!-- waits on landing: the Design close-up --> Press "Use this" and the agent builds that one. <!-- waits on landing: the Design tab switched on, about 3:15 PM, and your own run with a real model -->
+**Design.** On the Design screen you point at a spot in your product, and the agent that owns that part builds three or four versions in real code, side by side, and names its pick. Click a version to see it up close. Press "Use this" and the agent builds that one.
 
 ![The Design screen: four versions of one spot side by side, the agent's pick outlined](docs/screens/readme-design.png)
 
