@@ -38,6 +38,7 @@ Tests:
 
 - The four demo tests: `python -m pytest -q demo-tests`
 - The app's tests: `npm test`
+- Any other demo step: `demo-tests/shoot.py` (the `"*"` table in `demo-tests/tests.toml`) takes a picture of the app from `dist/`
 
 ## Where the data lives
 

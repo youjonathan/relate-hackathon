@@ -75,7 +75,7 @@ reuses what is there. `design-done` needs at least one commit beyond the base on
 `files` from `git diff --name-only base..branch`) and then the DesignAdvice, and prints one line for each version and the pick;
 a round takes it once. Each version's picture is taken by `designshot.shoot`: the step is the pinned picture's step, else the
 first demo step that shows one of the round's parts; its test is read from the version folder's own `demo-tests/tests.toml`
-and run with `demotests.run_test`, which saves `DEMO_TEST_STILL`; the PNG is stored and recorded as a Picture of source
+and run with `demotests.run_test`, which saves `DEMO_TEST_STILL` (a step with no table of its own gets the file's `[steps."*"]` test, and the Clipboard template's one takes the picture of any step); the PNG is stored and recorded as a Picture of source
 `design-version`. No step, no test, a test that saved no still, or any trouble gives no picture and the version shows its
 changed files only. Both commands refuse with one line, exit 1 and nothing recorded: the switch is off, there is no such round,
 the session's helper is not the round's owner, the folder is not a git checkout with a commit.
