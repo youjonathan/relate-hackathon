@@ -21,7 +21,7 @@ The flow on `#/design`:
 - the stand-in owner hears the pin note, runs `design-start`, makes four versions (four CSS changes to the Clipboard web app, each committed), runs `design-done` with pick 2 and its why;
 - the screen turns into `.dz-stage` with four `.cv-item` tiles, the advised one outlined: `design-options.png`;
 - the right panel (the Talk dock) is switched to its Team tab, where the round's versions message sits, and shows it with its top in view in the list: `design-dock.png`; the tab is switched back after;
-- the picture in tile 2 is clicked: `.dz-zoom` (a dialog, `data-dz-zoom-n="2"`) shows version 2 large in a drawn phone (`img.dz-zoom-img`, loaded), focus on `button[data-dz="zoom-close"]`, the picture at least as high on screen as the single product phone (`.pk-device`) measured at the `design-point.png` step: `design-zoom.png`;
+- the picture in tile 2 is clicked: `.dz-zoom` (a dialog, `data-dz-zoom-n="2"`) shows version 2 large in a drawn phone (`img.dz-zoom-img`, loaded), focus on `button[data-dz="zoom-close"]`, the large view's phone (`.dz-zoom .pk-device`) at least as high on screen as the single product phone (`.pk-device`) measured at the `design-point.png` step: `design-zoom.png`;
 - ArrowRight steps to version 3 (`data-dz-zoom-n="3"`): `design-zoom-next.png`;
 - Escape closes the large view: `.dz-zoom` is gone, `.cv-stage` is back and focus is on version 3's tile (a PASS or FAIL line, no still);
 - `button.cv-pick[data-cv-pick="2"]` ("Use this") is pressed and the pick is read back from `/api/design/<id>`: `design-used.png`.
