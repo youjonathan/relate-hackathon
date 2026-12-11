@@ -324,12 +324,9 @@ def test_copies_gives_replay_of_only_for_a_session_replay_copy(tmp_path):
     assert got["replay_of"] is None and got["own_records"] == 0
 
 
-def test_the_played_example_lists_three_laptops_and_never_its_replay_copy_where_ever_its_folder_is(tmp_path):
+def test_the_played_example_lists_three_laptops_and_never_its_replay_copy(tmp_path):
     inside = played_example(tmp_path)   # in its play folder: the session marker is beside it
-    moved = tmp_path / "moved" / "copy"   # taken out of the play folder (no marker beside it), as a film or a copy of it may do
-    shutil.copytree(inside, moved)
-    assert not (moved.parent / ".relate-session-root").exists()
-    for d in (inside, moved):
+    for d in (inside,):
         with PageData(d) as data:
             got = data.copies()
             helpers = data.helpers()["helpers"]
@@ -349,13 +346,13 @@ def test_a_played_copy_served_through_a_symlink_is_still_known_as_a_replay(tmp_p
     with PageData(link) as data:
         got = data.copies()
     assert got["replay_of"] == "jonathan" and [o["copy"] for o in got["others"]] == ["emma", "jonathan", "matthew"]
-    with PageData(link) as data:   # a viewer that wrote a record of its own is known by the marker beside the real folder, not by the fallback
-        assert data._replay_of(True, set()) == "jonathan"
-    assert PageData(played)._replay_of(True, set()) == "jonathan"
+    with PageData(link) as data:   # known by the marker beside the real folder
+        assert data._replay_of() == "jonathan"
+    assert PageData(played)._replay_of() == "jonathan"
     moved = tmp_path / "moved"
     shutil.copytree(played, moved)
     with PageData(moved) as data:
-        assert data._replay_of(True, set()) is None   # no marker anywhere and a record of its own: a real laptop
+        assert data._replay_of() is None   # no marker anywhere: a copy moved out of its play folder is not detected
 
 
 def test_a_record_naming_the_replay_copy_is_no_laptop_and_a_viewer_helper_stands_for_the_laptop_it_replays(tmp_path):

@@ -19,7 +19,7 @@ from . import changes as changes_mod
 from . import event, hooks
 from . import labels as labels_mod
 from . import alreadybuilt, builtstate, endings, demostate, eventstate, queuestate, researchstate, saidback, switches
-from . import sorting
+from . import session, sorting
 from .copy import CopyError, kinds_in_force
 from .records import RecordError, parse_entry, saw
 from .kinds import loads as load_kinds
@@ -658,7 +658,7 @@ class PageData:
                 o["highest_seq"] = max(o["highest_seq"], rec["seq"])
             o["newest_record_at"] = _newest(o["newest_record_at"], rec.get("at"))
             o["last_received_at"] = _newest(o["last_received_at"], e.get("at"))
-        replay_of = self._replay_of(bool(own), set(others))
+        replay_of = self._replay_of()
         if replay_of:
             others.pop(self.name, None)   # a viewer is never one of the other laptops
         listed = [others[k] for k in sorted(others)]
@@ -670,29 +670,20 @@ class PageData:
             "coverage": f"all {_plural(len(entries), 'log entry')} in changes.jsonl: {_plural(len(own), 'own record')}, "
                         f"records read from {_plural(len(listed), 'other copy')}{skipped}"}
 
-    def _replay_of(self, has_own: bool, received_from: set[str]) -> str | None:
-        """The laptop this copy replays when it is a played session's copy (a viewer), else None. A played copy is named
-        `<laptop>-replay` (`session.replay_name`) and its folder sits in the play folder (the session marker beside it, or beside
-        the real folder when it is served through a symlink); one moved
-        out of its play folder is still known by what a viewer holds: no record of its own and the replayed laptop's records as
-        received ones."""
-        suffix = "-replay"
+    def _replay_of(self) -> str | None:
+        """The laptop this copy replays when it is a played session's copy (a viewer), else None. A played copy is known by its
+        name (`session.replay_name`: `<laptop>-replay`) and the session marker beside its folder, or beside the real folder when
+        it is served through a symlink. A copy moved out of its play folder has no marker and is not detected."""
+        suffix = session._REPLAY_SUFFIX
         if not self.name.endswith(suffix) or len(self.name) <= len(suffix):
             return None
-        base = self.name[:-len(suffix)]
-        marker = ".relate-session-root"   # beside the copy's real folder too: a copy served through a symlink sits in the link's folder
-        if (self.root.parent / marker).is_file() or (self.root.resolve().parent / marker).is_file() or (not has_own and base in received_from):
-            return base
+        if (self.root.parent / session.MARKER).is_file() or (self.root.resolve().parent / session.MARKER).is_file():
+            return self.name[:-len(suffix)]
         return None
 
     def _viewer_laptop(self, name: str) -> str:
         """A record's or helper's laptop; the played copy stands for the laptop it replays."""
-        if name != self.name:
-            return name
-        entries = self._log_entries()[0]
-        own = any(e.get("kind") == "own" for e in entries)
-        received = {e["record"].get("copy") for e in entries if e.get("kind") != "own"}
-        return self._replay_of(own, received) or name
+        return (self._replay_of() or name) if name == self.name else name
 
     # ---- changes of mind ----
 
@@ -795,7 +786,7 @@ class PageData:
         found = self._change_sorted(version_id, entries)
         mine = [r for r in self._rows(CHANGES) if r["id"] == version_id]
         found.update(self._product_fields(mine)[version_id] if mine else {})
-        viewer = self._viewer_laptop(self.name) != self.name   # a played copy's own name is no laptop of the change
+        viewer = self._replay_of() is not None   # a played copy's own name is no laptop of the change
         taken = [e["record"] for e in entries if e.get("kind") in ("own", "received") and not (viewer and e["record"].get("copy") == self.name)]
         found["laptops"], laptops_note = _laptops_of(taken, version_id, mine[0]["at"] if mine else None)
         built_note = self._add_built(found, entries, version_id)
@@ -1019,7 +1010,8 @@ class PageData:
 
     def _laptops(self) -> dict[str, str]:
         """{Agent id: the copy that made it}, `laptops_in` over this copy's log."""
-        return {agent: self._viewer_laptop(copy) for agent, copy in laptops_in(self._log_entries()[0]).items()}
+        replays = self._replay_of()   # worked out once for every helper
+        return {agent: (replays or copy) if copy == self.name else copy for agent, copy in laptops_in(self._log_entries()[0]).items()}
 
     def _parts(self, version_id: str) -> dict[str, str]:
         replaces = next((v["replaces"] for v in self._versions() if v["id"] == version_id), [])

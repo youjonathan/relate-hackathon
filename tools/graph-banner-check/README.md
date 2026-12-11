@@ -4,8 +4,8 @@ Checks, in a real browser, that the Graph screen's banner ("<name> made this cha
 
 Two commands, both from the repo root:
 
-- `/opt/miniconda3/bin/modal run tools/graph-banner-check/modal_check.py --out DIR [--size WxH] [--scale N]`: runs it on Modal (the tracked files of HEAD, or of `GRAPH_CHECK_COMMIT=<rev>`; commit first). No browser runs on the laptop.
-- `python tools/graph-banner-check/stills.py OUT_DIR [--browser PATH] [--size WxH] [--scale N]`: runs it where it stands, with a Python that has Playwright and a `.venv` from `./setup` (Modal does this in the container).
+- `/opt/miniconda3/bin/modal run tools/graph-banner-check/modal_check.py --out DIR [--size WxH] [--scale N] [--via-symlink]`: runs it on Modal (`--via-symlink` serves the played copy through a link in another folder, as the film's Graph shot does (that shows the old "jonathan-replay" fault)) (the tracked files of HEAD, or of `GRAPH_CHECK_COMMIT=<rev>`; commit first). No browser runs on the laptop.
+- `python tools/graph-banner-check/stills.py OUT_DIR [--browser PATH] [--size WxH] [--scale N] [--via-symlink]`: runs it where it stands, with a Python that has Playwright and a `.venv` from `./setup` (Modal does this in the container).
 
 Pictures in DIR: `graph-dock-closed.png`, `graph-dock-open.png`, plus `stills.json` (state, canvas size, banner box, overlaps, commit) and `stills.log`.
 
