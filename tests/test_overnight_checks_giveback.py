@@ -87,7 +87,7 @@ def turns(root):
 
 
 SENTENCE = (f"“History” was given back: the run's check of its work failed ({FAILING}). "
-            f"Its note is all-nighter-notes/{CHOICE_MATCH}.md on overnight/x/part.")
+            f"Its note is all-nighter-notes/{CHOICE_MATCH}.md in the helper's folder, not committed.")  # its folder is no git repository
 
 
 def test_talk_gets_one_says_turn_and_giving_back_again_adds_nothing(world, ups, tmp_path):
@@ -99,6 +99,11 @@ def test_talk_gets_one_says_turn_and_giving_back_again_adds_nothing(world, ups, 
     links = query(world.laptop, "MATCH (t:TalkTurn)-[r]->(x) RETURN type(r) AS link, x.id AS item")
     assert ("MENTIONS", CHOICE_MATCH) in {(r["link"], r["item"]) for r in links}
     assert not [line for line in night.said if "could not be told" in line]
+    saved = json.loads(night.run.helper(1).record.read_text())
+    assert saved["given_back"]["commit"] is None and saved["given_back"]["note"]  # written, not committed
+    (card,) = [json.loads(p.read_text()) for p in night.run.cards.glob("*.json")]
+    assert "in the helper's folder, not committed" in card["evidence"] and " on overnight/x/part" not in card["evidence"]
+    assert [line for line in night.said if "in the helper's folder, not committed, a card for a person" in line]
     checks.give_back(night, json.loads(night.run.helper(1).record.read_text()), dict(ROUND))
     assert len(turns(world.laptop)) == 1 and len(list(night.run.cards.glob("*.json"))) == 1
     assert [line for line in night.said if "could not be told" in line] == []
@@ -346,3 +351,50 @@ def test_a_hard_link_where_the_note_goes_never_overwrites_the_file_outside(tmp_p
 def test_a_part_id_with_dots_and_slashes_cannot_leave_the_notes_folder():
     assert checks.note_path("../../etc/x") == "all-nighter-notes/etcx.md"
     assert checks.note_path("..") == "all-nighter-notes/part.md"
+
+
+def test_a_note_that_was_committed_is_said_to_be_on_the_branch_everywhere(tmp_path, off):
+    repo, wt = a_repo_with_worktree(tmp_path)
+    night = FakeNight(tmp_path, tmp_path, repo)
+    record = {**a_record(tmp_path), "worktree": str(wt), "branch": "overnight/x/part"}
+    give_back_within(night, record)
+    saved = json.loads(night.run.helper(1).record.read_text())
+    note = saved["given_back"]["note"]
+    assert saved["given_back"]["commit"] and note
+    (card,) = [json.loads(p.read_text()) for p in night.run.cards.glob("*.json")]
+    assert f"note {note} on overnight/x/part" in card["evidence"] and "not committed" not in card["evidence"]
+    assert [line for line in night.said if f"note {note} on overnight/x/part, a card for a person" in line]
+    part = {"id": "p", "title": "History"}
+    assert checks.talk_line(part, "bad", note, "overnight/x/part", True).endswith(f"Its note is {note} on overnight/x/part.")
+    said = checks.talk_line(part, "bad", note, "overnight/x/part", False)
+    assert said.endswith(f"Its note is {note} in the helper's folder, not committed.")
+    long = checks.talk_line({"id": "p", "title": "T" * 300}, "h" * 900, note, "b" * 200, False)
+    assert len(long) <= talkrecords.SENTENCE_MAX
+
+
+def swap_folder_for_a_link(monkeypatch, wt, outside):
+    """After the run's link check passes and the folder is made, the helper swaps the folder for a link."""
+    real_mkdir = Path.mkdir
+
+    def mkdir(self, *args, **kwargs):
+        real_mkdir(self, *args, **kwargs)
+        if self == wt / "all-nighter-notes":
+            self.rmdir()
+            self.symlink_to(outside)
+
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+
+
+def test_a_folder_swapped_for_a_link_after_the_check_gets_no_note_outside(tmp_path, off, monkeypatch):
+    repo, wt = a_repo_with_worktree(tmp_path)
+    (wt / "all-nighter-notes").rmdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    swap_folder_for_a_link(monkeypatch, wt, outside)
+    night = FakeNight(tmp_path, tmp_path, repo)
+    record = {**a_record(tmp_path), "worktree": str(wt), "branch": "overnight/x/part"}
+    give_back_within(night, record)
+    assert list(outside.iterdir()) == []  # nothing was written through the link
+    saved = json.loads(night.run.helper(1).record.read_text())
+    assert saved["given_back"]["note"] is None and saved["given_back"]["commit"] is None
+    assert [line for line in night.said if "the note was not committed: the note could not be written" in line]

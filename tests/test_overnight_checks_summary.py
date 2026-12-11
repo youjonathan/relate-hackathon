@@ -115,6 +115,26 @@ def test_a_part_given_back_says_its_note_and_its_card_shows_waiting(tmp_path, st
     assert "Who takes it? (part: Calendar view)" in waiting and "Why it is yours: why" in waiting
 
 
+def given_back_rows(tmp_path, stand_ins, given):
+    head = "the test of demo step 1 (“Step 1”) failed"
+    two = [rnd(1, [step(1, False, head)], "sent-back"), rnd(2, [step(1, False, head)], "given-back")]
+    run = make_run(tmp_path)
+    add_helper(run, 1, CAL, end="checks-failed", checks=two, given_back={**given, "line": head})
+    return lines_of(summary.as_text(summary.build(run)), "- Helper 1")
+
+
+def test_a_part_given_back_with_no_note_says_no_note_was_written(tmp_path, stand_ins):
+    rows = given_back_rows(tmp_path, stand_ins, {"note": None, "commit": None})
+    assert "  Given back: no note was written." in rows
+    assert not [r for r in rows if "its note is" in r]
+
+
+def test_a_note_written_but_not_committed_is_said_to_be_in_the_helpers_folder(tmp_path, stand_ins):
+    rows = given_back_rows(tmp_path, stand_ins, {"note": "all-nighter-notes/p-cal.md", "commit": None})
+    assert "  Given back: its note is all-nighter-notes/p-cal.md in the helper's folder, not committed." in rows
+    assert not [r for r in rows if f" on {BRANCH}" in r]
+
+
 def test_a_part_sent_back_whose_second_run_ended_another_way_says_so(tmp_path, stand_ins):
     one = [rnd(1, [step(1, False, "the test of demo step 1 (“Step 1”) failed")], "sent-back")]
     run = make_run(tmp_path)

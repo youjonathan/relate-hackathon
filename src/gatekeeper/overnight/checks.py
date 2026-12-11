@@ -433,6 +433,11 @@ def note_path(part_id) -> str:
     return f"{NOTE_FOLDER}/{re.sub(r'[^A-Za-z0-9_-]', '', str(part_id)) or 'part'}.md"
 
 
+def note_where(note: str, commit: str | None, branch: str) -> str:
+    """Where a person finds the note: on the branch when it was committed, else only in the helper's folder."""
+    return f"{note} on {branch}" if commit else f"{note} in the helper's folder, not committed"  # stand-in words (picks page)
+
+
 def note_text(part: dict, record: dict, rnd: dict, made: list[dict], tip: str | None, project) -> str:
     title, branch = part.get("title", ""), record.get("branch", "")
     if rnd.get("round", 2) >= 2:
@@ -469,23 +474,28 @@ def write_note(night, record: dict, rnd: dict) -> tuple[str | None, str | None, 
         if link.is_symlink():
             return None, None, "a link stands where the note goes, so no note was written"  # stand-in words (picks page)
     text = note_text(part, record, rnd, record.get("checks") or [rnd], tip, night.kit.project)
-    temp = None
+    temp = fd = None
     try:
         file.parent.mkdir(parents=True, exist_ok=True)
+        # the folder is opened once, without following a link, and every step below goes through that handle: a folder
+        # swapped for a link after the check above cannot send the note outside, and the name `file.parent` is not used again
+        fd = os.open(file.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         # the text goes into a new file of the run's own, then a rename puts it in place: opening the note path itself
         # would wait for ever on a named pipe and write through a hard link to a file outside the folder
-        temp = file.parent / f".{file.name}.{os.urandom(6).hex()}.tmp"
+        temp = f".{file.name}.{os.urandom(6).hex()}.tmp"
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-        with os.fdopen(os.open(temp, flags, 0o644), "w", encoding="utf-8") as out:
+        with os.fdopen(os.open(temp, flags, 0o644, dir_fd=fd), "w", encoding="utf-8") as out:
             out.write(text)
-        os.replace(temp, file)
+        os.replace(temp, file.name, src_dir_fd=fd, dst_dir_fd=fd)
         temp = None
     except OSError as error:
         return None, None, f"the note could not be written: {error}"  # stand-in words (picks page)
     finally:
-        if temp is not None:
+        if temp is not None and fd is not None:
             with contextlib.suppress(OSError):
-                os.unlink(temp)
+                os.unlink(temp, dir_fd=fd)
+        if fd is not None:
+            os.close(fd)
     held: list[str] = []
     failed: list[str] = []
     keyed: list[str] = []
@@ -496,7 +506,7 @@ def write_note(night, record: dict, rnd: dict) -> tuple[str | None, str | None, 
     return rel, commit, None
 
 
-def talk_line(part: dict, headline: str, note: str | None, branch: str) -> str:
+def talk_line(part: dict, headline: str, note: str | None, branch: str, committed: bool = True) -> str:
     """The one sentence for the team: the headline line is cut first, then the title."""
     title = " ".join(str(part.get("title", "")).split()) or str(part.get("id", ""))
     headline = " ".join(headline.split())
@@ -504,13 +514,13 @@ def talk_line(part: dict, headline: str, note: str | None, branch: str) -> str:
         t = title if len(title) <= title_max else title[:title_max - 1].rstrip() + "…"
         h = headline if len(headline) <= head_max else headline[:head_max - 1].rstrip() + "…"
         line = (f"“{t}” was given back: the run's check of its work failed ({h}). "  # stand-in words (picks page)
-                + (f"Its note is {note} on {branch}." if note else "No note was written."))  # stand-in words (picks page)
+                + (f"Its note is {note_where(note, committed, branch)}." if note else "No note was written."))  # stand-in words (picks page)
         if len(line) <= talkrecords.SENTENCE_MAX:
             return line
     return line[:talkrecords.SENTENCE_MAX - 1].rstrip() + "…"
 
 
-def tell_talk(night, record: dict, headline: str, note: str | None) -> None:
+def tell_talk(night, record: dict, headline: str, note: str | None, committed: bool = True) -> None:
     """One `says` turn for the team. A failure is one log line; it never stops the night."""
     n, part = int(record["n"]), record.get("part") or {}
     try:
@@ -528,7 +538,7 @@ def tell_talk(night, record: dict, headline: str, note: str | None) -> None:
         else:
             rests = [{"kind": "Choice", "item": str(part.get("id", "")), "line": f"The part “{title}”."[:talkrecords.LINE_MAX]}]  # stand-in words (picks page)
         turn = {"at": layout.utc_now(), "by": "", "asked": "", "answered": True,
-                "sentences": [{"text": talk_line(part, headline, note, str(record.get("branch", ""))), "rests": [0]}],
+                "sentences": [{"text": talk_line(part, headline, note, str(record.get("branch", "")), committed), "rests": [0]}],
                 "rests_on": rests, "drafted": "", "version": ""}
         turn_id = (f"{actions.id_prefix(talkrecords.KIND, name)}"
                    f"{hooks.sha16('given back', night.run.root.name, str(n))}")
@@ -571,11 +581,11 @@ def give_back(night, record: dict, rnd: dict) -> None:
     title, branch = part.get("title", ""), record.get("branch", "")
     question = f"“{title}” was given back: the run's check of its work failed ({headline}). Who takes it?"  # stand-in words (picks page)
     evidence = (f"{'; '.join(rnd.get('failing') or [headline])}; "
-                + (f"note {note} on {branch}" if note else "no note was written"))  # stand-in words (picks page)
+                + (f"note {note_where(note, commit, branch)}" if note else "no note was written"))  # stand-in words (picks page)
     made = cards.save(night.run, [cards._card(part, n, question, evidence, GIVEN_BACK_WHY, "checks", None)])
-    night.say(f"{label}: {f'note {note} on {branch}' if note else 'no note was written'}, "  # stand-in words (picks page)
+    night.say(f"{label}: {f'note {note_where(note, commit, branch)}' if note else 'no note was written'}, "  # stand-in words (picks page)
               f"{'a card for a person' if made else 'its card was already made'}")  # stand-in words (picks page)
-    tell_talk(night, record, headline, note)
+    tell_talk(night, record, headline, note, bool(commit))
 
 
 def resume_message(failing: list[str]) -> str:
