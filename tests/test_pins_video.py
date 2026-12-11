@@ -176,7 +176,7 @@ def seeded(team, monkeypatch, switches):
     return Page(copy, project)
 
 
-def test_with_pins_off_the_video_routes_are_as_before(team, monkeypatch, recorded):  # noqa: F811
+def test_with_pins_off_the_video_routes_are_as_before(team, monkeypatch, recorded, pins_off):  # noqa: F811
     page = seeded(team, monkeypatch, "video")
     try:
         assert route_calls(page)[0] in (404, 405) and route_calls(page)[1:] == [405, 404]
