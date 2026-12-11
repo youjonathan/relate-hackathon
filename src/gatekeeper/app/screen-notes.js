@@ -317,6 +317,18 @@
   }
 
   // ---- the panel: read-only ----
+  // The server's step when the assistant is not connected (`/api/assistant` `step`), read once the panel needs it (switch `app_setup`).
+  var asked = null, stepSaid = null;
+  function step() {
+    if (asked === null) {
+      asked = true;
+      App.get('/api/assistant').then(function (a) {
+        stepSaid = a && (a.step === 'install' || a.step === 'signin') ? a.step : null;
+        if (stepSaid) App.redraw();
+      }, function () { /* the usual words stay */ });
+    }
+    return stepSaid;
+  }
   function panelHtml(notes) {
     var h = '<aside class="asst"><div class="asst-h">' + ico(ICON.helpers) + 'Assistant</div><div class="asst-b nt-pb">';
     h += '<div class="note">Only the assistant writes Notes, from what the team says in Talk.</div>';   // stand-in words (picks page)
@@ -326,7 +338,13 @@
     if (notes && !notes.off) {
       if (notes.no_kinds) h += '<div class="note nt-warn">' + esc(notes.reason || '') + '</div>';
       else if (!notes.source) {   // not connected
-        h += '<div class="note">The assistant needs Claude Code on this laptop. Open Terminal, run claude once and sign in.</div>' +
+        if (App.switchOn('app_setup') && step() === 'install') {
+          h += '<div class="note">The assistant needs Claude Code on this laptop, and it is not installed. Open Terminal and paste this line:<br>' +
+            '<code style="white-space:nowrap;font-size:11px">curl -fsSL ' + 'https:' + '//claude.ai/install.sh | bash</code><br>Then run claude once and sign in.</div>';   // stand-in words (picks page)
+        } else {
+          h += '<div class="note">The assistant needs Claude Code on this laptop. Open Terminal, run claude once and sign in.</div>';
+        }
+        h += '' +
           '<div class="note">Nothing here writes Notes for you until then.</div>' +
           '<div class="note">To change the product, write the change yourself.</div>' +
           '<div><span class="btn sm" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span></div>';

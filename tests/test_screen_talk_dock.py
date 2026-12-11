@@ -239,6 +239,23 @@ def test_when_the_feed_says_cannot_ask_its_line_takes_the_boxs_place(tmp_path):
     assert "Talk is not connected on this laptop." in foot and "textarea" not in foot and "td-ask" not in foot
 
 
+def test_with_app_setup_on_the_box_says_the_servers_step_and_off_it_keeps_the_feeds_line(tmp_path):
+    claude = "Talk needs Claude Code on this laptop. Open Terminal, run claude once and sign in. You can still read the chat."
+    def foot(step, switches, line=claude):
+        f = feed(can_ask=False)
+        f["cannot_ask"] = line
+        out = go(tmp_path, f, extra={"/api/switches": switches, "/api/assistant": {"source": "none", "model": "m", "relay_host": None, "step": step}})
+        return out["els"]["td-foot"]
+    on = {"talk": True, "app_setup": True}
+    install = foot("install", on)
+    assert "it is not installed" in install and '<code style="white-space:nowrap;font-size:11px">curl -fsSL https://claude.ai/install.sh | bash</code>' in install
+    assert "Open Terminal, run claude once" not in install and "Then run claude once and sign in." in install
+    assert claude in foot("signin", on) and "curl" not in foot("signin", on)
+    assert claude in foot("install", {"talk": True}) and "curl" not in foot("install", {"talk": True})   # app_setup off: exactly as today
+    person = "Talk needs a person for this page. Start the page server with --person NAME."
+    assert person in foot("install", on, person) and "curl" not in foot("install", on, person)
+
+
 def test_texts_from_the_feed_are_escaped(tmp_path):
     f = feed(can_ask=False, team=[msg(1, "<b>x</b>")])
     f["team"]["who"] = "<i>who</i>"
