@@ -36,9 +36,30 @@ def _title(conn, part: str) -> str:
     return (rows[0].get("title") or "") if rows else ""
 
 
-def next_part(copy: Path, me: str, refused: str) -> dict | None:
+def _tired(copy: Path, agent_id: str | None) -> bool:
+    """Whether the switch `fresh_helper` is on here and this helper is tired (`freshhelper.tired`)."""
+    if not agent_id:
+        return False
+    try:
+        from . import freshhelper, switches
+        if not switches.is_on("fresh_helper", copy):
+            return False
+        from .pagedata import ReadOnlyConnection
+        conn = ReadOnlyConnection(copy / "graph")
+        try:
+            return bool(freshhelper.tired(conn, copy, agent_id))
+        finally:
+            conn.close()
+    except Exception:
+        return False
+
+
+def next_part(copy: Path, me: str, refused: str, agent_id: str | None = None) -> dict | None:
     """The next part ready for this laptop, as runner-next picks it (`overnight.takenext`): one handed to this laptop
-    first, else the first open part in the plan's order. Reads only (no Handout is written); None for none."""
+    first, else the first open part in the plan's order. Reads only (no Handout is written); None for none, and for a
+    tired helper (switch `fresh_helper`): a fresh helper takes the next part, so none is named."""
+    if _tired(copy, agent_id):
+        return None
     try:
         from .overnight import plan, takenext
         the_plan = plan.read_plan(copy)
@@ -108,11 +129,11 @@ def check(copy: Path, me: str, agent_id: str, part: str, gate, own_works=()) -> 
     if person_hand is not None:
         if person_hand["laptop"] != me:
             return {"holder": live[0] if live else None, "handout": person_hand, "title": title,
-                    "next": next_part(copy, me, part)}
+                    "next": next_part(copy, me, part, agent_id)}
         live = [h for h in live if h["laptop"] == me]  # handed here by a person: holders elsewhere do not count
     if not live:
         return None
-    return {"holder": live[0], "handout": None, "title": title, "next": next_part(copy, me, part)}
+    return {"holder": live[0], "handout": None, "title": title, "next": next_part(copy, me, part, agent_id)}
 
 
 def statement(found: dict, part_title: str, copy_dir, session: str | None) -> str:

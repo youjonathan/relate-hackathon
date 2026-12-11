@@ -102,7 +102,10 @@ def handouts_to(conn, agent_id: str, copy_dir) -> list[dict]:
     current version holds are heard by nobody. It is heard on the Agent's own laptop (the Agent's id carries the
     copy's name; the helpers of that laptop are the Team page's, listed helpers included). When the hand-off was
     a tap on "Who takes <part>?" (the program's own reason line, `talkchat.TAKE_WHY_RE`) only the helper the tap named hears it; any other hand-off is heard by each helper of
-    the laptop, only while no helper of the laptop has claimed the part since (`talkchat.unclaimed_laptops`).
+    the laptop, only while no helper of the laptop has claimed the part since (`talkchat.unclaimed_laptops`). With the
+    switch `fresh_helper` on a tired helper (`freshhelper.tired`) hears no hand-off a person's tap did not name it for;
+    another helper of the laptop (and of the hand-off's sign-in) hears it, with `fresh` naming the tired helper's last
+    note when there is one (`_fresh`).
     An inner helper never hears one: the hook asks for none (`Run.handout_news`). Reads only; a copy whose kinds
     lack Handout gives []."""
     from . import handout, sessions, sorting, talkchat
@@ -135,6 +138,7 @@ def handouts_to(conn, agent_id: str, copy_dir) -> list[dict]:
         for r in sorting.live_choices(conn):
             live.setdefault(r["id"], r)
         helpers = _helpers(conn, laptop, copy_dir)
+        tired_me, tired_others = _tired_here(conn, agent_id, helpers, copy_dir)
     except Exception:   # a copy that cannot answer tells the helper nothing, and the rest of its view stands
         return []
     out = []
@@ -149,12 +153,56 @@ def handouts_to(conn, agent_id: str, copy_dir) -> list[dict]:
                 continue   # the tap named another helper on this laptop
         elif not talkchat.unclaimed_laptops(helpers, {part: h}, set(live)):
             continue   # a helper of this laptop has claimed the part since
+        elif tired_me:
+            continue   # a tired helper gets no new part (switch `fresh_helper`); a person's tap is the one case it still hears
         entry = {"id": h["handout"], "at": h["at"], "by": h["by"], "part": part, "title": live[part]["title"] or part,
                  "version": live[part]["version"]}
         if h["handout"] in carried:
             entry["carries"] = carried[h["handout"]]
+        elif tired_others and not tapped:
+            fresh = _fresh(conn, tired_others, to_signin.get(h["handout"]) if with_signins else None, helpers)
+            if fresh:
+                entry["fresh"] = fresh
         out.append(entry)
     return sorted(out, key=lambda h: (h["at"], h["id"]))[:200]
+
+
+def _tired_here(conn, agent_id: str, helpers: list[dict], copy_dir):
+    """(this Agent's `freshhelper.tired` answer or None, {id: [tired answer, name]} of the other helpers of the laptop that
+    are tired). Both empty with the switch `fresh_helper` off."""
+    from . import freshhelper, sorting, switches
+    if not switches.is_on("fresh_helper", copy_dir):
+        return None, {}
+    others = {}
+    for helper in helpers:
+        if helper["id"] != agent_id and freshhelper.tired(conn, copy_dir, helper["id"]):
+            named = sorting.run(conn, _AGENT, {"a": helper["id"]})
+            others[helper["id"]] = str((named[0].get("name") if named else "") or helper["id"])
+    return freshhelper.tired(conn, copy_dir, agent_id), others
+
+
+def _fresh(conn, tired_others: dict, signin, helpers: list[dict]):
+    """`{"helper", "path", "branch"}` of the tired helper this hand-off was passed over for (the one with the newest Work,
+    when several; only one under the hand-off's sign-in when it names one) and has a note (`freshhelper.last_report`), else None."""
+    from . import freshhelper, sorting
+    best = []
+    for helper in helpers:
+        if helper["id"] not in tired_others:
+            continue
+        if signin:
+            try:
+                under = {r["id"] for r in sorting.run(conn, _RUNS_UNDER, {"a": helper["id"]})}
+            except Exception:
+                continue
+            if signin not in under:
+                continue
+        best.append((max((w["at"] or "" for w in helper["works"]), default=""), helper["id"]))
+    for _, hid in sorted(best, reverse=True):
+        note = freshhelper.last_report(conn, hid)
+        if note:
+            return {"helper": tired_others[hid], **note}
+        break   # the newest Work's helper has no note: the usual line only
+    return None
 
 
 def in_force_for(rows: list, replaced: set, laptop: str, returned=frozenset()) -> dict:
@@ -176,4 +224,9 @@ def line_text(h: dict) -> str:
         agent = back.get("agent") or ""
         helper = "The program" if not agent or agent.endswith("-talkbox") else hooks.plain(back.get("helper") or "a helper")
         return giveback.carry_line(who, part, helper, hooks.plain(back.get("note"), 200), hooks.plain(back.get("branch"), 200))
-    return f"{who} handed you {part}."
+    line = f"{who} handed you {part}."
+    fresh = h.get("fresh")
+    if fresh:   # passed over a tired helper (switch `fresh_helper`): the usual line, then the one fixed sentence about its note
+        from . import freshhelper
+        line += " " + freshhelper.fresh_line(fresh.get("helper"), fresh.get("path"), fresh.get("branch"))
+    return line

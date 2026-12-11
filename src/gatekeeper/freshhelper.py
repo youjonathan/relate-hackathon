@@ -192,6 +192,53 @@ def last_report(conn, agent_id: str):
     return {"part": r["part"], "path": r["path"], "branch": r["branch"] if isinstance(r["branch"], str) else ""}
 
 
+# what a helper hears (the program's own fixed words, made from the record only; the note's text is never in them)
+FRESH_LINE = "{helper} was passed over for this part. Start from its note: {path}{branch}."   # stand-in words (picks page)
+TIRED_PARTS = "You have carried {n} parts in a row, so new parts go to a fresh helper under the same sign-in."   # stand-in words (picks page)
+TIRED_FULL = "Your conversation is {percent}% full, so new parts go to a fresh helper under the same sign-in."   # stand-in words (picks page)
+TIRED_COUNT_ONLY = " Its fullness could not be read, so the count alone decided."   # stand-in words (picks page)
+TOLD_SUFFIX = ".told"
+
+
+def fresh_line(helper, path, branch) -> str:
+    """The sentence a fresh helper hears after the usual hand-off line: the tired helper it was passed over for and that
+    helper's note (path, and the branch when there is one), cut as `handoutheard.line_text` cuts them."""
+    from . import hooks
+    branch = hooks.plain(branch, 200)
+    return FRESH_LINE.format(helper=hooks.plain(helper or "a helper"), path=hooks.plain(path, 200),
+                             branch=f" (branch {branch})" if branch else "")
+
+
+def tired_line(got: dict) -> str:
+    """The one line a tired helper sees, from `tired`'s answer."""
+    if got["why"] == "parts":
+        line = TIRED_PARTS.format(n=int(got["parts"]))
+        return line + TIRED_COUNT_ONLY if got.get("count_only") else line
+    return TIRED_FULL.format(percent=int(got["percent"]))
+
+
+def told_file(copy_dir, agent_id: str) -> Path:
+    """`<copy>/context/<agent id>.told`: kept once the tired helper has seen its line (never synced)."""
+    return Path(copy_dir) / CONTEXT_DIR / f"{agent_id}{TOLD_SUFFIX}"
+
+
+def was_told(copy_dir, agent_id: str) -> bool:
+    return told_file(copy_dir, agent_id).exists()
+
+
+def mark_told(copy_dir, agent_id: str) -> None:
+    """Keep the mark (mode 600, folder mode 700); an OS error is swallowed (the session's own state keeps it then)."""
+    path = told_file(copy_dir, agent_id)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.chmod(path.parent, 0o700)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
+        os.close(fd)
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
 def main(argv=None) -> int:
     import argparse
     p = argparse.ArgumentParser(prog="python -m gatekeeper.freshhelper")
