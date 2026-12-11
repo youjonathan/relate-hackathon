@@ -40,8 +40,7 @@
   }
 
   function titleOf(ans) {
-    var r = ans && ans.round, p = r && r.picture;
-    return (p && p.step_title) || W.aPicture;
+    return (ans && ans.compare && ans.compare.title) || W.aPicture;   // the server's name for the step: the step “title”
   }
 
   function html() {

@@ -12,7 +12,7 @@ project from the Clipboard example's built web app and a demo test that shoots i
 (tools/real-session/standin_claude.py) as the helper that takes the Keyboard row part. No real model, no real `claude`, no key.
 It prints one PASS or FAIL line per step, writes stills.json and stills.log into OUT_DIR, stops every process it started by its
 process id (also on Ctrl-C), removes its folders and exits 1 on any FAIL or page console error.
-Pictures: options-card.png, options-talk-dock.png, options-talk-wide.png, options-compare.png, options-pins-strip.png,
+Pictures: options-card.png, options-talk-dock.png, options-talk-dock-lower.png, options-talk-wide.png, options-compare.png, options-pins-strip.png,
 options-mixed.png, options-built.png.
 """
 import argparse
@@ -364,6 +364,8 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, env):
     # ---- the pin that asks for options ----
     page.goto(base + "#/pins/" + pid)
     S.wait_until(lambda: page.query_selector("#pn-big .pl2-img") is not None, "the big picture", 40, 0.2)
+    S.wait_until(lambda: page.evaluate("() => { var i = document.querySelector('#pn-big .pl2-img'); return !!i && i.complete && i.naturalWidth > 0 && i.getBoundingClientRect().height > 0; }"),
+                 "the big picture to load", 40, 0.2)   # a slow laptop loads it late
     S.nap(1.2)
     img = page.locator("#pn-big .pl2-img").bounding_box()
     # the phone picture is taller than the window: scroll whatever holds it so the Keyboard row is in the middle of the window
@@ -447,13 +449,14 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, env):
     S.talk_dock(page, True)
     page.evaluate("() => { var t = document.querySelector('[data-td=tab][data-tab=team]'); if (t) t.click(); }")
     S.wait_until(lambda: page.query_selector(".td-in-wrap .cv-item") is not None, "the versions in Talk's dock", 30, 0.3)
-    shot(page, out, "options-talk-dock.png", scroll=".td-in-wrap .cv-row")
+    shot(page, out, "options-talk-dock.png", scroll=".td-in-wrap .tc-col:has(.cv)", block="start")   # the ready line and every version in view
+    shot(page, out, "options-talk-dock-lower.png", scroll=".td-in-wrap .cv-row", block="end")   # the lower two versions of the same row
     page.goto(base + "#/talk")
     S.wait_until(lambda: page.query_selector(".cv-item") is not None, "the versions on the Talk screen", 30, 0.3)
-    shot(page, out, "options-talk-wide.png", scroll=".cv-row")
+    shot(page, out, "options-talk-wide.png", scroll=".tc-col:has(.cv)", block="start")   # the ready line and the row of versions
     page.goto(base + "#/compare/" + rid)
     S.wait_until(lambda: len(page.query_selector_all(".cm-main .cv-item")) == 4, "four versions on #/compare", 30, 0.3)
-    shot(page, out, "options-compare-dock-open.png")   # Talk's dock takes a third of the window: the row scrolls sideways here
+    shot(page, out, "options-compare-dock-open.png")   # Talk's dock takes a third of the window: all four versions still show
     S.talk_dock(page, False)
     S.wait_until(lambda: all(page.evaluate("() => [...document.querySelectorAll('.cv-img')].every(i => i.complete && i.naturalWidth > 0)")
                              for _ in [0]), "the version pictures to load", 30, 0.3)

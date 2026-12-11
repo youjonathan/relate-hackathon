@@ -15,7 +15,7 @@
 
   // stand-in words (picks page)
   var W = {
-    versions: ['1 version of ', ' versions of '],
+    versions: ['1 version', ' versions'],
     now: 'Now',
     none: 'No picture was taken; the changed files are below.',
     pick: 'Pick this',
@@ -52,7 +52,7 @@
     var inner = src
       ? '<img class="cv-img" alt="" src="' + esc(src) + '"' + (W0 && H0 ? ' style="aspect-ratio:' + W0 + ' / ' + H0 + '"' : '') + '>'
       : '<div class="cv-nopic s12 t3">' + esc(W.none) + '</div>';
-    return '<div class="cv-frame">' + inner + (badge ? '<span class="cv-badge">' + esc(badge) + '</span>' : '') + '</div>';
+    return '<div class="cv-frame">' + inner + '</div>';
   }
 
   function nowTile(now) {
@@ -70,7 +70,8 @@
   function itemTile(spec, it, ctx) {
     var cls = 'cv-tile cv-item cv-' + (it.state === 'picked' ? 'picked' : it.state === 'kept' ? 'kept' : 'open') + (ctx.advised === Number(it.n) ? ' cv-advised' : '');
     var h = '<div class="' + cls + '" data-cv-n="' + esc(it.n) + '">';
-    h += frame(it.url, it.width, it.height, it.label != null && it.label !== '' ? it.label : it.n);
+    var num = it.label != null && it.label !== '' ? it.label : it.n;
+    h += (num !== '' && num != null ? '<span class="cv-badge">' + esc(num) + '</span>' : '') + frame(it.url, it.width, it.height);
     h += '<div class="cv-title">' + esc(it.title) + '</div>';
     if (ctx.advised === Number(it.n)) h += '<div class="cv-mark s12">' + esc(W.advised) + '</div>';
     if (it.state === 'picked') h += '<div class="cv-state cv-state-picked s12">' + esc(W.picked) + '</div>';
@@ -98,7 +99,7 @@
     var ctx = { busy: !!busy[spec.id], advised: spec.advice && spec.advice.n != null ? Number(spec.advice.n) : null };
     var count = items.length;
     var h = '<div class="cv' + (compact ? ' cv-compact' : '') + '" data-cv="' + esc(spec.id) + '">';
-    h += '<div class="cv-head">' + esc((count === 1 ? W.versions[0] : count + W.versions[1]) + (spec.title || '')) + '</div>';
+    h += '<div class="cv-head">' + esc((count === 1 ? W.versions[0] : count + W.versions[1])) + '</div>';
     h += '<div class="cv-row">';
     if (spec.now && (spec.now.url || spec.now.label)) h += nowTile(spec.now);
     h += items.map(function (it) { return itemTile(spec, it, ctx); }).join('');

@@ -25,13 +25,13 @@ def test_the_screen_draws_the_compare_wide_with_a_heading_and_a_back_link():
     out = run()
     s = out["screen"]
     assert "cm-wrap" in s and 'class="cv"' in s and "cv-compact" not in s
-    assert "Options for Paste step" in text(s) and 'data-go="#/pins"' in s and "All pins" in text(s)
+    assert "Options for the Paste step" in text(s) and 'data-go="#/pins"' in s and "All pins" in text(s)
     assert s.count("cv-item") >= 4 and f"/api/design/{ROUND}" in out["fetched"]
     assert "Options" in out["tb"] and "Compare" not in out["sb"]   # no side bar row
 
 
 def test_a_round_whose_picture_has_no_step_title_is_headed_a_picture():
-    out = run(answer={"round": round_(picture=None), "compare": compare()})
+    out = run(answer={"round": round_(picture=None), "compare": compare(title="a picture")})
     assert "Options for a picture" in text(out["screen"])
 
 

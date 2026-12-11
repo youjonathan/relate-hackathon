@@ -47,7 +47,7 @@ def test_a_ready_round_draws_now_then_the_versions_side_by_side():
     assert h.count('class="cv-tile cv-item') == 4 and h.count("cv-now") == 1
     assert h.index("cv-now") < h.index('data-cv-n="1"') < h.index('data-cv-n="4"')   # the small "Now" sits at the left
     t = text(h)
-    assert "4 versions of the Paste step" in t and "Now" in t and "Version 3 title" in t
+    assert "4 versions" in t and "of the Paste step" not in t and "Now" in t and "Version 3 title" in t
     assert h.count('class="btn sm pri cv-pick"') == 4 and 'data-cv-pick="3"' in h
     assert h.count('class="cv-badge"') == 4 and 'aspect-ratio:800 / 600' in h   # a number badge and the picture's own ratio
     assert h.count(">Pin a note</a>") == 4 and 'href="#/pins/picture-emma-laptop-0000000000000003"' in h
@@ -91,7 +91,7 @@ def test_a_mix_shows_its_words_and_keeps_every_tile():
 def test_a_version_with_no_picture_says_so_and_has_no_pin_note_link():
     h = draw(compare(items=[item(1, url="", picture=""), item(2)]))
     assert "No picture was taken" in text(h) and h.count(">Pin a note</a>") == 1
-    assert "1 version" not in text(h) and "2 versions of the Paste step" in text(h)
+    assert "1 version" not in text(h) and "2 versions" in text(h)
 
 
 def test_compact_is_the_same_layout_with_its_own_class():
