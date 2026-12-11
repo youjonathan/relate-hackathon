@@ -1254,7 +1254,7 @@ class LiveRunner:
     def _check_alive(self) -> None:
         """A product that died by itself is noticed. The caller holds `_mu`; the clean-up is handed to a worker."""
         if self._running and self._proc is not None and self._proc.poll() is not None:
-            tail = _tail(buf)
+            tail = _tail(self._buf)
             self._cancel.set()
             bundle = self._detach()
             self._error = "the product stopped by itself" + (": " + tail if tail else "")   # stand-in words (picks page)
