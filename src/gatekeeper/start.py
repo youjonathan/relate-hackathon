@@ -31,7 +31,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import copy as copy_mod, githubadmit, githubkeys, hooks, invitecodes, keys, kindsupgrade, launcher, passkeys, slips, teamrelease
+from . import copy as copy_mod, githubadmit, githubkeys, hooks, invitecodes, keys, kindsupgrade, launcher, oscompat, passkeys, secretstore, setupkit, slips, teamrelease
 from .cli import (CliError, _ask_passphrase, _make_owner_key,
                   _new_passphrase, default_key_path, new_key_example)
 from .copy import Copy, CopyError
@@ -954,6 +954,7 @@ def project_git_config(project: Path) -> list[str]:
 CREDENTIAL_HELPER = BRIDGE_SCRIPT.with_name("github_credential.py")
 REAL_KEYCHAIN_PROGRAM = "/usr/bin/security"   # the Mac's own Keychain program
 KEYCHAIN_PROGRAM_VAR = "RELATE_TEST_KEYCHAIN_PROGRAM"   # tests only: the stand-in Keychain program (an absolute path to an executable file)
+WINDOWS_STORE_PROGRAM = "credential-manager"   # Windows: no program is run; the helper reads the key store (`secretstore`, item github)
 GITHUB_BASE_VAR = "RELATE_GITHUB_GIT"                   # tests only: replaces https://github.com (honoured here only with the stand-in Keychain)
 
 
@@ -981,7 +982,10 @@ def keychain_program() -> str | None:
     stand-in named by RELATE_TEST_KEYCHAIN_PROGRAM. When that variable is set but names no usable program (a path that is
     not absolute, missing, not executable, or the Mac's own `security` itself, a link to it or a copy of it: its real path and
     its contents are checked) there is no Keychain at all (None), never the real program. `desktop/keep.js` `securityProgram`
-    accepts any absolute path to a file and does not look at its real path or contents."""
+    accepts any absolute path to a file and does not look at its real path or contents. On Windows it is the marker
+    `credential-manager` (the key store is read through `secretstore`, not a program)."""
+    if oscompat.IS_WINDOWS:
+        return WINDOWS_STORE_PROGRAM
     test = os.environ.get(KEYCHAIN_PROGRAM_VAR)
     if test:
         if not (os.path.isabs(test) and os.path.isfile(test) and os.access(test, os.X_OK)):
@@ -991,7 +995,13 @@ def keychain_program() -> str | None:
 
 
 def using_test_keychain_program() -> bool:
-    """Whether the program in use is a test's stand-in (the variable names a usable one), never the real one."""
+    """Whether the program in use is a test's stand-in (the variable names a usable one), never the real one. On Windows:
+    whether the key store is a `RELATE_SECRETSTORE` stand-in."""
+    if oscompat.IS_WINDOWS:
+        try:
+            return secretstore._standin_path() is not None
+        except secretstore.StoreUnavailable:
+            return False
     return bool(os.environ.get(KEYCHAIN_PROGRAM_VAR)) and keychain_program() is not None
 
 
@@ -1023,7 +1033,10 @@ def app_git_config(https_url: str, protocol: str, host: str) -> list[str]:
     host: an empty helper (git's way to drop the helpers set earlier, so the laptop's own helpers neither answer first nor
     get a `store` of the token), then the helper. They hold paths only, never the token."""
     key = f"credential.{protocol}://{host}.helper"
-    return [f"{key}=", f"{key}=!{' '.join(shlex.quote(x) for x in credential_helper_argv(protocol, host))}"]
+    argv = credential_helper_argv(protocol, host)
+    if oscompat.IS_WINDOWS:   # git runs the `!` command with its own sh: forward slashes, single quotes
+        argv = [x.replace("\\", "/") for x in argv]
+    return [f"{key}=", f"{key}=!{' '.join(shlex.quote(x) for x in argv)}"]
 
 
 def new_home_id() -> str:
@@ -1031,7 +1044,7 @@ def new_home_id() -> str:
 
 
 def kit_python() -> Path:
-    py = REPO / ".venv" / "bin" / "python"
+    py = setupkit.venv_python(REPO)
     return py if py.exists() else Path(sys.executable)
 
 
