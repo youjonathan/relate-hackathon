@@ -45,7 +45,7 @@ def test_the_side_bars_header_shows_the_display_name_and_the_project_name_sits_q
     out = run_app({"hash": "#/product", "answers": {"/api/changes": {"changes": [change]}},
                    "meta": {"display-name": DISPLAY_NAME}}, "screen-product.js")["sb"]
     head = out.split('<div class="ws">')[1].split('<div class="ni')[0]
-    assert f"<b>{DISPLAY_NAME}</b>" in head and f'<span class="wsav">{DISPLAY_NAME[0]}</span>' in head
+    assert f"<b>{DISPLAY_NAME}</b>" in head and '<span class="wsav"><img src="/app/brand/all-nighter-mark.svg" alt=""></span>' in head
     assert '<div class="wsp">Clipboard</div>' in head and "<b>Clipboard</b>" not in head
     foot = out.split('class="foot"')[1]
     assert DISPLAY_NAME not in foot and "Synced across" in foot

@@ -80,7 +80,8 @@ button.btn.pri{color:var(--on-fill,#fff)}
 .ws b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .ws .ico,.ws .ib{flex:none}
 .wsp{height:16px;margin:-5px 0 6px;padding:0 2px 0 36px;font-size:12px;line-height:16px;color:var(--text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wsav{flex:none;width:20px;height:20px;border-radius:6px;background:#232326;color:var(--text2);font:600 11px/20px var(--font-text);text-align:center}
+.wsav{flex:none;width:20px;height:20px;border-radius:6px;background:#232326;color:var(--text2);font:600 11px/20px var(--font-text);text-align:center;overflow:hidden}
+.wsav img{display:block;width:20px;height:20px;object-fit:contain}
 .ni{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:6px;color:var(--text2)}
 .ni.act{background:var(--raised);color:var(--text)}
 .ni .cnt{margin-left:auto;display:flex;align-items:center;gap:6px;font:600 11px/16px var(--font-text);color:var(--text3)}
