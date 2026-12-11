@@ -7,7 +7,7 @@ import shlex
 from datetime import datetime, timezone
 from pathlib import Path
 
-from gatekeeper import decided
+from gatekeeper import decided, partreport, switches
 from . import cards, donewhen, layout, merge, plan, power, procs, safety, usage
 from .layout import Kit, RunPaths
 
@@ -614,6 +614,35 @@ def _decided_part(kit_copy: Path, started_at, helpers: list[dict]) -> dict:
             "parts_by_work": parts_by_work, "overturn_note": OVERTURN_NOTE if read.get("decided") else None}
 
 
+def _reports_part(copy: Path, records: list[dict]) -> list[dict]:
+    """The report of each helper that has one (switch `part_reports`), newest first: as the plan holds it now when the
+    helper's saved id is in it (read once, read-only), else as the helper's record saved it."""
+    saved = [(r, r["report"]) for r in records if isinstance(r.get("report"), dict)]
+    if not saved:
+        return []
+    now: dict[str, dict] = {}
+    if any(isinstance(s.get("id"), str) and s.get("id") for _, s in saved):
+        try:
+            from gatekeeper.pagedata import PageData
+            data = PageData(copy)
+            try:
+                now = {r["id"]: r for r in partreport.every(data)}
+            finally:
+                data.close()
+        except Exception:  # a plan that cannot be read leaves the saved copy of each report
+            now = {}
+    out = []
+    for record, mine in saved:
+        report = now.get(mine.get("id")) if isinstance(mine.get("id"), str) else None
+        report = report or partreport.from_saved(mine)
+        out.append({"id": report.get("id"), "n": record.get("n"), "end": report.get("end"), "by": report.get("by"),
+                    "at": report.get("at"), "line": partreport.line(report), "title": report.get("title"),
+                    "part": report.get("part"), "branch": report.get("branch"), "commit": report.get("commit"),
+                    "tests": report.get("tests"), "text": report.get("text"), "in_plan": mine.get("id") in now})
+    out.sort(key=lambda e: (e["at"] or "", e["id"] or ""), reverse=True)
+    return out
+
+
 def _cards_part(run: RunPaths, dec: dict, rights: dict | None = None) -> list[dict]:
     """The cards for a person; a left-out card shows the words of `rights` (the record the run read; the starter's when None)."""
     left = []
@@ -903,6 +932,8 @@ def _build(run: RunPaths) -> dict:
              if not (error and run_json.get("stop_reason") == "error" and str(n).startswith(ERROR_NOTE))]
     notes = list(dict.fromkeys(n for n in notes if n))
     ref_changes = [c["text"] for c in run_json.get("ref_changes") or [] if isinstance(c, dict) and c.get("text")]
+    copy_dir = Path(run_json.get("copy") or ".")
+    reports = _reports_part(copy_dir, records) if switches.is_on(partreport.SWITCH, copy_dir) else None
     return {
         "display": layout.DISPLAY,
         "title": f"{layout.DISPLAY}: since you last looked",
@@ -912,6 +943,7 @@ def _build(run: RunPaths) -> dict:
                 "until_local": _local(settings.get("until"))},
         "ended": ended,
         "usage": usage_part,
+        **({"reports": reports} if reports is not None else {}),
         "notes": notes,
         "ref_changes": ref_changes,
         "gaps": _gap_entries(report),
@@ -951,6 +983,13 @@ def as_text(summary: dict) -> str:
     out.append(ended + (f" {WAITING_NOTE}" if summary.get("cards") and ended else ""))
     if summary.get("usage"):
         out.append(summary["usage"]["text"])
+    if summary.get("reports"):
+        out += ["", "Reports"]  # stand-in words (picks page)
+        for r in summary["reports"]:
+            out.append(f"- {r['line']}")
+            out += [f"    {t}" if t else "" for t in (r.get("text") or "").split("\n")]
+            out.append(f"    Branch {r.get('branch') or '?'}, last commit {r.get('commit') or '?'}; "  # stand-in words (picks page)
+                       f"last tests: {r.get('tests') or 'none ran'}")  # stand-in words (picks page)
     out += ["", "Waiting for you"]
     if not summary.get("cards"):
         out.append("- Nothing is waiting.")
