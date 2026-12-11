@@ -27,7 +27,7 @@
   var LABEL_GAP = 9;   // a label starts this far from the edge of its own dot
   var WORK = 0;          // search steps taken so far in this layout; no more arrangements are tried past WORK_LIMIT
   var WORK_LIMIT = 12000;
-  var WORK_SMALL = +(root.__ws || 48000);   // the budget of a plan with WORK_MARKS marks or fewer: all the arrangements may be tried
+  var WORK_SMALL = +(root.__ws || 14000);   // the budget of a plan with WORK_MARKS marks or fewer: all the arrangements may be tried
   var WORK_MARKS = 26;    // a plan with more marks than this gets WORK_LIMIT scaled down by the square of the same ratio (a step costs more the more marks there are)
   var WORK_EACH = 2500;   // the most one arrangement (variant) may use, so a hard first one does not take the budget of the others
   var LIMIT = WORK_LIMIT; // the work count the arrangement being made stops its search at
@@ -917,11 +917,15 @@
   }
   // a link tag with no clear place on its line (see tagSpot) costs TAG_MISS, so the marks are searched into places where it has one
   var TAG_MISS = +(root.__tm || 1200);
-  function tagMiss(model, f) {
-    var sp = f.spec || (f.spec = tagLine(model, f));
-    if (!sp) return 0;
+  function missObst(model) {
     var obst = [];
     model.list.forEach(function (m) { obst.push(markBox(m)); if (m.label.show) obst.push(labelBox(m, m.side)); });
+    return obst;
+  }
+  function tagMiss(model, f, obst) {   // `obst`: the boxes of marks and labels as they stand now, when the caller has them already
+    var sp = f.spec || (f.spec = tagLine(model, f));
+    if (!sp) return 0;
+    obst = obst || missObst(model);
     return tagSpot(model, f, geometry(model, sp).q, sp, obst, [], true) ? 0 : TAG_MISS;
   }
   function cost(model, labelled, pad) {
@@ -945,7 +949,8 @@
       t += inter(marks[i], card, 0) * 3;
       for (j = i + 1; j < list.length; j++) t += inter(marks[i], marks[j], 2) * 3;
     }
-    for (i = 0; i < fu.length; i++) t += tagMiss(model, fu[i]);
+    var obst = fu.length ? missObst(model) : null;
+    for (i = 0; i < fu.length; i++) t += tagMiss(model, fu[i], obst);
     return t;
   }
 
@@ -985,9 +990,9 @@
         if (model.specs[j].a !== n.id && model.specs[j].b !== n.id) t += linePen(model.specs[j], b, n) * 2;
       }
     }
-    var tags = model.furOf[n.id] || [];
+    var tags = model.furOf[n.id] || [], obst = tags.length ? missObst(model) : null;
     for (j = 0; j < tags.length; j++) {
-      t += tagMiss(model, tags[j]);
+      t += tagMiss(model, tags[j], obst);
       for (var q = 0; q < list.length; q++) if (list[q] !== n && list[q].label.show) t += inter(labelBox(list[q], list[q].side), tags[j], pad - 1) * 2;
     }
     return t;
