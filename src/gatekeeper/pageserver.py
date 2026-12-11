@@ -780,7 +780,9 @@ class PageServer(HTTPServer):
         watch = getattr(self, "drawing_watch", None)
         if watch is not None:
             watch.stop()
-        liveterm.stop_all()   # open terminals end before the live frame's own stop
+        live = getattr(self, "live", None)
+        if live is not None:   # this server's open terminals end before the live frame's own stop
+            liveterm.stop_all(live.runner)
         live = getattr(self, "live", None)
         if live is not None:
             live.close()
