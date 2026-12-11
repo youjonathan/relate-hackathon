@@ -61,7 +61,7 @@ jobs:
     needs: posix
     if: ${{ !cancelled() }}
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -89,29 +89,33 @@ jobs:
           Get-Content .\install.ps1 -Raw | Invoke-Expression
 
       - name: Windows tests (the list is tests/windows_suite.txt)
+        timeout-minutes: 20
         shell: pwsh
         run: |
           $files = Get-Content tests/windows_suite.txt | ForEach-Object { ($_ -replace '#.*', '').Trim() } | Where-Object { $_ }
-          .venv\Scripts\python -m pytest -q -p no:cacheprovider -rs @files
+          .venv\Scripts\python -m pytest -v -p no:cacheprovider -rs -o faulthandler_timeout=180 --durations=25 @files
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Install the desktop app's packages (once; the tests and the build both use them)
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: npm ci --prefix desktop
 
       - name: The desktop app's own tests
+        if: ${{ !cancelled() }}
         shell: pwsh
         working-directory: desktop
         run: node --test test/*.test.js
 
       - name: Build the unsigned Windows installer
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           node desktop/build-win.js
           npx --yes electron-builder@26.18.0 --win nsis --projectDir desktop --prepackaged out/win-app --config out/electron-builder.json
 
       - name: Cross-system check, Windows side (replays the Linux copy's records, signs its own, replays both)
-        if: ${{ needs.posix.result == 'success' }}
+        if: ${{ !cancelled() && needs.posix.result == 'success' }}
         shell: pwsh
         run: |
           $d = Join-Path $env:RUNNER_TEMP 'cross'
@@ -120,13 +124,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/download-artifact@v4
-        if: ${{ needs.posix.result == 'success' }}
+        if: ${{ !cancelled() && needs.posix.result == 'success' }}
         with:
           name: records-linux
           path: ${{ runner.temp }}/cross/records-linux
 
       - name: Cross-system check, Windows side replays both
-        if: ${{ needs.posix.result == 'success' }}
+        if: ${{ !cancelled() && needs.posix.result == 'success' }}
         shell: pwsh
         run: |
           $d = Join-Path $env:RUNNER_TEMP 'cross'
@@ -134,7 +138,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v4
-        if: ${{ needs.posix.result == 'success' }}
+        if: ${{ !cancelled() && needs.posix.result == 'success' }}
         with:
           name: crossplatform-windows
           path: |
@@ -144,6 +148,7 @@ jobs:
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: windows-installer
           path: desktop/out/installer/*.exe

@@ -210,6 +210,7 @@ def test_start_processes_in_is_none_on_windows_and_its_callers_carry_on(monkeypa
     # check_helpers: None means "cannot tell": it says so and carries on, asking nothing
     asked = []
     monkeypatch.setattr(start, "ask", lambda *a, **k: asked.append(a) or "yes")
+    monkeypatch.setattr(start.hooks, "worktrees", lambda folder: [])   # `git worktree list` is not what this test blocks
     start.check_helpers(tmp_path, set())
     out = capsys.readouterr().out
     assert "could not run (Windows cannot list which programs work in a folder); carrying on" in out and not asked
@@ -360,12 +361,12 @@ def test_shared_files_has_gitattributes_everywhere_and_the_cmd_where_it_is(tmp_p
 
 def test_write_attribute_lines_adds_both_lines_once_and_keeps_the_projects_own(tmp_path):
     (tmp_path / ".gitattributes").write_text("*.png binary")
-    out, files = hooks.write_attribute_lines(tmp_path)
+    out, files = launcher_win.write_attribute_lines(tmp_path)
     assert files == [".gitattributes"] and len(out) == 1 and "added 2 line(s)" in out[0]
     text = (tmp_path / ".gitattributes").read_text()
     assert text == "*.png binary\n.relate-hook text eol=lf\n.relate-hook.cmd text eol=crlf\n"
-    assert hooks.write_attribute_lines(tmp_path) == ([], [".gitattributes"])
+    assert launcher_win.write_attribute_lines(tmp_path) == ([], [".gitattributes"])
     fresh = tmp_path / "fresh"
     fresh.mkdir()
-    hooks.write_attribute_lines(fresh)
+    launcher_win.write_attribute_lines(fresh)
     assert (fresh / ".gitattributes").read_text() == ".relate-hook text eol=lf\n.relate-hook.cmd text eol=crlf\n"

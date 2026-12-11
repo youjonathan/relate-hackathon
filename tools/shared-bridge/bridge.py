@@ -532,15 +532,35 @@ def look_env():
     return env
 
 
+def _group_kwargs():
+    """What `Popen` needs to start a child that can be ended with what it starts: its own session on POSIX, its own process group on Windows."""
+    if _IS_WINDOWS:
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+
+def _kill_tree(p, hard=True):
+    """End the child and what it started. POSIX: SIGKILL (SIGTERM when not `hard`) to its group. Windows has no groups to signal: `taskkill /T /F`
+    ends the child's whole tree (with a time limit of its own), then the child itself."""
+    if _IS_WINDOWS:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=15)
+        with contextlib.suppress(OSError):
+            p.kill()
+        return
+    with contextlib.suppress(OSError):
+        os.killpg(p.pid, signal.SIGKILL if hard else signal.SIGTERM)
+
+
 def run_group(cmd, env, timeout, cwd):
     """Run a child in its own process group and end the whole group at the time limit (git starts a helper program of its own)."""
     p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=cwd,
-                         start_new_session=True)
+                         **_group_kwargs())
     try:
         out, err = p.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        with contextlib.suppress(OSError):
-            os.killpg(p.pid, signal.SIGKILL)
+        _kill_tree(p)
         p.communicate()
         raise
     return subprocess.CompletedProcess(cmd, p.returncode, out, err)
@@ -686,7 +706,7 @@ class GitBridge:
         if self.stop.is_set():
             raise Stopped()
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, env=env or self.env, cwd=cwd, start_new_session=True)
+                             stderr=subprocess.PIPE, env=env or self.env, cwd=cwd, **_group_kwargs())
         self.child = p
         try:
             out, err = p.communicate(input, timeout=timeout)
@@ -703,16 +723,14 @@ class GitBridge:
     @staticmethod
     def end_child(p, wait=3.0):
         """SIGTERM to the child's group (git then removes its own lock files); SIGKILL after `wait` seconds if it is still there."""
-        def hit(sig):
-            try:
-                os.killpg(p.pid, sig)
-            except OSError:
-                pass
-        hit(signal.SIGTERM)
+        if _IS_WINDOWS:   # no SIGTERM to a group there: the whole tree is ended at once
+            _kill_tree(p)
+            return
+        _kill_tree(p, hard=False)
         if wait:
-            threading.Timer(wait, lambda: hit(signal.SIGKILL)).start()
+            threading.Timer(wait, lambda: _kill_tree(p)).start()
         else:
-            hit(signal.SIGKILL)
+            _kill_tree(p)
 
     def request_stop(self):
         """On SIGTERM or SIGINT: stop between steps, and end any running child now."""

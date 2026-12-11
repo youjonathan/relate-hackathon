@@ -4,9 +4,11 @@ imports, the lock helpers, `always_on` and `client` over the channel, recorded p
 
 import errno
 import importlib
+import importlib.util
 import json
 import os
 import socket
+import sys
 import threading
 import time
 from pathlib import Path
@@ -293,3 +295,128 @@ def test_windows_pipe_is_not_a_socket_file_and_round_trips(tmp_path):
 def test_windows_a_missing_pipe_is_not_listening(tmp_path):
     with pytest.raises(client.GatekeeperDown, match="not listening"):
         client.call(tmp_path / "nothing-here", {"op": "ping"})
+
+
+# -- a request over the line limit gets the error answer on every system (the pipe gives it whole: nothing to throw away)
+
+class _OneMessage:
+    """A connection that gives one over-long message, as `IpcConn.readline` does (limit + 1 bytes, no newline), then
+    would wait for ever if asked for more."""
+
+    def __init__(self):
+        self.sent = []
+        self.reads = 0
+
+    def settimeout(self, seconds):
+        pass
+
+    def readline(self, limit):
+        self.reads += 1
+        if self.reads == 1:
+            return b"x" * limit
+        raise AssertionError("asked for the rest of a message that arrives whole")
+
+    def sendall(self, data):
+        self.sent.append(data)
+        raise OSError("the caller went away")   # ends the loop after the first answer
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        pass
+
+
+def test_a_request_over_the_limit_is_answered_at_once_on_windows(tmp_path, monkeypatch):
+    monkeypatch.setattr(always_on.oscompat, "IS_WINDOWS", True)
+    stub = _Stub(tmp_path / client.SOCKET_NAME)
+    conn = _OneMessage()
+    stub._serve_connection(conn)
+    assert conn.reads == 1
+    assert b"the request is longer than 1 MB" in conn.sent[0]
+
+
+@WINDOWS
+def test_windows_a_request_over_the_limit_gets_the_error_answer(tmp_path):
+    stub, t = _serve(tmp_path)
+    try:
+        address = oscompat.ipc_address(tmp_path / client.SOCKET_NAME)
+        data = b"x" * (client.MAX_LINE + 10) + b"\n"
+        answer = json.loads(oscompat.ipc_call(address, data, 10.0, 8 * client.MAX_LINE))
+        assert answer["ok"] is False and "longer than 1 MB" in answer["error"]
+    finally:
+        _stop(stub, t)
+
+
+# -- the bridge's git children are ended with what they started, on Windows too
+
+def _load_bridge():
+    spec = importlib.util.spec_from_file_location(
+        "bridge_kill_test", SRC.parent.parent / "tools" / "shared-bridge" / "bridge.py")
+    bridge = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bridge)
+    return bridge
+
+
+def test_bridge_windows_branch_uses_taskkill_and_a_process_group(monkeypatch):
+    bridge = _load_bridge()
+    monkeypatch.setattr(bridge, "_IS_WINDOWS", True)
+    monkeypatch.setattr(bridge.subprocess, "CREATE_NEW_PROCESS_GROUP", 512, raising=False)
+    assert bridge._group_kwargs() == {"creationflags": 512}
+    calls, killed = [], []
+    monkeypatch.setattr(bridge.subprocess, "run", lambda cmd, **kw: calls.append((cmd, kw)))
+    child = SimpleNamespace(pid=4242, kill=lambda: killed.append(True))
+    bridge._kill_tree(child)
+    assert calls[0][0] == ["taskkill", "/T", "/F", "/PID", "4242"] and calls[0][1]["timeout"] > 0 and killed == [True]
+    # a taskkill that cannot run (or hangs) does not stop the plain kill
+    def broken(cmd, **kw):
+        raise bridge.subprocess.TimeoutExpired(cmd, 15)
+    monkeypatch.setattr(bridge.subprocess, "run", broken)
+    bridge._kill_tree(child)
+    assert killed == [True, True]
+    monkeypatch.setattr(bridge.os, "killpg", lambda *a: pytest.fail("killpg on Windows"), raising=False)
+    bridge.GitBridge.end_child(child, wait=0)
+
+
+def test_bridge_run_group_raises_the_timeout_after_ending_the_tree_on_windows(monkeypatch):
+    bridge = _load_bridge()
+    monkeypatch.setattr(bridge, "_IS_WINDOWS", True)
+    ended = []
+
+    class Child:
+        pid = 7
+        returncode = 0
+
+        def __init__(self):
+            self.n = 0
+
+        def communicate(self, *a, **k):
+            self.n += 1
+            if self.n == 1:
+                raise bridge.subprocess.TimeoutExpired("git", 1)
+            return b"", b""
+
+    monkeypatch.setattr(bridge.subprocess, "Popen", lambda cmd, **kw: Child())
+    monkeypatch.setattr(bridge, "_kill_tree", lambda p, hard=True: ended.append(p.pid))
+    with pytest.raises(bridge.subprocess.TimeoutExpired):
+        bridge.run_group(["git", "fetch"], {}, 1, None)
+    assert ended == [7]
+
+
+@WINDOWS
+def test_windows_bridge_stops_a_sleeping_child_and_its_grandchild(tmp_path):
+    bridge = _load_bridge()
+    marker = tmp_path / "grandchild.pid"
+    code = ("import subprocess, sys, time\n"
+            "g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+            f"open({str(marker)!r}, 'w').write(str(g.pid))\n"
+            "time.sleep(120)\n")
+    started = time.monotonic()
+    with pytest.raises(bridge.subprocess.TimeoutExpired):
+        bridge.run_group([sys.executable, "-c", code], dict(os.environ), 5, str(tmp_path))
+    assert time.monotonic() - started < 60
+    gpid = int(marker.read_text())
+    deadline = time.monotonic() + 10
+    while oscompat.pid_alive(gpid) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert not oscompat.pid_alive(gpid)

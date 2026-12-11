@@ -5246,7 +5246,7 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool, openco
     launcher.chmod(0o755)
     # the line endings git keeps for the launchers go in on every system (a Windows teammate clones what a Mac owner
     # committed); the .cmd form only on Windows
-    extras = launcher_win.write_extras(folder) if oscompat.IS_WINDOWS else write_attribute_lines(folder)
+    extras = launcher_win.write_extras(folder) if oscompat.IS_WINDOWS else launcher_win.write_attribute_lines(folder)
     out += extras[0]
     if is_our_statusline(claude_data.get("statusLine")):
         del claude_data["statusLine"]  # an earlier install put it in the committed file; it lives in the local file now
@@ -5317,22 +5317,6 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool, openco
         # stand-in words (picks page)
         out.append(OPENCODE_NOTE.format(plugin=OPENCODE_PLUGIN_PATH))
     return out
-
-
-def write_attribute_lines(folder) -> tuple[list[str], list[str]]:
-    """The part of `launcher_win.write_extras` that every system writes: the launchers' line-end lines in the project's
-    `.gitattributes` (so a Windows checkout keeps `.relate-hook` with LF ends). Returns (what was written, the files to commit)."""
-    folder = Path(folder)
-    attrs = folder / launcher_win.ATTRIBUTES
-    text = attrs.read_text(encoding="utf-8") if attrs.exists() else ""
-    have = [line.strip() for line in text.splitlines()]
-    missing = [line for line in launcher_win.ATTRIBUTE_LINES if line not in have]
-    out = []
-    if missing:
-        text = text + ("" if not text or text.endswith("\n") else "\n") + "".join(line + "\n" for line in missing)
-        attrs.write_text(text, encoding="utf-8", newline="\n")
-        out.append(f"{folder}: added {len(missing)} line(s) to {launcher_win.ATTRIBUTES}")
-    return out, [str(launcher_win.ATTRIBUTES)]
 
 
 def refuse_below_top(folder) -> None:

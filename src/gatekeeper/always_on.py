@@ -588,7 +588,7 @@ class AlwaysOn:
                     if raw == b"":
                         return
                     if not raw.endswith(b"\n") and len(raw) > MAX_LINE:
-                        while True:  # throw the rest of the long line away
+                        while not oscompat.IS_WINDOWS:  # throw the rest of the long line away (a pipe message comes whole: nothing more follows)
                             rest = reader.readline(65536)
                             if rest == b"" or rest.endswith(b"\n"):
                                 break
