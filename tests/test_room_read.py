@@ -349,9 +349,12 @@ def test_for_assign_uses_the_later_row_of_a_laptop_and_tool_and_does_not_share_t
 # ---- the status line command ------------------------------------------------------------------
 
 def test_statusline_writes_the_file_atomically_mode_600_and_returns_one_line(tmp_path):
+    # statusline reads the real clock, so the reset times are counted from now, not from NOW
+    real_now = datetime.now(timezone.utc)
+    five_reset, week_reset = epoch(real_now + timedelta(hours=3)), epoch(real_now + timedelta(hours=70))
     body = {"session_id": "s", "cwd": "/secret/path", "rate_limits": {
-        "five_hour": {"used_percentage": 23.5, "resets_at": epoch(hours(3))},
-        "seven_day": {"used_percentage": 41.2, "resets_at": epoch(hours(70))}}, "model": {"id": "x"}}
+        "five_hour": {"used_percentage": 23.5, "resets_at": five_reset},
+        "seven_day": {"used_percentage": 41.2, "resets_at": week_reset}}, "model": {"id": "x"}}
     line = room.statusline(json.dumps(body), tmp_path)
     assert line == "All-Nighter room 58%" and "\n" not in line
     path = room.status_file(tmp_path)
@@ -359,7 +362,7 @@ def test_statusline_writes_the_file_atomically_mode_600_and_returns_one_line(tmp
     text = path.read_text()
     assert "secret" not in text and "session" not in text
     assert sorted(p.name for p in tmp_path.iterdir()) == [path.name]  # no temporary file left
-    assert json.loads(text)["rate_limits"]["five_hour"] == {"used_percentage": 23.5, "resets_at": epoch(hours(3))}
+    assert json.loads(text)["rate_limits"]["five_hour"] == {"used_percentage": 23.5, "resets_at": five_reset}
     again = room.read_claude(path, [], datetime.now(timezone.utc))
     assert (again["reading"], again["left"]) == ("room", 58)
 
