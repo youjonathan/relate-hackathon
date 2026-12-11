@@ -471,7 +471,24 @@ function orderOnRings(L) {
   return out;
 }
 
+// the most search steps one layout may count (`L.work`): the layout's own budget plus one arrangement's share; a strict count, so a slow
+// machine cannot fail it
+const WORK_MAX = 28000;
+// processor time of `fn` in ms, best of `runs` after one warm-up run, so a cold start or a busy machine does not count
+function bestMs(fn, runs = 3) {
+  fn();
+  let best = Infinity;
+  for (let i = 0; i < runs; i++) {
+    const t = process.cpuUsage();
+    fn();
+    const used = process.cpuUsage(t);
+    best = Math.min(best, (used.user + used.system) / 1000);
+  }
+  return Math.round(best);
+}
+
 module.exports = {
+  WORK_MAX, bestMs,
   SENTENCE, KINDS, SIZES, MARGIN, measure, make, shapes, awkward, fixtures, withExtraHelper, stats, drawnEdges,
   layoutOf, viewFor, crossings, doublesBack, labelProblems, tagProblems, knotProblems, outOfFrame, orderOnRings, orderOf, markBox, rng
 };

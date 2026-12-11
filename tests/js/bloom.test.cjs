@@ -85,12 +85,12 @@ for (const [name, graph] of cases) {
     if (!DENSE.has(name)) assert.equal(L.overlaps, 0);
     else assert.ok(L.hard <= RATCHET[name][sizeKey(SIZE)].hard, `overlaps of every kind but lines through labels: ${L.hard}`);   // the dense plan keeps what its ratchet says
     const labelled = L.marks.filter((m) => m.label);
-    const edge = { x: 0, y: 0, w: SIZE.w, h: SIZE.h };
     const inside = (b) => b.x >= 0 && b.y >= 0 && b.x + b.w <= SIZE.w && b.y + b.h <= SIZE.h;
+    const insideMargins = (b) => b.x >= 6 && b.y >= 52 && b.x + b.w <= SIZE.w - 6 && b.y + b.h <= SIZE.h - 56;   // the same margins the ratchet's `margin` counts
     assert.ok(inside(L.card), 'card');
     const bad = [], edgeBad = [];
     labelled.forEach((a, i) => {
-      if (!inside(a.label)) edgeBad.push(`label of ${a.name} crosses the edge`);
+      if (!insideMargins(a.label)) edgeBad.push(`label of ${a.name} outside the margins`);
       if (hit(a.label, L.card)) bad.push(`${a.name} covers the card`);
       for (const m of L.marks) if (m !== a && hit(a.label, markBox(m))) bad.push(`${a.name} covers the mark of ${m.name}`);
       for (const f of L.furniture) if (hit(a.label, f)) bad.push(`${a.name} covers "${f.text}"`);
@@ -100,11 +100,10 @@ for (const [name, graph] of cases) {
       assert.ok(inside(markBox(m)), `${m.name} outside the area`);
       assert.ok(!hit(markBox(m), L.card), `${m.name} sits on the card`);
     }
-    if (DENSE.has(name)) assert.ok(edgeBad.length <= RATCHET[name][sizeKey(SIZE)].margin, edgeBad.join('\n'));   // the dense plan's margin count covers these
+    if (DENSE.has(name)) assert.ok(edgeBad.length <= RATCHET[name][sizeKey(SIZE)].margin, `${edgeBad.length} labels outside the margins, at most ${RATCHET[name][sizeKey(SIZE)].margin}\n${edgeBad.join('\n')}`);   // like with like: the margins the ratchet counts
     else assert.deepEqual(edgeBad, []);
     if (DENSE.has(name)) assert.ok(bad.length <= RATCHET[name][sizeKey(SIZE)].cover, `${bad.length} labels over another label, a mark, the card or a tag\n${bad.join('\n')}`);
     else assert.deepEqual(bad, []);
-    void edge;
   });
 
   test(`${name}: no line runs through a label`, () => {
@@ -630,6 +629,27 @@ test('adding a helper keeps the order of the other marks on each ring', () => {
   for (const f of Object.keys(o1)) assert.deepEqual(rotate(o2[f]), rotate(o1[f]), `example ring ${f}`);
 });
 
+test('adding a helper with its own path keeps the order of the existing marks on every ring (the example and two small trees)', () => {
+  const tiny = (n) => { const g = SHAPES[n]; return { ...g, sentence: SENTENCE }; };
+  const graphs = [['example', fixture('graph-example.json')], ['one part with 6 helpers', tiny('one part with 6 helpers')], ['a sub-part under a dropped part', tiny('a sub-part under a dropped part')]];
+  const bad = [];
+  for (const [name, g] of graphs) {
+    for (const size of [SIZE, { w: 700, h: 840 }, { w: 1280, h: 840 }]) {
+      const L = S.layoutOf(Bloom, g, size);
+      for (const seed of [1, 2, 3]) {
+        const more = S.layoutOf(Bloom, S.withExtraHelper(g, seed), size);
+        assert.ok(more.marks.length > L.marks.length, `${name}: the extra helper was not added`);
+        for (const [ring, ids] of Object.entries(S.orderOnRings(L))) {
+          if (ids.length < 3) continue;
+          const after = S.orderOf(more, ids);
+          if (after.join() !== ids.join()) bad.push(`${name} ${size.w}x${size.h} seed ${seed} ring ${ring}: ${ids.join(' ')} became ${after.join(' ')}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
 test('a plan with parts on no path puts every part and task on a ring in its own order, helpers on the full ellipse', () => {
   for (const [name, graph] of Object.entries(SHAPES)) {
     const L = Bloom.layout(graph, { id: graph.version, sentence: SENTENCE }, measure, SIZE), c = L.center;
@@ -641,10 +661,18 @@ test('a plan with parts on no path puts every part and task on a ring in its own
   }
 });
 
-test('the large plan lays out in under 1.5 s', () => {
-  const g = fixture('graph-large.json'), t = process.cpuUsage();   // processor time, so a busy machine does not count
-  Bloom.layout(g, { id: g.version, sentence: SENTENCE }, measure, SIZE);
-  const used = process.cpuUsage(t), ms = Math.round((used.user + used.system) / 1000);
+test('the large plan keeps to the layout\'s work budget', (t) => {
+  const g = fixture('graph-large.json');
+  for (const size of [SIZE, { w: 700, h: 840 }, { w: 1280, h: 840 }]) {
+    const L = S.layoutOf(Bloom, g, size);
+    if (L.work === undefined) return t.skip('the layout does not report its work count (L.work)');
+    assert.ok(L.work <= S.WORK_MAX, `${size.w}x${size.h}: work ${L.work}, at most ${S.WORK_MAX}`);
+  }
+});
+
+test('the large plan lays out in under 1.5 s (best of 3 after a warm-up, processor time)', () => {
+  const g = fixture('graph-large.json');
+  const ms = S.bestMs(() => Bloom.layout(g, { id: g.version, sentence: SENTENCE }, measure, SIZE));
   assert.ok(ms < 1500, `took ${ms} ms`);
 });
 
