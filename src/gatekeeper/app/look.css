@@ -408,3 +408,6 @@ html,body{width:1440px;height:900px;margin:0;padding:0;overflow:hidden;backgroun
 .nb{padding:20px 16px}
 [data-go]{cursor:pointer}
 .scr{flex:1;display:flex;min-height:0;min-width:0}
+/* the judge's path (tour.js): the strip along the foot takes its own space, and the tour card sits in the side bar's column */
+#root.jt-on .screen{height:calc(900px - var(--jt-h,36px))}
+.jt-card .tourcard{position:static;width:210px;box-sizing:border-box}
