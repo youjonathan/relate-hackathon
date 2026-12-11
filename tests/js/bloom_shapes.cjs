@@ -471,9 +471,10 @@ function orderOnRings(L) {
   return out;
 }
 
-// the most search steps one layout may count (`L.work`): the layout's own budget plus one arrangement's share; a strict count, so a slow
-// machine cannot fail it
-const WORK_MAX = 28000;
+// the most search steps one layout may count (`L.work`); a strict count, so a slow machine cannot fail it. The largest measured over
+// shapes(30), awkward() and fixtures() at 912x840, 700x840 and 1280x840 is 15217.4 (shape s1-8 at 700x840); the limit is that plus 15%,
+// rounded up to a hundred
+const WORK_MAX = 17500;
 // processor time of `fn` in ms, best of `runs` after one warm-up run, so a cold start or a busy machine does not count
 function bestMs(fn, runs = 3) {
   fn();

@@ -399,10 +399,12 @@
       WORK += 1 + k * k / SWEEP_UNIT;
     }
     // The first arrangement of a plan puts each mark among its siblings, marks in order of appearance: a mark stands last among the
-    // siblings before it, or earlier when that lowers the tangle of the lines (crossings first, then how far round the centre the
-    // lines run) among the marks that appear no later than it. With only those marks drawn, what a mark's place is made of cannot
-    // depend on a mark that appears after it, so a helper added at the end of the paths never moves the marks before it. The work
-    // is counted (SWEEP_WORK) and a mark found after it runs out stands last.
+    // siblings before it, or earlier, tried only when the lines cross, when that lowers the tangle of the lines (crossings times 360
+    // plus the sum of how far round the centre the lines run) among the marks that appear no later than it. With only those marks
+    // drawn, what a mark's place is made of cannot depend on a mark that appears after it, so a helper added at the end of the paths
+    // does not move the marks before it, except that (c) a new helper whose path adds a step between two marks that already exist
+    // (card, P, Q where Q was only PART_OF P) can move Q one ring out and change the lines the order is judged on, so earlier marks
+    // can move. The work is counted (SWEEP_WORK) and a mark found after it runs out stands last.
     if (!fixed && model.list.length > 2) {
       var from = WORK, byRank = model.list.slice().sort(function (a, b) { return rank[a.id] - rank[b.id]; });
       byRank.forEach(function (n) {
@@ -1138,7 +1140,7 @@
     settleTags(model);
   }
 
-  // the tags ("shares a file") and "needs" texts take the clearest place along their own curve: each place from 0.25 to 0.75 of the
+  // the tags ("shares a file") and "needs" texts take the clearest place along their own curve: each place from 0.15 to 0.85 of the
   // way along it, on either side, is scored by its distance to every other line, and a place is clear only when it is TAG_LINE from
   // every other line, TAG_CARD from the card, off every label and mark and every tag already placed, and inside the frame. A tag with
   // no clear place is not drawn: its words become the `title` of its own curve.
