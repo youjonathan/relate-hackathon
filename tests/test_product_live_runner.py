@@ -748,6 +748,8 @@ def test_found_fresh_sees_a_commit_that_arrived_on_the_default_branch_by_a_fetch
     assert r.found() is None
     commit(origin, {"dist/index.html": "<p>built"}, "build lands on trunk")   # another clone's work reaching the shared origin
     _git(clone, "fetch", "-q", "origin")
+    (clone / "dist").mkdir()
+    (clone / "dist" / "index.html").write_text("<p>built")   # the built folder is on disk here too (find wants both)
     found = r.found(fresh=True)
     assert found is not None and (found.how, found.static_dir) == ("static", "dist")
 
