@@ -604,12 +604,12 @@
     var f = n.f + n.df;
     n.x = C.x + f * C.rx * s * Math.cos(a);
     n.y = C.y + f * C.ry * s * Math.sin(a);
-    n.side = primarySide(n);
+    n.side = n.flip ? (primarySide(n) === 'R' ? 'L' : 'R') : primarySide(n);   // flip: the label took the other side (it had no clear place on its own)
   }
   function markBox(n) { var r = n.r; return { x: n.x - r, y: n.y - r, w: 2 * r, h: 2 * r }; }
   // a label stands right beside its mark: to the right of it on the right half, to the left of it on the left half, the same place every time
   function primarySide(n) { return Math.cos(rad(n.angle + n.da)) >= 0 ? 'R' : 'L'; }
-  var SIDES = { R: ['R'], L: ['L'] };
+  var SIDES = { R: ['R', 'L'], L: ['L', 'R'] };
   function labelBox(n, side) {   // the last box is kept on the node, since the search asks for the same one many times
     var c = n.lbCache;
     if (c && c.x === n.x && c.y === n.y && c.side === side) return c.box;
@@ -903,12 +903,12 @@
   // marks involved take better places (polish), and only when that is not enough a seeded random search (restart picks the seed)
   function attempt(model, labelled, restart, pad, s) {
     model.s = s;
-    model.list.forEach(function (n) { n.da = 0; n.df = 0; place(model, n, s); n.side = primarySide(n); });
+    model.list.forEach(function (n) { n.da = 0; n.df = 0; n.flip = false; place(model, n, s); });
     refreshLines(model);
     var placed = [];
     labelled.forEach(function (n) {
       var p = search(model, n, placed, pad);
-      n.da = p.da; n.df = p.df; n.side = p.side; place(model, n, s); refreshLines(model, n.id);
+      n.da = p.da; n.df = p.df; n.flip = p.side !== primarySide(n); place(model, n, s); refreshLines(model, n.id);
       placed.push(p);
     });
     refreshLines(model);
@@ -919,7 +919,7 @@
     }
     if (c0 > 0) {
       var seed = labelled.length * 7919 + (restart || 0) * 104729, rand = rng(seed), best = c0, cur = c0;
-      var bestSnap = model.list.map(function (n) { return [n.da, n.side, n.df]; });
+      var bestSnap = model.list.map(function (n) { return [n.da, n.flip, n.df]; });
       var iters = root.__iters || ANNEAL_STEPS, T0 = Math.max(c0 / 20, 200);
       var cardBox = { x: model.card.x - 8, y: model.card.y - 8, w: model.card.w + 16, h: model.card.h + 16 };
       var fu = model.fur;
@@ -930,17 +930,18 @@
           var tries = 0;
           while (tries++ < 8 && !touching(model, labelled, n, pad)) n = model.list[Math.floor(rand() * model.list.length)];
         }
-        var oda = n.da, odf = n.df, oside = n.side, before = partial(model, labelled, n, pad, fu, cardBox, model.size);
+        var oda = n.da, odf = n.df, ofl = n.flip, before = partial(model, labelled, n, pad, fu, cardBox, model.size);
         if (rand() < 0.65) { var span = n.type === 'helper' ? 60 : 120; n.da = clampDa(n, Math.round((rand() * span - span / 2) * 2) / 2); }
         if (rand() < 0.35) n.df = dfAt(n, Math.floor(rand() * DFS.length));
+        if (rand() < 0.2) n.flip = !n.flip;
         place(model, n, s); refreshLines(model, n.id);
         var c = cur - before + partial(model, labelled, n, pad, fu, cardBox, model.size);
         if (c <= cur || rand() < Math.exp((cur - c) / T)) {
           cur = c;
-          if (c < best - 1e-6) { best = c; bestSnap = model.list.map(function (m) { return [m.da, m.side, m.df]; }); }
-        } else { n.da = oda; n.df = odf; n.side = oside; place(model, n, s); refreshLines(model, n.id); }
+          if (c < best - 1e-6) { best = c; bestSnap = model.list.map(function (m) { return [m.da, m.flip, m.df]; }); }
+        } else { n.da = oda; n.df = odf; n.flip = ofl; place(model, n, s); refreshLines(model, n.id); }
       }
-      model.list.forEach(function (m, i) { m.da = bestSnap[i][0]; m.side = bestSnap[i][1]; m.df = bestSnap[i][2]; place(model, m, s); });
+      model.list.forEach(function (m, i) { m.da = bestSnap[i][0]; m.flip = bestSnap[i][1]; m.df = bestSnap[i][2]; place(model, m, s); });
       refreshLines(model);
       if (best > 0) polish(model, labelled, s, pad);
     }
@@ -962,18 +963,19 @@
         var n = model.list[i];
         var here = partial(model, labelled, n, pad, fu, cardBox, model.size);
         if (here <= 0 || WORK > LIMIT) continue;
-        var oda = n.da, odf = n.df, bestC = here, bda = oda, bdf = odf;
+        var oda = n.da, odf = n.df, ofl = n.flip, bestC = here, bda = oda, bdf = odf, bfl = ofl;
         for (var a = 0; a < span.length; a++) {
           var da = n.type === 'helper' ? oda + span[a] / 2 : oda + span[a];
           for (var dk = 0; dk < DFS.length; dk++) {
-            n.da = clampDa(n, da);
-           
-            n.df = dfAt(n, dk); place(model, n, s); refreshLines(model, n.id);
-            var c = partial(model, labelled, n, pad, fu, cardBox, model.size);
-            if (c < bestC - 1e-6) { bestC = c; bda = n.da; bdf = n.df; }
+            for (var fk = 0; fk < 2; fk++) {   // its own side first, then the other
+              n.da = clampDa(n, da);
+              n.df = dfAt(n, dk); n.flip = fk ? !ofl : ofl; place(model, n, s); refreshLines(model, n.id);
+              var c = partial(model, labelled, n, pad, fu, cardBox, model.size);
+              if (c < bestC - 1e-6) { bestC = c; bda = n.da; bdf = n.df; bfl = n.flip; }
+            }
           }
         }
-        n.da = bda; n.df = bdf; place(model, n, s); refreshLines(model, n.id);
+        n.da = bda; n.df = bdf; n.flip = bfl; place(model, n, s); refreshLines(model, n.id);
         if (bestC < here - 1e-6) improved = true;
       }
       if (!improved) break;
@@ -1019,7 +1021,9 @@
   function apply(model, res) {
     var nodes = model.nodes;
     model.scale = res.scale; model.overlaps = res.score; model.hard = res.hard;
-    res.das.forEach(function (d) { nodes[d.id].da = d.da; nodes[d.id].df = d.df || 0; place(model, nodes[d.id], res.scale); });
+    res.das.forEach(function (d) { nodes[d.id].da = d.da; nodes[d.id].df = d.df || 0; });
+    res.snap.forEach(function (p) { nodes[p.id].flip = p.side !== primarySide(nodes[p.id]); });
+    res.das.forEach(function (d) { place(model, nodes[d.id], res.scale); });
     res.snap.forEach(function (p) {
       var n = nodes[p.id], b = labelBox(n, p.side);
       n.label.box = b; n.label.side = p.side;
