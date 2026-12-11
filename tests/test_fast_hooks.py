@@ -236,3 +236,19 @@ def test_an_older_up_still_tells_the_helper_and_asks_for_a_restart(world, ups):
         assert "choice" in front.seen
     finally:
         front.close()
+
+
+@pytest.mark.parametrize("n", range(20))
+def test_diag_starts(world, ups, n):   # DIAG, temporary
+    stopped_helper(world, ups)
+
+
+def test_diag_git_times():   # DIAG, temporary
+    import time, warnings
+    from gatekeeper import release
+    ts = []
+    for _ in range(30):
+        t = time.perf_counter()
+        release.ref_of()
+        ts.append(round(time.perf_counter() - t, 3))
+    warnings.warn(f"DIAG ref_of seconds {ts}")
