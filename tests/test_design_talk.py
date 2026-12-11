@@ -78,10 +78,12 @@ def test_the_three_lines_and_their_words():
     texts = {m["id"].rsplit(":", 1)[1]: m for m in designtalk.messages([a_round_dict(state="picked", pick=pick)], "emma")}
     assert texts["picked"]["text"] == "Emma picked 2 for the step “Paste”; sent to emma-claude as its brief."
     assert texts["picked"]["at"] == "2026-12-10T10:10:00Z"
+    assert texts["picked"]["act"]["kind"] == "message"
     mix = {**pick, "n": None, "words": "left side of 1, right side of 2"}
     texts = {m["id"].rsplit(":", 1)[1]: m for m in designtalk.messages([a_round_dict(state="picked", pick=mix)], "emma")}
     assert texts["picked"]["text"] == "Emma mixed: “left side of 1, right side of 2”; sent to emma-claude as its brief."
     unowned = a_round_dict(state="unowned", owner=None, advice=None, versions=[])
+    assert designtalk.messages([unowned], "emma")[0]["act"]["kind"] == "did"
     assert designtalk.messages([unowned], "emma")[0]["text"] == (
         "Emma asked for options on the picture of the step “Paste”: “ugly, show me options”; no helper works on Keyboard row yet, so they wait for one.")
 
@@ -96,7 +98,7 @@ def test_the_team_feed_carries_the_lines_only_with_the_switch_on(world, running,
         ready = lines["ready"]
         assert ready["compare"]["id"] == rnd and len(ready["compare"]["items"]) == 2
         assert [b["href"] for b in ready["buttons"]] == [f"#/compare/{rnd}"]
-        assert lines["started"]["act"]["kind"] == "message" and lines["picked"]["act"]["kind"] in ("message", "did") and "act" not in ready   # what All-Nighter did is an action, what it says is a reply
+        assert lines["started"]["act"]["kind"] == "message" and lines["picked"]["act"]["kind"] == "did" and "act" not in ready   # what All-Nighter did is an action, what it says is a reply
         ats = [m["at"] for m in talkacts.flat(feed(page)["team"]["messages"]) if m["at"]]
         assert ats == sorted(ats)
         monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "talk,pins")
