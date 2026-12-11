@@ -166,6 +166,23 @@ a5482c714d722c0a33e1b7d1f88bf966aab5de6d:tests/test_git_permission.py:generic-ap
 08a0df08cc4e3671b75d94506bbf56285bdd7b67:web/sessions/try/story.json:generic-api-key:1
 a54bb7b8d592562832af4f33867ec4ce5b4e7278:web/sessions/try/story.json:generic-api-key:1
 a54bb7b8d592562832af4f33867ec4ce5b4e7278:web/sessions/example/replay.json:generic-api-key:1
+c2cab3d601f09bd4aa7bf6ea75b546d7e0e4fb3c:web/sessions/example/replay.json:generic-api-key:1
+c2cab3d601f09bd4aa7bf6ea75b546d7e0e4fb3c:web/sessions/try/story.json:generic-api-key:1
+da708aa76dbe749884e5e64583c12907dbd79025:demo/sessions/example/records/jonathan.jsonl:generic-api-key:72
+da708aa76dbe749884e5e64583c12907dbd79025:demo/sessions/example/records/jonathan.jsonl:generic-api-key:81
+da708aa76dbe749884e5e64583c12907dbd79025:demo/sessions/example/records/jonathan.jsonl:generic-api-key:82
+da708aa76dbe749884e5e64583c12907dbd79025:demo/sessions/example/records/jonathan.jsonl:generic-api-key:83
+da708aa76dbe749884e5e64583c12907dbd79025:demo/sessions/example/records/jonathan.jsonl:generic-api-key:84
+da708aa76dbe749884e5e64583c12907dbd79025:web/sessions/example/replay.json:generic-api-key:1
+f7abd44bd6c8472437b1a05adc90cdb812f61247:web/sessions/try/story.json:generic-api-key:1
+67b63d705c2a57cfc2e4985f85f1a55b31366390:web/sessions/example/replay.json:generic-api-key:1
+67b63d705c2a57cfc2e4985f85f1a55b31366390:web/sessions/try/story.json:generic-api-key:1
+027561f75e5c25d80791dcceacad0311ace034fc:web/sessions/example/replay.json:generic-api-key:1
+027561f75e5c25d80791dcceacad0311ace034fc:web/sessions/try/story.json:generic-api-key:1
+ab853e859124c8f4891c072d0b4ebdeba8e01d31:web/sessions/example/replay.json:generic-api-key:1
+# the pins branch's remade example and Try story: the example passkey fields authenticator_data and credential (test data, no secret)
+e709bd14ec86b8af382887f0eaa9aed15dafddca:web/sessions/example/replay.json:generic-api-key:1
+e709bd14ec86b8af382887f0eaa9aed15dafddca:web/sessions/try/story.json:generic-api-key:1
 5d86b42a95b4dacea822fcc83963fb56b8914790:demo/sessions/example/records/jonathan.jsonl:generic-api-key:5
 5d86b42a95b4dacea822fcc83963fb56b8914790:demo/sessions/example/records/jonathan.jsonl:generic-api-key:6
 5d86b42a95b4dacea822fcc83963fb56b8914790:demo/sessions/example/records/jonathan.jsonl:generic-api-key:75
@@ -178,7 +195,42 @@ a54bb7b8d592562832af4f33867ec4ce5b4e7278:web/sessions/example/replay.json:generi
 5d86f1c1c5c36b85a7fd56c0f63bfe3410df42fd:web/sessions/try/story.json:generic-api-key:1
 67b63d705c2a57cfc2e4985f85f1a55b31366390:web/sessions/example/replay.json:generic-api-key:1
 67b63d705c2a57cfc2e4985f85f1a55b31366390:web/sessions/try/story.json:generic-api-key:1
+b3702f045083b5d1d90bbd88978cf600b3b42c2f:tests/js/bloom_shapes.test.cjs:generic-api-key:13
 dfbec21933db1fc97e947f89a07d34844cd53ff1:web/sessions/example/replay.json:generic-api-key:1
 dfbec21933db1fc97e947f89a07d34844cd53ff1:web/sessions/try/story.json:generic-api-key:1
 # the remade Try story's made-up passkey authenticator data and credential (the PartReport kind remake)
 25c922915c2bd776e207165ca34d3d37817c27f3:web/sessions/try/story.json:generic-api-key:1
+# the pins branch's remade example and Try story: the example passkey fields authenticator_data and credential (test data, no secret)
+e709bd14ec86b8af382887f0eaa9aed15dafddca:web/sessions/example/replay.json:generic-api-key:1
+e709bd14ec86b8af382887f0eaa9aed15dafddca:web/sessions/try/story.json:generic-api-key:1
+# the merged remake of the example and Try story: the example passkey fields authenticator_data and credential (test data, no secret)
+550394109171d0ce13aa5ed4a828cd25babd921e:web/sessions/example/replay.json:generic-api-key:1
+550394109171d0ce13aa5ed4a828cd25babd921e:web/sessions/try/story.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/try/story.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/try/story.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/try/story.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/try/story.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/try/story.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/try/story.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/try/story.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/try/story.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/try/story.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/try/story.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1

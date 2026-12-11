@@ -1,0 +1,79 @@
+/* the Pins screen's own lines (class names start with pn-) */
+.pn-wrap{flex:1;min-width:0;min-height:0;overflow-y:auto}
+.pn-main{max-width:960px;margin:0 auto;padding:28px 24px 56px;display:flex;flex-direction:column;gap:12px}
+.pn-main>*{flex:none}
+.pn-h1,.pn-h2{color:var(--text);margin:0}   /* the heading face is set inline (look.css lists that form) */
+.pn-h1{font-size:26px;line-height:32px;letter-spacing:-.01em}
+.pn-h2{font-size:18px;line-height:24px;margin-top:16px}
+.pn-lead{text-wrap:pretty}
+.pn-in{width:100%;min-width:0;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 13px/18px var(--font-text);outline:none;padding:6px 8px;overflow-wrap:anywhere}
+.pn-in:focus{border-color:var(--accent)}
+textarea.pn-in{resize:vertical}
+.pn-sel{height:28px;max-width:200px;background-color:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 12px/16px var(--font-text);padding:0 8px;outline:none}
+.pn-sel:focus{border-color:var(--accent)}
+.pn-fl{display:inline-flex;align-items:center;gap:8px}
+/* adding: the paste box, the saved picture, the capture */
+.pn-add{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.pn-drop{display:flex;align-items:center;justify-content:center;gap:8px;padding:18px 16px;border:1px dashed var(--line2);border-radius:8px;color:var(--text2);text-align:center}
+.pn-drop.pn-empty{flex-direction:column;padding:44px 16px;gap:8px}
+.pn-drop .ic{width:32px;height:32px;border-radius:16px;background:var(--raised);display:flex;align-items:center;justify-content:center;color:var(--text2)}
+.pn-drop.pn-empty b{color:var(--text)}
+.pn-draft{display:flex;gap:16px;align-items:flex-start;padding:12px;border:1px solid var(--line2);border-radius:8px}
+.pn-prev{width:200px;max-width:40%;border-radius:6px;display:block;flex:none}
+.pn-dcol{display:flex;flex-direction:column;gap:10px;align-items:flex-start;min-width:0}
+.pn-capture{display:flex;gap:8px;align-items:center}
+.pn-capture .pn-in{flex:1}
+.pn-why{padding:10px 12px;border:1px solid var(--line);border-radius:6px;text-wrap:pretty;margin-top:8px}
+.pn-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pn-foot{text-wrap:pretty;overflow-wrap:anywhere}
+/* the toolbar */
+.pn-bar{display:flex;align-items:center;gap:16px;padding:12px 0;border-bottom:1px solid var(--line);margin-top:8px}
+.pn-cnt{font-variant-numeric:tabular-nums}
+/* the rows */
+.pn-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.pn-row{display:flex;gap:18px;align-items:flex-start;padding:16px 0;border-bottom:1px solid var(--line);min-width:0}
+.pn-row.pn-fin .pn-words{color:var(--text2)}
+.pn-thumb{width:220px;flex:none;cursor:pointer}
+.pn-lay{max-width:100%}
+.pn-thumb .pn-lay{display:block}
+.pn-thumb .pl2-wrap{display:block}
+.pn-away{display:flex;align-items:center;justify-content:center;width:220px;min-height:96px;flex:none;border:1px dashed var(--line2);border-radius:6px;padding:8px;text-align:center}
+.pn-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.pn-top{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.pn-num{flex:none;min-width:22px;height:22px;border-radius:11px;background:var(--raised);border:1px solid var(--line2);display:flex;align-items:center;justify-content:center;font:700 12px/1 var(--font-text);font-variant-numeric:tabular-nums}
+.pn-words{flex:1;min-width:0;font:600 15px/22px var(--font-text);color:var(--text);overflow-wrap:anywhere;text-wrap:pretty}
+.pn-st{flex:none}
+.pn-st-heard{border-color:var(--attn)}
+.pn-st-done{border-color:var(--go)}
+.pn-st-wont{color:var(--text2);border-style:dashed}
+.pn-to{display:flex;flex-wrap:wrap;gap:6px}
+.pn-chip{padding:2px 8px;border:1px solid var(--line2);border-radius:10px;color:var(--text3)}
+.pn-chip b{color:var(--text2);font-weight:600}
+.pn-chip.pn-heard{border-color:var(--lit-edge)}
+.pn-unrouted{padding:2px 0;text-wrap:pretty}
+.pn-offer{padding:8px 10px;border:1px solid var(--go);border-radius:6px;color:var(--text);text-wrap:pretty}
+.pn-thread{list-style:none;margin:0;padding:0 0 0 12px;border-left:2px solid var(--line2);display:flex;flex-direction:column;gap:6px}
+.pn-reply{font-size:13px;line-height:18px;color:var(--text2);overflow-wrap:anywhere;text-wrap:pretty}
+.pn-reply b{color:var(--text);font-weight:600}
+.pn-rrow{display:flex;gap:8px;align-items:center}
+.pn-drawn a{color:var(--text3);text-decoration:underline}
+.pn-none{padding:16px 0}
+/* the picture strip */
+.pn-strip{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+.pn-pic{display:flex;flex-direction:column;gap:4px;cursor:pointer;min-width:0}
+.pn-pimg{width:100%;aspect-ratio:4/3;object-fit:cover;object-position:top;border-radius:6px;border:1px solid var(--line2);display:block;background:var(--raised)}
+.pn-pic.on .pn-pimg{border-color:var(--accent)}
+.pn-pic .pn-away{width:auto;aspect-ratio:4/3;min-height:0}
+.pn-pcap{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* the big picture */
+.pn-big{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.pn-bighead{display:flex;align-items:center;gap:14px;min-width:0}
+.pn-back{display:inline-flex;align-items:center;gap:4px;color:var(--text2);cursor:pointer;font:600 12px/16px var(--font-text)}
+.pn-back:hover{color:var(--text)}
+.pn-bigtitle{font:600 15px/22px var(--font-text);color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.pn-stage{position:relative;display:inline-block;max-width:100%;align-self:flex-start}
+.pn-hint{text-wrap:pretty}
+.pn-card{position:absolute;left:0;top:0;z-index:5;width:264px;max-width:100%;display:flex;flex-direction:column;gap:8px;padding:10px;background:var(--panel);border:1px solid var(--line2);border-radius:10px;box-shadow:0 1px 2px rgba(0,0,0,.4),0 16px 48px rgba(0,0,0,.5)}
+.pn-card .pn-fl{justify-content:space-between}
+.pn-ta{min-height:64px}
+@media (max-width:760px){.pn-row{flex-direction:column}.pn-thumb,.pn-away{width:100%}.pn-draft{flex-direction:column}.pn-prev{max-width:100%;width:100%}}

@@ -95,3 +95,13 @@ body.td-open .dm-side{width:auto;flex:none;border-left:0;border-top:1px solid va
 .dm-out{margin:0;white-space:pre-wrap}
 .dm-tst .dm-det{margin-top:0}
 .dm-tst .dm-code{background:rgba(7,11,21,.55);border:1px solid var(--line2);border-radius:8px;padding:10px 12px;color:var(--text2)}
+/* a step's picture and its pins (the switch pins): the picture is drawn by App.pins.layer into .dm-pn-pic */
+.dm-pn{display:flex;flex-direction:column;gap:8px;min-width:0}
+.dm-pn-pic{max-width:560px;border:1px solid var(--line2);border-radius:8px;overflow:hidden;min-width:0}
+.dm-pn-pic img{display:block;max-width:100%;height:auto}
+.dm-pn .dm-pn-acts{margin-top:0}
+.dm-pn-ask{display:flex;flex-direction:column;gap:6px;max-width:560px}
+.dm-pn-in{min-height:32px}
+.dm-pn-run{display:flex;align-items:center;gap:6px}
+.dm-pn-away{display:flex;align-items:center;justify-content:center;max-width:560px;min-height:96px;padding:8px;border:1px dashed var(--line2);border-radius:8px;text-align:center}
+.dm-pn-earlier{max-width:560px}

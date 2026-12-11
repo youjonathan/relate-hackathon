@@ -266,6 +266,40 @@ fields = ["at", "reason", "why", "note", "branch", "commit", "tests", "by"]
 [kinds.PartReport]
 fields = ["at", "end", "by", "title", "branch", "commit", "tests", "text", "note"]
 
+# one image the team can pin on: `hash` (the sha256 hex of the file's bytes, which is also its name in the copy's
+# `pictures` folder), `ext` (`png` or `jpg`), `width` and `height` (pixels, digits as text), `source` (`demo-step`, `pasted`,
+# `video-frame` or `capture`), `seconds` (a video frame's time in the cut, digits as text, else empty) and `address` (the
+# page address of a capture, else empty). A helper's record, written through the gatekeeper by the laptop's helper
+# identity after a person's click: the team's word, not a person's signature
+[kinds.Picture]
+fields = ["at", "by", "hash", "ext", "width", "height", "source", "seconds", "address"]
+
+# a person's note pinned on a picture: `n` (the number the author saw on the picture, digits as text), `x`, `y`, `w`, `h`
+# (fractions 0 to 1 of the picture's width and height as decimal text; `w` and `h` are 0 for a point), `words` (1 to 500
+# characters) and `drawn` (the hash of the picture with every pin's mark numbered, made in the browser, or empty). A
+# helper's record, written through the gatekeeper by the laptop's helper identity: the team's word, not a person's signature
+[kinds.Pin]
+fields = ["at", "by", "n", "x", "y", "w", "h", "words", "drawn"]
+
+# a reply to a pin: when (`at`), who (`by`) and the words (1 to 500 characters); a helper's reply is also linked
+# `REPLIED` from its Agent
+[kinds.PinReply]
+fields = ["at", "by", "words"]
+
+# a pin's state: `open`, `done` or `wont`; the newest one is in force
+[kinds.PinState]
+fields = ["at", "by", "state"]
+
+# the drawing of the product for one signed version (docs/product-drawing.md): `source` (`drawn`, the assistant's tree of
+# blocks, or `picture`, a teammate's screenshot with each part boxed; the plain fallback is worked out on each read and never
+# recorded), `frame` (phone, browser, desktop, terminal, diagram, or android, tablet, windows), `hash` (the sha256 hex of the
+# stored file) and `ext` (`json` for a drawn tree, `png` or `jpg` for a picture), `regions` (at most 2000 characters of JSON:
+# for a picture the list of {"part","x","y","w","h"} fractions 0 to 1, for a drawn tree the sorted list of part ids it
+# tagged). The newest one for a version is in force. A helper's record, written through the gatekeeper by the laptop's helper
+# identity: the team's word, not a person's signature
+[kinds.ProductDrawing]
+fields = ["at", "by", "source", "frame", "hash", "ext", "regions"]
+
 # a person's message to one named agent, sent from the talk box after the person's click: when (`at`, UTC),
 # who clicked (`by`) and the words (`words`, 1 to 500 characters). A helper's record, written through the
 # gatekeeper by the laptop's helper identity: the team's word, not a person's signature. It changes no plan
@@ -303,7 +337,8 @@ fields = ["options", "at"]
 [links]
 OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
              ["Run", "DemoStep"], ["Heard", "Message"], ["SaidBack", "Message"],
-             ["SaidBack", "Overturn"], ["Heard", "Handout"], ["TestRun", "DemoStep"]]  # SaidBack-Overturn: a helper's one line about an overturn of its own line; Heard-Handout: a helper heard the hand-off of a part to its laptop; TestRun-DemoStep: the step a test result is for
+             ["SaidBack", "Overturn"], ["Heard", "Handout"], ["TestRun", "DemoStep"],
+             ["Picture", "DemoStep"], ["PinReply", "Pin"], ["PinState", "Pin"], ["Heard", "Pin"]]  # SaidBack-Overturn: a helper's one line about an overturn of its own line; Heard-Handout: a helper heard the hand-off of a part to its laptop; TestRun-DemoStep: the step a test result is for
 REPLACES  = [["Version", "Version"], ["Demo", "Demo"], ["ResearchNote", "ResearchNote"], ["Handout", "Handout"]]
 PART_OF   = [["Choice", "Version"], ["Choice", "Choice"]]
 DROPS     = [["Version", "Choice"]]
@@ -316,7 +351,7 @@ SAID      = [["Agent", "SaidBack"]]
 REGISTERED = [["Agent", "Session"]]
 ENDED     = [["Agent", "Ended"]]
 DECIDED   = [["Agent", "Decided"]]
-ABOUT     = [["Decided", "Work"], ["Ask", "Work"]]
+ABOUT     = [["Decided", "Work"], ["Ask", "Work"], ["Pin", "Choice"], ["Picture", "Choice"]]
 STEP_OF   = [["DemoStep", "Demo"]]
 SHOWS     = [["DemoStep", "Choice"]]
 SIGNED_BY = [["Version", "Person"], ["Demo", "Person"], ["Run", "Person"]]
@@ -367,7 +402,11 @@ GAVE_BACK     = [["Agent", "GiveBack"]]
 CARRIES       = [["Handout", "GiveBack"]]
 REPORTED      = [["Agent", "PartReport"]]
 REPORT_OF     = [["PartReport", "GiveBack"]]
-SENT_TO       = [["Message", "Agent"]]
+SENT_TO       = [["Message", "Agent"], ["Pin", "Agent"]]
+PINNED_ON     = [["Pin", "Picture"]]
+REPLIED       = [["Agent", "PinReply"]]
+DRAWS         = [["ProductDrawing", "Version"]]
+DRAWN_ON      = [["ProductDrawing", "Picture"]]
 ASKED_IN      = [["Message", "TalkTurn"]]
 FOR           = [["TalkTurn", "Person"]]
 MENTIONS      = [["TalkTurn", "Choice"]]
