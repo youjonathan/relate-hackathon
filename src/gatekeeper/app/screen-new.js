@@ -1255,7 +1255,14 @@
   var blockKeys = false; // the document's key listener is added once
   var TYPING_MS = 1000;
 
-  function handOpen() { return typeof location !== 'undefined' && /\/change/.test(String(location.hash)); }   // opened by hand (#/talk/change)
+  function plainAddress(h) {   // an address without its query or last slash, and with its escapes read
+    h = String(h || '').split('?')[0].replace(/\/+$/, '');
+    try { return decodeURIComponent(h); } catch (e) { return h; }
+  }
+  function handAddress(key) { return '#/talk/change' + (key ? '/' + key : ''); }
+  function handOpen() {   // this block was opened by hand: the address is exactly #/talk/change, or #/talk/change/<its own key>
+    return typeof location !== 'undefined' && !!S && !!S.cb && plainAddress(location.hash) === plainAddress(handAddress(S.cb.key));
+  }
   function cbEmpty() {
     return !nonEmpty(S.sentence) && !nonEmpty(S.reason) && !nonEmpty(S.name) && !titledAdds().length && !Object.keys(S.drops).length;
   }
@@ -1283,7 +1290,7 @@
   // a change to any field after that drops the old draft and makes a new one.
   function autoDraft() {
     var ctx = S.ctx, b = S.cb;
-    if (!ctx || b.settled || S.qd || b.pending) return;
+    if (!ctx || b.settled || S.qd || b.pending || !b.el.parentNode) return;   // a block that is not in the page makes no draft
     var m = model(ctx);
     if (!m.ready || (S.sg && !sgCurrent(ctx))) return;
     if (!cbFieldsOk(m)) {
@@ -1369,18 +1376,26 @@
     });
     if (b.needStep === 1) {
       h += '<div class="cb-pick"><span class="cb-hint">Pick the part that needs another.</span>' + candidates(m).map(function (c) {   // stand-in words (picks page)
-        return '<span class="cb-opt" data-nw="cb-needfrom" data-id="' + esc(c.ref) + '">' + esc(c.name) + '</span>';
+        return '<span class="cb-opt" role="button" tabindex="0" data-nw="cb-needfrom" data-id="' + esc(c.ref) + '">' + esc(c.name) + '</span>';
       }).join('') + '</div>';
     } else if (b.needStep === 2) {
       h += '<div class="cb-pick"><span class="cb-hint">Pick the part it needs.</span>' + candidates(m).filter(function (c) {   // stand-in words (picks page)
         return c.ref !== b.needFrom && !inGraph(S.ctx, b.needFrom, c.ref);
       }).map(function (c) {
-        return '<span class="cb-opt" data-nw="cb-needto" data-id="' + esc(c.ref) + '">' + esc(c.name) + '</span>';
+        return '<span class="cb-opt" role="button" tabindex="0" data-nw="cb-needto" data-id="' + esc(c.ref) + '">' + esc(c.name) + '</span>';
       }).join('') + '</div>';
     }
     return h;
   }
   function cbBased() {
+    if (!S.cb.key) {   // the plain block: every research note is a quiet toggle, as the parts are; no notes (or research off): nothing
+      var notes = researchNotes();
+      if (!notes.length) return '';
+      return cbRow('Based on', '<div class="cb-parts">' + notes.map(function (n) {
+        var on = !!S.based[n.id];
+        return '<span class="cb-bn' + (on ? ' on' : '') + '" role="checkbox" tabindex="0" aria-checked="' + (on ? 'true' : 'false') + '" data-nw="based" data-id="' + esc(n.id) + '" title="' + esc(n.summary || '') + '">' + esc(n.title) + '</span>';
+      }).join('') + '</div><div class="cb-hint">Click the notes this change rests on.</div>');   // stand-in words (picks page)
+    }
     var ids = basedIds();
     if (!ids.length) return '';
     var title = {};
@@ -1537,7 +1552,18 @@
         if (e.preventDefault) e.preventDefault();   // a statement holds no line break
       } else if (e.key === 'Escape' && isField) {
         if (handOpen() && cbEmpty()) cbShut(st); else if (t.blur) t.blur();
+      } else if ((e.key === 'Enter' || e.key === ' ') && !isField && !e.metaKey && !e.ctrlKey && !e.altKey) {   // a link or toggle answers Enter and Space as a click
+        var lk = closestOf(t, '.cb-link, .cb-part, .cb-opt, .cb-bn');
+        if (!lk) return;
+        if (e.preventDefault) e.preventDefault();
+        if (lk.getAttribute('data-go')) App.go(lk.getAttribute('data-go')); else cbClick({ target: lk });
       }
+    });
+  }
+  function onBlockHash() {   // the block opened by hand is for one change: leaving #/talk/change, or coming back to it once it is confirmed, starts an empty one
+    Object.keys(blocks).forEach(function (k) {
+      var st = blocks[k];
+      if (k === '' && (plainAddress(location.hash) !== plainAddress(handAddress('')) || st.cb.settled)) forgetBlock(k);
     });
   }
   function cbMake(key) {
@@ -1548,7 +1574,10 @@
     el.addEventListener('click', function (e) { withState(st, function () { cbClick(e); }); });
     el.addEventListener('input', function (e) { withState(st, function () { cbInput(e); }); });
     el.addEventListener('focusout', function () { withState(st, function () { st.cb.pending = false; cbAfter(); }); });
-    if (!blockKeys) { blockKeys = true; document.addEventListener('keydown', onBlockKey); }
+    if (!blockKeys) {
+      blockKeys = true; document.addEventListener('keydown', onBlockKey);
+      if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('hashchange', onBlockHash);
+    }
     return st;
   }
 

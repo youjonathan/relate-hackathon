@@ -445,7 +445,13 @@ def _labels(data, ids) -> dict:
     """`{helper id: name to show}` for the helpers `ids` names (the ones one read puts on the screen): a hook session's name
     is its folder and the first 8 characters of its session id (`hooks.agent_name`); the id is left off, and kept only when
     two of those helpers would then read the same (as the helpers screen shows the laptop only when two helpers share a name)."""
-    names = {h["id"]: _s(h.get("name")) or h["id"] for h in data.helpers()["helpers"] if h["id"] in ids}
+    return shown_names({h["id"]: _s(h.get("name")) or h["id"] for h in data.helpers()["helpers"] if h["id"] in ids})
+
+
+def shown_names(names: dict) -> dict:
+    """`{helper id: name to show}` for `{helper id: full name}`: the session id a hook session's name ends in is left off,
+    and kept only where two of the helpers in `names` would then read the same. The one rule the Design screen and the
+    Talk dock's news share."""
     bare = {i: (_SESSION_ID.match(n).group(1) if _SESSION_ID.match(n) else n) for i, n in names.items()}
     counts: dict[str, int] = {}
     for b in bare.values():

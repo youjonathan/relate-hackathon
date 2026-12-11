@@ -109,10 +109,11 @@ const wait = (ms) => new Promise((r) => real.setTimeout(r, ms));
 let lastCtx = null;
 context.App.screen('product', { built: true, nav: 'product', draw(el, ctx) { lastCtx = ctx; } });
 const host = mkEl('div'), host2 = mkEl('div');
-const blockEl = () => (host.children[0] || host2.children[0] || null);
+let cached = null;   // the block's element stays reachable after a step takes it out of its host
+const blockEl = () => { const c = host.children[0] || host2.children[0] || null; if (c) cached = c; return c || cached; };
 const node = (attrs, extra) => {
   const n = Object.assign({ getAttribute: (k) => (k in attrs ? attrs[k] : null),
-    closest: (sel) => (sel === '.cb' ? blockEl() : sel === '[data-nw]' ? (attrs['data-nw'] ? n : null) : null) }, extra || {});
+    closest: (sel) => (sel === '.cb' ? blockEl() : sel === '[data-nw]' ? (attrs['data-nw'] ? n : null) : sel.indexOf('.cb-link') === 0 ? (attrs.__link ? n : null) : null) }, extra || {});
   return n;
 };
 const L = (t) => ((blockEl() && blockEl().listeners[t]) || []).slice();
@@ -126,7 +127,8 @@ const snap = () => ({ hash, html: blockEl() ? blockEl().innerHTML : null, hosts:
     if (s.click) L('click').forEach((f) => f({ target: node(s.click) }));
     if (s.input) L('input').forEach((f) => f({ target: node({ 'data-f': s.input.f }, { value: s.input.value, tagName: 'TEXTAREA' }) }));
     if (s.blur) L('focusout').forEach((f) => f({}));
-    if (s.key_) { const ev = { key: s.key_, metaKey: !!s.meta, shiftKey: !!s.shift, target: node({ 'data-f': s.field || 'sentence' }, { tagName: 'TEXTAREA', blur() { posted.push({ path: 'blur' }); } }), preventDefault() {} };
+    if (s.detach) { const e = blockEl(); e.parentNode.removeChild(e); }
+    if (s.key_) { const ev = { key: s.key_, metaKey: !!s.meta, shiftKey: !!s.shift, target: s.attrs ? node(Object.assign({ __link: true }, s.attrs), { tagName: 'SPAN' }) : node({ 'data-f': s.field || 'sentence' }, { tagName: 'TEXTAREA', blur() { posted.push({ path: 'blur' }); } }), preventDefault() { posted.push({ path: 'prevented' }); } };
       (docL.keydown || []).slice().forEach((f) => f(ev)); }
     if (s.forget != null) context.App.changeBlock.forget(s.forget);
     if (s.hash) location.hash = s.hash;
@@ -348,8 +350,8 @@ def test_the_block_with_no_passkey_shows_the_passkey_panel_in_place_of_confirm(t
 
 
 def test_escape_in_a_field_closes_an_empty_hand_opened_block_and_leaves_the_route(tmp_path):
-    out = run({"hash": "#/product/change", "steps": [attach(), attach(), {"key_": "Escape"}]}, tmp_path)
-    assert out["open"] is False and out["hash"] == "#/product" and out["hosts"] == [0, 0]
+    out = run({"hash": "#/talk/change", "steps": [attach(), attach(), {"key_": "Escape"}]}, tmp_path)
+    assert out["open"] is False and out["hash"] == "#/talk" and out["hosts"] == [0, 0]
 
 
 def test_escape_leaves_a_block_the_person_has_typed_in_open_and_cmd_enter_fires_once(tmp_path):
@@ -357,7 +359,7 @@ def test_escape_leaves_a_block_the_person_has_typed_in_open_and_cmd_enter_fires_
     v = statement()["version"]
     steps = [attach(), typ("sentence", "x"), {"key_": "Escape"}] + FILL + [{"blur": True}, attach(), attach(),
              {"key_": "Enter", "meta": True}]
-    out = run({"hash": "#/product/change", "steps": steps, "posts": posts}, tmp_path)
+    out = run({"hash": "#/talk/change", "steps": steps, "posts": posts}, tmp_path)
     assert out["open"] is False   # the confirm went through, once
     assert paths(out).count(f"/api/drafts/{v}/sign") == 1 and paths(out).count("blur") == 1
 
@@ -389,3 +391,108 @@ def test_the_first_version_block_asks_for_a_name_and_drafts_without_a_preview(tm
                "steps": [attach(), typ("name", "Clipboard")] + FILL + [{"blur": True}, attach(), attach()]}, tmp_path)
     assert paths(out) == ["/api/drafts"] and drafts(out)[0]["body"]["idea_title"] == "Clipboard"
     assert "btn pri off" not in out["html"]
+
+
+def hand_confirm_steps():
+    return [attach()] + FILL + [{"blur": True}, attach(), attach(), nw("cb-confirm"), attach()]
+
+
+def test_a_second_hand_opened_change_starts_empty_after_the_first_is_confirmed(tmp_path):
+    text, posts = confirm_posts()
+    steps = hand_confirm_steps() + [{"snap": True}, {"hash": "#/talk"}, {"hash": "#/talk/change"}, attach(), {"snap": True}]
+    out = run({"hash": "#/talk/change", "steps": steps, "posts": posts}, tmp_path)
+    before, after = out["steps"]
+    assert "Confirmed." in before["html"]
+    assert "Confirmed." not in after["html"] and SENTENCE not in after["html"] and after["open"] is True and "Say the change in one sentence" in after["html"]
+
+
+def test_leaving_the_hand_opened_change_and_coming_back_starts_empty(tmp_path):
+    steps = [attach(), typ("sentence", "Half a sentence"), attach(), {"snap": True}, {"hash": "#/talk"}, {"snap": True}, {"hash": "#/talk/change"}, attach(), {"snap": True}]
+    out = run({"hash": "#/talk/change", "steps": steps}, tmp_path)
+    a, b, c = out["steps"]
+    assert "Half a sentence" in a["html"] and b["open"] is False and c["open"] is True and "Half a sentence" not in c["html"]
+
+
+def test_a_block_is_hand_opened_only_at_exactly_the_talk_change_address(tmp_path):
+    for hash_ in ("#/change/version-jonathan-aaaa1111", "#/talk", "#/talk/change/suggested/s1", "#/product/change"):
+        out = run({"hash": hash_, "steps": [attach(), attach(), {"snap": True}, {"key_": "Escape"}]}, tmp_path)
+        assert "cb-close" not in out["steps"][0]["html"] and out["open"] is True, hash_   # no Close, and Esc does not discard it
+    out = run({"hash": "#/talk/change", "steps": [attach(), attach()]}, tmp_path)
+    assert 'data-nw="cb-close"' in out["html"]
+
+
+def test_a_keyed_block_is_hand_opened_at_its_own_address_and_not_under_a_drafted_message(tmp_path):
+    spec, key = suggested_spec(saved("ready"), hash="#/talk/change/" + key_of())
+    spec["steps"] = [attach(key), attach(key), attach(key)]
+    assert 'data-nw="cb-close"' in run(spec, tmp_path)["html"]
+    spec, key = suggested_spec(saved("ready"), hash="#/talk")
+    spec["steps"] = [attach(key), attach(key), attach(key)]
+    out = run(spec, tmp_path)
+    assert 'data-nw="cb-confirm"' in out["html"] and "cb-close" not in out["html"]
+
+
+def key_of():
+    return "suggested/" + SUG_ID
+
+
+def test_no_draft_is_made_for_a_block_that_is_not_in_the_page(tmp_path):
+    text, posts = made()
+    out = run({"steps": [attach(), typ("sentence", SENTENCE), typ("reason", REASON), {"detach": True}, {"blur": True}, {"tick": True}], "posts": posts}, tmp_path)
+    assert paths(out) == []
+
+
+def test_links_and_toggles_answer_enter_and_space_and_can_be_reached_by_key(tmp_path):
+    text, posts = made()
+    base = [attach(), attach()]
+    out = run({"hash": "#/talk/change", "steps": base + [{"snap": True}], "posts": posts}, tmp_path)
+    html = out["steps"][0]["html"]
+    for tag in ('class="cb-link" role="link" tabindex="0" data-nw="cb-add"', 'class="cb-part" role="checkbox" tabindex="0"'):
+        assert tag in html
+    out = run({"steps": base + [{"key_": "Enter", "attrs": {"data-nw": "cb-add"}}, attach(), {"snap": True},
+                                {"key_": " ", "attrs": {"data-nw": "cb-toggle", "data-id": "choice-bgs"}}, attach(), {"snap": True},
+                                {"key_": " ", "attrs": {"data-nw": "cb-toggle", "data-id": "choice-bgs"}}, attach(), {"snap": True},
+                                {"key_": "Enter", "attrs": {"data-nw": "cb-need-add"}}, attach(), {"snap": True}], "posts": posts}, tmp_path)
+    a, b, c, d = out["steps"]
+    assert "Name of the part" in a["html"] and "cb-part cut" in b["html"] and "cb-part cut" not in c["html"] and "Pick the part that needs another." in d["html"]
+    assert paths(out).count("prevented") == 4
+    assert 'class="cb-opt" role="button" tabindex="0"' in d["html"]
+
+
+def test_remove_close_and_the_settled_link_answer_the_keys_too(tmp_path):
+    out = run({"hash": "#/talk/change", "steps": [attach(), attach(), {"key_": "Enter", "attrs": {"data-nw": "cb-add"}}, attach(), {"snap": True},
+                                                   {"key_": " ", "attrs": {"data-nw": "cb-rm", "data-key": "1"}}, attach(), {"snap": True},
+                                                   {"key_": "Enter", "attrs": {"data-nw": "cb-close"}}]}, tmp_path)
+    a, b = out["steps"]
+    assert "Name of the part" in a["html"] and "Name of the part" not in b["html"]
+    assert out["open"] is False and out["hash"] == "#/talk"
+    text, posts = confirm_posts()
+    out = run({"steps": hand_confirm_steps() + [{"key_": "Enter", "attrs": {"data-go": "#/graph"}}], "posts": posts}, tmp_path)
+    assert out["hash"] == "#/graph"
+
+
+NOTES = [{"id": "note-a", "title": "First note", "summary": "Backs the saver"}, {"id": "note-b", "title": "Second note", "summary": "Backs the keyboard idea"}]
+
+
+def research(on=True, notes=NOTES):
+    a = answers()
+    a["/api/switches"] = {"research": on}
+    a["/api/research"] = {"kinds": True, "command": "x", "notes": notes, "queries": [], "crew": {"can_start": False, "why_not": None, "defaults": {}, "jobs": []}, "runs": []}
+    return a
+
+
+def test_the_plain_block_offers_the_research_notes_as_toggles_and_the_draft_cites_the_ticked_ones(tmp_path):
+    text, posts = made()
+    steps = [attach(), attach(), attach(), {"snap": True}, nw("based", id="note-b"), attach(), {"snap": True}] + FILL + [{"blur": True}, attach(), attach()]
+    out = run({"answers": research(), "steps": steps, "posts": posts}, tmp_path)
+    a, b = out["steps"]
+    assert a["html"].count('data-nw="based"') == 2 and "Based on" in a["html"] and "First note" in a["html"]
+    assert 'class="cb-bn" role="checkbox" tabindex="0" aria-checked="false"' in a["html"] and 'class="cb-bn on"' in b["html"] and 'aria-checked="true"' in b["html"]
+    assert drafts(out)[0]["body"]["based_on"] == ["note-b"]
+    out2 = run({"answers": research(), "steps": [attach(), attach(), attach(), {"key_": "Enter", "attrs": {"data-nw": "based", "data-id": "note-a"}}, attach(), {"snap": True}], "posts": posts}, tmp_path)
+    assert 'class="cb-bn on"' in out2["steps"][0]["html"]
+
+
+def test_with_research_off_or_no_notes_the_plain_block_shows_no_based_on(tmp_path):
+    for a in (research(on=False), research(notes=[])):
+        out = run({"answers": a, "steps": [attach(), attach()]}, tmp_path)
+        assert "Based on" not in out["html"] and 'data-nw="based"' not in out["html"]

@@ -121,7 +121,10 @@ body.td-open .np>.nw-l{order:2;width:auto;flex:none;border-right:0;border-top:1p
 .cb-part{cursor:pointer;color:var(--text)}
 .cb-part:hover{color:var(--accent)}
 .cb-part.cut{text-decoration:line-through;color:var(--text3)}
-.cb-part:focus-visible,.cb-link:focus-visible,.cb-opt:focus-visible{outline:2px solid var(--line2);outline-offset:2px;border-radius:3px}
+.cb-bn{cursor:pointer;color:var(--text3)}
+.cb-bn:hover{color:var(--accent)}
+.cb-bn.on{color:var(--text);text-decoration:underline;text-decoration-color:var(--text3);text-underline-offset:3px}
+.cb-part:focus-visible,.cb-link:focus-visible,.cb-opt:focus-visible,.cb-bn:focus-visible{outline:2px solid var(--line2);outline-offset:2px;border-radius:3px}
 .cb-hint{font-size:12px;line-height:17px;color:var(--text3)}
 .cb-add{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
 .cb-add .nw-in{flex:1 1 120px;min-width:0}

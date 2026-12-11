@@ -6,9 +6,16 @@
 .dz-box{position:relative;display:flex;justify-content:center}
 /* the phone (product-kit.js draws it into .dz-phone): the holder has a size, the kit scales the 424 x 896 device to it */
 .dz-phone{flex:none;min-width:0;min-height:0}
+/* the status bar and home bar bands take the picture's light page colours, so the picture and the bands read as one rounded screen in the bezel (the product pictures are light iPhone pages) */
+.dz-phone .pk-device .pk-screen{background:linear-gradient(#fbfbfd 0 54px,#d4d6dc calc(100% - 21px))}
+.dz-phone .pk-device .pk-time,.dz-phone .pk-device .pk-wifi{color:#111114}
+.dz-phone .pk-device .pk-sig,.dz-phone .pk-device .pk-batt-fill{background:#111114}
+.dz-phone .pk-device .pk-batt{border-color:rgba(0,0,0,.4)}
+.dz-phone .pk-device .pk-batt::after{background:rgba(0,0,0,.4)}
+.dz-phone .pk-device .pk-home{background:#111114}
 .dz-ph-base{height:clamp(420px,calc(100vh - 150px),1000px);aspect-ratio:424 / 896}
 .dz-ph-ver{width:100%;aspect-ratio:424 / 896;max-height:calc(100vh - 330px)}   /* as wide as its tile, in the phone's own shape */
-.pk-root .dz-ph-in{flex:1;min-height:0;margin-bottom:21px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:var(--pk-bg,#0c0c0f);line-height:0}
+.pk-root .dz-ph-in{flex:1;min-height:0;margin-bottom:21px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:transparent;line-height:0}   /* the screen's own colours show beside a narrower picture */
 /* the screen between the status bar (54) and the home bar (21) is 402 x 799 in the phone's own pixels */
 .dz-pic{position:relative;border:1px solid var(--line2);border-radius:14px;overflow:hidden;background:var(--raised);cursor:crosshair;line-height:0}
 .dz-ph-in .dz-pic{flex:none;width:min(100%,calc(799px * var(--r,.5)));aspect-ratio:var(--r,auto);max-height:100%;border:0;border-radius:0}
@@ -37,8 +44,7 @@
 .dz-part-name{font:600 14px/18px var(--font-text);color:var(--text);padding-right:20px;overflow-wrap:anywhere}
 .dz-part{height:28px;max-width:100%;background-color:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:600 13px/16px var(--font-text);padding:0 8px;outline:none}
 .dz-owner{text-wrap:pretty;overflow-wrap:anywhere}
-.dz-words,.dz-next-t{width:100%;min-width:0;resize:vertical;background:var(--bg);border:1px solid var(--line2);border-radius:8px;color:var(--text);font:400 13px/18px var(--font-text);outline:none;padding:7px 9px}
-.dz-words:focus,.dz-next-t:focus{border-color:var(--accent)}
+.dz-words,.dz-next-t{width:100%;min-width:0;resize:vertical}   /* layout only; the look is look.css's shared text-field rule */
 .dz-btns{display:flex;gap:8px;flex-wrap:wrap}
 .dz-err{color:var(--stop);text-wrap:pretty;overflow-wrap:anywhere}
 .dz-working,.dz-sent{text-align:center;text-wrap:pretty;overflow-wrap:anywhere}

@@ -67,14 +67,14 @@ def order_of(data, state=NOBODY):
     return [i["id"] for i in found["items"]], found
 
 
-def test_an_open_question_with_options_first_then_judgment_suggestion_marks_and_a_kept_note():
+def test_an_open_question_with_options_first_then_suggestion_marks_and_a_kept_note_and_a_judgment_line_is_left_out():
     q = question("q1", "2026-12-06T10:30:00Z")
     items = [item("local-note:n1", "local-note", "2026-12-06T09:00:00Z"), item("marks:r1", "marks", "2026-12-06T09:01:00Z"),
              item("suggestion:r1:0", "suggestion", "2026-12-06T09:02:00Z"), item("judgment:l1:", "judgment", "2026-12-06T09:03:00Z"),
              qitem(q)]
     ids, found = order_of(FakeData(items, [q]))
-    assert ids == ["question:q1:", "judgment:l1:", "suggestion:r1:0", "marks:r1", "local-note:n1"]
-    assert found["item"]["id"] == "question:q1:" and found["more"] == 4
+    assert ids == ["question:q1:", "suggestion:r1:0", "marks:r1", "local-note:n1"]
+    assert found["item"]["id"] == "question:q1:" and found["more"] == 3
 
 
 def test_the_oldest_waiting_is_first_in_each_kind_and_a_question_is_ordered_by_when_it_was_asked():
@@ -83,7 +83,7 @@ def test_the_oldest_waiting_is_first_in_each_kind_and_a_question_is_ordered_by_w
     items = [qitem(new), qitem(old, "n9", at="2026-12-06T11:00:00Z"),
              item("judgment:b:", "judgment", "2026-12-06T08:00:00Z"), item("judgment:a:", "judgment", "2026-12-06T07:00:00Z")]
     ids, _ = order_of(FakeData(items, [old, new]))
-    assert ids == ["question:q1:n9", "question:q2:", "judgment:a:", "judgment:b:"]
+    assert ids == ["question:q1:n9", "question:q2:"]   # the judgment lines are not Talk's
 
 
 def test_a_question_with_no_option_yet_waits_behind_every_kind():
@@ -94,11 +94,11 @@ def test_a_question_with_no_option_yet_waits_behind_every_kind():
 
 def test_a_dismissed_question_stays_dismissed_when_a_new_note_changes_its_item_id_but_another_item_is_keyed_on_its_own_id():
     q = question("q1", "2026-12-06T10:00:00Z")
-    state = {"shown": {}, "dismissed": {"q1": "2026-12-06T10:05:00Z", "judgment:l1:": "2026-12-06T10:05:00Z"}}
-    items = [qitem(q, "n2"), item("judgment:l1:", "judgment", "2026-12-06T09:00:00Z"),
-             item("judgment:l1:n7", "judgment", "2026-12-06T09:30:00Z")]   # new evidence makes the judgment a new item
+    state = {"shown": {}, "dismissed": {"q1": "2026-12-06T10:05:00Z", "suggestion:r1:0": "2026-12-06T10:05:00Z"}}
+    items = [qitem(q, "n2"), item("suggestion:r1:0", "suggestion", "2026-12-06T09:00:00Z"),
+             item("suggestion:r1:1", "suggestion", "2026-12-06T09:30:00Z")]   # a new suggestion is a new item
     ids, found = order_of(FakeData(items, [q]), state)
-    assert ids == ["judgment:l1:n7"] and found["more"] == 0
+    assert ids == ["suggestion:r1:1"] and found["more"] == 0
 
 
 def test_with_nothing_waiting_there_is_no_item_and_nothing_to_say_for_nobody():

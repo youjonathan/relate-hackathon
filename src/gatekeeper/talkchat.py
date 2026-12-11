@@ -139,7 +139,6 @@ class Item:
     rests_on: list = field(default_factory=list)
     subject: str = ""                # what "Next: ..." says about this item
     after: int = 0                   # how many more things wait after it
-    judge: dict | None = None        # a scoring line that needs this person's view: the screen draws its answer form (`App.judgeCards`)
 
 
 @dataclass
@@ -722,24 +721,6 @@ def with_stop(text: str) -> str:
     return text if text and text[-1] in ".?!" else text + "."
 
 
-JUDGE_CALL = "Your view on "   # stand-in words (picks page)
-
-
-def judge_item(found: dict, item: dict) -> Item:
-    """A scoring line that needs this person's view (docs/judgment.md, "Where a person answers"): the line, the crew's
-    check with its proof when there is one, Yes / No / Unsure and their own words. The message carries the line as `judge`;
-    the answer is signed by the same route as ever (`POST /api/judgments/drafts`), not by a button here."""
-    line = item["line"]
-    more = found["more"]
-    tail = MORE_WAIT.format(n=more, s="" if more == 1 else "s", es="s" if more == 1 else "") if more else ""
-    why = str(item.get("why") or "")
-    note = " ".join(x for x in ((with_stop(why) if why else ""), tail) if x)
-    name = str(line.get("name") or item.get("title") or "")
-    return Item(id="next:" + item["key"], text=JUDGE_CALL + name + ": " + str(item.get("title") or ""),   # stand-in words (picks page)
-                buttons=[button("notyet", NOT_YET)], note=note, happened=plain_times(found.get("happened") or ""),
-                for_people=found.get("for") or [], subject=with_stop(str(item.get("title") or "")), after=more, judge=line)
-
-
 SHARE_NOTE = "Share with the team"   # stand-in words (picks page)
 KEEP_NOTE = "Keep it here"   # stand-in words (picks page)
 
@@ -749,8 +730,8 @@ def queue_item(inp: Inputs) -> Item | None:
     if not found or not found["item"]:
         return None
     item = found["item"]
-    if item.get("kind") == "judgment" and isinstance(item.get("line"), dict):
-        return judge_item(found, item)
+    if item.get("kind") == "judgment":   # a scoring line is answered on the Event screen, never in Talk
+        return None
     q = item.get("question")
     buttons = []
     if item.get("kind") == "local-note" and item.get("note"):   # a note kept on this laptop: shared or kept here, in Talk
@@ -1142,8 +1123,6 @@ def build(inp: Inputs) -> dict:
                 if item.happened:
                     convs[conv].append(msg(item.id + ":happened", "agent", item.happened, "", to=to))
                 question = msg(item.id + ":q", "agent", item.text, "", to=to, note=item.note, buttons=item.buttons, edit=item.edit)
-                if item.judge is not None:
-                    question["judge"] = item.judge   # the screen draws the line's answer form under the words
                 convs[conv].append(question)
     # the answer's first line, shown at the tap, goes once the run's own line (read by then) says the same; so does the
     # answer to the typed start words (a word command's one answer), as the run's own line was recorded before it
@@ -1172,8 +1151,8 @@ def build(inp: Inputs) -> dict:
             if c == "you" and m["id"].startswith("news:"):   # a news line is unread until a read keeps it; "and N more" is never counted
                 return m["id"] not in ("news:more", MORE_REPORTS_ID) and m["id"] not in kept_news_ids
             return m["id"] not in read and not (upto and m["at"] and m["at"] <= upto)   # a kept question was read when it was asked
-        # a group is unread while any action in it is
-        unread = sum(1 for m in convs[c] if any(map(is_unread, m["acts"] if m.get("kind") == "acts" else [m])))
+        # a group (actions or news lines) is unread while any line in it is
+        unread = sum(1 for m in convs[c] if any(map(is_unread, talkacts.flat([m]))))
         out[c] = {"who": (join_names(names) + (" sees this" if len(names) == 1 else " see this")) if c == "team" and names
                   else EVERYONE_SEES if c == "team" else ONLY_YOU,
                   "unread": unread, "messages": convs[c]}
