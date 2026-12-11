@@ -146,7 +146,7 @@ def version_id(port):
     return [c for c in base.get_json(port, "/api/changes")["changes"] if c.get("current")][0]["id"]
 
 
-def open_product(ctx, folder, project, at, hash_="#/product"):
+def open_product(ctx, folder, project, at, hash_="#/product/requirements"):
     play, folder = play_to(at) if folder is None else (None, folder)
     port = ctx["port"]()
     live_dir = tmp("product-live-cache-")
