@@ -49,8 +49,12 @@ After `install.ps1` it runs every test file listed in `tests/windows_suite.txt` 
 
 ## What the Windows job runs of `install.ps1`
 
+Step 2 waits for Python's installer holding the process handle (so Windows always gives an exit code); if the installer still stops with a nonzero code, or gives no code and `python.exe` is missing, it runs once more with `/log` and keeps that log (`python-install.log` in the temp folder), and a second failure stops with the code and the log's path. The stand-in test covers exit 0, failure then success, and failure twice; the real `$null` exit code cannot be forced, so only the `python-download` job's real installer run shows the handle fix.
+
 Exercised: the whole script run from the checkout (all steps but the last, which only prints a line); the step list in Windows PowerShell 5.1 and through `iex`; and, in a second job on a clean machine, the whole script with `RELATE_TEST_NO_PYTHON=1` and every PATH folder that holds `py.exe` removed: the Python download (SHA256 check, quiet per-user install), a real `git clone` into a fresh `RELATE_DIR` at the PR's commit, and `setup.cmd` run with the downloaded `python.exe` (found on the PATH, no `py` launcher reachable). The job then checks that `.venv` was made by that Python and that `.venv` and `.tools\relate.exe` exist.
 
 Not exercised: a person's own machine with an older or different Python than the runner's, an existing clone being updated by `git fetch`, a missing git, the failure messages (bad checksum, no internet), and an ARM computer.
 
 Test-only environment variable: `RELATE_TEST_NO_PYTHON=1` makes step 2 act as if no Python were installed, so the download path runs even where Python is present.
+
+Test-only environment variable: `RELATE_TEST_PYTHON_INSTALLER=<path>` makes step 2 run that program instead of the downloaded installer (no download, no checksum). `tests/ps/test-install-python.ps1` uses it with stand-in installers to check the retry.

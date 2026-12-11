@@ -81,6 +81,15 @@ jobs:
         shell: pwsh
         run: ./install.ps1
 
+      # Proves the retry logic of Install-Python with stand-in installers (tests/ps/): exit 0 is success, a failure then success on the retry
+      # that adds /log "<temp>\python-install.log", and two failures stop with the code and the kept log's path. It cannot prove the real
+      # quirk (Start-Process -Wait -PassThru giving an empty ExitCode): that cannot be forced, so the python-download job below is the one
+      # that runs python.org's real installer through the new handle-holding wait.
+      - name: Install-Python retry with stand-in installers (tests/ps/test-install-python.ps1)
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: .\tests\ps\test-install-python.ps1
+
       - name: install.ps1 listed step by step in Windows PowerShell 5.1 and through iex
         shell: powershell
         run: |
