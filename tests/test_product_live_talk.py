@@ -111,7 +111,7 @@ def test_a_missing_or_broken_file_gives_no_line_and_no_error(world, ups, on):
         page.stop()
 
 
-def test_with_a_switch_off_there_are_no_lines_and_the_file_is_not_read(world, ups, monkeypatch):
+def test_with_a_switch_off_there_are_no_lines_and_the_file_is_not_read(world, ups, monkeypatch, product_drawn_off):   # the shipped file has product_drawn on; this test states it off itself
     with_agents(world, ups)
     write_state(world.laptop, STATE)
     reads = []
@@ -121,7 +121,7 @@ def test_with_a_switch_off_there_are_no_lines_and_the_file_is_not_read(world, up
         reads.append(str(self))
         return real(self, *a, **k)
     monkeypatch.setattr(Path, "read_text", spy)
-    for on_names in ("talk", "talk,product_live", "talk,product_drawn"):   # product_live needs product_drawn too
+    for on_names in ("talk", "talk,product_live", "talk,product_drawn"):   # product_live needs product_drawn too (off here, from the fixture)
         monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", on_names)
         monkeypatch.setenv("RELATE_SWITCHES_ON", on_names)
         page = Live(world.laptop)
