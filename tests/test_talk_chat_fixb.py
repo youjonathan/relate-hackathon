@@ -157,7 +157,7 @@ def test_a_part_handed_a_second_time_shows_its_hand_off_after_the_second_tap():
     assert team[-1]["kind"] == "acts" and team[-1]["summary"] == "Handed out 1 part"
     texts = [m["text"] for m in talkacts.flat(team)]            # the hand-off is an action inside the group
     assert texts[-2:] == ["matthew-codex-1", "Handed Keyboard row to matthew-codex-1 on matthew's laptop. Reply with brief: and your own words."], texts
-    assert texts.count("Handed Keyboard row to matthew-codex-1 on matthew's laptop.") == 1
+    assert sum(t.startswith("Handed Keyboard row to matthew-codex-1 on matthew's laptop.") for t in texts) == 1   # said once (with the words that change its brief after it)
     assert texts[:2] == ["emma-claude is free. Who takes Keyboard row?", "emma-claude"]
 
 
