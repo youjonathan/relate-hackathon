@@ -1,6 +1,6 @@
 # A fresh helper for the next part
 
-Switch `fresh_helper` in `src/gatekeeper/app/switches.json` (`false`). `RELATE_SWITCHES_ON=fresh_helper` turns it on for one run; a test of its off case uses the `fresh_helper_off` fixture in `tests/conftest.py`. With it off nothing in this page happens.
+Switch `fresh_helper` in `src/gatekeeper/app/switches.json` (`true`); a test of its off case uses the `fresh_helper_off` fixture in `tests/conftest.py`. With it off nothing in this page happens.
 
 One Agent is one helper session. A helper that has carried too many parts, or whose conversation is too full, gets no new part: the next part goes to a fresh helper under the same sign-in, which starts from the last part's note. Files first still picks the sign-in (`overnight/takenext.py`, `handout.assign`); this switch decides which helper of the sign-in takes the part, at the moment the hand-off is heard.
 

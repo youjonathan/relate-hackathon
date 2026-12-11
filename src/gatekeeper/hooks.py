@@ -2522,7 +2522,8 @@ FORM_MAX = 4000
 
 # a command that starts like a claim or say-back but is not the strict form: its own refusal reason
 NEAR_MISS = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back|decide|note-link|note)\b")
-NEAR_MISS_ASK = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:ask-team|pin-reply)\b")
+NEAR_MISS_ASK_TEAM = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+ask-team\b")
+NEAR_MISS_PIN_REPLY = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+pin-reply\b")
 NEAR_MISS_WHY = ("this looks like a claim, say-back, decide, note or note-link command but is not one the hooks pass: it must be "
                  "that one command alone, at most 4000 characters, with each argument a plain word, "
                  "one double-quoted string with no \" $ ` or backslash inside, or one single-quoted "
@@ -2539,7 +2540,8 @@ def near_miss_why(cmd: str, copy_dir=None) -> str | None:
     or None. `ask-team` is named only with the `talk` switch on, and `pin-reply` only with the `pins` switch on; with
     them off the words are what they were."""
     talk, pinned = talk_on(copy_dir), switches.is_on(PINS_SWITCH, copy_dir)
-    if (talk or pinned) and (NEAR_MISS.match(cmd) or NEAR_MISS_ASK.match(cmd)):
+    if (talk or pinned) and (NEAR_MISS.match(cmd) or (talk and NEAR_MISS_ASK_TEAM.match(cmd))
+                             or (pinned and NEAR_MISS_PIN_REPLY.match(cmd))):  # a command whose switch is off is any other command
         return NEAR_MISS_BOTH_WHY if talk and pinned else NEAR_MISS_ASK_WHY if talk else NEAR_MISS_PIN_WHY
     return NEAR_MISS_WHY if NEAR_MISS.match(cmd) else None
 

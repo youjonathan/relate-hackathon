@@ -21,10 +21,10 @@ MAX_FILE = 1 << 16     # the most bytes read of one invite file
 MAX_FILES = 200        # invite files read in all
 INVITE_NAME = re.compile(r"(?=[a-z0-9-]{1,39}\.)[a-z0-9]+(?:-[a-z0-9]+)*\.[0-9a-f]{16}\.json")
 
-# The figure the real measurement fills (docs/sync.md "Speed", tools/records-speed/measure.py): `(median, slowest)` in seconds
-# for a signed change to reach a teammate through GitHub. While it is None nothing about speed is shown anywhere: not in the
-# app's connection line, not here. The README's line `<!-- MEASURED: ... -->` is filled from the same run.
-MEASURED_SECONDS = None
+# The figure the real measurement gave (docs/sync.md "Speed", tools/records-speed/measure.py, run 2026-12-10): `(median, slowest)`
+# in seconds for a signed change to reach a teammate through GitHub, from 20 changes. The app's connection line and the
+# README sentence carry the same two numbers. Set to None, nothing about speed is shown in the app.
+MEASURED_SECONDS = (5.57, 12.68)
 
 # stand-in words (picks page)
 WORDS = {
@@ -162,7 +162,7 @@ def connection(home_root) -> dict:
     """How this laptop's home shares its records: `{"how": "git"|"folder", "where": OWNER/REPO or the address (git) or
     the shared folder's path, "words": "Through your repo on GitHub (OWNER/REPO)" or "Through a shared folder",
     "laptops": [{"copy": NAME, "last_swap": ISO time or null}]}`, and in git mode `"speed": "<sentence>"` only when
-    `MEASURED_SECONDS` holds the measured figure (no key while it is None). `last_swap` is when this laptop last took in that
+    `MEASURED_SECONDS` holds the measured figure (no key if it is None). `last_swap` is when this laptop last took in that
     laptop's records (the time its file in the shared folder last changed); for this laptop's own entry, when it last
     sent its own (git: the bridge's last push; folder: its file's last change). No credential value is read; the
     answer holds an address and names only. In git mode `"problem": "Records can't be sent to OWNER/REPO: <why>"` when
@@ -219,7 +219,7 @@ def connection(home_root) -> dict:
            "laptops": [{"copy": c, "last_swap": swaps[c]} for c in order]}
     if problem:
         out["problem"] = problem
-    if git and MEASURED_SECONDS is not None:   # the measured figure, once the real measurement has filled it
+    if git and MEASURED_SECONDS is not None:   # the measured figure
         median, slowest = MEASURED_SECONDS
         out["speed"] = WORDS["speed"].format(median=f"{median:g}", slowest=f"{slowest:g}")
     return out

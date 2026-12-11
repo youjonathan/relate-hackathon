@@ -28,7 +28,7 @@ from gatekeeper import client, giveback, handout, hooks, signins, switches, taki
 from gatekeeper import start as gk_start
 from gatekeeper.launcher import LAUNCHER, LAUNCHER_PATH
 
-from . import (cards, claude, codex, donewhen, layout, merge, plan, power, procs, prompt, safety, slots, summary, takenext,
+from . import (cards, checks, claude, codex, donewhen, layout, merge, plan, power, procs, prompt, safety, slots, summary, takenext,
                usage, workspace)
 from .layout import (DISPLAY, HelperContext, Kit, OvernightError, RunPaths, append_jsonl, find_kit, log,
                      new_run_id, open_run, parse_utc, read_json, run_root, utc_now, write_json)
@@ -446,7 +446,8 @@ def cmd_start(args) -> int:
         "test_timeout_min": timeout_min, "codex": want_codex, "helpers": helpers,
         "model": getattr(args, "model", None) or claude.DEFAULT_MODEL, "idea": getattr(args, "idea", None),
         "claude_cmd": claude_cmd, "codex_cmd": codex_cmd, "modal": False, "claude": use_claude,
-        "done_when": {p["id"]: items for p in picked if (items := donewhen.accepted_items(kit.home, p["id"]))}}
+        "done_when": {p["id"]: items for p in picked if (items := donewhen.accepted_items(kit.home, p["id"]))},
+        "checks": checks.on(kit.copy)}
     if takes_next:
         settings["takes_next"] = True
     if laptop_on:
@@ -982,7 +983,8 @@ class Night:
             kit=self.kit, run=self.run, n=n,
             part={"id": part["id"], "title": part["title"], "note": part.get("note", ""),
                   "done_when": (self.settings.get("done_when") or {}).get(part["id"], []), "rights": rights,
-                  "brief": (taken or {}).get("brief") or "", "slots": slot_words},
+                  "brief": (taken or {}).get("brief") or "", "checks": bool(self.settings.get("checks")),
+                  "slots": slot_words},
             version={"id": version.get("id"), "sentence": version.get("sentence"), "signer": version.get("signer")},
             worktree=worktree, branch=made["branch"], settings=self.settings,
             environ={**self.environ, **signins.environ_for(signin)} if signin else self.environ,
@@ -1198,7 +1200,7 @@ class Night:
         paths = self.run.helper(n)
         part = record.get("part") or {}
         done = read_json(paths.exit) or {}
-        ended_before = bool(record.get("ended_at"))
+        ended_before = bool(record.get("ended_at")) or bool(record.get("resumed_at"))  # a helper sent back keeps its first commit
         if leftovers:
             self.stop_leftovers(record)
         record["end_reason"] = reason
@@ -1243,11 +1245,12 @@ class Night:
         write_json(paths.record, record)
         self.say(f"helper {n:02d} ({part.get('title', '')}): ended, {reason}")
         if reason == "finished":
+            more = checks.more_for(self, record) if self.settings.get("checks") else None
             result = merge.try_merge(Path(self.data["integration_worktree"]), record["branch"], self.settings.get("test"),
                                      self.settings.get("test_timeout_min", 20), paths.root / "tests.txt",
                                      start=self.start_of(record), expected_token=self.token_expected(),
                                      poll=self.stop_check, copy=self.kit.copy,
-                                     test_slot=self.test_slot if self.laptop_slots else None)
+                                     test_slot=self.test_slot if self.laptop_slots else None, more_checks=more)
             at = utc_now()
             append_jsonl(self.run.merges, {"n": n, "branch": record["branch"], "merged": result["merged"],
                                            "commit": result["commit"], "tests_passed": result["tests_passed"],
@@ -1258,8 +1261,12 @@ class Night:
                                                    else result.get("card_why") or cards.NOT_ALLOWED), "refused-call", None)])
             if result["merged"]:
                 record["merge"] = {"commit": result["commit"], "at": at, "tests_passed": result["tests_passed"]}
+            elif (on_disk := (read_json(paths.record) or {}).get("merge")):  # read, then update: a person's merge on disk stays
+                record["merge"] = on_disk
             write_json(paths.record, record)
             self.say(f"helper {n:02d}: " + ("merged" if result["merged"] else "not merged") + f": {result['reason']}")
+            if more is not None and checks.after_merge(self, record, result, more):
+                return record  # sent back to the same helper: it is running again
             if result["merged"] and worktree.is_dir():
                 removed, text = workspace.remove_worktree(self.kit, worktree)
                 self.say(text)
