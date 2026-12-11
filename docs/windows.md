@@ -19,15 +19,31 @@ No administrator rights and no winget or Microsoft Store. It is safe to paste ag
 3. git. The one on the PATH is used. If there is none it stops and names Git for Windows (https://git-scm.com/download/win; Claude Code needs it too). It does not install git.
 4. The project. Clones the repository into `RELATE_DIR`, or fast-forwards an existing clone of it.
 5. `setup.cmd`, which runs `src/gatekeeper/setupkit.py`: makes `.venv` with that Python, installs `requirements.txt` into it, and downloads the `relate` program as `.tools\relate.exe`, checked against the release's `SHA256SUMS` (a mismatch or a failed download leaves no program). Both folders are inside the clone.
-6. The Windows app. Not built yet: this step only says so.
+6. The Windows app. <!-- planner fills: what the app step of install.ps1 does after the desktop builder -->
 
-Today only `setup.cmd` (the way `install.ps1` runs it) works on Windows. `try.cmd`, `start.cmd`, `join.cmd` and `all-nighter.cmd` are in place for the next slice, which makes the programs behind them run on Windows; until then they stop with a Python error, so `install.ps1` does not send anyone to them. Each is the Windows twin of the shell script of the same name and, like it, does not check `.venv` first.
+`try.cmd`, `start.cmd`, `join.cmd` and `all-nighter.cmd` are the Windows twins of the shell scripts of the same name and, like them, do not check `.venv` first. <!-- planner fills: whether `try.cmd` and `all-nighter.cmd` run on Windows after the merge -->
+
+## The unsigned installer
+
+The app installer built from the release is not signed: Windows shows "Windows protected your PC". Choose "More info", then "Run anyway". A signing certificate is not part of this.
 
 ## What is built and what is not yet
 
-Built and tested on GitHub's Windows machine: `install.ps1` (see below for which paths), `setup.cmd`, `setupkit.py`, `oscompat.py` (locks, `replace`, paths, named pipes, job objects), `secretstore.py` (the key store; tests use `RELATE_SECRETSTORE=standin:<path>`), and the unsigned installer build of the desktop app (`desktop/build-win.js`, named from `src/gatekeeper/name.py`). The other `.cmd` wrappers are not run by CI.
+Windows-ready (built, and run by GitHub's Windows machine): `install.ps1` and `setup.cmd`; `oscompat.py` (locks, `replace`, paths, named pipes, job objects); `secretstore.py` (the key store; tests use `RELATE_SECRETSTORE=standin:<path>`); the hooks for Claude Code; `up` (the always-on loop) over a named pipe; start and join; Talk; the GitHub permission, kept in Windows' Credential Manager; and the desktop app, built as an unsigned installer from the release (`desktop/build-win.js`, named from `src/gatekeeper/name.py`) with its own node tests. <!-- planner fills: the final list after the first green run -->
 
-Not Windows-ready yet: the app step of `install.ps1`, the hooks, `up`, the overnight runner, and so the `.cmd` wrappers that start them. The Mac and Linux keep the shell scripts (`setup`, `install.sh`, `try`, ...) exactly as they were.
+At risk, and not promised: the overnight runner and the Codex hooks. Mac laptops run the nights. <!-- planner fills: what the overnight and Codex builders finally got working -->
+
+The Mac and Linux keep the shell scripts (`setup`, `install.sh`, `try`, ...) exactly as they were.
+
+## How the Windows job runs
+
+`.github/workflows/windows.yml` runs on a push to `main`, on a push to a `build/windows-*` branch, on a pull request only when it touches a platform path (`oscompat.py`, `secretstore.py`, `setupkit.py`, any file with `win` in its name, `install.ps1`, `*.cmd`, `desktop/`, the workflow, `tests/conftest.py`, `tests/test_win_*.py`, `tests/windows_suite.txt`, `checks/crossplatform_records.py`), once a day, and by hand (`workflow_dispatch`). A newer run on the same branch cancels the older one.
+
+After `install.ps1` it runs every test file listed in `tests/windows_suite.txt` (the one list; one path per line, `#` comments) with `tests/conftest.py` loaded, then `npm ci` once, the desktop app's `node --test`, and the installer build.
+
+## One Linux copy and one Windows copy
+
+`checks/crossplatform_records.py` is the check that a Windows copy and a POSIX copy exchange signed records through a shared folder and end the same. The Linux job (`ubuntu-latest`) stands for the Mac: the Mac and Linux share every POSIX code path, and a macOS runner costs ten times the minutes. The Linux copy signs records (code areas whose paths come from files in subfolders), the Windows job replays them, signs its own, and replays both into a fresh copy; the Linux job replays both too. Each prints one `DIGEST` line of the resulting graph; the last job fails if the two lines differ, and any recorded path with a backslash stops the replay. `tests/test_crossplatform_records.py` runs the same script twice on one machine, so it also runs on Modal and in the Windows suite. This has run only on GitHub's machines and Modal, never on a Mac laptop with a Windows laptop. <!-- planner fills: the first run's result -->
 
 ## What the Windows job runs of `install.ps1`
 
