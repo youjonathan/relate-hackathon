@@ -196,8 +196,8 @@ def test_a_message_of_kind_change_has_its_slot_and_without_the_block_draws_nothi
     change = msg("c1", "A change is drafted.", kind="change")
     html, _, _ = draw(feed(msg("a", "Hi."), change))
     assert "A change is drafted." not in html
-    html, steps, _ = draw(feed(msg("a", "Hi."), change), steps=[{"eval": "App.talkChangeBlock = function (m) { return '<div class=\\"cb\\">BLOCK ' + m.id + '</div>'; }; App.talkChat(document.getElementById('scr'), 'team', window.__feed); 1"}])
-    assert "BLOCK c1" in scr(steps[0]) and 'class="cb"' in scr(steps[0])
+    html, steps, _ = draw(feed(msg("a", "Hi."), change), steps=[{"eval": "App.talkChangeBlock = function (m) { return '<div class=cb>BLOCK ' + m.id + '</div>'; }; App.talkChat(document.getElementById('scr'), 'team', window.__feed); 1"}])
+    assert "BLOCK c1" in scr(steps[0]) and 'class=cb' in scr(steps[0])
 
 
 def test_choice_log_has_no_link_while_the_decided_switch_is_off():
