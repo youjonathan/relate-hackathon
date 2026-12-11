@@ -179,10 +179,16 @@
     return m ? m.id + ':' + m.status : '';
   }
 
+  function newestHasCompare(c) {
+    var m = c && c.messages && c.messages.length ? c.messages[c.messages.length - 1] : null;
+    return !!(m && m.compare);
+  }
+
   function drawBody(el) {
     var f = ui.feed;
     if (!f) return;
     var key = ui.rev + ':' + ui.tab;
+    var wasNear = el._tdTab !== ui.tab || !(el.scrollHeight > 0) || el.scrollHeight - el.scrollTop - el.clientHeight < 40;   // before a redraw changes the height
     if (el._tdKey !== key) {
       el._tdKey = key;
       if (App.talkChat) App.talkChat(el, ui.tab, f, onReply); else plainBody(el, f[ui.tab]);
@@ -193,7 +199,11 @@
       var a = typeof document !== 'undefined' ? document.activeElement : null;   // not while the person types in a box of the chat
       var inBox = !!(a && a.getAttribute && a.getAttribute('data-tc-edit') != null && el._tdTab === ui.tab);
       el._tdTab = ui.tab;
-      if (!inBox) { el.scrollTop = el.scrollHeight || 0; ui.scrolled++; }
+      var cmp = newestHasCompare(f[ui.tab]) && el.querySelectorAll ? el.querySelectorAll('[data-tc-cmp]') : null;
+      var row = cmp && cmp.length ? cmp[cmp.length - 1] : null;
+      if (row && row.getBoundingClientRect && el.getBoundingClientRect) {   // a design round's versions: its top, not its end, is what the person reads first
+        if (wasNear && !inBox) { el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top; ui.scrolled++; }
+      } else if (!inBox) { el.scrollTop = el.scrollHeight || 0; ui.scrolled++; }
     }
   }
 

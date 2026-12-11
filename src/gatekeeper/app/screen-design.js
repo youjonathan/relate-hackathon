@@ -319,7 +319,7 @@
       if (r.status === 200) {
         if (r.body && r.body.round_error) { c.sent = true; c.err = String(r.body.round_error); }   // the pin stands, the round was not started
         else m.card = null;
-        m.back = null;
+        if (r.body && r.body.round && !r.body.round_error) m.back = null;   // a new round takes the stage; no round leaves the old one where it was
         kick();
         return;
       }
@@ -349,8 +349,9 @@
       if (S !== m) return;
       m.nextBusy = false;
       if (r.status === 200) {
-        m.next = ''; m.back = null;
+        m.next = '';
         if (r.body && r.body.round_error) m.nextErr = String(r.body.round_error);
+        else if (r.body && r.body.round) m.back = null;
         kick();
         return;
       }
@@ -358,6 +359,8 @@
       App.redraw();
     }, function () { if (S === m) { m.nextBusy = false; m.nextErr = W.notSaved + W.unreached; App.redraw(); } });
   }
+
+  function goBack() { var r = stageRound(); S.back = r ? r.id : null; S.card = null; App.redraw(); }
 
   // ---- events ----
   function onClick(e) {
@@ -370,7 +373,7 @@
       else if (what === 'options') send(true);
       else if (what === 'close') { S.card = null; App.redraw(); }
       else if (what === 'next') sendNext();
-      else if (what === 'back') { var r = stageRound(); S.back = r ? r.id : null; S.card = null; App.redraw(); }
+      else if (what === 'back') goBack();
       return;
     }
     if (e.target.closest('.dz-card')) return;
@@ -390,6 +393,11 @@
     else if (f === 'part' && S.card) { S.card.part = v; App.redraw(); }
   }
   function onKey(e) {
+    if (S && (e.key === 'Enter' || e.key === ' ') && e.target && e.target.closest && e.target.closest('[data-dz="back"]')) {
+      if (e.preventDefault) e.preventDefault();
+      goBack();
+      return;
+    }
     if (S && S.card && e.key === 'Escape' && e.target && e.target.closest && e.target.closest('.dz-card')) { S.card = null; App.redraw(); }
   }
 

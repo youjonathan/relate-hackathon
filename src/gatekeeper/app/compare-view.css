@@ -50,6 +50,8 @@
 .cv-stage .cv-frame{display:flex;justify-content:center;background:transparent;border-radius:12px}
 .cv-stage .cv-img{width:auto;max-width:100%;height:auto;max-height:calc(100vh - 330px)}
 .cv-stage .cv-title,.cv-stage .cv-state,.cv-stage .cv-mark{text-align:center}
-.cv-stage .cv-advised{border-color:var(--accent);box-shadow:0 0 0 3px var(--accentbg)}
+.cv-stage .cv-advised,.cv-stage .cv-picked{border-color:var(--accent);box-shadow:0 0 0 3px var(--accentbg)}
+.cv-stage .cv-row:has(.cv-picked) .cv-advised:not(.cv-picked){border-color:transparent;box-shadow:none}
+.cv-stage .cv-row:has(.cv-picked) .cv-advised:not(.cv-picked) .cv-frame{border-color:var(--line2)}
 .cv-stage .cv-why-top{font:500 15px/22px var(--font-text);color:var(--text);text-align:center;text-wrap:balance;overflow-wrap:anywhere}
 .cv-stage .cv-acts{justify-content:center}

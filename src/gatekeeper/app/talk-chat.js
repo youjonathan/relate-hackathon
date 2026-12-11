@@ -96,7 +96,7 @@
       out = '<div class="tc-row tc-' + (m.from === 'me' ? 'me' : 'other') + '"><div class="tc-col">' +
         (m.from === 'person' && m.by ? '<span class="tc-by">' + nb(m.by) + '</span>' : '') + body + '</div></div>';
     } else {
-      out = '<div class="tc-row tc-agent"><span class="tc-mark' + (firstOfRun ? '' : ' tc-gap') + '">' + (firstOfRun ? MARK : '') +
+      out = '<div class="tc-row tc-agent"' + (cmp ? ' data-tc-cmp="1"' : '') + '><span class="tc-mark' + (firstOfRun ? '' : ' tc-gap') + '">' + (firstOfRun ? MARK : '') +
         '</span><div class="tc-col">' + body + '</div></div>';
     }
     if (pend) out += '<div class="tc-row tc-me"><div class="tc-col"><div class="tc-b">' + nb(pend.label) + '</div></div></div>';
