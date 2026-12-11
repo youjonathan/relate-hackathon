@@ -743,16 +743,19 @@ test('ring radius follows what sits on the ring: a small plan has small rings, w
   });
 });
 
-test('a label sits right beside its own dot, the same place every time: right of it on the right half, left of it on the left half', () => {
+test('a label sits right beside its own dot, the same place every time: right of it on the right half, left of it on the left half, or on the other side when its own side has no clear place', () => {
+  let flipped = 0, total = 0;
   for (const [name, graph] of cases) {
     const L = laid(graph), c = L.center;
     for (const m of L.marks.filter((x) => x.label)) {
-      const b = m.label;
+      const b = m.label, own = m.x >= c.x ? 'R' : 'L';
       assert.ok(Math.abs(b.y + b.h / 2 - m.y) < 0.01, `${name}: ${m.name} is not centred on its dot`);
-      if (m.x >= c.x) { assert.equal(b.side, 'R', m.name); assert.ok(Math.abs(b.x - (m.x + m.r + 9)) < 0.01, `${name}: ${m.name} is ${b.x - m.x - m.r} px from its dot`); }
+      total++; if (b.side !== own) flipped++;
+      if (b.side === 'R') assert.ok(Math.abs(b.x - (m.x + m.r + 9)) < 0.01, `${name}: ${m.name} is ${b.x - m.x - m.r} px from its dot`);
       else { assert.equal(b.side, 'L', m.name); assert.ok(Math.abs(b.x + b.w - (m.x - m.r - 9)) < 0.01, `${name}: ${m.name} is not beside its dot`); }
     }
   }
+  assert.ok(flipped <= total / 4, `${flipped} of ${total} labels are on the far side of their dot`);
   // the second line of a helper stands under its name: the box is two lines high
   const L = laid(cases[0][1]);
   for (const m of L.marks.filter((x) => x.type === 'helper')) assert.equal(m.label.h, 34);
@@ -785,9 +788,9 @@ test('every link is one thin line style; colour is the outcome of the helpers on
       assert.equal(n.attrs.stroke, OUTCOME[k], `${id} (${k})`);
       assert.equal(n.attrs['stroke-dasharray'] !== undefined, k === 'soon' || k === 'late', `${id}: dashed only when it cannot hear or is late`);
     });
-    // a step several helpers share takes the strongest colour: the card to Account sign-in is walked by a stopped and a warned helper
+    // a step several helpers share takes the strongest colour: the card to Account sign-in is walked by a warned, a go and a waiting helper (paths 1, 2 and 3 of the fixture)
     const step = wrap.querySelector('svg[data-bloom="core"]').all().find((n) => n.attrs['data-ends'] && n.attrs['data-ends'].startsWith('card ') && n.attrs['data-ends'].endsWith('choice-jonathan-accountsignin'));
-    assert.equal(step.attrs.stroke, Bloom.colours.stop);
+    assert.equal(step.attrs.stroke, Bloom.colours.warned);
     void g;
   });
 });

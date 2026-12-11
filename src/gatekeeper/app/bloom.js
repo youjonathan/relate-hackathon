@@ -41,7 +41,10 @@
     { grow: -40, turn: 0, relaxed: false, hw: 1 }, { grow: -28, turn: 0, relaxed: true, hw: 1.2 },
     { grow: -16, turn: 0, relaxed: true, hw: 1.2 }, { grow: -4, turn: 0, relaxed: true, hw: 1.4 },
     { grow: -28, turn: -10, relaxed: true, hw: 1.2 }, { grow: -28, turn: 10, relaxed: true, hw: 1.2 },
-    { grow: 10, turn: 0, relaxed: true, hw: 1.4 }
+    { grow: 10, turn: 0, relaxed: true, hw: 1.4 }, { grow: 30, turn: 0, relaxed: true, hw: 1.4 }, { grow: 60, turn: 0, relaxed: true, hw: 1.4 },
+    { grow: 30, turn: 10, relaxed: true, hw: 1.4 }, { grow: 30, turn: -10, relaxed: true, hw: 1.4 }, { grow: -16, turn: 6, relaxed: true, hw: 1.2 }, { grow: -16, turn: -6, relaxed: true, hw: 1.2 },
+    { grow: -4, turn: -14, relaxed: true, hw: 1.4 }, { grow: -4, turn: 14, relaxed: true, hw: 1.4 }, { grow: 0, turn: 20, relaxed: true, hw: 1.2 },
+    { grow: 0, turn: -20, relaxed: true, hw: 1.2 }
   ];
   var TAG_LINE = 13, TAG_CARD = 17;   // a link tag stands this far (px) from every other line and from the card
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
