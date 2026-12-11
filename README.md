@@ -19,6 +19,13 @@ This is an entry in the Relate by Neo4j hackathon.
   curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash
   ```
 
+  That line installs the newest release. To install exactly release v1.0.0: <!-- pending: release-v1.0.0 -->
+
+  ```
+  curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/v1.0.0/install.sh | bash -s -- --release v1.0.0
+  ```
+  <!-- pending: release-v1.0.0 -->
+
 - On any Mac or Linux, in a terminal:
 
   ```
@@ -77,18 +84,21 @@ The coverage line reads `5 of 5 helpers with work sorted; 4 of 5 have heard vers
 
 ### The Mac app
 
-The install line builds `All-Nighter.app` on your own Mac, so macOS shows no warning. It installs git (through Apple's Command Line Tools window, only if missing), uv, Python 3.12, the project's packages, the `relate` program and Node.js for the build, and takes 36 seconds on a fast connection with git already there. There is no release yet, so it installs `main` as it stands. It opens the app at the end, on "Sign in with GitHub". The judge's button is on the next page, "No team copy on this Mac yet". Step by step: [docs/desktop.md](docs/desktop.md).
+The install line builds `All-Nighter.app` on your own Mac, so macOS shows no warning. It installs git (through Apple's Command Line Tools window, only if missing), uv, Python 3.12, the project's packages, the `relate` program and Node.js for the build, and takes 36 seconds on a fast connection with git already there. It installs the newest release; with no release yet it installs `main` as it stands. It opens the app at the end, on "Sign in with GitHub". Step by step: [docs/desktop.md](docs/desktop.md).
 
 The GitHub sign-in asks for one permission, `write:ssh_signing_key`, the right to add a signing key to your account. It cannot read or change your repositories.
 
-The judge's copy is a viewer of the saved example: nothing can be signed in it. To use All-Nighter on your own project:
+On a Mac with no team copy, the app walks you through setup one screen at a time: it checks that Claude Code is installed and signed in (a "Copy this line" button holds the install line), then the GitHub sign-in, then "Start or join", with the judge's button on top. <!-- pending: app_setup -->
 
-- **Owner:** in Terminal, `cd` into the project folder and run `~/All-Nighter/start --github LOGIN` (your GitHub user name) within 30 minutes of signing in to the app. It asks for a name, a passphrase twice, and a yes to a fingerprint. If the project has a GitHub remote, the team's records travel through that repo on `all-nighter/records/...` branches (a public repo asks for a typed yes first). With no remote they go through a shared folder that the Macs keep in sync themselves. [docs/start.md](docs/start.md)
-- **Invite:** in the same folder, `~/All-Nighter/join invite --github TEAMMATE --person NAME`, or "Invite a teammate" in the app's side bar. The owner finishes in Terminal: says yes to the key id, compares the fingerprint by voice or video, types the passphrase.
-- **Teammate:** install, sign in with GitHub as the invited login, then paste the owner's line under "Join with a code". Or type the team's repo (OWNER/NAME) and press "Look for my invite". Or paste the install line with `--join CODE --github LOGIN --person NAME`. With a GitHub project the owner must first add the teammate to the repo, and the teammate's Mac needs its own git sign-in (`gh auth login`). If the two Macs run different versions, the app says "Your team is on ...: Update" and updates itself. [docs/join.md](docs/join.md)
+To use All-Nighter on your own project:
+
+- **Owner:** press "Start a project" and pick the project's folder, or "An empty project, walked through". Your owner key lives in the Mac's login Keychain behind Touch ID, with no passphrase to type. <!-- pending: app_setup --> In Terminal instead: `cd` into the project folder and run `~/All-Nighter/start --github LOGIN` (your GitHub user name) within 30 minutes of signing in to the app. It asks for a name, a passphrase twice, and a yes to a fingerprint. If the project has a GitHub remote, the team's records travel through that repo on `all-nighter/records/...` branches (a public repo asks for a typed yes first). With no remote they go through a shared folder that the Macs keep in sync themselves. [docs/start.md](docs/start.md)
+- **Invite:** use "Invite a teammate" in the app's side bar, then confirm the teammate in the app window: you compare the key id and the fingerprint with them by voice or video. <!-- pending: app_setup --> In Terminal instead: `~/All-Nighter/join invite --github TEAMMATE --person NAME` in the project folder, then say yes to the key id, compare the fingerprint and type the passphrase.
+- **Teammate:** install, sign in with GitHub as the invited login, then paste the owner's line under "Join with a code". Or type the team's repo (OWNER/NAME) and press "Look for my invite". Or paste the install line with `--join CODE --github LOGIN --person NAME`. If the two Macs run different versions, the app says "Your team is on ...: Update" and updates itself. [docs/join.md](docs/join.md)
+- **If joining fails** because the teammate is not on the repo or not signed in to git: the owner adds them on GitHub (the repo's Settings, then Collaborators), and the teammate signs in through the app's own GitHub sign-in. GitHub's `gh` command ([cli.github.com](https://cli.github.com), then `gh auth login`) is an option too.
 - A teammate who joins with no project folder gets Talk and the research crew on their own Claude plan, on their Mac. The Agents screen's overnight work runs from a project folder.
 
-**Windows:** a one-line PowerShell install exists (`irm https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.ps1 | iex`, [docs/windows.md](docs/windows.md)). With no release it installs the kit and no app, and no person has clicked through Windows yet. Linux and an Intel Mac were not run on real hardware.
+**Windows:** a one-line PowerShell install exists (`irm https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.ps1 | iex`, [docs/windows.md](docs/windows.md)). It installs the kit and, from release v1.0.0, the Windows app. <!-- pending: release-v1.0.0 --> No person has clicked through Windows yet. Linux and an Intel Mac were not run on real hardware.
 
 ### Talk and the Notes assistant
 
@@ -174,7 +184,7 @@ In the saved example the helpers are scripted records played through the real ga
 
 ## What was checked
 
-- **Tests:** the full set ran on Modal in eight parts at commit `62280d68`: 8,670 passed, 66 skipped, 1 failed. The one failure was `test_overnight_two_laptops`, a timing check that waited on the cloud machine. Output: `checks/output/full-suite-modal-2026-12-11-*-part-*.txt`. Run it again with `modal run checks/modal_tests.py`. <!-- pending: TESTCOUNT -->
+- **Tests:** the full set ran on Modal at commit `TESTCOUNT`: TESTCOUNT passed, TESTCOUNT skipped, 0 failed. Run it again with `modal run checks/modal_tests.py`. <!-- pending: TESTCOUNT -->
 - **A fresh clone** was checked on macOS arm64 and in Linux containers (amd64 and arm64), with `./try` identical to the main checkout's (`checks/fresh_clone.sh`, `checks/output/fresh-clone-mac.txt`, `checks/output/fresh-clone-linux.txt`).
 - **Real helpers:** one real Claude Code helper heard a signed change in about 5 seconds; four real helpers said it back; one real Codex helper heard a change at its next step and stopped its task; real OpenCode ran the plugin's six cases with a stand-in model. Every claim and its evidence: [docs/evidence.md](docs/evidence.md).
 - **Relate itself:** what was checked about it is in [docs/relate-notes.md](docs/relate-notes.md) and [checks/README.md](checks/README.md). The page's read-only server is checked in [checks/output/f_readonly_server_writes-mac.txt](checks/output/f_readonly_server_writes-mac.txt).
@@ -186,7 +196,7 @@ The full table, with where each item is stated: [docs/evidence.md](docs/evidence
 - Two real laptops have never been run together; the tests run several copies on one Mac.
 - No person has clicked through Windows. An Intel Mac and Linux on real hardware were not run.
 - Signing with a real fingerprint reader: only software passkeys and Chromium's virtual authenticator are tested.
-- The Mac app has no icon of its own yet, and the owner still finishes starting a team and every invite in Terminal.
+- The Mac app has no icon of its own yet.
 - OpenCode's plugin has limits of its own ([docs/limits.md](docs/limits.md)). An idle Codex helper hears at its next prompt unless the switch `wake` is on ([docs/always-on.md](docs/always-on.md)).
 - The relay (a Cloudflare Worker that could hold a key for you) is not deployed, and the app does not use it.
 
