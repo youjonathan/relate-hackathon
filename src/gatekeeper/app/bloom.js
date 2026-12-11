@@ -589,8 +589,8 @@
   // another that stood clear without the tags. Each label that still covers another label takes the place (nudge, offset, side) that
   // covers fewer (pairs that overlap in the plan without tags are left: `allowed`), as long as its own overlap cost does not rise; one pass, a few places each. Only runs when some part has pins.
   function plainPairs(graph, version, measure, size) {   // the label pairs that overlap in the same plan with no tags, as `a|b` ids
-    var keepLimit = LIMIT, m = build(graph, version, measure, size, null), out = {}, sh = labelledOf(m);
-    LIMIT = keepLimit;   // its steps count in WORK
+    var keep = WORK, keepLimit = LIMIT, m = build(graph, version, measure, size, null), out = {}, sh = labelledOf(m);
+    WORK += keep; LIMIT = keepLimit;   // the steps of this second layout count in WORK too
     for (var i = 0; i < sh.length; i++) for (var j = i + 1; j < sh.length; j++) if (hit(sh[i].label.box, sh[j].label.box, 0)) out[sh[i].id + '|' + sh[j].id] = 1;
     return out;
   }
@@ -700,6 +700,8 @@
       n.label = lab;
     });
 
+    TASKS_APART = !list.some(function (n) { return n.label.pinText; });
+
     // the card
     var sentence = (version && version.sentence) || (D.items[D.vid] && D.items[D.vid].name) || '';
     var words = sentence.split(/\s+/).filter(Boolean), nl = 1, line = '';
@@ -733,7 +735,8 @@
     n.side = n.flip ? (primarySide(n) === 'R' ? 'L' : 'R') : primarySide(n);   // flip: the label took the other side (it had no clear place on its own)
   }
   // a label stands at least 4 px clear of a task's small mark (a part's 2, a helper's 0), the clearance the tests measure; the search keeps 2 px more of a task
-  function taskGap(m) { return m.type === 'task' ? 2 : 0; }
+  var TASKS_APART = true;   // off while a part has pins on its label: the wider labels leave no room for it
+  function taskGap(m) { return m.type === 'task' && TASKS_APART ? 2 : 0; }
   function markBox(n) { var r = n.r; return { x: n.x - r, y: n.y - r, w: 2 * r, h: 2 * r }; }
   // a label stands right beside its mark: to the right of it on the right half, to the left of it on the left half, the same place every time
   function primarySide(n) { return Math.cos(rad(n.angle + n.da)) >= 0 ? 'R' : 'L'; }
@@ -1157,7 +1160,7 @@
     placed.forEach(function (p) {
       if (outside(p.box, model.size)) sc++;
       if (hit(p.box, model.card, 0)) sc++;
-      model.list.forEach(function (m) { if (m !== p.node && hit(p.box, markBox(m), taskGap(m) ? 4 : m.type === 'part' ? 2 : 0)) sc++; });
+      model.list.forEach(function (m) { if (m !== p.node && hit(p.box, markBox(m), TASKS_APART ? (m.type === 'task' ? 4 : m.type === 'part' ? 2 : 0) : 0)) sc++; });
       fu.forEach(function (f) { if (hit(p.box, f, 0)) sc++; });
     });
     for (var i = 0; i < placed.length; i++) for (var j = i + 1; j < placed.length; j++) if (hit(placed[i].box, placed[j].box, 0)) sc++;
