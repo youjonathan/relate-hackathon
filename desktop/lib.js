@@ -295,5 +295,16 @@ function selfTestJoinLine(env, isPackaged) {
   return env.RELATE_DESKTOP_SELFTEST && !isPackaged && joinCheck.line(env.RELATE_DESKTOP_SELFTEST_JOIN_LINE || '') ? env.RELATE_DESKTOP_SELFTEST_JOIN_LINE : null;
 }
 
-module.exports = { JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
+// A release name: a tag `vMAJOR.MINOR.PATCH` or a 40-character commit id; the app passes nothing else to the updater.
+const isRelease = (v) => typeof v === 'string' && /^(v\d{1,6}\.\d{1,6}\.\d{1,6}|[0-9a-f]{40})$/.test(v);
+
+// Whether this run may update itself, and with what: a packaged app that is not a self-test updates for real ({kind: 'real'});
+// an unpackaged run only with `RELATE_DESKTOP_TEST_UPDATER=/abs/script.js` ({kind: 'test', script}); anything else never (null).
+function updaterMode(env, isPackaged) {
+  if (isPackaged) return env.RELATE_DESKTOP_SELFTEST ? null : { kind: 'real' };
+  const v = env.RELATE_DESKTOP_TEST_UPDATER;
+  return typeof v === 'string' && path.isAbsolute(v) && v.endsWith('.js') && !v.includes('\0') ? { kind: 'test', script: v } : null;
+}
+
+module.exports = { isRelease, updaterMode, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, productNameFrom, displayNameFrom };
