@@ -46,7 +46,8 @@ from pathlib import Path
 
 from . import decided, hooks, reviewdata, sessions, switches
 from .appwrites import WriteError
-from .overnight import cards, choose, claude, donewhen, layout, merge, plan, procs, prompt, runner, safety, summary, workspace
+from .overnight import (cards, checks, choose, claude, donewhen, layout, merge, plan, procs, prompt, runner, safety, summary,
+                        workspace)
 from .overnight.layout import OvernightError, RunPaths
 
 NO_PROJECT = "the page server was started without --project, so the Agents screen has no project"
@@ -65,6 +66,7 @@ COUNT = re.compile(r"\d{1,4}")
 PROGRAMS = ("claude", "codex")
 PROGRAM_NAMES = summary.PROGRAMS
 CLICK_FILE = "click-merge.json"
+STILL_WORKING = "It is still working"  # stand-in words (picks page)
 RUNNER_MERGES = "The run merges it itself when its tests pass"
 ALREADY_MERGED = "It is already merged"
 # the start lines the app leaves out: the screen itself shows the folder and how the run stands
@@ -323,7 +325,7 @@ def can_merge(state: str, ended: bool, branch, merged: bool, merging: bool, test
     if merged:
         return False, "Merged"
     if state == "running":
-        return False, "It is still working"
+        return False, STILL_WORKING
     if not ended:
         return False, "It has not been wrapped up yet"
     if not branch:
@@ -542,6 +544,29 @@ def _tried(merges: list[dict], record: dict) -> list[dict]:
     return [m for m in merges if m.get("n") == record.get("n") and m.get("branch") == record.get("branch")]
 
 
+def _run_tried(merges: list[dict], record: dict) -> bool:
+    """Whether the run has tried its own merge of the helper's latest end. A helper that was sent back (its record
+    has `resumed_at`) was merged once before it was sent back, so only a line at or after `resumed_at` counts,
+    and there must be a second line (the first line and `resumed_at` can fall in the same second). A line whose
+    time cannot be read does not count."""
+    tried = _tried(merges, record)
+    if not record.get("resumed_at"):
+        return bool(tried)
+    try:
+        since = layout.parse_utc(record["resumed_at"])
+    except (ValueError, TypeError):
+        return False
+    if len(tried) < 2:
+        return False
+    for m in tried[1:]:
+        try:  # each line is read on its own: one bad time does not hide a later good line
+            if layout.parse_utc(m.get("at")) >= since:
+                return True
+        except (ValueError, TypeError):
+            continue
+    return False
+
+
 STOPPED_MERGE = "The merge stopped before it finished; press Merge to try again."
 
 
@@ -612,7 +637,7 @@ def _merge_state(data: dict, record: dict, merges: list[dict], click: dict | Non
     info = _merge_view(merges, record, click)
     merging = bool(info and info["state"] == "running")
     merged = bool(info and info["state"] == "done" and info["merged"])
-    runs_it = bool(run_alive and state == "finished" and (settings.get("test") or "").strip() and not _tried(merges, record))
+    runs_it = bool(run_alive and state == "finished" and (settings.get("test") or "").strip() and not _run_tried(merges, record))
     ok, why = can_merge(state, bool(record.get("ended_at")), record.get("branch"), merged, merging,
                         settings.get("test"), runs_it)
     return state, info, ok, why
@@ -660,6 +685,8 @@ def _agent_entry(run: RunPaths, data: dict, record: dict, ctx: dict) -> dict:
         "merge": merge_info, "can_merge": ok, "merge_why_not": why}
     if ctx.get("named"):   # the switch `orchestrator_decides`: the name the AI helpers screen gives this helper, when its session is known
         entry["name"] = (session or {}).get("name")
+    if (seen := checks.route_view(record)) is not None:
+        entry["checks"] = seen
     return _hide_all(entry, token)
 
 
@@ -1042,6 +1069,8 @@ def _click_merge(run: RunPaths, data: dict, n: int) -> dict:
     with merge.merge_lock(tree):
         record = layout.read_json(paths.record) or {}
         part = record.get("part") or {}
+        if not record.get("ended_at"):  # sent back and running again (the run holds this lock to start it): nothing is merged
+            return {"merged": False, "commit": None, "tests_passed": None, "reason": STILL_WORKING}
         known = _merge_view(layout.read_jsonl(run.merges), record, None)
         if known and known["merged"]:
             return {"merged": True, "commit": known["commit"], "tests_passed": known["tests_passed"],

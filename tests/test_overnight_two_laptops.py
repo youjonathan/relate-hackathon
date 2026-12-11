@@ -22,7 +22,6 @@ import pytest
 
 from gatekeeper import changes, handout, handoutheard, taking
 from gatekeeper.overnight import plan, procs
-from gatekeeper.overnight.layout import OvernightError
 from gatekeeper.pagedata import PageData
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_changes import C, L, JONATHAN as SIGNER  # the signing key every shared fixture holds (test_changes, test_hooks): a stand-in person key, not a name in this file
@@ -85,7 +84,8 @@ def sync_wait(a, b, what="the copies to carry each other's records"):
     def same():
         return ([(r["id"], r["part"], r["laptop"], r["by"]) for r in items_of(a)]
                 == [(r["id"], r["part"], r["laptop"], r["by"]) for r in items_of(b)]
-                and taking_rows(a) == taking_rows(b))
+                and taking_rows(a) == taking_rows(b)
+                and newest_taking(a) == newest_taking(b))   # a Taking's TAKES link can come one swap after it, and `newest` reads through it
     wait_for(same, what, 60)
 
 
@@ -104,12 +104,14 @@ def two(next_on, world, ups):
         assert up_l.submit({"action": "add_item", "kind": "Agent", "item_id": agent,
                             "fields": {"name": "laptop helper", "tool": "claude-code"}})["outcome"]["outcome"] == "accepted"
     # the plan in order, and the part whose files the laptop's helper changed
-    def cloud_has_the_plan():
+    def cloud_parts():  # the cloud copy has no idea until a swap brings it the laptop's signed version: not yet, not an error
         try:
-            return len(plan.read_plan(world.cloud)["parts"]) == 5
-        except OvernightError:   # the first record swap has not reached the cloud copy yet: keep waiting
-            return False
-    wait_for(cloud_has_the_plan, "the plan on the cloud copy", 60)
+            return len(plan.read_plan(world.cloud)["parts"])
+        except plan.OvernightError as error:
+            if str(error) != "this copy has no idea yet":  # any other plan error is a real failure, not "not yet"
+                raise
+            return 0
+    wait_for(lambda: cloud_parts() == 5, "the plan on the cloud copy", 60)
     order = [p["id"] for p in plan.read_plan(world.cloud)["parts"]]
     seed_work(up_l, A_AGENT, "work-laptop-0000000000000001", order[1], "shared.py")
     fid = reading(world.laptop, lambda d: d._read(lambda: d._rows("MATCH (f:File {path: 'shared.py'}) RETURN f.id AS id")))[0]["id"]
