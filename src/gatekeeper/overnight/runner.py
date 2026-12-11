@@ -37,7 +37,9 @@ STAMP = "gatekeeper.overnight.stamp"
 SWITCH_NEXT = "runner_next"
 SWITCH_WORK_LIST = "work_list"   # the shared work list: a part a helper could not finish goes back to open (docs/work-list.md)
 MAX_GIVE_BACKS = 2       # a part given back this many times in one run is not carried on again that night: no third helper starts on it (a helper that dies at once must not be started on it for ever)
-GIVE_BACK_REASONS = {"cap": "cap", "error": "ended"}   # a helper's end reason -> the give-back's reason (a stop by the person or at the stop time is not one)
+GIVE_BACK_REASONS = {"cap": "cap", "error": "ended", "near": "near"}   # a helper's end reason -> the give-back's reason (a stop by the person or at the stop time is not one)
+GIVE_BACK_GRACE_MINUTES = 10   # a sign-in past its give-back line: its helpers have this long to finish their step before the run stops them (docs/work-list.md "Lines per sign-in")
+SIGNIN_READ_EVERY = 60         # seconds between two readings of one sign-in's room
 MAX_HOURS = 24
 STOP_WAIT = 60          # seconds `stop` waits for the runner to finish
 LIVE_EVERY = 60         # seconds between checks that a running helper's part is still in the plan
@@ -610,6 +612,8 @@ class Night:
         self.taking_said: set[str] = set()    # the Taking problems already logged (each is said once)
         self.taking_ended = False       # the ending Taking is written: no refresh may follow it
         self.taking_lock = threading.Lock()   # the main thread and the Taking thread both record
+        self.signin_read: dict[str, tuple] = {}   # sign-in id -> (when read, the reading): the lines' reading, at most once in SIGNIN_READ_EVERY seconds
+        self.signin_unread: set[str] = set()   # the sign-ins whose missing reading was said (said again only after they had one)
         self.handout_said: set[str] = set()   # the hand-out problems already logged (each is said once)
         self.load_said = False          # the load is over the line and the log said so (said again only after it came down)
         self.stale_sessions = self._stale_sessions()
@@ -818,6 +822,67 @@ class Night:
             self.handout_said.add(line)
             self.note(line)
         return None
+
+    def signin_reading(self, entry: dict, now: datetime, only_claude: bool) -> dict:
+        """The sign-in's room reading for the lines (`signins.read_now`), read at most once in `SIGNIN_READ_EVERY` seconds."""
+        key = signins.signin_id(client.copy_name(self.kit.copy) or "", entry["tool"], entry["label"])
+        kept = self.signin_read.get(key)
+        if kept is None or (now - kept[0]).total_seconds() >= SIGNIN_READ_EVERY:
+            kept = (now, signins.read_now(entry, self.kit.copy, self.kit.project, now, only_claude))
+            self.signin_read[key] = kept
+        return kept[1]
+
+    def keep_signin_lines(self, records: list[dict], now: datetime) -> bool:
+        """Switch `signin_lines` (docs/work-list.md "Lines per sign-in"), once a round of a takes-next run: says once that a
+        sign-in has no reading (so its lines do not apply), and stops the helpers of a sign-in past its give-back line once
+        `GIVE_BACK_GRACE_MINUTES` have passed since the line was first seen crossed (kept in the run's data, so a restart keeps
+        it), with reason `near`: the part is then given back by `give_back_part` as for the cap. A reading back below the line
+        cancels the wait. "Finishes its step" is that wait: the helper is left running (so it can end on its own: finished,
+        given back by itself, or dead, and the usual end paths handle that) until the grace is over. Returns whether a helper
+        was ended. Never raises: a sign-in that cannot be read is one with no reading."""
+        if not self.takes_next or not signins.lines_on(self.kit.copy):
+            return False
+        try:
+            entries = signins.load(self.kit.home)
+            readings_on = signins.readings_on(self.kit.copy)
+            only_claude = sum(e["tool"] == "claude" for e in entries) == 1
+            copy = client.copy_name(self.kit.copy) or ""
+            states: dict[str, str] = {}
+            for entry in entries:
+                key = signins.signin_id(copy, entry["tool"], entry["label"])
+                reading = self.signin_reading(entry, now, only_claude) if readings_on else {"reading": "unknown", "left": None}
+                states[key] = signins.line_state(reading, entry)
+                if states[key] != "unknown":
+                    self.signin_unread.discard(key)
+                elif key not in self.signin_unread:
+                    line = signins.NO_READING_LINE.format(tool=entry["tool"], label=entry["label"])
+                    if self.signin_unread or line in self.data["notes"]:   # said before and the reading came back and went again: said again
+                        self.data["notes"].append(line)
+                        self.save()
+                        self.say(line)
+                    else:
+                        self.note(line)
+                    self.signin_unread.add(key)
+            since = self.data.setdefault("give_back_since", {})   # helper number -> when its sign-in was first seen past the line
+            ended = False
+            for record in [r for r in records if _is_running(r) and (r.get("signin") or {}).get("id") in states]:
+                key, n = record["signin"]["id"], str(int(record["n"]))
+                if states[key] != "give_back":
+                    if states[key] != "unknown" and since.pop(n, None) is not None:
+                        self.save()
+                    continue
+                if n not in since:
+                    since[n] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+                    self.save()
+                    self.note(f"{record['signin'].get('label')} is past its give-back line: its helpers have "   # stand-in words (picks page)
+                              f"{GIVE_BACK_GRACE_MINUTES} minutes to finish their step and give their parts back.")   # stand-in words (picks page)
+                elif now >= parse_utc(since[n]) + timedelta(minutes=GIVE_BACK_GRACE_MINUTES):
+                    self.stop_and_end(record, "near")
+                    ended = True
+            return ended
+        except Exception as problem:   # the lines never stop the night
+            self.say(f"the sign-in lines could not be kept: {problem}")   # stand-in words (picks page)
+            return False
 
     def carried_from(self, taken: dict | None) -> dict | None:
         """Where a part carried on starts: `{"giveback", "branch", "tip"}` for the branch it was given back on, when the
@@ -1693,6 +1758,8 @@ class Night:
                       "and the running ones stop")
             for record in [r for r in records if _is_running(r) and r.get("program") != "codex"]:
                 self.stop_and_end(record, "cap")
+            records = _records(self.run)
+        if self.keep_signin_lines(records, now):
             records = _records(self.run)
         self.watch(records)
         if self.stop_reason is not None:
