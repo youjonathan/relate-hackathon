@@ -205,6 +205,16 @@ fields = ["at", "words"]
 [kinds.TalkTurn]
 fields = ["at", "by", "asked", "answered", "answer", "rests_on", "drafted", "version", "kind"]
 
+# one write of the Notes page by the assistant, from what the team said in Talk: when (`at`, UTC), the person whose
+# words it was written from (`by`, or empty), the whole "Who it is for" section after the write (`who`, a text holding a
+# JSON list of at most 8 lines), the whole "Not decided yet" section (`undecided`, the same), the assistant's one or two
+# sentences about what it changed (`said`), what it was written from (`from`, built by the program, not the model) and its
+# place in the line of edits (`seq`, a whole number: one more than the highest the writer read, 1 for the first).
+# A helper's record, written through the gatekeeper by the laptop's talk box Agent (`WROTE_NOTES`) and linked to the Talk
+# turn it came from (`NOTES_FROM`): never a person's signature, and it changes no plan. The state of Notes is the newest one
+[kinds.NotesEdit]
+fields = ["at", "by", "who", "undecided", "said", "from", "seq"]
+
 # one part of the plan handed to one laptop: when (`at`, UTC), the copy name of the laptop it goes to
 # (`laptop`, or empty for "taken back from every laptop"), who asked for it through the talk box (`by`, or
 # empty when the program chose it), one plain line saying why (`why`) and the brief for the helper
@@ -399,6 +409,8 @@ RAISED_ON     = [["Raised", "Work"]]
 ASKED_FROM    = [["Question", "Raised"]]
 LISTED_BY     = [["Agent", "Person"]]
 ENDED_BY      = [["Agent", "Person"]]
+WROTE_NOTES   = [["Agent", "NotesEdit"]]
+NOTES_FROM    = [["NotesEdit", "TalkTurn"]]
 
 # a piece of work added a library (`ADDED`) or made a file (`CREATED`; the File item and its CHANGED
 # link are made as for any changed file), so another helper can hear that it exists

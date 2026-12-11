@@ -56,7 +56,6 @@
 /* suggested mode: the paste on the left, the suggestion on the right (the design's own np-l, srow, seg, ref, hl, sk) */
 .nw-l{overflow-y:auto;min-height:0;overflow-wrap:anywhere}
 .nw-l>*{flex-shrink:0}
-.nw-nref{width:16px;flex:none}
 .nw-wait{gap:8px;color:var(--text2)}
 .nw-fail{display:flex;gap:8px;align-items:flex-start;padding:12px 0 8px}
 .nw-fail .dot{margin-top:5px;flex:none}

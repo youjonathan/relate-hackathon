@@ -25,6 +25,7 @@ CREATE RANGE INDEX `item_id_Kind` FOR (n:`Kind`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_LineKinds` FOR (n:`LineKinds`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Mark` FOR (n:`Mark`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Message` FOR (n:`Message`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_NotesEdit` FOR (n:`NotesEdit`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Option` FOR (n:`Option`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Overturn` FOR (n:`Overturn`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Person` FOR (n:`Person`) ON (n.`id`);

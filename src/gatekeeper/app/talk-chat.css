@@ -11,6 +11,7 @@
 .tc-say.tc-failed{color:var(--text2)}
 .tc-b{padding:8px 14px;border-radius:18px;background:rgba(122,138,240,.30);color:#fff;font-size:13.5px;line-height:20px;overflow-wrap:anywhere;text-wrap:pretty}
 .tc-b.tc-failed{color:var(--text2);border:1px dashed var(--tc-ind-line)}
+.tc-me .tc-b,.tc-other .tc-b{white-space:pre-wrap}
 .tc-nb{white-space:nowrap}
 .tc-to,.tc-by,.tc-note{font-size:12px;line-height:16px;color:var(--text3);overflow-wrap:anywhere}
 .tc-note{padding:0}   /* every line under a message starts (All-Nighter's left, the person's own right) at its own edge */

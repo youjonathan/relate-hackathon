@@ -71,4 +71,7 @@ allow = [
   "link Person ASKED TalkTurn",
   "add TestRun (at, result, commit, dirty, seconds, exit_code, output)",
   "link TestRun OF DemoStep",
+  "add NotesEdit (at, by, who, undecided, said, from, seq)",
+  "link Agent WROTE_NOTES NotesEdit",
+  "link NotesEdit NOTES_FROM TalkTurn",
 ]
