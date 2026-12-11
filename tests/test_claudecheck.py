@@ -25,8 +25,9 @@ NOT_SIGNED_IN = '#!/bin/sh\nif [ "$1 $2" = "auth status" ]; then echo \'{"logged
 OLD_CLAUDE_CODE = "#!/bin/sh\necho 'error: unknown command auth' >&2\nexit 1\n"   # no `auth status` at all
 GARBAGE = "#!/bin/sh\necho 'a line of words, not json'\nexit 0\n"
 HANGS = "#!/bin/sh\nexec sleep 60\n"
-INSTALL_WORDS = "Claude Code isn't installed. Open Terminal and paste this line"
-SIGNIN_WORDS = "Claude Code is installed but not signed in. Open Terminal, type `claude` and sign in once"
+INSTALL_WORDS = "Claude Code isn't installed. Open Terminal and paste this line:"
+SIGNIN_WORDS = "Claude Code is installed but not signed in. Open Terminal, type claude and sign in once"
+SIGNIN_PATH_WORDS = "Claude Code is installed but not signed in. Open Terminal, run {path} once and sign in"
 
 
 def program(path: Path, text: str) -> Path:
@@ -144,7 +145,18 @@ def test_installed_and_signed_in(lone):
 def test_installed_but_not_signed_in_gets_the_sign_in_words(lone):
     program(lone / ".local" / "bin" / "claude", NOT_SIGNED_IN)
     r = claudecheck.check()
-    assert (r["installed"], r["signed_in"], r["step"], r["line"]) == (True, False, "signin", SIGNIN_WORDS)
+    where = lone / ".local" / "bin" / "claude"   # not on the PATH here: the words carry the full path
+    assert (r["installed"], r["signed_in"], r["step"], r["line"]) == (True, False, "signin", SIGNIN_PATH_WORDS.format(path=where))
+    assert "`" not in r["line"]
+
+
+def test_on_the_path_the_sign_in_words_say_claude(lone, tmp_path, monkeypatch):
+    place = program(tmp_path / "onpath" / "claude", NOT_SIGNED_IN)
+    monkeypatch.setenv("PATH", f"{place.parent}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setenv(claudecode.COMMAND_ENV, "claude")
+    r = claudecheck.check()
+    assert (r["step"], r["line"]) == ("signin", SIGNIN_WORDS)
+    assert "`" not in INSTALL_WORDS + SIGNIN_WORDS
 
 
 @pytest.mark.parametrize("text", [OLD_CLAUDE_CODE, GARBAGE, "#!/bin/sh\nexit 0\n"])
@@ -223,7 +235,7 @@ def test_talk_and_the_screen_share_one_status_check(lone):
 
 # ---- Talk's "no Claude Code" words follow this check's answer ----------------------------------------------------
 
-INSTALL_LINE_WORDS = f"{INSTALL_WORDS}: {claudecheck.INSTALL_LINE}"
+INSTALL_LINE_WORDS = f"{INSTALL_WORDS} {claudecheck.INSTALL_LINE}"
 
 
 @pytest.fixture

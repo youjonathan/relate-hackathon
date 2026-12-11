@@ -213,3 +213,13 @@ def test_without_the_switch_or_without_the_app_the_panel_is_as_before():
     assert off["posted"] and posts(off)[0] == ("/api/invite", {"name": "sam", "github": "sam-codes"}) and off["steps"][-1]["value"] == 0
     plain = go_app([OPEN, typed("name", "sam"), typed("github", "sam-codes"), MAKE])
     assert posts(plain)[0] == ("/api/invite", {"name": "sam", "github": "sam-codes"})
+
+
+def test_in_the_app_the_older_finish_in_terminal_row_is_hidden():
+    asked = listing(inv("asked", name="b-laptop"))
+    out = go(asked, steps=[desktop(APP_STATE), OPEN], extra={"/api/switches": {"invite": True, "app_setup": True}})
+    sb = out["steps"][-1]["sb"]
+    assert '<div class="iv-keyid">3f9a 1c7e 22b0 4d58</div>' in sb and "Asked to join" in sb
+    assert "finish in Terminal" not in sb and 'data-iv-key="admit:b-laptop"' not in sb and ADMIT not in sb
+    off = go(asked, steps=[desktop(APP_STATE), OPEN], extra={"/api/switches": {"invite": True}})["steps"][-1]["sb"]
+    assert "If it matches, finish in Terminal" in off and 'data-iv-key="admit:b-laptop"' in off

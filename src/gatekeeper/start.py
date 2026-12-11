@@ -101,7 +101,17 @@ WORDS = {
     "made_pub": "Saved the owner's public key at {pub} (key id {key_id}). The private key stays in the app.",
     # stand-in words (picks page)
     "stopped": "Stopped. Nothing is half done that the next run cannot carry on from.",
+    # stand-in words (picks page)
+    "bad_answer": "--answer takes publish=yes or publish=no, not {given}; nothing was made",
+    # stand-in words (picks page)
+    "publish_question": "Do you want to push the team's plan to this repo?",
+    # stand-in words (picks page)
+    "check_skipped_app": "Could not check that {login} is a collaborator of {repo}. Going on; check it on GitHub if the team's copies cannot push.",
 }
+
+
+class Asked(Exception):
+    """`--events` needs an answer it was not given: the `ask` event is out, nothing was made, the exit status is 3."""
 
 
 class Events:
@@ -143,6 +153,7 @@ class Events:
 
 
 EVENTS: Events | None = None
+GIVEN_ANSWERS: dict = {}   # `--answer KEY=yes|no`: the app's answers to questions a terminal would ask
 GIVEN_OWNER_KEY = None   # the private key `--owner-key-stdin` read: it signs, nothing on disk is read or asked
 
 
@@ -701,11 +712,14 @@ def helper_parents(pid: int, stop_at: set[int], levels: int = PARENT_LEVELS) -> 
     return found
 
 
-def check_helpers(project: Path, skip: set[int]) -> None:
+STOP_HELPERS_GITHUB = "Stop every AI coding helper working in this project before you go on."   # stand-in words (picks page)
+
+
+def check_helpers(project: Path, skip: set[int], passkey: bool = True) -> None:
     """Say to stop the helpers, then look (best effort) for ones working in this project, directly or as
     the parent of a process that is; any found: ask whether to carry on. It never touches a process. A
     "no" is a stop with nothing admitted."""
-    say(STOP_HELPERS_FIRST)
+    say(STOP_HELPERS_FIRST if passkey else STOP_HELPERS_GITHUB)
     folders = [project]
     with contextlib.suppress(OSError):
         folders += hooks.worktrees(project)
@@ -1044,9 +1058,17 @@ def publish_step(url: str, kept: dict | None, blocked: bool = False, also=(), pr
         return kept if same and kept.get("seen") == "not-github" else fresh
     if seen == "private" and not blocked:
         return kept if same and kept.get("seen") == "private" else fresh
-    need_terminal("answer whether the team's plan may be pushed to a repo anyone can read")
-    say(publish_paragraph(url, seen, prefix))
-    if ask("Type yes to push the plan to this repo: ").lower() not in ("yes", "y"):
+    if EVENTS is not None:   # the app answers with `--answer publish=yes|no`; with none, it is asked and nothing is made
+        given = GIVEN_ANSWERS.get("publish")
+        if given is None:
+            event("ask", key="publish", text=f"{publish_paragraph(url, seen, prefix)} {WORDS['publish_question']}")
+            raise Asked()
+        answer = given
+    else:
+        need_terminal("answer whether the team's plan may be pushed to a repo anyone can read")
+        say(publish_paragraph(url, seen, prefix))
+        answer = ask("Type yes to push the plan to this repo: ")
+    if answer.lower() not in ("yes", "y"):
         raise StartError(f"not carried on: the plan was not agreed to be pushed to {url}, which looked "
                          f"{'public' if seen == 'public' else 'private' if seen == 'private' else 'of unknown visibility'}. "
                          "Nothing was pushed and the bridge did not start (a copy may already be made on this laptop; run the "
@@ -1314,14 +1336,17 @@ def stop_bridge(home: Home, label: str = "The bridge") -> int:
     return 0
 
 
-def admit_collaborator(login: str, url: str) -> None:
+def admit_collaborator(login: str, url: str, go_on_unchecked: bool = False) -> None:
     """The collaborator rule of git mode: a login is admitted only if GitHub says it is a collaborator of
     the repo the plan travels on (`gh api repos/OWNER/REPO/collaborators/LOGIN` answers 204). Not on
-    github.com: no check, said. No `gh` logged in (or no answer): one plain line, and only a typed yes
-    carries on."""
+    github.com: no check, said. The repo's own owner is not checked (the repo is theirs). No `gh` logged in
+    (or no answer): one plain line, and only a typed yes carries on; with `go_on_unchecked` (the app, which
+    cannot ask) it says so and carries on. A check that says "not a collaborator" always stops."""
     repo = repo_of_url(url)
     if repo is None:
         say(f"The repo {url} is not on github.com, so the check that {login} is a collaborator of it was not made.")
+        return
+    if repo.split("/", 1)[0].lower() == login.lower():
         return
     reach = githubkeys.check_repo_access(login, repo)
     if reach is True:
@@ -1330,6 +1355,9 @@ def admit_collaborator(login: str, url: str) -> None:
         raise StartError(f"GitHub says {login} is not a collaborator of {repo}, the repo the team's plan travels "
                          f"on, so {login} cannot be admitted. Add {login} to the repo's collaborators first, "
                          "then run this again. Nothing was changed")
+    if go_on_unchecked:
+        say(WORDS["check_skipped_app"].format(login=login, repo=repo))
+        return
     need_terminal("answer whether to carry on without the collaborator check")
     say(f"The check that {login} is a collaborator of {repo} could not be made (no `gh` logged in, or GitHub "
         "did not answer).")
@@ -1361,7 +1389,7 @@ def github_slip_job(copy: Copy, project: Path, person: str, login: str, current,
     try:
         user = githubkeys.read_user(login)
         if git_url is not None:
-            admit_collaborator(user.login, git_url)   # git mode: a collaborator of the repo, or not admitted
+            admit_collaborator(user.login, git_url, EVENTS is not None)   # git mode: a collaborator of the repo, or not admitted
         found = githubkeys.read_relate_keys(user.login)
         if not found:
             raise StartError(f"{user.login} has no Relate key on GitHub; sign in with GitHub in the desktop "
@@ -2151,8 +2179,20 @@ def save_given_public(pub_path: Path, given) -> None:
     say(WORDS["made_pub"].format(pub=pub_path, key_id=keys.key_id(given.public_key())))
 
 
+def parse_answers(given: list[str] | None) -> dict:
+    """`--answer publish=yes|no` (repeatable, the last one for a key wins) as {key: "yes"|"no"}; anything else is refused."""
+    answers = {}
+    for item in given or []:
+        key, _, value = item.partition("=")
+        if key != "publish" or value not in ("yes", "no"):
+            raise StartError(WORDS["bad_answer"].format(given=item))
+        answers[key] = value
+    return answers
+
+
 def run(args) -> int:
-    global GIVEN_OWNER_KEY
+    global GIVEN_OWNER_KEY, GIVEN_ANSWERS
+    GIVEN_ANSWERS = parse_answers(args.answer)
     project = project_of(Path.cwd())
     home = Home(Path(args.home).expanduser().resolve() if args.home else default_home(project))
     if args.stop:
@@ -2323,7 +2363,7 @@ def run(args) -> int:
     jobs: list[tuple[str, bytes]] = []   # (what, slip text) to sign together with one passphrase
     if args.github is not None:
         if person_slip is None or person_slip.form == "passkey":
-            check_helpers(project, {p for p in (page_running, up_pid(home.copy)) if p})
+            check_helpers(project, {p for p in (page_running, up_pid(home.copy)) if p}, passkey=False)
         text = github_slip_job(copy, project, person, args.github, person_slip, args.key_fingerprint,
                               git_url, confirmed=bool(args.events and args.key_fingerprint is not None))   # None: same login, nothing to do
         if text is not None:
@@ -2425,6 +2465,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--stop", action="store_true", help="stop this project's page server and up, and nothing else")
     p.add_argument("--events", action="store_true", help="for the desktop app: one JSON object per line on stdout, "
                    "nothing else, and never a question (needs --person and --github)")
+    p.add_argument("--answer", action="append", metavar="KEY=yes|no", help="for the desktop app: answer a question "
+                   "start would ask, in advance (only publish: may the plan be pushed to a repo anyone can read)")
     p.add_argument("--owner-key-stdin", action="store_true", help="the owner key comes as one line of JSON on stdin "
                    '({"owner_key_pem": ...}); owner.key is never read or written, no passphrase is asked, and the '
                    "public key is saved as owner.pub where it is saved otherwise")
@@ -2439,6 +2481,8 @@ def main(argv: list[str] | None = None) -> int:
             signal.signal(signal.SIGINT, signal.default_int_handler)   # a background start may have it ignored
             EVENTS = Events()
         return run(args)
+    except Asked:
+        return 3
     except StartError as e:
         if EVENTS is None:
             print(str(e), file=sys.stderr, flush=True)

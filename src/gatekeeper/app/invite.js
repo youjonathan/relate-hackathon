@@ -262,7 +262,7 @@
       h += '<div class="iv-note">' + esc(v.problem) + '</div>';
     } else if (st === 'asked') {
       h += '<div class="iv-note">' + esc(WORDS.askedKeyId) + '</div><div class="iv-keyid">' + esc(group4(v.key_id)) + '</div>' +
-        '<div class="iv-note">' + esc(WORDS.askedFinish) + '</div>' + lineBox('admit:' + v.name, v.admit);
+        (inApp() ? '' : '<div class="iv-note">' + esc(WORDS.askedFinish) + '</div>' + lineBox('admit:' + v.name, v.admit));   // the app's own block says to check the window that opened
     } else if (st === 'admitted') {
       h += '<div class="iv-note">' + esc(WORDS.admittedNote) + '</div>';
     }

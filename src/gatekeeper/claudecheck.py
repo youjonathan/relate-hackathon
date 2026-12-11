@@ -20,8 +20,9 @@ INSTALL_LINE = "curl -fsSL https://claude.ai/install.sh | bash"
 
 # stand-in words (picks page)
 WORDS = {
-    "install": "Claude Code isn't installed. Open Terminal and paste this line",
-    "signin": "Claude Code is installed but not signed in. Open Terminal, type `claude` and sign in once",
+    "install": "Claude Code isn't installed. Open Terminal and paste this line:",
+    "signin": "Claude Code is installed but not signed in. Open Terminal, type claude and sign in once",
+    "signin_path": "Claude Code is installed but not signed in. Open Terminal, run {path} once and sign in",
     "ready": "Claude Code is installed and signed in.",
 }
 
@@ -41,7 +42,10 @@ def check() -> dict:
         return {"installed": False, "path": None, "signed_in": False, "step": "install", "line": WORDS["install"]}
     signed = claudecode.auth_signed_in(cmd, STATUS_LIMIT)
     step = "ready" if signed else "signin"
-    return {"installed": True, "path": path, "signed_in": signed, "step": step, "line": WORDS[step]}
+    line = WORDS[step]
+    if step == "signin" and shutil.which("claude") is None:   # a new Terminal may not know the name yet: show where it is
+        line = WORDS["signin_path"].format(path=path)
+    return {"installed": True, "path": path, "signed_in": signed, "step": step, "line": line}
 
 
 def not_connected_words(signin_words: str) -> str:
@@ -52,7 +56,7 @@ def not_connected_words(signin_words: str) -> str:
     The one place the four Talk places (talk, talknext, talkchat, talkwrites) take their words from."""
     cmd = claudecode.command()
     if cmd is None or _found(cmd) is None:
-        return f"{WORDS['install']}: {INSTALL_LINE}"
+        return f"{WORDS['install']} {INSTALL_LINE}"
     return signin_words
 
 
