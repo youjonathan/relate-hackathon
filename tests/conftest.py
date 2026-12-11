@@ -131,6 +131,12 @@ def team_calls_off(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture
+def pins_off(monkeypatch, tmp_path_factory):
+    """The `pins` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "pins")
+
+
+@pytest.fixture
 def invite_talk_off(monkeypatch, tmp_path_factory):
     """The `invite_talk` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
     _switches_off(monkeypatch, tmp_path_factory, "invite_talk")

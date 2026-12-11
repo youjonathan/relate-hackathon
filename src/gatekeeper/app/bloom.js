@@ -60,6 +60,14 @@
     return n;
   }
 
+  // the open pins of each part (data.pins, the Graph gives it with the switch `pins` on): only whole numbers above 0 count
+  function pinCounts(pins) {
+    var out = {};
+    Object.keys(pins || {}).forEach(function (id) { var n = pins[id]; if (typeof n === 'number' && n > 0 && n === Math.floor(n)) out[id] = n; });
+    return out;
+  }
+  function pinWords(n) { return n + (n === 1 ? ' pin' : ' pins'); }   // stand-in words (picks page)
+
   function readGraph(graph, version) {
     var items = {}, order = [];
     (graph.items || []).forEach(function (it) { items[it.id] = it; order.push(it); });
@@ -160,9 +168,10 @@
     return out;
   }
 
-  function build(graph, version, measure, size) {
+  function build(graph, version, measure, size, pins) {
     size = size || { w: 912, h: 840 };
     var D = readGraph(graph, version);
+    D.pins = pinCounts(pins);
     var W = size.w, H = size.h;
     var C = { x: W / 2, y: H / 2 + 8 * (H / 840), rx: W * 372 / 912, ry: H * 318 / 840 };
     var nodes = {}, list = [];
@@ -251,6 +260,11 @@
           lab.tagText = n.part === 'dropped' ? 'dropped' : 'new';
           lab.tagW = measure(lab.tagText, FONT_SMALL);
           nameW += 6 + lab.tagW;
+        }
+        if (n.type === 'part' && D.pins[n.id]) {   // the count of open pins sits beside the name, after the dropped / new tag
+          lab.pinText = pinWords(D.pins[n.id]);
+          lab.pinW = measure(lab.pinText, FONT_SMALL);
+          nameW += 6 + lab.pinW;
         }
         lab.w = nameW; lab.h = 18;
         if (n.type === 'helper') {
@@ -835,12 +849,12 @@
   }
 
   // the pure layout: what is drawn and where, with no DOM
-  function layout(graph, version, measure, size) {
-    var m = build(graph, version, measure, size);
+  function layout(graph, version, measure, size, pins) {
+    var m = build(graph, version, measure, size, pins);
     var marks = [];
     m.list.forEach(function (n) {
       marks.push({ id: n.id, type: n.type, name: n.name, x: n.x, y: n.y, f: n.f, part: n.part || null,
-                   label: n.label.show ? { x: n.label.box.x, y: n.label.box.y, w: n.label.box.w, h: n.label.box.h, side: n.label.side, tag: n.label.tagText || null } : null });
+                   label: n.label.show ? { x: n.label.box.x, y: n.label.box.y, w: n.label.box.w, h: n.label.box.h, side: n.label.side, tag: n.label.tagText || null, pins: n.label.pinText || null } : null });
     });
     return { size: m.size, center: m.C, scale: m.scale, overlaps: m.overlaps, work: WORK, card: m.card, marks: marks, model: m,
              lines: function (view) { return lines(m, view); }, furniture: m.furniture, helperIds: m.D.helpers.map(function (h) { return h.id; }) };
@@ -1158,7 +1172,7 @@
 
   // what the layout depends on: the drawn items and the links between them, the paths' shape, the parts and the version's words;
   // not what each helper has heard (heard items, their links, `lit`, `answer`, `heard_at`)
-  function layoutKey(graph, version) {
+  function layoutKey(graph, version, pins) {
     var drawn = {}, kinds = { Version: 1, Choice: 1, Work: 1, Agent: 1 };
     var items = (graph.items || []).filter(function (it) { if (kinds[it.kind]) { drawn[it.id] = 1; return true; } return false; })
       .map(function (it) { return [it.id, it.kind, it.name]; });
@@ -1168,7 +1182,10 @@
       return [p.helper, (pp.items || []).map(function (it) { return [it.id, it.kind]; }), (pp.links || []).map(function (l) { return [l.from, l.link, l.to]; })];
     });
     var v = version ? [version.id, version.sentence, version.number] : null;
-    return JSON.stringify([items, links, paths, graph.parts, v, graph.version && graph.version.id || graph.version]);
+    var key = [items, links, paths, graph.parts, v, graph.version && graph.version.id || graph.version];
+    var counts = pinCounts(pins);
+    if (Object.keys(counts).length) key.push(counts);   // with no pins the key is what it always was
+    return JSON.stringify(key);
   }
 
   // the drawing's elements are gone from the area (something emptied it): forget them, so the next render draws everything again
@@ -1220,10 +1237,10 @@
     var st = stateOf(wrap);
     st.w = size.w; st.h = size.h;
     // the layout depends on what is drawn, not on what each helper has heard, so it is kept between polls
-    var sig = layoutKey(graph, data.version) + '#' + fontEpoch + '#' + size.w + 'x' + size.h;   // a face that loads late measures the labels again
+    var sig = layoutKey(graph, data.version, data.pins) + '#' + fontEpoch + '#' + size.w + 'x' + size.h;   // a face that loads late measures the labels again
     var cached = cache.get(wrap) || { sigs: [], lays: {} }, lay = cached.lays[sig];   // the last few sizes are kept, so the dock shown and hidden again lays out only once each
     if (!lay) {
-      lay = layout(graph, data.version, browserMeasure, size);
+      lay = layout(graph, data.version, browserMeasure, size, data.pins);
       cached.lays[sig] = lay; cached.sigs.push(sig);
       while (cached.sigs.length > 4) delete cached.lays[cached.sigs.shift()];
       cache.set(wrap, cached);
@@ -1351,7 +1368,8 @@
       var inner;
       if (n.type === 'part') {
         var tone = n.part === 'dropped' ? 'goes' : n.part === 'new' ? 'new' : 'stays';
-        var tg = n.label.tagText ? '<span class="tg ' + tone + '">' + n.label.tagText + '</span>' : '';
+        var tg = (n.label.tagText ? '<span class="tg ' + tone + '">' + n.label.tagText + '</span>' : '') +
+          (n.label.pinText ? '<span class="tg pins">' + esc(n.label.pinText) + '</span>' : '');
         inner = '<span class="n ' + tone + '">' + (n.label.tagFirst ? tg : '') + esc(n.name) + (n.label.tagFirst ? '' : tg) + '</span>';
       } else if (n.type === 'task') inner = '<span class="n">' + esc(n.name) + '</span>';
       else {

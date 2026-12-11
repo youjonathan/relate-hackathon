@@ -1,5 +1,5 @@
-"""`up --push-marker FILE` (git mode, given by `start` and `join`): after a person's accepted change has been shared, `up` writes the
-file so the bridge pushes at once. Without the option (folder mode) `up` writes nothing new anywhere."""
+"""`up --push-marker FILE` (git mode, given by `start` and `join`): after any accepted signed record (a person's change or a helper's
+record) has been shared, `up` writes the file so the bridge pushes at once, at most once every 2 seconds. Without the option (folder mode) `up` writes nothing new anywhere."""
 import subprocess
 import sys
 import time
@@ -39,23 +39,44 @@ def sign_change(world, up):
                     "assertion": world.sign(text), "credential": world.credential()})
 
 
-def test_up_leaves_the_marker_after_a_persons_accepted_change_only(world, tmp_path):
+def test_up_leaves_the_marker_after_every_accepted_record_and_after_no_refused_one(world, tmp_path):
     marker = tmp_path / "home" / "push-now"
-    up = MarkedUp(world.laptop, world.shared, L, marker).ready()
+    up = MarkedUp(world.laptop, world.shared, L, marker, every="30").ready()
     try:
-        assert add_agent(up, 1)["outcome"] == "accepted"  # a helper's request is not a person's change
-        time.sleep(1.5)
-        assert not marker.exists()
         bad = up.call({"op": "change", "person": JONATHAN, "statement": first(), "assertion": {}, "credential": "x"})
         assert not (bad["ok"] and bad["outcome"]["outcome"] == "accepted")  # a refused one leaves nothing
-        time.sleep(1.0)
+        time.sleep(1.5)
         assert not marker.exists()
-        answer = sign_change(world, up)
-        assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
-        wait_for(marker.exists, "the marker", timeout=15)
-        assert (world.shared / "laptop.jsonl").exists()  # the change was shared before the marker
+        assert add_agent(up, 1)["outcome"] == "accepted"  # a helper's accepted record goes at once too
+        wait_for(marker.exists, "the marker after a helper's record", timeout=15)
+        assert (world.shared / "laptop.jsonl").exists()  # the record was shared before the marker
         assert marker.stat().st_size < 100  # a time, nothing secret
         assert str(marker).startswith(str(tmp_path / "home")) and not str(marker).startswith(str(world.shared))
+        first_marker = marker.stat().st_mtime_ns
+        time.sleep(2.2)
+        answer = sign_change(world, up)
+        assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
+        wait_for(lambda: marker.stat().st_mtime_ns != first_marker, "the marker after a person's change", timeout=15)
+    finally:
+        up.stop()
+
+
+def test_a_burst_of_records_leaves_at_most_one_marker_every_two_seconds(world, tmp_path):
+    marker = tmp_path / "home" / "push-now"
+    up = MarkedUp(world.laptop, world.shared, L, marker, every="30").ready()
+    seen = set()
+    try:
+        for n in range(1, 9):
+            assert add_agent(up, n)["outcome"] == "accepted"
+        end = time.monotonic() + 6.0
+        while time.monotonic() < end:
+            if marker.exists():
+                st = marker.stat()
+                seen.add((st.st_ino, st.st_mtime_ns))
+            time.sleep(0.05)
+        assert 1 <= len(seen) <= 3, seen  # 8 records in well under 2 seconds, over 6 seconds: not 8 markers
+        text = (world.shared / "laptop.jsonl").read_text()
+        assert len(text.splitlines()) >= 8  # the last marker came after every record was shared
     finally:
         up.stop()
 

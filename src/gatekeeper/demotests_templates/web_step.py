@@ -37,6 +37,18 @@ def check(page):
     print("reached the shifts page")
 
 
+def save_still(page):
+    """When the runner gives a place for it (DEMO_TEST_STILL), save a picture of the whole window there. It becomes
+    the step's picture when the team has pins switched on. Never changes the result of the test."""
+    path = os.environ.get("DEMO_TEST_STILL")
+    if not path:
+        return
+    try:
+        page.screenshot(path=path, type="png", timeout=5000)
+    except Exception:
+        pass
+
+
 def main() -> int:
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)   # always headless: no window opens
@@ -46,9 +58,11 @@ def main() -> int:
         try:
             page.set_default_timeout(min(STEP_SECONDS, TOTAL_SECONDS) * 1000)
             check(page)
+            save_still(page)
         except Exception as e:  # a step did not work: say which, and what the page showed
             kind = "timed out" if isinstance(e, PlaywrightTimeout) else type(e).__name__
             print(f"FAILED ({kind}): {str(e).splitlines()[0] if str(e) else ''}")
+            save_still(page)
             try:
                 print("the page shows:")
                 print(page.inner_text("body")[:SHOWN_CHARS])

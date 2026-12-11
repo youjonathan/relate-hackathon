@@ -186,7 +186,7 @@ def test_way1_the_code_pasted_in_the_app_joins_with_no_terminal_on_the_joining_m
     inv = w.invite("--github", LOGIN, "--person", PERSON, name=GH_COPY)
     code = the_code(inv)
     line = re.search(r"(?:^|\s)(\S*/join rj1\.\S+ --github \S+ --person \S+)", inv.flat()).group(1)
-    install_line = re.search(r"(curl -fsSL \S+ \| bash -s -- --join rj1\.\S+ --github \S+ --person \S+)", inv.flat()).group(1)
+    install_line = re.search(r"(curl -fsSL \S+ \| bash -s -- (?:--release \S+ )?--join rj1\.\S+ --github \S+ --person \S+)", inv.flat()).group(1)
 
     # what the app does with the pasted text: it reads it with `parse-line`, then runs `join` itself
     parsed = w.desktop("parse-line", stdin=line)

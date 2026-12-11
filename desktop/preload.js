@@ -52,6 +52,7 @@ if (location.protocol === 'file:') {
     joinLine: (line, project) => ipcRenderer.invoke('relate:join-line', String(line), project === null || project === undefined ? null : String(project)),
     joinSignIn: () => ipcRenderer.invoke('relate:join-signin'),
     joinInvites: () => ipcRenderer.invoke('relate:join-invites'),
+    joinLook: (project, repo) => ipcRenderer.invoke('relate:join-look', project === null || project === undefined ? null : String(project), repo === null || repo === undefined ? null : String(repo)),
     joinFound: (file) => ipcRenderer.invoke('relate:join-found', String(file)),
     joinState: () => ipcRenderer.invoke('relate:join-state'),
     joinMatch: () => ipcRenderer.invoke('relate:join-match'),
@@ -60,6 +61,10 @@ if (location.protocol === 'file:') {
     joinOpen: () => ipcRenderer.invoke('relate:join-open'),
     joinWaitAgain: () => ipcRenderer.invoke('relate:join-wait-again'),
     joinBack: () => ipcRenderer.invoke('relate:join-back'),
+    // updating to the team's release: main checks the sender again
+    updateState: () => ipcRenderer.invoke('relate:update-state'),
+    updateRetry: () => ipcRenderer.invoke('relate:update-retry'),
+    updateBack: () => ipcRenderer.invoke('relate:update-back'),
     joinTestLine: () => ipcRenderer.invoke('relate:join-test-line'),
     // the judge's path (switch judge_path): the folder picker, the Clipboard project and the played example
     judgeStart: () => ipcRenderer.invoke('relate:judge-start'),
