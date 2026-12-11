@@ -55,13 +55,13 @@
   <h2>Join with a code</h2>
   <p><label for="line">The line or code your owner sent you</label><br><input id="line" type="text" autocomplete="off" spellcheck="false"></p>
   <p><button id="choose">Choose your project folder</button> <span id="folder" class="small"></span></p>
-  <p class="small">The project folder is optional: pick it if your AI helpers work in a folder.</p>
+  <p class="small">The project folder is optional: pick it if your agents work in a folder.</p>
   <p><button id="join" class="main">Join</button> <button id="signin" hidden>Sign in with GitHub</button></p>
   <p id="joinmsg" class="warn" hidden></p>
   <h2 id="terminalh">Or use Terminal</h2>
 </div>
 <div id="terminal">
-<p>This app shows your team&rsquo;s page, but it finds no team copy on this Mac. In Terminal, stand in your team&rsquo;s project folder (the folder your AI helpers work in; type <code>cd </code> and drag the folder onto the window) and paste one of these:</p>
+<p>This app shows your team&rsquo;s page, but it finds no team copy on this Mac. In Terminal, stand in your team&rsquo;s project folder (the folder your agents work in; type <code>cd </code> and drag the folder onto the window) and paste one of these:</p>
 <ul>
   <li>if you are the one who started the project: <code id="owner">~/All-Nighter/start</code></li>
   <li>if you use your own Mac: <code id="teammate">~/All-Nighter/join CODE</code>. Take <code>CODE</code> from the <code>join</code> line the owner sends you (the line the owner&rsquo;s <code>join invite</code> prints; the path in front of it is the owner&rsquo;s own and does not exist on your Mac)<span id="nameword" hidden>, and for <code>NAME</code> use a short name for yourself (letters and digits, the one your team knows you by)</span>.</li>

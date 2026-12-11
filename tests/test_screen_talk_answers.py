@@ -1,4 +1,4 @@
-"""An AI helper's question to the team on the screen (src/gatekeeper/app/talk-chat.js), run in node through
+"""An agent's question to the team on the screen (src/gatekeeper/app/talk-chat.js), run in node through
 tests/js/app_harness.cjs on a made-up feed in the shape of `GET /api/talk/chat`: the question, its small answer box with
 its placeholder and its one button, nothing sent without the click, and the answered shapes."""
 import re

@@ -249,7 +249,7 @@ def test_a_helper_question_is_a_helper_turn_tied_by_asked_team_and_left_out_of_t
         assert t["id"] == tid and t["kind"] == "helper" and t["sentences"] == []
     finally:
         d.close()
-    with pytest.raises(talkrecords.TalkRecordError, match="not an AI helper"):
+    with pytest.raises(talkrecords.TalkRecordError, match="not an agent"):
         talkrecords.record_helper_question(world.laptop, "agent-laptop-nothere", "Hi?")
     with pytest.raises(talkrecords.TalkRecordError, match="is empty"):
         talkrecords.record_helper_question(world.laptop, agent, "   ")

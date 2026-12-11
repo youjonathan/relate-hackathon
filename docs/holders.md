@@ -51,7 +51,7 @@ A part a person handed to a laptop (a Handout in force whose `by` is a person) m
 ## What it cannot stop
 
 - **Two copies apart.** Each copy sees only its own claim until they swap records, so both are recorded.
-- **Helpers without hooks.** A listed helper's Work is written by a person's statement, not by a claim, and an OpenCode helper on a laptop with no plugin runs no check. A listed helper holds its part until the person ends the listing, so a forgotten listing turns other claims away; end it from the AI helpers screen.
+- **Helpers without hooks.** A listed helper's Work is written by a person's statement, not by a claim, and an OpenCode helper on a laptop with no plugin runs no check. A listed helper holds its part until the person ends the listing, so a forgotten listing turns other claims away; end it from the Agents screen.
 - **Two claims at one moment** on one laptop: both read before either is written.
 
 Then the part is held by two. `python -m gatekeeper.holders DIR` shows it, and the Agents screen's "2 agents on this part" mark gets one line under it (`working_why` in `GET /api/agents`, only with the switch on), from `holders.why_two`:

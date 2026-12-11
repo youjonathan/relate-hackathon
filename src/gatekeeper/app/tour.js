@@ -24,6 +24,8 @@
     { go: 'demo', title: 'Demo', text: 'The steps of the demo, and whether each still works after the latest changes.' },
     { go: 'talk', title: 'Now build on it', text: 'Talk is where you ask what to build next. It needs Claude Code on this laptop; without it you can still read everything here.', only: 'talk', last: true }
   ];
+  // stand-in words (picks page): the Event card, with `tabs_seven` on (it covers what the Demo card said)
+  var EVENT_TEXT = 'The event, how its scoring lines stand, and the demo steps with whether each still works after the latest changes.';
   // With the switch `app_setup` on the tour walks the side bar's seven rows (one or two sentences each) and ends on "Now build on it".
   // Each card names the routes its row may have: the first one present in the side bar is used (the bar is being rebuilt
   // by the switch `tabs_seven`, which renames Design and Agents), and a card whose row is absent is left out.
@@ -57,7 +59,10 @@
   // The cards for this page's switches: 5 to 7, one per main screen, the last one always "Now build on it".
   function cards(switchOn) {
     var on = typeof switchOn === 'function' ? switchOn : function () { return false; };
-    var out = CARDS.filter(function (c) { return !c.only || c.last || on(c.only); }).map(function (c) {
+    var seven = on('tabs_seven');   // seven side bar rows: no Notes card, and the Demo card is the Event card
+    var out = CARDS.filter(function (c) { return (!c.only || c.last || on(c.only)) && !(seven && c.go === 'notes'); }).map(function (c) {
+      if (seven && c.go === 'demo') return { go: 'event', title: 'Event', text: EVENT_TEXT, last: false };
+      if (seven && c.go === 'helpers') return { go: 'agents', title: 'Agents', text: c.text, last: false };   // the Agents row's address
       return { go: c.go, title: c.title, text: c.text, last: !!c.last };
     });
     var last = out[out.length - 1];

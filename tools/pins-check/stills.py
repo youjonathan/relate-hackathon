@@ -1,4 +1,4 @@
-"""Takes the pins stills on the Clipboard example: the Pins screen, a pinned picture, the drawn copy, a helper's reply, the Graph's
+"""Takes the pins stills on the Clipboard example: the Design screen, a pinned picture, the drawn copy, a helper's reply, the Graph's
 count and Talk's Team line (switches `pins` and `talk`).
 
 Run from the repo root with a Python that has Playwright (never the .venv):
@@ -145,7 +145,7 @@ def run(args):
             page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
             page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
             page.goto("http://localhost:%d/#/pins" % port)
-            S.wait_until(lambda: page.query_selector(".pn-wrap") is not None, "the Pins screen", 40, 0.2)
+            S.wait_until(lambda: page.query_selector(".pn-wrap") is not None, "the Design screen", 40, 0.2)
             S.nap(1.0)
 
             # upload through the page, then record it as a picture of the Keyboard row part
@@ -237,7 +237,7 @@ def run(args):
 
             # the pictures
             page.goto("http://localhost:%d/#/pins" % port)
-            S.wait_until(lambda: page.query_selector(".pn-row .pn-reply") is not None, "the reply on the Pins screen", 40, 0.3)
+            S.wait_until(lambda: page.query_selector(".pn-row .pn-reply") is not None, "the reply on the Design screen", 40, 0.3)
             S.nap(1.2)
             shot(page, out, "pins-screen.png")
             row = page.locator('.pn-row[data-pin="%s"]' % p1["id"])

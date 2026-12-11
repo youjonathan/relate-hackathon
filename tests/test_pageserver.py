@@ -210,7 +210,7 @@ def test_a_route_that_sorts_answers_its_last_good_answer_when_the_store_keeps_ch
 
 
 APP = ROOT / "src" / "gatekeeper" / "app"
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "review", "rights", "work", "research", "question", "video", "pins", "compare", "design")
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "review", "rights", "work", "research", "question", "video", "pins", "compare", "settings", "design")
 STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript", "invite.js": "text/javascript", "invite.css": "text/css", "tour.js": "text/javascript",
           "talk-record.js": "text/javascript", "talk-record.css": "text/css",
           "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css",
@@ -537,7 +537,7 @@ def test_an_empty_hash_opens_product_once_product_is_built(probe):
 def test_the_screen_gets_every_ctx_key_and_the_util_rules(probe):
     out = run_app({"hash": "#/product", "person": "jonathan"}, probe)
     got = probed(out)
-    assert got["keys"] == ["route", "params", "ver", "versions", "graph", "work", "now", "lateCount", "longestLate",
+    assert got["keys"] == ["route", "params", "section", "ver", "versions", "graph", "work", "now", "lateCount", "longestLate",
                            "copies", "helpers", "person", "thisLaptop"]
     assert got["person"] == "jonathan" and got["thisLaptop"] == "jonathan-desk"
     assert got["names"] == ["Jonathan", "McCoy", "Jonathan", "Jonathan-two", ""]

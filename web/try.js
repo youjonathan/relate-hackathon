@@ -422,7 +422,7 @@ export async function startTry(api) {
   $('rp-about').querySelector('summary').textContent = 'About this story';
   host.setQueries(story.queries || [], QUERIES_NOTE);
   host.redact((s) => (hits(s, held) ? '' : s));
-  shim.clean((body) => cleanBody(body, held, keep));   // the screens' own answers (Graph, Product, the change page, AI helpers) are cleaned too
+  shim.clean((body) => cleanBody(body, held, keep));   // the screens' own answers (Graph, Product, the change page, Agents) are cleaned too
   host.onReset(reset);
   shim.route(route);
   buildPanel();

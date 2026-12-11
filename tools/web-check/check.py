@@ -472,7 +472,7 @@ def try_checks(browser, base, out):
     for label, how, choice in (("Pick it", "pick", choice0), ("typed, other case", variants[0], choice0), ("typed, other case and punctuation", variants[1], choice0)):
         found.clear(), tagbad.clear()
         run_path(label + " / " + choice["label"], how, choice, not fingerprints)
-        check("Try held words (%s / %s): no held text, no \"Go on\" or \"Later\", no link under #/demo or #/research, no reply button but the recorded choices, after every beat and on Graph, Product, the change page, AI helpers and the Queries drawer" % (label, choice["label"]), none_found(list(found)))
+        check("Try held words (%s / %s): no held text, no \"Go on\" or \"Later\", no link under #/demo or #/research, no reply button but the recorded choices, after every beat and on Graph, Product, the change page, Agents and the Queries drawer" % (label, choice["label"]), none_found(list(found)))
         check("Try tag (%s / %s): every shared-agent message carries the Scripted reply tag" % (label, choice["label"]), none_found(list(tagbad)))
 
     def distinct_keys():
@@ -1004,7 +1004,7 @@ def main():
                     for name in names:
                         wait_text(page, name)
                     shot(page, out, "helpers.png")
-                check("AI helpers", need(helpers))
+                check("Agents", need(helpers))
 
                 def mid_light():
                     go(page, "#/graph")

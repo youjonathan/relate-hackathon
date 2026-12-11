@@ -3,7 +3,7 @@
 // `ctx` is documented at the top of setupmain.js. Piece P2 owns this file.
 //
 // Channels (every call is refused unless it comes from one of the app's own pages, `ctx.fromBundledPage(e)`):
-//   relate:setup-start-pick     (kind)  'project' -> the folder picker on the folder the person's AI helpers work in; 'parent' -> a folder
+//   relate:setup-start-pick     (kind)  'project' -> the folder picker on the folder the person's agents work in; 'parent' -> a folder
 //                                       in which a new project folder is made.
 //   relate:setup-start-project  (opts)  opts is { way: 'folder', folder } or
 //                                       { way: 'empty', name, sentence, parent, kind: 'website'|'cli'|'phone', team: [{github, person}], makeRepo }.
@@ -54,8 +54,8 @@ const STEP_TEXT = {
   copy: 'Your team copy is ready.',
   page: 'The team page is running.',
   slips: 'Your permission slips are in place.',
-  up: 'Your AI helper’s listener is running.',
-  hooks: 'Your AI helpers are wired in.',
+  up: 'Your agent’s listener is running.',
+  hooks: 'Your agents are wired in.',
   done: 'Everything is running.',
 };
 const START_STEPS = ['copy', 'page', 'slips', 'up', 'hooks', 'done'];
@@ -106,7 +106,7 @@ const WORDS = {
   // stand-in words (picks page)
   unlockReason: 'start your project with your owner key',
   // stand-in words (picks page)
-  pickProject: 'Choose the folder your AI helpers work in',
+  pickProject: 'Choose the folder your agents work in',
   // stand-in words (picks page)
   pickParent: 'Choose where the new project folder goes',
   // stand-in words (picks page)
