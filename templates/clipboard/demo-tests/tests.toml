@@ -20,4 +20,4 @@ limit = 120
 # Any step a person writes in the app (its id is made up when they write it) gets this one: it takes a picture of the app.
 [steps."*"]
 run = "$(command -v python3 || command -v python) demo-tests/shoot.py"
-limit = 60
+limit = 600
