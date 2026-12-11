@@ -31,7 +31,7 @@ def test_a_kept_news_line_sits_among_the_persons_own_turns_by_its_time():
                      {"id": "news:mid", "at": "2026-11-28T14:30:00Z", "text": "A change was made.", "note": "", "buttons": []},
                      {"id": "news:late", "at": "2026-11-28T16:00:00Z", "text": "Matthew said hello.", "note": "", "buttons": []}]
     turns = [own_turn("talkturn-jonathan-1", "2026-11-28T14:00:00Z", "Who is free?", "Emma is free.")]
-    texts = [m["text"] for m in talkchat.build(inputs(state, turns))["you"]["messages"]]
+    texts = [m["text"] for m in talkacts.flat(talkchat.build(inputs(state, turns))["you"]["messages"])]   # the two news lines are folded into one group
     assert texts == ["Emma claimed Keyboard row.", "Who is free?", "Emma is free.", "A change was made.", "Matthew said hello."], texts
 
 
@@ -95,7 +95,7 @@ def test_a_malformed_kept_entry_is_dropped_when_the_file_is_read_and_the_next_wr
     assert [n["id"] for n in state["news"]] == ["news:ok", "news:b"] and state["news"][1]["buttons"] == [{"id": "go", "label": "Go", "kind": "reply"}]
     assert [r["id"] for r in state["replies"]] == ["talkturn-x"] and state["replies"][0]["after"] == ["a"]
     assert state["replies"][0]["before"] == [{"id": "b", "text": "was", "note": "", "to": ""}] and state["said"] == []
-    texts = [m["text"] for m in feed(fullpage)["you"]["messages"]]
+    texts = [m["text"] for m in talkacts.flat(feed(fullpage)["you"]["messages"])]   # the news lines sit folded in one group
     assert "Fine line." in texts
     assert fullpage.post("/api/talk/chat/read", {"conversation": "you"})[0] == 200
     healed = json.loads(path.read_text(encoding="utf-8"))

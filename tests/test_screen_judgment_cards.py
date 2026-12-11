@@ -1,7 +1,7 @@
-"""The judgment cards (src/gatekeeper/app/app.js `App.judgeCards`) in the places they appear: a scoring line's waiting item in Talk
-(src/gatekeeper/app/talk-chat.js, a message with `judge`), New change's "Before the cut" and the Event screen's "Before the
-write-up" (docs/app-screens.md, docs/talk.md). Run in node through tests/js/app_harness.cjs on made-up answers in the shape of
-GET /api/research's `scorecard` and of GET /api/talk/chat."""
+"""The judgment cards (src/gatekeeper/app/app.js `App.judgeCards`) in the places they appear: New change's "Before the cut" and the
+Event screen's "Before the write-up" (docs/app-screens.md, docs/talk.md), and, for the card's own behaviour, a small page of the
+test's own that hosts the cards (Talk's chat draws no scoring card). Run in node through tests/js/app_harness.cjs on made-up answers
+in the shape of GET /api/research's `scorecard`."""
 
 import json
 import re
@@ -44,24 +44,24 @@ def research(lines, runs=(RUN,), **kw):
     return ans(lines, runs=list(runs), **kw)
 
 
-CHAT = "talk-chat.js"
+HOST = """
+window.__lines = %s;
+var el = document.getElementById('scr');
+var jc = App.judgeCards({ lines: function () { return window.__lines; }, redraw: function () { draw(); }, refresh: function () { return Promise.resolve(); }, fold: true });
+function draw() { el.innerHTML = window.__lines.map(function (l) { return '<div data-judge-line="' + l.id + '">' + jc.card(l) + '</div>'; }).join(''); }
+el.addEventListener('click', function (e) { jc.click(e); });
+el.addEventListener('input', function (e) { jc.input(e); });
+draw(); 1
+"""   # the card's own host: what the screens that draw it do (Talk's chat is not one)
 
 
-def waiting_message(l):   # the chat's own message for a scoring line (talkchat.judge_item): the words, the line as `judge`, "Not yet"
-    return {"id": "next:judgment:" + l["id"] + ":q", "from": "agent", "by": "", "at": "", "text": "Your view on " + str(l["name"]), "to": "", "status": "ready", "note": "",
-            "rests_on": [], "buttons": [{"id": "notyet", "label": "Not yet", "kind": "reply", "href": ""}], "edit": None, "judge": l}
-
-
-def go(a, steps=(), on=True, extra=None, files=(), feed_after=None):
-    """Draw Talk's chat with one waiting item for each judgment or mixed line of the research answer `a` that waits, run the steps.
-    The returned answer's `screen` is the chat after the first draw and each step's own `screen` is the chat after it."""
+def go(a, steps=(), on=True, extra=None, files=()):
+    """Draw the cards for each judgment or mixed line of the research answer `a` that waits in a page of the test's own, run the steps.
+    The returned answer's `screen` is the page after the first draw and each step's own `screen` is the page after it."""
     lines = [l for l in a["scorecard"]["lines"] if l["kind"] != "checkable" and l["waiting"]]
-    f = {"person": "jonathan", "can_ask": True, "cannot_ask": "", "team": {"who": "x", "unread": 0, "messages": [waiting_message(l) for l in lines]},
-         "you": {"who": "x", "unread": 0, "messages": []}, "decided": {"count": 0, "line": "", "link": ""}}
-    first = ("window.__feed = %s; App.talkChat(document.getElementById('scr'), 'team', window.__feed, function () { return new Promise(function () {}); }); 1" % json.dumps(f))
-    answers = {"/api/switches": {"research": on, "talk": True}, "/api/talk/chat": feed_after if feed_after is not None else f}
+    answers = {"/api/switches": {"research": on, "talk": True}}
     answers.update(extra or {})
-    out = run_app({"defaults": False, "hash": "", "answers": answers, "steps": [{"eval": first}, *steps], "person": "jonathan"}, *files, CHAT)
+    out = run_app({"defaults": False, "hash": "", "answers": answers, "steps": [{"eval": HOST % json.dumps(lines)}, *steps], "person": "jonathan"}, *files)
     for st in out["steps"]:
         st["screen"] = st["els"]["scr"]
     out["screen"] = out["steps"][0]["screen"]
@@ -94,7 +94,7 @@ def posts(out):
     return [(p["path"], json.loads(p["body"])) for p in out["posted"]]
 
 
-# ---- moment 1: Talk's waiting item ----
+# ---- moment 1: the card itself ----
 
 def test_a_card_has_the_line_its_words_the_evidence_in_four_groups_the_question_the_choices_a_box_and_confirm():
     s = go(research([USE]))["screen"]
@@ -108,7 +108,6 @@ def test_a_card_has_the_line_its_words_the_evidence_in_four_groups_the_question_
     for a in ("Yes", "No", "Unsure"):
         assert 'data-answer="' + a.lower() + '"' in s
     assert 'data-jf="l-use"' in s and 'data-jc="confirm"' in s and 'class="btn pri off"' in s
-    assert "Not yet" in t   # the waiting item keeps its own "Not yet"
 
 
 def test_a_question_with_none_from_the_server_is_the_default():
@@ -166,13 +165,6 @@ def test_after_a_signed_no_the_card_offers_open_in_new_change_once_the_server_re
     assert "Open in New change" not in pending["steps"][-1]["screen"] and "Confirmed. This page reads it back" in text(pending["steps"][-1]["screen"])
 
 
-def test_a_signed_answer_reads_the_feed_again_so_the_answered_item_leaves(stub):
-    emptied = {"person": "jonathan", "can_ask": True, "cannot_ask": "", "team": {"who": "x", "unread": 0, "messages": []},
-               "you": {"who": "x", "unread": 0, "messages": []}, "decided": {"count": 0, "line": "", "link": ""}}
-    out = go(research([USE]), [pick("l-use", "yes"), words("l-use", "Yes, they would."), confirm("l-use"), {"fire": 3000}], extra=drafted(), files=[stub], feed_after=emptied)
-    assert "/api/talk/chat" in out["fetched"] and 'data-jc="confirm"' not in out["steps"][-1]["screen"] and "Your view on" not in out["steps"][-1]["screen"]
-
-
 def old_answer(answer="yes", words_="People would use it.", **kw):
     return line("l-use", "Usefulness", "judgment", judgment=dict(YES, id="judgment-old", answer=answer, words=words_), evidence=EVIDENCE, **kw)
 
@@ -187,15 +179,6 @@ def test_everything_from_the_server_is_escaped_in_the_cards():
                 evidence={"for": [{"id": "n1", "title": BAD, "summary": BAD}], "against": [], "about": [], "rivals": []})
     s = go(research([evil]))["screen"]
     assert "<img" not in s and s.count("&lt;img src=x onerror=alert(1)&gt;") >= 4
-
-
-def test_the_crews_check_and_its_proof_show_above_the_card_and_the_proof_is_closed_until_pressed():
-    checked = line("l-use", "Usefulness", "judgment", waiting=True, check=CHECK)
-    s = go(research([checked]))["screen"]
-    t = text(s)
-    assert "The crew checked it. 15 of 20 points. Found: The demo runs end to end." in t and "Show proof" in t and "x.example/run/1" not in t
-    facts = line("l-rel", "Relate", "mixed", waiting=True, facts={"note": "n9", "title": "Features", "summary": "Three of five features are used."})
-    assert "The crew listed the facts. Three of five features are used." in text(go(research([facts]))["screen"])
 
 
 # ---- moment 2: New change's review ----
@@ -275,15 +258,15 @@ def event_run(lines, steps=(), on=True, extra=None, files=()):
     return run_app({"hash": "#/event", "person": "jonathan", "answers": answers, "steps": list(steps)}, *files, "screen-event.js")
 
 
-def test_before_the_write_up_is_one_line_that_says_where_the_waiting_questions_are_and_counts_them():
+def test_before_the_write_up_is_one_line_that_counts_the_lines_with_no_answer_and_points_nowhere():
     done = line("l-cre", "Creativity", "judgment", points=10, judgment=YES)
     s = event_run([USE, done, REL, FN])["screen"]
     t = text(s)
-    assert "Before the write-up 2 questions wait for you in Talk\u2019s waiting things." in t
+    assert "Before the write-up 2 lines have no answer from you yet." in t and "Talk" not in t and "data-go=\"#/talk" not in s
     assert "Research" not in t and 'data-go="#/research"' not in s and s.count('id="ev-write"') == 1   # no pointer to Research any more
     assert 'class="jc-card' not in s and "Evidence" not in t[t.index("Before the write-up"):]
     one = text(event_run([USE, done])["screen"])
-    assert "1 question waits for you in Talk\u2019s waiting things." in one
+    assert "1 line has no answer from you yet." in one
     every = text(event_run([done])["screen"])
     assert "Nothing is waiting for you. Every answer is above, beside its line." in every
 
