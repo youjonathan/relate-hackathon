@@ -228,6 +228,17 @@ def test_the_chat_opens_a_report_under_its_line_with_plain_text_and_closes_it():
     assert "tc-rtext" not in closed["els"]["scr"] and 'data-tc-report="%s"' % REPORT["id"] in closed["els"]["scr"]
 
 
+def test_the_chat_says_so_when_a_report_cannot_be_read():
+    f = chat_feed(you=[report_msg()])
+    first = "window.__f = %s; App.talkChat(document.getElementById('scr'), 'you', window.__f, function () {}); 1" % json.dumps(f)
+    click_open = {"click": {"attrs": {"data-tc-report": REPORT["id"]}, "tag": "BUTTON"}}
+    out = run_app({"defaults": False, "hash": "", "answers": {"/api/switches": {}, f"/api/reports/{REPORT['id']}": {"ok": False}}, "steps": [
+        {"eval": first}, click_open]}, CHAT)
+    html = out["steps"][1]["els"]["scr"]
+    assert "The report could not be opened" in text(html) and "tc-rtext" not in html and "data-tc-rclose" not in html
+    assert 'data-tc-report="%s"' % REPORT["id"] in html
+
+
 # ---- no line is ever skipped: the dock draws reports and other lines from one oldest-first pool ------------------
 
 def fake_events(monkeypatch, n_others, n_reports, last="message"):
