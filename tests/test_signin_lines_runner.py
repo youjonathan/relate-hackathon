@@ -10,6 +10,8 @@ import pytest
 
 from gatekeeper import client, giveback, signins
 from gatekeeper.overnight import runner as runner_mod
+from test_always_on import ups  # noqa: F401  (the `ups` fixture)
+from test_handout_records import world  # noqa: F401  (the `world` fixture)
 from test_room_read import NOW, codex_event, codex_file, hours
 from test_work_list_runner import (finished_night, givebacks, kitchen, leaves, argv, one_helper_env, with_prefix,  # noqa: F401
                                    work_on)
