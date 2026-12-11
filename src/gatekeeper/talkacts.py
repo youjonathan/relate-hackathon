@@ -277,7 +277,7 @@ def research_messages(inp) -> list:
                      "href": talkchat.href_of("ResearchReport", rep["id"])}
         m["conv"], m["turn"] = conv, t["id"]
         out.append(m)
-    return out
+    return sorted(out, key=lambda m: (not m["at"], m["at"]))   # by time (`talkchat.merge_by_time` sets a source's lines in by their own order), the undated last
 
 
 SOURCES.append(research_messages)

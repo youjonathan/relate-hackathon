@@ -54,7 +54,7 @@ def test_the_slip_lines_are_the_contract_lines_and_a_slip_may_hold_each():
     for line in taking.SLIP_LINES:
         slips.parse_grant(line, kinds)
     assert "Taking" not in kinds.signed_kinds and not any("Taking" in l for l in kinds.signed_links)
-    from gatekeeper import giveback, notesrecords, productdrawing, signins   # the work list's lines come after taking's, then pins' and the product drawing's
+    from gatekeeper import giveback, notesrecords, productdrawing, research, signins   # the shelf's lines too: the work list's lines come after taking's, then pins' and the product drawing's
     tail = len(signins.SLIP_LINES) + len(giveback.SLIP_LINES) + len(notesrecords.SLIP_LINES) + len(pins.SLIP_LINES) + len(productdrawing.SLIP_LINES)
     assert hooks.SLIP_LINES[-len(taking.SLIP_LINES) - tail:-tail] == taking.SLIP_LINES
 
@@ -145,7 +145,7 @@ def old_world(tmp_path, monkeypatch):
     monkeypatch.setattr(test_changes, "TEAM_FILE", OLD_FILE)
     w = World(tmp_path)
     from gatekeeper import giveback, notesrecords, productdrawing, signins   # the work list's, pins' and the product drawing's lines came after taking's
-    lines = [x for x in hooks.SLIP_LINES if x not in taking.SLIP_LINES + signins.SLIP_LINES + giveback.SLIP_LINES + notesrecords.SLIP_LINES + pins.SLIP_LINES + productdrawing.SLIP_LINES]
+    lines = [x for x in hooks.SLIP_LINES if x not in taking.SLIP_LINES + signins.SLIP_LINES + giveback.SLIP_LINES + notesrecords.SLIP_LINES + pins.SLIP_LINES + productdrawing.SLIP_LINES + research.SHELF_SLIP_LINES]
     data = helper_slip_text(L, "laptop", w.helper_keys[L][1], lines, 2)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
     yield w
