@@ -671,14 +671,16 @@ class PageData:
 
     def _replay_of(self, has_own: bool, received_from: set[str]) -> str | None:
         """The laptop this copy replays when it is a played session's copy (a viewer), else None. A played copy is named
-        `<laptop>-replay` (`session.replay_name`) and its folder sits in the play folder (the session marker beside it); one moved
+        `<laptop>-replay` (`session.replay_name`) and its folder sits in the play folder (the session marker beside it, or beside
+        the real folder when it is served through a symlink); one moved
         out of its play folder is still known by what a viewer holds: no record of its own and the replayed laptop's records as
         received ones."""
         suffix = "-replay"
         if not self.name.endswith(suffix) or len(self.name) <= len(suffix):
             return None
         base = self.name[:-len(suffix)]
-        if (self.root.parent / ".relate-session-root").is_file() or (not has_own and base in received_from):
+        marker = ".relate-session-root"   # beside the copy's real folder too: a copy served through a symlink sits in the link's folder
+        if (self.root.parent / marker).is_file() or (self.root.resolve().parent / marker).is_file() or (not has_own and base in received_from):
             return base
         return None
 

@@ -45,7 +45,7 @@ if modal.is_local():
 
 
 @app.function(image=image, cpu=2, memory=4096, timeout=1200, retries=0)
-def run_check(size: str, scale: str):
+def run_check(size: str, scale: str, via_symlink: bool = False):
     import os
     import sys
 
@@ -61,15 +61,15 @@ def run_check(size: str, scale: str):
     shells = sorted(glob.glob("/root/.cache/ms-playwright/chromium_headless_shell-*/*/headless_shell"))
     if not shells:
         return 1, "no Chromium headless shell under /root/.cache/ms-playwright in the image", "", {}
-    cmd = [sys.executable, "tools/graph-banner-check/stills.py", "/tmp/out", "--browser", shells[-1], "--size", size, "--scale", scale]
+    cmd = [sys.executable, "tools/graph-banner-check/stills.py", "/tmp/out", "--browser", shells[-1], "--size", size, "--scale", scale] + (["--via-symlink"] if via_symlink else [])
     r = subprocess.run(cmd, env=env, capture_output=True, text=True)
     files = {p.name: p.read_bytes() for p in Path("/tmp/out").glob("*") if p.is_file()}
     return r.returncode, r.stdout, r.stderr[-3000:], files
 
 
 @app.local_entrypoint()
-def main(out: str, size: str = "1440x900", scale: str = "1"):
-    code, stdout, stderr, files = run_check.remote(size, scale)
+def main(out: str, size: str = "1440x900", scale: str = "1", via_symlink: bool = False):
+    code, stdout, stderr, files = run_check.remote(size, scale, via_symlink)
     outdir = Path(out)
     outdir.mkdir(parents=True, exist_ok=True)
     for name, data in files.items():

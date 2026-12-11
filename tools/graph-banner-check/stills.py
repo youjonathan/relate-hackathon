@@ -80,7 +80,7 @@ def run(args):
             h, m, sec = (int(x) for x in args.at.split(":"))
             at = ss.datetime.timedelta(hours=h, minutes=m, seconds=sec)
             pace = "instant until 11:01:30, 1x until %s, 0.0001x" % args.at   # the play stands still at the moment while the pictures are taken
-            play, server, folder = ss.play_and_serve("graph", pace, port)
+            play, server, folder = ss.play_and_serve("graph", pace, port, via_symlink=args.via_symlink)
             ss.wait_until(lambda: len(ss.get_json(port, "/api/changes")["changes"]) == 2, "version 2 in /api/changes", 120, 0.3)
             context = browser.new_context(**ss.context_args())
             page = context.new_page()
@@ -140,6 +140,7 @@ def main():
     ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--at", default="11:02:10", metavar="HH:MM:SS",
                     help="the session time of the pictures (default 11:02:10; the banner shows only in the 30 s after the signing at 11:02:00)")
+    ap.add_argument("--via-symlink", action="store_true", help="serve the played copy through a symlink in another folder (the film's Graph shot)")
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
     ss.add_size_args(ap)
     args = ap.parse_args()

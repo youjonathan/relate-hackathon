@@ -341,6 +341,23 @@ def test_the_played_example_lists_three_laptops_and_never_its_replay_copy_where_
         assert laptops == ["jonathan", "emma", "matthew"]
 
 
+def test_a_played_copy_served_through_a_symlink_is_still_known_as_a_replay(tmp_path):
+    played = played_example(tmp_path)
+    link = tmp_path / "elsewhere" / "current"   # the film serves the copy through a link in a folder with no session marker
+    link.parent.mkdir()
+    link.symlink_to(played, target_is_directory=True)
+    with PageData(link) as data:
+        got = data.copies()
+    assert got["replay_of"] == "jonathan" and [o["copy"] for o in got["others"]] == ["emma", "jonathan", "matthew"]
+    with PageData(link) as data:   # a viewer that wrote a record of its own is known by the marker beside the real folder, not by the fallback
+        assert data._replay_of(True, set()) == "jonathan"
+    assert PageData(played)._replay_of(True, set()) == "jonathan"
+    moved = tmp_path / "moved"
+    shutil.copytree(played, moved)
+    with PageData(moved) as data:
+        assert data._replay_of(True, set()) is None   # no marker anywhere and a record of its own: a real laptop
+
+
 def test_a_record_naming_the_replay_copy_is_no_laptop_and_a_viewer_helper_stands_for_the_laptop_it_replays(tmp_path):
     d = played_example(tmp_path)
     with PageData(d) as data:
