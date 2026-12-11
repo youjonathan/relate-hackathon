@@ -30,7 +30,7 @@ spec.loader.exec_module(stills)
 SHOTS = [   # name, route, what the screen has drawn when it is ready
     ("event-rubric", "#/event", {"sel": [".ev-row[data-line]", ".ev-beside"]}),
     ("product", "#/product", {"sel": [".pd-main"]}),
-    ("product-requirements", "#/product/requirements", {"sel": [".main"]}),
+    ("product-requirements", "#/product/requirements", None),   # the view may not exist on a commit: no marks to wait for, a fixed rest instead
     ("settings", "#/settings", {"sel": [".st-sec", ".rt-row"]}),
 ]
 TOP = "() => { for (const s of ['.ev-main', '.rs-main', '.main']) { const m = document.querySelector(s); if (m) m.scrollTop = 0; } window.scrollTo(0, 0); }"
@@ -71,7 +71,13 @@ def main():
                 page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
                 page.goto("http://localhost:%d/#/product" % port)
                 for name, hash_, want in SHOTS:
-                    stills.take(page, out, name, hash_, want, port, errors)
+                    if want is None:
+                        page.evaluate("(h) => { location.hash = h; }", hash_)
+                        stills.wait_until(lambda: page.evaluate("() => document.fonts.status === 'loaded' && !!document.querySelector('.main')"), name, 40, 0.2)
+                        stills.nap(2.5)
+                        stills.say("Opened %s (%s) without waiting for marks." % (name, hash_))
+                    else:
+                        stills.take(page, out, name, hash_, want, port, errors)
                     page.evaluate(TOP)
                     stills.nap(1.0)   # the drawing and its pictures finish after the HTML settles
                     page.screenshot(path=os.path.join(out, name + ".png"))
