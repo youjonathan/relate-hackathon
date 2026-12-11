@@ -178,7 +178,7 @@ def test_hand_it_over_typed_hands_the_draft_as_it_is(page, monkeypatch):
 def test_message_colon_and_words_sends_the_new_words_to_the_agent(page, monkeypatch):
     put_turn(page.copy, **{"for": ["jonathan"]}, message_offer={"agent": "agent-matthew-codex1", "name": "matthew-codex-1", "words": "Check"})
     m = by_id(feed(page), "you", f"{TURN}:message")
-    assert m["text"] == "matthew-codex-1: Check Reply with send to matthew-codex-1, or message: and your own words."
+    assert m["text"] == "matthew-codex-1: Check. Reply with send to matthew-codex-1, or message: and your own words."
     sent = []
     monkeypatch.setattr("gatekeeper.talkwrites.talkrecords.record_message",
                         lambda root, agent, words, by, turn: sent.append((agent, words, by, turn)) or "message-jonathan-0123456789abcdef")
