@@ -316,7 +316,34 @@ def _give_back(copy_dir, copy_name: str, holder: dict, part: str, gone: str, gat
         except OSError:
             pass
     _mark_done(copy_dir, key)
+    report_end(copy_dir, holder, part, facts, text, out, gate)
     return out
+
+
+def report_end(copy_dir, holder: dict, part: str, facts: dict, text: str, out: dict, gate) -> None:
+    """With the switch `part_reports` on: the part's report for this give-back, by the program, with the note's own text
+    (`partreport.record`, through `gate`, the one the give-back already holds), unless a report of the part on that branch
+    was recorded since the holder started. A report that cannot be made never undoes the give-back: `out["report"]` is its
+    id, or None with `out["report_why"]` saying why."""
+    from . import partreport, switches
+    if gate is None or not switches.is_on(partreport.SWITCH, copy_dir):
+        return
+    try:
+        branch = facts.get("branch")
+        commit = out.get("commit") or (facts.get("commit") or "").split(" ")[0]
+        if not branch or not commit:
+            raise partreport.PartReportError("the part's branch and last commit are not known")   # stand-in words (picks page)
+        from .pagedata import PageData
+        data = PageData(copy_dir)
+        try:
+            if partreport.exists_since(data, part, branch, holder.get("since") or ""):
+                return
+        finally:
+            data.close()
+        out["report"] = partreport.record(copy_dir, part, "given-back", text, branch, commit, facts.get("tests") or "",
+                                          by="program", agent=None, title=facts.get("part_title") or "", gate=gate, note="")
+    except Exception as e:
+        out["report"], out["report_why"] = None, str(e) or type(e).__name__
 
 
 def _safe(text: str) -> str:
