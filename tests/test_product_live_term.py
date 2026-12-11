@@ -794,7 +794,9 @@ def test_stop_all_with_a_runner_ends_only_that_ones_sessions(world, tmp_path):
         theirs.until(theirs.has("ready"))
         liveterm.stop_all(world.runner)
         assert mine.closed()
-        assert not theirs.closed()
+        with liveterm._current_lock:
+            assert list(liveterm._current) == [id(other.runner)]   # the other page's terminal is still there
+            assert not next(iter(liveterm._current.values())).dead.is_set()
         liveterm.stop_all()
         assert theirs.closed()
     finally:
