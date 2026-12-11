@@ -105,7 +105,7 @@
     var count = items.length;
     var h = '<div class="cv' + (compact ? ' cv-compact' : '') + (stage ? ' cv-stage' : '') + '" data-cv="' + esc(spec.id) + '">';
     if (stage) {
-      if (spec.advice && spec.advice.why) h += '<div class="cv-why cv-why-top">' + esc((opts.who ? opts.who + W.stagePick : W.advisedLine) + spec.advice.n + ' — ' + spec.advice.why) + '</div>';
+      if (spec.advice && spec.advice.why) h += '<div class="cv-why cv-why-top"><div class="cv-why-who">' + esc((opts.who ? opts.who + W.stagePick : W.advisedLine) + spec.advice.n) + '</div><div class="cv-why-text">' + esc(spec.advice.why) + '</div></div>';
     } else h += '<div class="cv-head">' + esc((count === 1 ? W.versions[0] : count + W.versions[1])) + '</div>';
     h += '<div class="cv-row">';
     if (spec.now && (spec.now.url || spec.now.label)) h += nowTile(spec.now);
