@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import assistant, desktop, judgepath, pageserver, switches
+from gatekeeper import assistant, desktop, githubkeys, judgepath, keys, pageserver, start, switches
+from gatekeeper.invitecodes import Home
 from test_talk_routes import Live
 
 REPO = judgepath.REPO
@@ -218,3 +219,175 @@ def test_off_the_routes_answer_like_unknown_addresses(made, judge_path_off):
         assert json.loads(judgepath._judge_file(answer["copy_dir"]).read_text())["tour_seen"] is False
     finally:
         page.stop()
+
+
+# ---- the judge owns the copy (switch `app_setup`, `make --owner-key-stdin`) ----------------------------------------
+
+def owner_line(private) -> str:
+    from cryptography.hazmat.primitives import serialization
+    pem = private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    return json.dumps({"owner_key_pem": pem.decode()}) + "\n"
+
+
+def tree_text(*roots) -> str:
+    """Every readable file under the folders, joined, for a search for a key that must not be there."""
+    out = []
+    for root in roots:
+        for path in Path(root).rglob("*"):
+            if path.is_file() and not path.is_symlink() and ".git" not in path.parts:
+                try:
+                    out.append(path.read_text(encoding="utf-8"))
+                except (OSError, UnicodeDecodeError):
+                    pass
+    return "\n".join(out)
+
+
+@pytest.fixture(scope="module")
+def owned(tmp_path_factory):
+    """One project made with the judge as owner (the app_setup switch on): (home folder, owner key, answer, the maker's seconds)."""
+    import time
+    home = tmp_path_factory.mktemp("owned-home")
+    private, _ = keys.generate_keypair()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("HOME", str(home))
+        mp.setenv("RELATE_SWITCHES_ON", "app_setup")
+        mp.setattr(judgepath, "claude_found", lambda: True)
+        began = time.monotonic()
+        answer = judgepath.make(home / "Mine", owner_key=private)
+        took = time.monotonic() - began
+        try:
+            yield home, private, answer, took
+        finally:
+            if answer.get("ok"):
+                judgepath.stop_team(Path(answer["home"]))
+
+
+def test_the_judge_owns_the_copy_every_slip_is_signed_by_their_key(owned):
+    home, private, answer, took = owned
+    assert answer["ok"] is True and answer["owned"] is True, answer
+    print(f"owned make took {took:.1f} s")
+    copy = Path(answer["copy_dir"])
+    judge_pub = private.public_key()
+    assert keys.public_key_b64(keys.load_public_key(copy / "owner.pub")) == keys.public_key_b64(judge_pub)
+    example_pub = keys.load_public_key(judgepath.EXAMPLE / "owner.pub")
+    slips = sorted(p for p in (copy / "slips").iterdir() if p.name.endswith(".toml"))
+    assert len(slips) >= 5
+    for path in slips:
+        sig = path.with_name(path.name + ".sig").read_text(encoding="utf-8").strip()
+        assert keys.verify(judge_pub, path.read_bytes(), sig), path.name
+        assert not keys.verify(example_pub, path.read_bytes(), sig), path.name
+
+
+def test_the_story_is_in_the_copy_and_its_three_people_are_teammates(owned):
+    _, _, answer, _ = owned
+    copy = Path(answer["copy_dir"])
+    names = {p.name.split(".v")[0] for p in (copy / "slips").iterdir() if p.name.endswith(".toml")}
+    assert {"jonathan", "jonathan-helper", "matthew-helper", "emma-helper", "judge-laptop-helper"} <= names
+    lines = [json.loads(l) for l in (copy / "changes.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+    assert sum(1 for l in lines if l.get("kind") == "received") >= 200
+    heads = {l["record"]["copy"] for l in lines if l.get("kind") == "received"}
+    assert heads == {"jonathan", "matthew", "emma"}
+    assert [p["person"] for p in desktop.people(str(copy))] == ["jonathan"]
+    assert Path(copy / "copy.toml").read_text(encoding="utf-8").count('name = "judge-laptop"') == 1
+    state = json.loads((copy.parent / "start.json").read_text())
+    assert state["judge"] is True and state["owned"] is True and state["person"] == "judge" and state["copy"] == "judge-laptop"
+    assert state["helper"] == "judge-laptop-helper" and "key" not in state
+
+
+def test_the_judge_laptop_is_a_running_team_with_hooks_in_the_project(owned):
+    home, _, answer, _ = owned
+    h = Home(Path(answer["home"]))
+    assert start.up_pid(h.copy) is not None
+    assert (h.copy / "keys" / "judge-laptop-helper.key").is_file() and (h.copy / "slips").is_dir()
+    project = home / "Mine"
+    assert (project / ".claude" / "settings.json").is_file()
+    log = subprocess.run(["git", "log", "--oneline"], cwd=project, capture_output=True, text=True, check=True).stdout
+    assert len(log.strip().splitlines()) == 2
+    assert subprocess.run(["git", "status", "--porcelain"], cwd=project, capture_output=True, text=True).stdout == ""
+
+
+def test_the_owner_key_is_never_written_anywhere(owned):
+    home, private, answer, _ = owned
+    from cryptography.hazmat.primitives import serialization
+    pem = private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+    body = "".join(pem.splitlines()[1:-1])
+    assert body not in tree_text(home).replace("\n", "")
+    assert not list(home.rglob("owner.key"))
+
+
+def test_the_page_says_it_is_owned_and_names_the_stories_copies(owned, monkeypatch):
+    _, _, answer, _ = owned
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "app_setup")
+    got = judgepath.page_state(answer["copy_dir"])
+    assert got["owned"] is True and got["story"] == {"copies": ["jonathan", "matthew", "emma"], "people": ["jonathan", "matthew", "emma"]}
+    assert got["mark"] == "From the example's story" and got["judge"] is True and got["tour_seen"] is False
+
+
+def test_the_saved_example_is_unchanged_by_the_maker_taking_a_key():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("make_example_check", judgepath.MAKE_EXAMPLE)
+    maker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(maker)
+    _, pub = maker.fixed_ed25519("owner")
+    assert keys.public_key_b64(pub) == keys.public_key_b64(keys.load_public_key(judgepath.EXAMPLE / "owner.pub"))
+    assert maker._fixed("owner") == maker._fixed("owner", "") != maker._fixed("owner", "x")
+
+
+@pytest.mark.parametrize("line", ["", "not json\n", '{"owner_key_pem": 5}\n', '{"owner_key_pem": "nope"}\n', '{"other": 1}\n'])
+def test_a_bad_owner_key_line_is_one_plain_problem_and_makes_nothing(fresh, monkeypatch, line):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "app_setup")
+    env = {"HOME": str(fresh), "PYTHONPATH": str(REPO / "src"), "DO_NOT_TRACK": "1", "PATH": "/usr/bin:/bin", "RELATE_SWITCHES_ON": "app_setup"}
+    out = subprocess.run([sys.executable, "-m", "gatekeeper.judgepath", "make", str(fresh / "Clip"), "--owner-key-stdin"],
+                         input=line, capture_output=True, text=True, env=env, cwd=REPO)
+    answer = json.loads(out.stdout)
+    assert out.returncode == 0 and answer["ok"] is False and len(answer["problems"]) == 1 and "Traceback" not in out.stderr
+    assert "nope" not in out.stdout
+    assert not (fresh / "Clip").exists() and not (fresh / ".local").exists()
+
+
+def test_off_the_flag_is_not_accepted_and_a_key_makes_the_viewer_as_before(fresh, monkeypatch):
+    env = {"HOME": str(fresh), "PYTHONPATH": str(REPO / "src"), "DO_NOT_TRACK": "1", "PATH": "/usr/bin:/bin"}
+    out = subprocess.run([sys.executable, "-m", "gatekeeper.judgepath", "make", str(fresh / "Clip"), "--owner-key-stdin"],
+                         input="{}\n", capture_output=True, text=True, env=env, cwd=REPO)
+    assert out.returncode == 2 and not (fresh / "Clip").exists()
+    private, _ = keys.generate_keypair()
+    answer = judgepath.make(fresh / "Clip", owner_key=private)   # switch off: the key is not used
+    assert answer["ok"] is True and "owned" not in answer
+    copy = Path(answer["copy_dir"])
+    assert keys.public_key_b64(keys.load_public_key(copy / "owner.pub")) != keys.public_key_b64(private.public_key())
+    assert "judge-laptop" not in (copy / "copy.toml").read_text(encoding="utf-8")
+    assert json.loads((copy.parent / "judge.json").read_text()).get("owned") is None
+    assert judgepath.page_state(copy) == {"judge": True, "tour_seen": False, "mark": "From the example's story", "notes": []}
+
+
+def test_with_github_the_judge_person_is_the_apps_key(tmp_path, monkeypatch):
+    from test_githubkeys import iso, new_ssh_key
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "app_setup")
+    monkeypatch.setattr(judgepath, "claude_found", lambda: True)
+    _, text = new_ssh_key()
+    found = githubkeys.RelateKey(1, text, "All-Nighter", iso(2), githubkeys.key_fingerprint(text))
+    monkeypatch.setattr(githubkeys, "read_user", lambda login: githubkeys.GitHubUser("Octo", "123"))
+    monkeypatch.setattr(githubkeys, "read_relate_keys", lambda login: [found])
+    private, _ = keys.generate_keypair()
+    answer = judgepath.make(tmp_path / "Gh", owner_key=private, github="octo")
+    try:
+        assert answer["ok"] is True, answer
+        who = {p["person"]: p for p in desktop.people(answer["copy_dir"])}
+        assert who["judge"]["form"] == "github" and who["judge"]["github"] == "Octo" and who["judge"]["github_key"] == text
+        assert json.loads((Path(answer["home"]) / "judge.json").read_text())["github"] == "octo"
+    finally:
+        if answer.get("ok"):
+            judgepath.stop_team(Path(answer["home"]))
+
+
+def test_a_github_failure_is_one_plain_problem_and_removes_everything(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "app_setup")
+    monkeypatch.setattr(judgepath, "claude_found", lambda: True)
+    monkeypatch.setattr(githubkeys, "read_user", lambda login: githubkeys.GitHubUser("Octo", "123"))
+    monkeypatch.setattr(githubkeys, "read_relate_keys", lambda login: [])
+    private, _ = keys.generate_keypair()
+    answer = judgepath.make(tmp_path / "Gh", owner_key=private, github="octo")
+    assert answer["ok"] is False and len(answer["problems"]) == 1 and "octo" in answer["problems"][0]["line"]
+    assert not (tmp_path / "Gh").exists() and not judgepath.home_for(tmp_path / "Gh").exists()
