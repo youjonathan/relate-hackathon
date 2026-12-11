@@ -29,7 +29,7 @@ spec.loader.exec_module(stills)
 
 SHOTS = [   # name, route, what the screen has drawn when it is ready
     ("event-rubric", "#/event", {"sel": [".ev-row[data-line]", ".ev-beside"]}),
-    ("product", "#/product", {"sel": [".pd-main"]}),
+    ("product", "#/product", {"sel": [".pd-sent"]}),
     ("product-requirements", "#/product/requirements", None),   # the view may not exist on a commit: no marks to wait for, a fixed rest instead
     ("settings", "#/settings", {"sel": [".st-sec", ".rt-row"]}),
 ]
