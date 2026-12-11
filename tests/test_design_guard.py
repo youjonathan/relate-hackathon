@@ -46,7 +46,7 @@ def test_the_printed_commands_pass_with_the_switch_on(switch):
 def test_the_job_lines_hold_commands_the_guard_passes(switch):
     lines = designhooks.job_lines(COPY, ROUND, "emma-claude", SESSION, {"by": "emma", "words": "ugly"})
     commands = [l.split(": ", 1)[1] for l in lines if "-m gatekeeper.hooks" in l]
-    assert len(commands) == 2 and all(hooks.helper_form(c, COPY) for c in commands)
+    assert len(commands) == 1 and all(hooks.helper_form(c, COPY) for c in commands)
 
 
 @pytest.mark.parametrize("names", ["", "pins", "talk"])   # pins is on in the shipped file, so pins_options alone is the on case

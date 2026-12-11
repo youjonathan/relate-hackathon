@@ -127,3 +127,26 @@ def test_with_the_switch_off_the_screen_is_what_it_was_and_asks_nothing_of_desig
 def test_a_picture_with_no_round_shows_no_strip():
     out = run(extra={"/api/design": {"switched_on": True, "can_record": True, "why": "", "rounds": []}})
     assert "pn-opts" not in out["screen"] and "/api/design" in out["fetched"]
+
+
+def test_a_waiting_or_unowned_round_shows_its_one_line_and_is_never_fetched():
+    rounds = [round_("designround-emma-laptop-cccccccccccccccc", state="waiting"),
+              round_("designround-emma-laptop-dddddddddddddddd", state="unowned", owner=False),
+              round_(ROUND, state="ready")]
+    extra = {"/api/design": {**DESIGN, "rounds": rounds}, f"/api/design/{ROUND}": {"round": rounds[2], "compare": compare()}}
+    out = run(answer([pin("pin-a")], pictures=[pic()]), extra=extra)
+    s, shown = out["screen"], text(out["screen"])
+    assert "The versions are being made." in shown and "No helper works on this part yet, so the versions wait for one." in shown
+    assert "0 versions" not in shown and s.count('class="cv cv-compact"') == 1
+    assert f"/api/design/{ROUND}" in out["fetched"]
+    assert not any("cccccccccccccccc" in p or "dddddddddddddddd" in p for p in out["fetched"])
+
+
+def test_the_servers_round_error_shows_in_the_new_pins_foot_line():
+    said = "that pin already started a design round, so nothing was recorded"
+    both = answer([pin("pin-a"), pin("pin-new", n=2)])
+    back = {**both, "pin": "pin-new", "n": 2, "to": [], "round_error": said}
+    out = run(steps=[MARK, field("words", "ugly"), press("save-pin")], extra={"/api/pins": back})   # read and write share one answer
+    assert said in text(out["screen"])
+    clean = run(steps=[MARK, field("words", "ugly"), press("save-pin")], extra={"/api/pins": {**back, "round_error": ""}})
+    assert said not in text(clean["screen"])

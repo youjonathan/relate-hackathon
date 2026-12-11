@@ -13,23 +13,25 @@ from pathlib import Path
 MODULE = "gatekeeper.hooks"
 BRANCH = "design/{hex}-v{n}"
 SWITCH_OFF = "design options are switched off on this laptop: switches.json"  # stand-in words (picks page)
-# stand-in words (picks page): what a helper hears with the pin
-JOB_ASK = "{who} asked for options on this picture: “{words}”. Make {count} clearly different versions of it."
-JOB_REAL = ("Each version is a real change to the team's own code, never a mock-up: the picture of it is taken from the "
-            "running change.")
+# stand-in words (picks page): what a helper hears with the pin (at most about 700 characters a round, the command included;
+# `design-start` prints the `design-done` command, so the pin carries one command only)
+JOB_ASK = ("{who} asked for options on this picture: “{words}”. Make {count} clearly different versions, each a real change "
+           "to the team's own code, never a mock-up.")
 JOB_START = "First make a branch and a folder for each version: {command}"
-JOB_WORK = "Change each folder to be its version and commit there. Then record them, with a short title for each version: {command}"
-JOB_KEEP = ("Your own branch stays as it is until a person picks one; the person's pick comes to you as a message to build "
-            "on your branch.")
+JOB_KEEP = "Your own branch stays as it is until a person picks."
+JOB_WORDS_MAX = 80
 # stand-in words (picks page): what the commands print and refuse with
 MADE = "version {n}: folder {folder}, branch {branch}"
-MADE_NEXT = "Change each folder, commit in it, then run design-done."
+MADE_NEXT = "Change each folder and commit in it. Then record them, with a short title for each version: {command}"
 SAVED = "version {n} “{title}” on {branch}: {files} changed {file_word}; {shown}"
 SHOWN, NOT_SHOWN = "picture taken", "no picture could be taken, so it shows its changed files only"
 PICKED = "Your pick is version {n}: {why}"
 NO_ROUND = "there is no such round"
 NOT_OWNER = "that round belongs to {owner}, not to this helper"
 NO_OWNER = "no helper owns that round yet"
+HAS_ADVICE = "that round already has its advice recorded"
+CHANGED = "version {n} of that round is already recorded on a different commit or branch"
+SAVED_BEFORE = "version {n} “{title}” on {branch} was already recorded"
 NOT_GIT = "{path} is not a git checkout with a commit, so no version folders were made"
 
 
@@ -53,9 +55,9 @@ def done_command(copy_dir, round_id: str, count: int, session: str = "SESSION_ID
 
 
 def job_lines(copy_dir, round: dict, agent: str, session: str, pin: dict | None = None) -> list[str]:
-    """What the owner of a design round hears with its pin: the person's words, how many versions, that they are real
-    changes, and the two commands, filled in. `round` is the pins view's `{"id", "count", "owner"}`; `pin` the pin it
-    started from."""
+    """What the helper that owns a design round, or the helper of a round that has no owner yet, hears with its pin: the
+    person's words, how many versions, that they are real changes, and the `design-start` command, filled in. `round` is the
+    pins view's `{"id", "count", "owner"}`; `pin` the pin it started from."""
     from . import hooks
     pin = pin or {}
     try:
@@ -63,10 +65,9 @@ def job_lines(copy_dir, round: dict, agent: str, session: str, pin: dict | None 
     except (TypeError, ValueError):
         count = 4
     who = hooks.person_name(pin["by"]) if hooks.plain(pin.get("by")) else "Someone"
-    words = hooks.plain(pin.get("words"), hooks.MESSAGE_TEXT_MAX).replace("“", "‘").replace("”", "’")
-    return [JOB_ASK.format(who=who, words=words, count=count), JOB_REAL,
-            JOB_START.format(command=start_command(copy_dir, round["id"], session)),
-            JOB_WORK.format(command=done_command(copy_dir, round["id"], count, session)), JOB_KEEP]
+    words = hooks.plain(pin.get("words"), JOB_WORDS_MAX).replace("“", "‘").replace("”", "’")
+    return [JOB_ASK.format(who=who, words=words, count=count),
+            JOB_START.format(command=start_command(copy_dir, round["id"], session)), JOB_KEEP]
 
 
 # ---- the commands -------------------------------------------------------------------------------
@@ -99,14 +100,19 @@ def _out(repo, *args) -> str | None:
 
 
 def _checkout(path) -> Path:
-    top = _out(Path(path or "."), "rev-parse", "--show-toplevel")
+    """The project's main checkout: from a version's folder (a linked worktree) it is still the checkout the folder was made
+    from, found by the git folder every worktree shares."""
+    where = Path(path or ".")
+    common = _out(where, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    top = str(Path(common).parent) if common and Path(common).name == ".git" else _out(where, "rev-parse", "--show-toplevel")
     if top is None or _out(top, "rev-parse", "--verify", "HEAD") is None:
-        raise Refused(NOT_GIT.format(path=Path(path or ".").resolve()))
+        raise Refused(NOT_GIT.format(path=where.resolve()))
     return Path(top).resolve()
 
 
-def _round_of(copy: Path, round_id: str, session) -> tuple[dict, str, str]:
-    """(the round, this session's agent, the copy's name) after the checks both commands make."""
+def _round_of(copy: Path, round_id: str, session, claimable: bool = False) -> tuple[dict, str, str, str]:
+    """(the round, this session's agent, the copy's name, the session) after the checks both commands make. A round with no owner is
+    refused unless `claimable` (`design-start` gives it its owner)."""
     from . import client, design, hooks
     from .pagedata import PageData
     if not design.switched_on(copy):
@@ -124,11 +130,11 @@ def _round_of(copy: Path, round_id: str, session) -> tuple[dict, str, str]:
         raise Refused(NO_ROUND)
     agent = hooks.agent_item_id(name, session)
     owner = rnd["owner"]
-    if owner is None:
+    if owner is None and not claimable:
         raise Refused(NO_OWNER)
-    if owner["id"] != agent:
+    if owner is not None and owner["id"] != agent:
         raise Refused(NOT_OWNER.format(owner=hooks.plain(owner["name"], 60)))
-    return rnd, agent, name
+    return rnd, agent, name, session
 
 
 def _hex(round_id: str) -> str:
@@ -139,12 +145,34 @@ def _folder(repo: Path, round_id: str, n: int) -> Path:
     return repo.parent / f"{repo.name}-design" / _hex(round_id) / f"v{n}"
 
 
+def _claim(copy: Path, round_id: str, agent: str, name_of) -> None:
+    """Record `agent` as the owner of a round that has none (`ROUND_FOR`), written through the running gatekeeper the way
+    `design.start_round` writes its links. Refuses when another helper owns the round by now."""
+    from . import design
+    try:
+        _, ctx = design._ready(copy)
+        design._kinds_of(copy, [(round_id, design.ROUND), (agent, "Agent")])
+        owners = design._ask(copy, "MATCH (r:DesignRound {id: $id})-[:ROUND_FOR]->(a:Agent) RETURN a.id AS id, a.name AS name",
+                             {"id": round_id})
+        if owners:
+            if owners[0]["id"] == agent:
+                return
+            raise Refused(NOT_OWNER.format(owner=name_of(owners[0].get("name") or owners[0]["id"])))
+        design._write(copy, ctx, [design._link("ROUND_FOR", round_id, agent)], "design round owner")
+    except design.DesignError as e:
+        raise Refused(str(e)) from None
+
+
 def start(copy_dir, round_id: str, session=None, repo=None) -> list[str]:
-    """Make the round's branches and folders (running again reuses them); the lines to print."""
+    """Make the round's branches and folders (running again reuses them); the lines to print. A helper that starts a round
+    that has no owner becomes its owner first."""
+    from . import hooks
     copy = Path(copy_dir)
-    rnd, agent, name = _round_of(copy, round_id, session)
+    rnd, agent, name, session = _round_of(copy, round_id, session, claimable=True)
     top = _checkout(repo)
     head = _out(top, "rev-parse", "HEAD")
+    if rnd["owner"] is None:
+        _claim(copy, round_id, agent, lambda text: hooks.plain(text, 60))
     lines = []
     for n in range(1, (rnd["count"] or 4) + 1):
         branch, folder = BRANCH.format(hex=_hex(round_id), n=n), _folder(top, round_id, n)
@@ -161,18 +189,19 @@ def start(copy_dir, round_id: str, session=None, repo=None) -> list[str]:
         if _out(top, "config", f"branch.{branch}.designbase") is None:
             _git(top, "config", f"branch.{branch}.designbase", head)
         lines.append(MADE.format(n=n, folder=folder, branch=branch))
-    return [*lines, MADE_NEXT]
+    return [*lines, MADE_NEXT.format(command=done_command(copy, round_id, rnd["count"] or 4, session))]
 
 
 def done(copy_dir, round_id: str, pick: int, why: str, titles: list, session=None, repo=None) -> list[str]:
-    """Take each version's picture and record the versions, then the advice; the lines to print. Everything that can be
-    refused is checked before anything is recorded."""
+    """Take each version's picture and record the versions, then the advice; the lines to print. Every check the records
+    make is run before anything is recorded, and running it again after a stop records what is missing: a version already
+    recorded with the same number, branch and commit is skipped. A round that has its advice is refused."""
     from . import design, designshot, pins
     copy = Path(copy_dir)
-    rnd, agent, name = _round_of(copy, round_id, session)
+    rnd, agent, name, session = _round_of(copy, round_id, session)
     count = rnd["count"] or 4
-    if rnd["versions"]:
-        raise Refused("that round already has its versions recorded")
+    if rnd["advice"]:
+        raise Refused(HAS_ADVICE)
     top = _checkout(repo)
     named = {}
     for n, title in titles:
@@ -189,11 +218,13 @@ def done(copy_dir, round_id: str, pick: int, why: str, titles: list, session=Non
     if pick not in range(1, count + 1):
         raise Refused(f"the pick is version {pick}, but this round has versions 1 to {count}")
     try:
-        pins._text(why, "line of why", design.WHY_MAX)
-        for n in named:
-            pins._text(named[n], "title", design.TITLE_MAX)
+        for text, what, limit in [(why, "line of why", design.WHY_MAX), *((named[n], "title", design.TITLE_MAX) for n in named)]:
+            if "\n" in text:
+                raise Refused(f"the {what} is more than one line")
+            pins._text(text, what, limit)
     except pins.PinsError as e:
         raise Refused(str(e)) from None
+    recorded = {v["n"]: v for v in rnd["versions"]}
     made = []
     for n in range(1, count + 1):
         branch, folder = BRANCH.format(hex=_hex(round_id), n=n), _folder(top, round_id, n)
@@ -203,11 +234,29 @@ def done(copy_dir, round_id: str, pick: int, why: str, titles: list, session=Non
         base = _out(top, "config", f"branch.{branch}.designbase") or _out(top, "merge-base", branch, "HEAD")
         if base is None or _out(top, "rev-list", "--count", f"{base}..{branch}") in (None, "0"):
             raise Refused(f"branch {branch} has no commit beyond where it started: commit version {n}'s changes in {folder}")
-        listed = _out(top, "diff", "--name-only", f"{base}..{branch}") or ""
-        made.append((n, branch, folder, base, tip, [f for f in listed.splitlines() if f][:design.FILES_MAX]))
+        listed = _out(top, "-c", "core.quotePath=false", "diff", "--name-only", f"{base}..{branch}") or ""
+        files = [f for f in listed.splitlines() if f][:design.FILES_MAX]
+        have = recorded.get(n)
+        if have and (have["branch"], have["commit"]) != (branch, tip):
+            raise Refused(CHANGED.format(n=n))
+        try:
+            design._git_id(base, "base")
+            design._git_id(tip, "commit")
+            design._files(files)
+        except design.DesignError as e:
+            raise Refused(f"version {n}: {e}") from None
+        made.append((n, branch, folder, base, tip, files, have is not None))
+    try:
+        design._ready(copy)
+        design._kinds_of(copy, [(round_id, design.ROUND), (agent, "Agent")])
+    except design.DesignError as e:
+        raise Refused(str(e)) from None
     lines = []
     try:
-        for n, branch, folder, base, tip, files in made:
+        for n, branch, folder, base, tip, files, again in made:
+            if again:
+                lines.append(SAVED_BEFORE.format(n=n, title=named[n], branch=branch))
+                continue
             picture = designshot.shoot(copy, rnd, folder, agent)
             design.record_version(copy, round=round_id, agent=agent, n=n, title=named[n], branch=branch, base=base, commit=tip,
                                   files=files, picture=picture)
@@ -215,7 +264,7 @@ def done(copy_dir, round_id: str, pick: int, why: str, titles: list, session=Non
                                       file_word="file" if len(files) == 1 else "files", shown=SHOWN if picture else NOT_SHOWN))
         design.record_advice(copy, round=round_id, agent=agent, n=pick, why=why)
     except design.DesignError as e:
-        raise Refused(str(e)) from None
+        raise Refused(f"{e}; run the same command again to record what is missing") from None
     return [*lines, PICKED.format(n=pick, why=why)]
 
 
