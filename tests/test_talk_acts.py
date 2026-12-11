@@ -22,20 +22,21 @@ def me(id_, at="2026-11-28T10:30:00Z"):
 
 
 def test_a_run_folds_into_one_group_before_its_sentences_and_keeps_the_actions_in_order():
-    run = [sentence("s0"), sentence("s1"), act("h1", "handout"), act("h2", "handout"), act("w1", "warned")]
+    # ids are "<turn>:<part>": the actions of the turn "t" go above that turn's reply (talkacts.fold)
+    run = [sentence("t:s0"), sentence("t:s1"), act("t:h1", "handout"), act("t:h2", "handout"), act("t:w1", "warned")]
     out = talkacts.fold(run)
-    assert [m["id"] for m in out] == ["acts:h1", "s0", "s1"]
+    assert [m["id"] for m in out] == ["acts:t:h1", "t:s0", "t:s1"]
     g = out[0]
     assert g["kind"] == "acts" and g["status"] == "ready" and g["from"] == "agent"
     assert g["summary"] == g["text"] == "Handed out 2 parts, warned 1 helper"
-    assert [a["id"] for a in g["acts"]] == ["h1", "h2", "w1"] and all(a["act"]["kind"] for a in g["acts"])
+    assert [a["id"] for a in g["acts"]] == ["t:h1", "t:h2", "t:w1"] and all(a["act"]["kind"] for a in g["acts"])
     assert g["at"] == run[2]["at"] and g["note"] == "" and g["buttons"] == [] and g["edit"] is None
 
 
 def test_a_message_from_a_person_keeps_each_runs_actions_in_its_own_group():
-    out = talkacts.fold([act("a1", "handout"), sentence("s0"), me("m1"), act("a2", "drafted", "2026-11-28T11:00:00Z"), sentence("s1")])
-    assert [m["id"] for m in out] == ["acts:a1", "s0", "m1", "acts:a2", "s1"]
-    assert [a["id"] for a in out[0]["acts"]] == ["a1"] and [a["id"] for a in out[3]["acts"]] == ["a2"]
+    out = talkacts.fold([act("t1:a1", "handout"), sentence("t1:s0"), me("m1"), act("t2:a2", "drafted", "2026-11-28T11:00:00Z"), sentence("t2:s1")])
+    assert [m["id"] for m in out] == ["acts:t1:a1", "t1:s0", "m1", "acts:t2:a2", "t2:s1"]
+    assert [a["id"] for a in out[0]["acts"]] == ["t1:a1"] and [a["id"] for a in out[3]["acts"]] == ["t2:a2"]
 
 
 def test_a_run_of_only_actions_is_one_group_and_a_run_with_none_is_unchanged():
@@ -102,7 +103,7 @@ def test_a_source_function_adds_its_act_by_time_inside_the_right_group_in_team(m
                     act=talkacts.make("handout", "Handed Groundwork to someone", ["Groundwork"]))]
     monkeypatch.setattr(talkacts, "SOURCES", [*talkacts.SOURCES, mine])
     after = talkchat.build(inp)["team"]["messages"]
-    assert [(m["from"], m["id"]) for m in after] == [("me", turn["id"] + ":asked"), ("agent", "acts:orch:1"), ("agent", turn["id"] + ":s0")]
+    assert [(m["from"], m["id"]) for m in after] == [("me", turn["id"] + ":asked"), ("agent", turn["id"] + ":s0"), ("agent", "acts:orch:1")]   # an action of no reply stays at its time, below the earlier answer
     assert after[1]["summary"] == "Handed out 1 part"
     monkeypatch.undo()
     assert not any(m.get("kind") == "acts" for m in talkchat.build(inp)["team"]["messages"])

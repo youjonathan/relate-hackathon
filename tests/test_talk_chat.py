@@ -114,7 +114,10 @@ def test_a_question_asked_to_everyone_is_in_team_and_a_turn_for_another_person_a
     page.done(body["id"])
     f = feed(page)
     assert [m["text"] for m in f["team"]["messages"] if m["id"].startswith(body["id"])][0] == "Who has not heard the change?"
-    assert not any(m["id"].startswith(body["id"]) for m in f["you"]["messages"])
+    # the stand-in turn is kept to this laptop (`shared` false while ready), so its answer is read in You and Team holds
+    # the question and the one ":routed" line in its place
+    assert [m["id"] for m in f["team"]["messages"] if m["id"].startswith(body["id"])] == [body["id"] + ":asked", body["id"] + ":routed"]
+    assert any(m["id"].startswith(body["id"] + ":s") for m in f["you"]["messages"])
     put_turn(page.copy, id="talkturn-jonathan-aaaaaaaaaaaaaaaa", **{"for": ["emma"]})
     put_turn(page.copy, id="talkturn-jonathan-bbbbbbbbbbbbbbbb", **{"for": ["emma", "matthew"]})
     f = feed(page)
@@ -645,7 +648,8 @@ def test_a_pick_reads_question_tap_hand_off_next_in_the_order_it_happened(fullpa
                             ("agent", "Handed out 1", False), ("agent", "Next: Who ta", True)]
     msgs = body["team"]["messages"]
     assert msgs[1]["text"].endswith("Who takes Keyboard row?") and msgs[1]["answered"] is True
-    assert msgs[3]["edit"] and msgs[3]["note"].startswith("Brief for the helper")      # the brief note and "Edit the brief"
+    assert msgs[3]["kind"] == "acts" and msgs[3]["acts"][0]["id"] == "handed:choice-jonathan-keyboardrow"      # the hand-off is an action inside the group
+    assert msgs[3]["acts"][0]["edit"] and msgs[3]["acts"][0]["note"].startswith("Brief for the helper")      # the brief note and "Edit the brief"
     assert [b["label"] for b in msgs[4]["buttons"]] == ["Go on", "Later"]
     assert body["team"]["unread"] == 2                                                  # the hand-off and the next step; the kept question is not unread again
 
