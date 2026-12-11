@@ -14,11 +14,21 @@
   button.main { background: #0b5fd9; border-color: #0b5fd9; color: #fff; }
   .small { font-size: 13px; color: #666; overflow-wrap: anywhere; }
   .warn { color: #a05a00; }
+  #judge { border: 1px solid #0b5fd9; border-radius: 8px; padding: 0.2em 1em 0.6em; margin: 1em 0; }
+  #judge li { margin: 0.3em 0; }
   #found { border: 1px solid #999; border-radius: 8px; padding: 0.2em 1em; margin: 1em 0; }
   @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } code { background: #333; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } input[type=text] { background: #2a2a2c; border-color: #666; } .small { color: #aaa; } .warn { color: #ffb347; } }
 </style>
 <h1>No team copy on this Mac yet</h1>
 <p id="who" hidden></p>
+<!-- The judge's path: shown only when the switch judge_path is on. stand-in words (picks page) for every line in this block. -->
+<div id="judge" hidden>
+  <p><button id="judgego" class="main">Try this out if you&rsquo;re a Relate judge</button></p>
+  <p class="small">Makes a copy of Clipboard, the example project, in a folder you pick, plays the example&rsquo;s story into it and opens it with a short tour. Nothing leaves this Mac.</p>
+  <p id="judgebusy" class="small" hidden>Making your Clipboard project&hellip;</p>
+  <p id="judgemsg" class="warn" hidden></p>
+  <ul id="judgefix" hidden></ul>
+</div>
 <!-- Joining in the app: shown only when the switch join_paths is on. stand-in words (picks page) for every line in this block. -->
 <div id="joinpaths" hidden>
   <div id="found" hidden>
@@ -148,6 +158,43 @@
     pollInvites();
   }
   api.state().then((s) => { me = s.identity ? s.identity.login : null; }, () => {}).then(startJoinPaths);
+  // The judge's path. stand-in words (picks page): each entry, until the owner picks the wording.
+  const JUDGE = {
+    // stand-in words (picks page)
+    stopped: 'The Clipboard project was not made:',
+    // stand-in words (picks page)
+    fix: 'To fix it: ',
+  };
+  function judgeShow(problems) {
+    const list = $('judgefix');
+    list.replaceChildren();
+    for (const p of problems) {
+      const li = document.createElement('li');
+      const b = document.createElement('strong'); b.textContent = String(p.line);
+      const f = document.createElement('span'); f.textContent = ' ' + JUDGE.fix + String(p.fix);
+      li.append(b, f); list.append(li);
+    }
+    list.hidden = problems.length === 0;
+    say('judgemsg', problems.length ? JUDGE.stopped : '');
+  }
+  async function startJudge() {
+    let on = null;
+    try { on = await api.joinSwitches(); } catch (e) { on = null; }
+    if (!on || on.judge_path !== true) return;     // with the switch off the page is exactly as it was
+    $('judge').hidden = false;
+    $('judgego').onclick = async () => {
+      $('judgego').disabled = true; $('judgebusy').hidden = false; judgeShow([]);
+      let r = null;
+      try { r = await api.judgeStart(); } catch (e) { r = null; }
+      $('judgego').disabled = false; $('judgebusy').hidden = true;
+      if (r && r.ok === true) return;               // main opens the project's page
+      if (r && r.cancelled === true) return;        // the picker was closed: nothing to say
+      const problems = r && Array.isArray(r.problems) && r.problems.length ? r.problems
+        : [{ line: 'The app could not make the Clipboard project.', fix: 'Press the button again.' }];   // stand-in words (picks page)
+      judgeShow(problems);
+    };
+  }
+  startJudge();
   api.state().then((s) => {
     const id = s.identity;
     if (!id) return;

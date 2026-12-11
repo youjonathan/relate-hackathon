@@ -306,5 +306,60 @@ function updaterMode(env, isPackaged) {
   return typeof v === 'string' && path.isAbsolute(v) && v.endsWith('.js') && !v.includes('\0') ? { kind: 'test', script: v } : null;
 }
 
-module.exports = { isRelease, updaterMode, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
+
+// ---- the judge's path (switch judge_path, docs/judge-path.md) ----
+// stand-in words (picks page): each entry, until the owner picks the wording
+const JUDGE_WORDS = {
+  // stand-in words (picks page)
+  failed: 'The app could not make the Clipboard project.',
+  // stand-in words (picks page)
+  failedFix: 'Press the button again. If it says the same, quit the app, run the one-line install again, and open the app.',
+  // stand-in words (picks page)
+  pickTitle: 'Where should the Clipboard project go?',
+  // stand-in words (picks page)
+  pickButton: 'Make it here',
+};
+const JUDGE_FOLDER_WORD = 'Clipboard';   // the default folder is "<display name> Clipboard" in the home folder
+
+function judgeFolderDefault(homedir, display) {
+  return path.join(String(homedir), `${String(display || 'All-Nighter')} ${JUDGE_FOLDER_WORD}`);
+}
+
+// A folder the page or the picker hands over: a full path of plain text, nothing else.
+function judgeFolderOk(p) {
+  return typeof p === 'string' && p.length > 1 && p.length < 1024 && path.isAbsolute(p) && !/[\0\r\n]/.test(p);
+}
+
+// What `python -m gatekeeper.judgepath make` answered, cut to what the page shows: {ok, problems, notes}, every
+// problem and note {line, fix} of plain text. Anything else is the one plain failure, never a trace.
+function judgeVerdict(answer) {
+  const items = (list) => (Array.isArray(list) ? list : [])
+    .filter((n) => n && typeof n.line === 'string' && typeof n.fix === 'string')
+    .slice(0, 6).map((n) => ({ line: n.line.slice(0, 400), fix: n.fix.slice(0, 400) }));
+  if (!answer || typeof answer !== 'object') return { ok: false, problems: [{ line: JUDGE_WORDS.failed, fix: JUDGE_WORDS.failedFix }], notes: [] };
+  if (answer.ok === true && typeof answer.copy_dir === 'string' && answer.copy_dir) {
+    return { ok: true, copy_dir: answer.copy_dir, problems: [], notes: items(answer.notes) };
+  }
+  const problems = items(answer.problems);
+  return { ok: false, problems: problems.length ? problems : [{ line: JUDGE_WORDS.failed, fix: JUDGE_WORDS.failedFix }], notes: items(answer.notes) };
+}
+
+// A judge's home (kind "judge") is a played copy whose person (`judge`) has no slip: the app asks for no sign-in match for it.
+function needsPersonCheck(home, identity, skipped) {
+  return Boolean(identity && !skipped && !(home && home.kind === 'judge'));
+}
+
+// Where the app opens a home: a judge's home opens on Product.
+function homeUrl(port, home) {
+  return `http://localhost:${port}/` + (home && home.kind === 'judge' ? '#/product' : '');
+}
+
+// A judge's home that its page server already serves, with the window on that page: a second show() (the no-copy page's
+// own look every 4 seconds, beside the judge button's) must not stop that server and load the page again half way.
+function judgeServerServes(server, home, windowUrl, alive) {
+  return Boolean(server && alive && home && home.kind === 'judge' && server.copy === home.copy_dir
+    && String(windowUrl).startsWith(`http://localhost:${server.port}/`));
+}
+
+module.exports = { isRelease, updaterMode, judgeServerServes, JUDGE_WORDS, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, productNameFrom, displayNameFrom };

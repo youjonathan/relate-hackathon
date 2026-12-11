@@ -5,6 +5,8 @@
 prints one JSON list, ordered by home name, of each home under the folder `start` keeps its homes in
 (`start.default_home`'s parent), as {kind, project, person, copy_dir, home, port}:
   "start": the home has a `start.json` (the owner's machine, which `start` made); it has a person and a port.
+  "judge": a `start.json` that says `"judge": true` (made by the judge's path, `gatekeeper.judgepath`): a played copy
+          of the saved example with no person and no port; the app opens it on Product and asks for no sign-in.
   "join": no `start.json` but a `join.json` whose role is "joiner" (a machine that ran `join CODE`); it has
           no person (the page server starts without --person) and no port.
 A home whose file cannot be read is left out.
@@ -70,7 +72,7 @@ def homes() -> list[dict]:
             continue
         if state:
             person = state.get("person")
-            found.append({"kind": "start", "project": state.get("project"),
+            found.append({"kind": "judge" if state.get("judge") is True else "start", "project": state.get("project"),
                           "person": person if isinstance(person, str) and person else None,
                           "copy_dir": str(home.copy), "home": str(home.root), "port": state.get("port")})
         elif joined and joined.get("role") == "joiner":

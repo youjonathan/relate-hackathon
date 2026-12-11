@@ -66,5 +66,7 @@ if (location.protocol === 'file:') {
     updateRetry: () => ipcRenderer.invoke('relate:update-retry'),
     updateBack: () => ipcRenderer.invoke('relate:update-back'),
     joinTestLine: () => ipcRenderer.invoke('relate:join-test-line'),
+    // the judge's path (switch judge_path): the folder picker, the Clipboard project and the played example
+    judgeStart: () => ipcRenderer.invoke('relate:judge-start'),
   });
 }

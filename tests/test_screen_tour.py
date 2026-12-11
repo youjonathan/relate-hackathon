@@ -1,0 +1,105 @@
+"""The judge's tour (`src/gatekeeper/app/tour.js`, switch `judge_path`, docs/judge-path.md), run in `node` through
+`tests/js/app_harness.cjs` like every screen: the example's mark and the "Tour" link on a judge's copy, one card per
+main screen with Next, Back and Skip, shown by itself once, and nothing at all on any other copy."""
+
+from test_pageserver import run_app
+
+MARK = "From the example's story"
+JUDGE = {"judge": True, "tour_seen": False, "mark": MARK, "notes": []}
+
+
+def tour(judge, switches=None, steps=()):
+    spec = {"hash": "#/product",
+            "answers": {"/api/switches": switches or {"talk": True, "research": True, "judge_path": True}, **({"/api/judge": judge} if judge is not None else {})},
+            "steps": list(steps)}
+    return run_app(spec, "tour.js")
+
+
+def test_cards_one_per_main_screen_and_the_last_opens_talk():
+    out = tour(JUDGE, steps=[{"eval": "JudgeTour.cards(function () { return true; })"},
+                             {"eval": "JudgeTour.cards(function () { return false; })"}])
+    on, off = out["values"]
+    assert [c["go"] for c in on] == ["product", "graph", "notes", "research", "helpers", "demo", "talk"]
+    assert [c["go"] for c in off] == ["product", "graph", "notes", "helpers", "demo", "product"]   # Talk off: the last opens Product
+    for cards in (on, off):
+        assert 5 <= len(cards) <= 7
+        assert cards[-1]["title"] == "Now build on it" and cards[-1]["last"] is True
+        assert all(c["text"].endswith(".") and c["text"].count(". ") == 0 for c in cards[:-1])   # one sentence each; the last says two things
+
+
+def test_on_a_judge_copy_the_mark_and_the_first_card_show_by_themselves():
+    out = tour(JUDGE)
+    host = out["els"]["judge-tour"]
+    assert MARK.replace("'", "&#39;") in host and 'data-jt="open"' in host and ">Tour<" in host
+    assert 'class="tourcard"' in host and "1 of 7" in host and "<b>Product</b>" in host
+    assert 'data-jt="skip"' in host and 'data-jt="next"' in host and 'data-jt="back"' not in host   # no Back on the first
+    assert out["errors"] == []
+
+
+def test_next_back_and_done_move_through_the_screens_and_mark_the_tour_seen_once():
+    out = tour(JUDGE, steps=[
+        {"eval": "JudgeTour.act('next'); location.hash"},
+        {"eval": "JudgeTour.act('next'); JudgeTour.act('back'); location.hash"},
+        {"eval": "for (var i = 0; i < 9; i++) JudgeTour.act('next'); JudgeTour.state().at"},
+        {"eval": "JudgeTour.html().indexOf('data-jt=\"done\"') > 0"},
+        {"eval": "JudgeTour.act('done'); [location.hash, JudgeTour.state().open]"},
+        {"eval": "JudgeTour.act('open'); JudgeTour.act('skip'); JudgeTour.state().open"}])
+    assert out["values"] == ["#/graph", "#/graph", 6, True, ["#/talk", False], False]
+    assert [p["path"] for p in out["posted"]] == ["/api/judge/tour-seen"]   # once, however often it is closed
+
+
+def test_a_seen_tour_does_not_open_by_itself_and_the_tour_link_brings_it_back():
+    out = tour({**JUDGE, "tour_seen": True}, steps=[{"eval": "JudgeTour.state().open"}, {"eval": "JudgeTour.act('open'); JudgeTour.state().open"}])
+    assert out["values"] == [False, True]
+    assert "tourcard" not in out["steps"][0]["els"]["judge-tour"] and "tourcard" in out["steps"][1]["els"]["judge-tour"]
+    assert out["posted"] == []
+
+
+def test_a_note_is_said_with_its_fix_as_text():
+    out = tour({**JUDGE, "tour_seen": True, "notes": [{"line": "Claude Code is not <installed>.", "fix": "Run the installer."}]})
+    host = out["els"]["judge-tour"]
+    assert "Claude Code is not &lt;installed&gt;." in host and "To fix it: Run the installer." in host
+
+
+def test_on_any_other_copy_or_with_the_switch_off_nothing_is_drawn():
+    for judge in ({"judge": False}, None):   # None: the address answers 404, as it does with the switch off
+        out = tour(judge)
+        assert "/api/judge" in out["fetched"]
+        assert out["els"].get("judge-tour", "") == ""
+        assert out["posted"] == [] and out["errors"] == []
+
+
+def test_the_last_card_says_what_talk_is_for_and_that_it_needs_claude_code():
+    out = tour(JUDGE, steps=[{"eval": "JudgeTour.cards(function () { return true; })"}])
+    last = out["values"][0][-1]
+    assert last["text"] == ("Talk is where you ask what to build next. It needs Claude Code on this laptop; "
+                            "without it you can still read everything here.")
+    assert "Ask Talk" not in last["text"] and "open the Clipboard folder" not in last["text"]
+
+
+def test_the_bar_is_a_strip_that_takes_its_own_space_and_the_card_sits_in_the_side_bar_column():
+    out = tour({**JUDGE, "notes": [{"line": "Claude Code is not installed.", "fix": "Run the installer."}]})
+    host = out["els"]["judge-tour"]
+    strip = host[host.index('class="jt-strip"'):]
+    assert "position:fixed;left:0;right:0;bottom:0" in strip   # along the whole foot, not a floating pill
+    assert "translateX" not in host and "max-width:760px" not in host
+    assert strip.index("jt-note") < strip.index("jt-bar") and "Run the installer." in strip   # a note is a line in the strip
+    assert 'data-jt="open"' in strip and ">Tour<" in strip
+    card = host[host.index('class="tour jt-card"'):]
+    assert "left:12px" in card and "width:210px" in card and "left:240px" not in host   # in the side bar's column, never over the screen
+
+
+def test_the_screens_end_above_the_strip_and_the_card_is_210_wide_in_the_side_bar():
+    from pathlib import Path
+    css = (Path(__file__).resolve().parents[1] / "src" / "gatekeeper" / "app" / "look.css").read_text(encoding="utf-8")
+    assert "#root.jt-on .screen{height:calc(900px - var(--jt-h,36px))}" in css
+    assert ".jt-card .tourcard{position:static;width:210px" in css
+    source = (Path(__file__).resolve().parents[1] / "src" / "gatekeeper" / "app" / "tour.js").read_text(encoding="utf-8")
+    assert "'--jt-h'" in source and "toggle('jt-on'" in source and "'.sb .grow'" in source
+
+
+def test_every_word_is_marked_stand_in_and_set_as_text():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "src" / "gatekeeper" / "app" / "tour.js").read_text(encoding="utf-8")
+    assert source.count("stand-in words (picks page)") >= 6
+    assert "innerHTML = html()" in source and "esc(" in source
