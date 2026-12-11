@@ -540,9 +540,9 @@ HEADING_MAX = 100
 SHORT_MAX = 1000
 SECTION_MAX = 2000
 QUOTE_WORDS_MAX = 500
-READING_AHEAD = 70   # seconds: a reading may hold to about a minute from now (60) and a little for the clock
+READING_AHEAD = 420   # seconds: a reading may hold to 7 minutes from now (the screen renews every 5 and writes 6)
 _NOTE_MARK = re.compile(r"\[\^([^\]\s]+)\]")
-_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z")   # with or without fractional seconds, as the browser's toISOString gives
 _BAD_CHAR = re.compile(r"[\x00-\x09\x0b-\x1f\x7f]")
 
 
@@ -693,7 +693,7 @@ def record_quote(home, person: str, section_id: str, start: int, end: int, text:
     if found.get(turn_id, ("",))[0] != "TalkTurn":
         raise BadInput(f"{turn_id} is not a talk turn here, so nothing was recorded")
     section = _section_text(copy, section_id)
-    if end > len(section) or " ".join(section[start:end].split()) != " ".join(text.split()):
+    if end > len(section) or " ".join(_without_marks(section[start:end]).split()) != " ".join(_without_marks(text).split()):
         raise BadInput("the quoted passage is not the text between start and end of that section, so nothing was recorded")
     quote_id = _item_id("Quote", name)
     steps = [("quote", {"action": "add_item", "kind": "Quote", "item_id": quote_id,
@@ -701,6 +701,15 @@ def record_quote(home, person: str, section_id: str, start: int, end: int, text:
              _link_step("QUOTES", quote_id, section_id), _link_step("QUOTED_IN", quote_id, turn_id)]
     _run(ctx, steps, True, "quote")
     return quote_id
+
+
+_FOOTNOTE_MARK = re.compile(r"\[\^[^\]\s]+\]")
+
+
+def _without_marks(text: str) -> str:
+    """`text` with its footnote marks (`[^<note id>]`) taken out: a quote's offsets stay in the section's raw text, and
+    the passage the screen sends is the text a person saw, which has no marks."""
+    return _FOOTNOTE_MARK.sub("", text)
 
 
 def _section_text(copy: Path, section_id: str) -> str:
@@ -722,15 +731,15 @@ def _parse_time(value) -> datetime | None:
     if not isinstance(value, str) or not _TIME.fullmatch(value):
         return None
     try:
-        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        return datetime.strptime(value[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
     except ValueError:
         return None
 
 
 def record_reading(home, person: str, report_id: str, until: str, now: datetime | None = None) -> str:
     """Record that `person` has the report `report_id` open until `until` (UTC, as `Taking`'s): a `Reading` that
-    `READS` the report. No selection is recorded. `until` may be at most about a minute ahead of `now` (default: the
-    clock). Returns the reading's id; raises ResearchError, one plain line, with nothing recorded when it cannot
+    `READS` the report. No selection is recorded. `until` is UTC text with or without fractional seconds (kept without)
+    and at most `READING_AHEAD` (7 minutes) ahead of `now` (default: the clock); a time already passed is a closing reading. Returns the reading's id; raises ResearchError, one plain line, with nothing recorded when it cannot
     (BadInput, a ResearchError, when what was sent is not usable)."""
     person = _person_of(Path(home), person)
     if not isinstance(report_id, str) or not ITEM_ID.fullmatch(report_id):
@@ -739,7 +748,7 @@ def record_reading(home, person: str, report_id: str, until: str, now: datetime 
     if when is None:
         raise BadInput("The time must be UTC text like 2026-12-08T17:00:00Z, so nothing was recorded.")  # stand-in words (picks page)
     if (when - (now or datetime.now(timezone.utc))).total_seconds() > READING_AHEAD:
-        raise BadInput(f"A reading may hold for about a minute, so a time more than {READING_AHEAD} seconds ahead was not recorded.")  # stand-in words (picks page)
+        raise BadInput(f"A reading may hold for 7 minutes at most, so a time more than {READING_AHEAD // 60} minutes ahead was not recorded.")  # stand-in words (picks page)
     copy, name, ctx = _shelf_gate(home)
     person_id = hooks.named_id(copy, "Person", person)
     found = read_items(copy, [person_id, report_id])
@@ -749,7 +758,7 @@ def record_reading(home, person: str, report_id: str, until: str, now: datetime 
         raise BadInput(f"{report_id} is not a research report here, so nothing was recorded")
     reading_id = _item_id("Reading", name)
     steps = [("reading", {"action": "add_item", "kind": "Reading", "item_id": reading_id,
-                          "fields": {"by": person, "until": until}}),
+                          "fields": {"by": person, "until": when.strftime("%Y-%m-%dT%H:%M:%SZ")}}),
              _link_step("READS", reading_id, report_id)]
     _run(ctx, steps, True, "reading")
     return reading_id

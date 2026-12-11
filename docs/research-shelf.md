@@ -28,12 +28,14 @@ No name clashed with an existing link of another meaning. `READS` is new and unr
               "sources": [{"n", "note_id", "title", "address"}],
               "quotes": [{"id", "by", "section", "start", "end", "text", "words", "at", "turn"}],
               "readers": [{"by", "open", "at"}]}],
- "people": [{"name", "colour"}]}
+ "people": [{"name", "colour"}],
+ "notes_uncited": [note ids]}
 ```
 
 - `reports` are newest first. `asked_by` and `asked_words` come from the Talk turn the report was `ASKED_IN` (empty when it was asked from the crew button).
 - `follows_up` is the report this one `FOLLOWS_UP`: its `id` and `title`, and `quote` and `words` of the `Quote` the question came from (empty when none).
-- `sources` number the notes the sections cite, in the order of their first footnote mark: `n` is the footnote's number, `note_id` the `ResearchNote`.
+- `sources` number the notes the prose cites, in the order of their first footnote mark across the short version and then the sections in reading order: `n` is the footnote's number, `note_id` the `ResearchNote`. The screen draws every mark, in the short version too, as that number.
+- `notes_uncited` are the ids of the notes no report's prose cites; `#/research/<note id>` for one of them shows the note itself (the `notes` list of `GET /api/research` has its title, summary, address, read and links).
 - `quotes` are every `Quote` on the report's sections; `section` is a `ReportSection` id and `turn` the `TalkTurn` id.
 - `readers`: one per person who has read this report (their newest `Reading`). `open` is true while that reading's `until` is later than now; `at` is when it was written. A person whose reading has run out stays in the list with `open` false, so the avatars can show who has read it as well as who has it open.
 - `people` lists everyone who asked, quoted or read, with `colour` the index 0 to 7 from `App.personColour(name)` (`people.js`); the server and the browser agree because the index is worked out from the name alone.
@@ -42,9 +44,9 @@ Old reports have no `ReportWriting`. They still show: the report's own `text` is
 
 ## Writes
 
-- A quote has no route of its own: Talk records the `Quote` with `research.record_quote` inside `POST /api/talk`, once the turn exists, as the page server's person.
+- A quote's `start` and `end` are offsets in the section's raw text; the server compares the quote's `text` with that slice with its footnote marks (`[^...]`) taken out, so a passage that crosses a mark is kept. A quote has no route of its own: Talk records the `Quote` with `research.record_quote` inside `POST /api/talk`, once the turn exists, as the page server's person.
 - `POST /api/research/reading` `{report, until}` calls `research.record_reading`.
-- The reading route answers `{"ok": true, "reading": id}`; 400 for input that is not usable, 422 when the page server has no `--person` or the record cannot be made, and 429 when the same person's reading of the same report was recorded less than 2 seconds ago. `until` of a reading is at most 70 seconds ahead.
+- The reading route answers `{"ok": true, "reading": id}`; 400 for input that is not usable, 422 when the page server has no `--person` or the record cannot be made, and 429 when the same person's reading of the same report was recorded less than 2 seconds ago. `until` is UTC text with or without fractional seconds (`2026-12-10T17:00:00Z` or `2026-12-10T17:00:00.123Z`, as the browser gives) and is stored without them; it is at most 7 minutes ahead (a time already passed is accepted: it closes the reading). The screen writes a reading when a report opens, renews it every 5 minutes with `until` 6 minutes ahead, and writes a closing one with `until` now when the report is closed or the page hidden.
 - The prose is written by `research.write_report_prose(home, report_id, title, short, sections)` after a run's report is recorded.
 
 ## Browser events (on `window`)
@@ -54,7 +56,7 @@ Old reports have no `ReportWriting`. They still show: the report's own `text` is
 
 ## The Talk hand-off
 
-People ask for research in Talk. Talk calls `CrewWrites.start_from_talk(person, question, turn_id, quote_id=None, follows_up=None)`: a research pass whose new report is `ASKED_IN` the turn holding the question, and `FOLLOWS_UP` the older report when `follows_up` names one. Comparing is asked in Talk too: `CrewWrites.compare_writeup(person, report_ids, turn_id)` may write a report that `COMPARES` each of `report_ids`. Both are built (`docs/crew.md`, "Asked in Talk" and "Comparing"): each answers 202 as the crew start does, and the report appears on the shelf when the run ends. Neither takes settings.
+People ask for research in Talk. Talk calls `CrewWrites.start_from_talk(person, question, turn_id, quote_id=None, follows_up=None)`: a research pass whose new report is `ASKED_IN` the turn holding the question, and `FOLLOWS_UP` the older report when `follows_up` names one. Comparing is asked in Talk too: `CrewWrites.compare_writeup(person, report_ids, turn_id)` may write a report that `COMPARES` each of `report_ids`. `start_from_talk` answers `{"started": bool, "why": text or null, "pid": n or null}`: it checks the question, the ids, the person, the kinds and helper slip, the turn, the report and the quote, a run already going and the claude command before it starts, and says `started` false with one plain line in `why` (it raises nothing for a refusal). Talk shows `why` as "Research didn't start: ...". A runner that refuses after it started leaves its last line as `crew.last_error` in `GET /api/research`; `crew.why_not` there says why a run cannot start before anyone asks. Both are built (`docs/crew.md`, "Asked in Talk" and "Comparing"): each answers 202 as the crew start does, and the report appears on the shelf when the run ends. Neither takes settings. Each job of a run in `GET /api/research` carries `topic`, what that researcher looks into in plain words (never the job's internal name), for Talk's researcher lines.
 
 ## The honest limit
 
