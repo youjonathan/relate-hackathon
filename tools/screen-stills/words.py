@@ -29,7 +29,7 @@ spec.loader.exec_module(stills)
 
 SHOTS = [   # name, route, what the screen has drawn when it is ready
     ("event-rubric", "#/event", {"sel": [".ev-row[data-line]", ".ev-beside"]}),
-    ("product", "#/product", {"sel": [".pr-lists"]}),
+    ("product", "#/product", {"sel": [".pd-main"]}),
     ("product-requirements", "#/product/requirements", {"sel": [".main"]}),
     ("settings", "#/settings", {"sel": [".st-sec", ".rt-row"]}),
 ]
