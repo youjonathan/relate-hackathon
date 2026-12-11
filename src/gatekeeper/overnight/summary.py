@@ -963,7 +963,7 @@ def _checks_lines(h: dict) -> list[str]:
             out.append(f"  It was sent back once with that line, then it {h['ended_text']}.")  # stand-in words (picks page)
     given = seen.get("given_back")
     if given:
-        out.append(f"  Given back: its note is {given.get('note')} on {h.get('branch')}.")  # stand-in words (picks page)
+        out.append(f"  Given back: its note is {given['note']} on {h.get('branch')}." if given.get("note") else "  Given back: no note was written.")  # stand-in words (picks page)
     out += [f"    {line}" for line in seen.get("notes") or []]
     return out
 
