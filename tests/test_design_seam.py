@@ -18,8 +18,8 @@ LINKS = {"ROUND_ON", "ROUND_FOR", "ROUND_AFTER", "VERSION_OF", "SHOWN_AS", "MADE
 
 def test_the_switch_is_the_last_line_of_the_file_and_off():
     shipped = json.loads(switches.FILE.read_text(encoding="utf-8"))
-    assert list(shipped)[-5:-2] == ["product_drawn", "fresh_helper", "part_reports"]
-    assert list(shipped)[-2:] == ["pins_options", "product_live"] and shipped["pins_options"] is False
+    assert list(shipped)[-6:-3] == ["product_drawn", "fresh_helper", "part_reports"]
+    assert list(shipped)[-3:] == ["pins_options", "product_live", "signin_lines"] and shipped["pins_options"] is False
     assert len(switches.FILE.read_text(encoding="utf-8").strip().splitlines()) == 1
     assert design.SWITCH == "pins_options"
 
@@ -48,7 +48,8 @@ def test_the_link_names_are_new_and_no_system_link():
 def test_the_newer_team_file_only_adds_to_the_one_before_design():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == KINDS and set(new.links) - set(old.links) == LINKS
+    shelf_kinds, shelf_links = {"ReportWriting", "ReportSection", "Quote", "Reading"}, {"WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS"}   # the research shelf's, which came after
+    assert set(new.fields) - set(old.fields) == KINDS | shelf_kinds and set(new.links) - set(old.links) == LINKS | shelf_links
     assert new.signed_kinds == old.signed_kinds and new.signed_links == old.signed_links
     assert not design._kinds_allow(old)
 

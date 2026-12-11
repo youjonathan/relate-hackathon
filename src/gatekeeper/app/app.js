@@ -791,7 +791,7 @@
     }
     h += '<div class="sec">Laptops</div>';
     laptops.forEach(function (l) {
-      h += '<div class="lap"><span class="dot"></span>' + esc(l.name) +
+      h += '<div class="lap"><span class="dot"' + (window.App && window.App.personSwatch ? ' style="background:' + window.App.personSwatch(l.name) + '"' : '') + '></span>' + esc(l.name) +
         (l.here ? '<span class="st">this laptop</span>' : '') + '</div>';
     });
     if (switchOn('invite') && window.Invite) h += Invite.sidebar(state);

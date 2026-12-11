@@ -2,7 +2,6 @@
 team's project and says which product it is and how it runs, `LiveRunner` runs it in a throwaway checkout of main on this
 laptop only. The names and words below are the contract in docs/product-live.md, "Names and words (exact)"."""
 
-import fcntl
 import hashlib
 import json
 import mimetypes
@@ -24,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from . import demotests
+from . import demotests, oscompat
 
 GROUP_GRACE = 3.0   # seconds a group gets after SIGTERM before SIGKILL (the whole wait, not per step)
 GROUP_HARD = 5.0   # the most a stop waits for the group to be gone after SIGKILL (the whole wait)
@@ -119,7 +118,7 @@ def live_root() -> Path:
         root.parent.mkdir(parents=True, exist_ok=True)
         if override:
             root.mkdir(parents=True, exist_ok=True, mode=0o700)
-            if root.stat().st_uid == os.getuid():
+            if not hasattr(os, "getuid") or root.stat().st_uid == os.getuid():   # Windows has no uid
                 root.chmod(0o700)
         else:
             os.close(demotests._open_lock_folder(root))   # made 0700; refused when a symlink, not ours or open to others
@@ -892,7 +891,7 @@ class LiveRunner:
         with self._checkout_mu:
             fd = os.open(root / (wt.name + ".lock"), os.O_RDWR | os.O_CREAT, 0o600)
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX)
+                oscompat.flock(fd, oscompat.LOCK_EX)
                 sha = self._base_sha(top)
                 self._fresh_worktree(top, root, wt, sha)
             finally:
@@ -952,7 +951,7 @@ class LiveRunner:
         except (OSError, LiveError):
             return False
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            oscompat.flock(fd, oscompat.LOCK_EX | oscompat.LOCK_NB)
         except OSError:
             return True
         finally:
@@ -965,7 +964,7 @@ class LiveRunner:
         except (OSError, LiveError):
             return False
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            oscompat.flock(fd, oscompat.LOCK_EX | oscompat.LOCK_NB)
         except OSError:
             os.close(fd)
             return False

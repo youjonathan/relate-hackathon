@@ -390,6 +390,25 @@ def full_here(data, the_plan, mine_signins, held) -> set:
     return {e["id"] for e in mine_signins if len(count.get(e["id"], ())) >= e["helpers"]}
 
 
+BACK_AFTER_RESET = "{label} has room again after its reset, so {part} goes back to it: its helpers already changed these files."   # stand-in words (picks page)
+
+
+def started_lately(data, now) -> dict:
+    """{SignIn id: how many Handouts were made to it in the `signins.STAGGER_MINUTES` minutes before `now`}: every Handout
+    with a `TO_SIGNIN` link counts, one a GiveBack returned, one that carried a give-back on or one another replaced
+    too. Reads only."""
+    from datetime import timedelta
+    from .. import handout, signins, taking
+    since = now - timedelta(minutes=signins.STAGGER_MINUTES)
+    at = {r["id"]: taking._parse(r.get("at")) for r in data._read(lambda: data._rows(handout._HANDOUTS))}
+    out: dict[str, int] = {}
+    for r in data._read(lambda: data._rows(handout.TO_SIGNIN)):
+        when = at.get(r["id"])
+        if "signin" in r and when is not None and when > since:
+            out[r["signin"]] = out.get(r["signin"], 0) + 1
+    return out
+
+
 def _next_for_signins(copy: Path, me: str, mine_signins: list, the_plan: dict, tonight: dict, running_parts, now, home):
     """`next_for` for a laptop with sign-ins: the same choice, with one taker for each sign-in."""
     from .. import decided, giveback, handout, signins
@@ -430,6 +449,14 @@ def _next_for_signins(copy: Path, me: str, mine_signins: list, the_plan: dict, t
             files = {part: sorted(v - {""}) for part, v in files.items()}
             waiting = giveback.open_givebacks(data)
             full = full_here(data, the_plan, mine_signins, held)
+            lines = signins.lines_on(copy)
+            gave_under = {}
+            if lines:   # switch signin_lines: a sign-in handed `starts` parts lately takes none this round
+                lately = started_lately(data, now)
+                full |= {e["id"] for e in mine_signins if lately.get(e["id"], 0) >= e.get("starts", signins.STARTS)}
+                to_signin = {r["id"]: r["signin"] for r in data._read(lambda: data._rows(handout.TO_SIGNIN)) if "signin" in r}
+                gave_under = {part: to_signin.get(g["returns"]) or by_agent.get(g["agent"]) for part, g in waiting.items()
+                              if g["reason"] == "near"}   # the sign-in of the Handout it returned, else its helper's
         except PageDataError as e:
             raise handout.HandoutError(f"the plan could not be read ({e}), so nothing was handed out") from None
     finally:
@@ -444,6 +471,8 @@ def _next_for_signins(copy: Path, me: str, mine_signins: list, the_plan: dict, t
     sid = winners[0]
     part, why = given[sid]["part"], given[sid]["why"]
     back = waiting.get(part)
+    if lines and back and gave_under.get(part) == sid:   # given back at the reset line by this very sign-in
+        why = BACK_AFTER_RESET.format(label=ids[sid]["label"], part=titles.get(part) or part)[:300]
     hid = handout.record(copy, part, me, why, by="", replaces=lapse.get(part), signin=sid,
                          carries=back["id"] if back else None)
     return {"part": by_id[part], "handout": hid, "why": why, "by": "", "brief": "", "took": True,

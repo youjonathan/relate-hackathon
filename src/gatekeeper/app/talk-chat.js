@@ -27,6 +27,7 @@
   var NOT_SENT = 'That did not go through. Try again.';
   var BRIEF = 'Brief: ';
   var REASSIGN = 'Reassign';   // stand-in words (picks page)
+  var STOP = 'Stop';   // stand-in words (picks page)
   var CHEVRON = {   // the V1 drawing's own chevrons: right (folded), down (open)
     right: '<svg class="tc-chev" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.8 2.2L6.6 5 3.8 7.8"/></svg>',
     down: '<svg class="tc-chev" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 3.8L5 6.6 7.8 3.8"/></svg>'
@@ -62,8 +63,19 @@
     return out;
   }
 
-  function bubble(m, cls) {
-    return '<div class="tc-b' + (cls ? ' ' + cls : '') + '">' + nb(m.text) + '</div>';
+  function bubble(m, cls) {   // a message that quotes a report passage shows the passage above the words
+    var q = m.quote && m.quote.text ? '<div class="tc-q">' + nb(m.quote.text) + '</div>' : '';
+    return '<div class="tc-b' + (cls ? ' ' + cls : '') + '">' + q + nb(m.text) + '</div>';
+  }
+  function byName(name) {   // another person's name, in their own colour (App.personColour, people.js); the name is always written out
+    var swatch = App.personSwatch ? App.personSwatch(name) : '';
+    return '<span class="tc-by"' + (swatch ? ' style="color:' + esc(swatch) + '"' : '') + '>' + nb(name) + '</span>';
+  }
+  var CARD_ICON = '<svg class="tc-card-i" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 1.8h5.6L12.5 4.7v9.5H4z"/><path d="M9.4 1.8v3h3M6 8h4.5M6 10.5h4.5"/></svg>';
+  function card(c) {   // a report that came back: icon, title, "follow-up · 11:52", Open (to its place on the shelf)
+    var href = safeHref(c.href);
+    return '<a class="tc-card" href="' + esc(href) + '">' + CARD_ICON + '<span class="tc-card-t"><b>' + nb(c.title) + '</b><span>' + nb(c.meta) +
+      '</span></span><span class="tc-card-o">' + nb(c.open || 'Open') + '</span></a>';
   }
   function say(m) {   // the agent's own words: plain text, no bubble
     var wait = m.status === 'waiting', text = wait && !m.text ? READING : m.text;
@@ -119,6 +131,37 @@
     return 'tc-count-' + S.conversation + '-' + S.boxes[id];
   }
 
+  // A scoring line that needs this person's view (a message with `judge`, docs/talk.md "Waiting things"): the line, the crew's
+  // check with its proof behind "Show proof" when there is one, then App.judgeCards' own card (Yes / No / Unsure, their own words,
+  // Confirm), which drafts the judgment and signs it by the person's own signing path, so it is the same Judgment record as ever.
+  function jcards(S) {
+    if (!S.jc) S.jc = App.judgeCards({ lines: function () { return messagesOf(S).filter(function (m) { return m.judge; }).map(function (m) { return m.judge; }); },
+                                       redraw: function () { draw(S); }, refresh: function () { return refreshFeed(S); }, fold: true });
+    return S.jc;
+  }
+  function refreshFeed(S) {   // a confirmed answer: the feed is read at once, so the answered item leaves without waiting for the next poll
+    return App.get('/api/talk/chat').then(function (f) {
+      if (!(f && f.team && f.you)) return;
+      var ui = App.talkDock && App.talkDock.state ? App.talkDock.state() : null;
+      if (ui) { ui.feed = f; ui.rev = (ui.rev || 0) + 1; App.redraw(); } else { S.feed = f; draw(S); }
+    }, function () { /* the next poll shows it */ });
+  }
+  function checkHtml(l) {
+    var c = l.check, f = l.facts, h = '';
+    if (c) {
+      h += '<div class="tc-ck"><b>The crew checked it.</b> ' + (c.unreadable ? 'The check could not be read.' : esc(c.given) + ' of ' + esc(l.points) + ' points. ') +
+        (c.found ? 'Found: ' + esc(c.found) : '') + '</div>';
+      if (c.proof) h += App.util.proofHtml('tck:' + l.id, [['Proof', esc(c.proof)]]);
+    } else if (f) {
+      h += '<div class="tc-ck"><b>The crew listed the facts.</b> ' + esc(f.summary || f.title || '') + '</div>';
+    }
+    return h;
+  }
+  function judgeHtml(S, m) {
+    var l = m.judge;
+    return '<div class="tc-judge" data-judge-line="' + esc(l.id) + '">' + checkHtml(l) + jcards(S).card(l) + '</div>';
+  }
+
   function isLive(S, m) { return !S.pending[m.id] && m.status !== 'waiting' && !!(m.buttons && m.buttons.length); }
 
   // one message that is not a group and not a sentence of an answer
@@ -133,14 +176,15 @@
       (mine ? bubble(m, m.status === 'failed' ? 'tc-failed' : '') : say(m)) + cmp +
       (m.note && !open ? '<span class="tc-note">' + nb(m.note) + '</span>' : '') + restsOn(m.rests_on) +
       (live && shut ? '<div class="tc-pills"><button type="button" class="tc-pill tc-small" data-tc-open="' + esc(m.id) + '">' + nb(m.edit.opener) + '</button></div>' : '') +
+      (live && m.judge ? judgeHtml(S, m) : '') +
       (live && m.edit && !shut ? editBox(S, m) : '') + (live && !shut ? pills(m) : '') +
       reportBox(S, m) + (S.errors[m.id] && !pend ? '<span class="tc-err">' + nb(S.errors[m.id]) + '</span>' : '');
     var out;
     if (mine) {
       out = '<div class="tc-row tc-' + (m.from === 'me' ? 'me' : 'other') + '"><div class="tc-col">' +
-        (m.from === 'person' && m.by ? '<span class="tc-by">' + nb(m.by) + '</span>' : '') + body + '</div></div>';
+        (m.from === 'person' && m.by ? byName(m.by) : '') + body + '</div></div>';
     } else {
-      out = '<div class="tc-row tc-agent"' + (cmp ? ' data-tc-cmp="1"' : '') + '><div class="tc-col">' + body + '</div></div>';
+      out = '<div class="tc-row tc-agent"' + (cmp ? ' data-tc-cmp="1"' : '') + '><div class="tc-col">' + body + (m.card ? card(m.card) : '') + '</div></div>';
     }
     if (pend) out += '<div class="tc-row tc-me"><div class="tc-col"><div class="tc-b">' + nb(pend.label) + '</div></div></div>';
     return out;
@@ -175,6 +219,7 @@
     var links = '';
     if (live && a.edit && a.edit.opener && !editing) links += '<button type="button" class="tc-link" data-tc-open="' + esc(a.id) + '">' + nb(a.edit.opener) + '</button>';
     if (act.reassign) links += '<button type="button" class="tc-link" data-tc-reassign="' + esc(a.id) + '">' + REASSIGN + '</button>';
+    if (act.stop) links += '<button type="button" class="tc-link" data-tc-stop="' + esc(a.id) + '">' + STOP + '</button>';
     (a.buttons || []).forEach(function (b) {
       if (b.kind === 'open' && safeHref(b.href)) links += '<a class="tc-link" href="' + esc(safeHref(b.href)) + '">' + nb(b.label) + '</a>';
     });
@@ -228,8 +273,15 @@
     var act = typeof document !== 'undefined' ? document.activeElement : null;
     var typing = act && act.getAttribute ? act.getAttribute('data-tc-edit') : null, s0, s1, top = el.scrollTop;
     if (typing != null) { s0 = act.selectionStart; s1 = act.selectionEnd; }
-    el.innerHTML = '<div class="tc" data-tc-conv="' + esc(S.conversation) + '">' + html +
+    var all = '<div class="tc" data-tc-conv="' + esc(S.conversation) + '">' + html +
       (S.conversation === 'team' ? decided(S.feed && S.feed.decided) : '') + '</div>';
+    if (App.keepJudgeFocus) App.keepJudgeFocus(el, function () { el.innerHTML = all; }); else el.innerHTML = all;   // typing in an answer box keeps its focus
+    var ask = /^#\/talk\/ask\/([^\/?]+)$/.exec(typeof location !== 'undefined' ? location.hash || '' : '');   // Event's "Answer it": the card scrolls into view once
+    if (ask && S.asked !== ask[1] && el.querySelector) {
+      var target = null;
+      try { target = el.querySelector('[data-judge-line="' + decodeURIComponent(ask[1]).replace(/["\\]/g, '') + '"]'); } catch (x) { target = null; }
+      if (target) { S.asked = ask[1]; if (target.scrollIntoView) target.scrollIntoView({ block: 'center' }); return; }
+    }
     if (typing != null && el.querySelectorAll) {
       var boxes = el.querySelectorAll('[data-tc-edit]');
       for (var k = 0; k < boxes.length; k++) {
@@ -278,6 +330,13 @@
     try { box.setSelectionRange(words.length, words.length); } catch (x) { /* not a text field */ }
   }
 
+  // "Stop" on a running research run: the run is asked to stop (POST /api/research/crew/stop) and the feed is read again
+  function stopRun(S, id) {
+    if (!findMessage(S, id)) return;
+    var done = function () { return refreshFeed(S); };
+    App.post('/api/research/crew/stop', {}).then(done, done);
+  }
+
   function tap(S, msgId, btnId) {
     var m = findMessage(S, msgId);
     if (!m || S.pending[msgId]) return;
@@ -312,10 +371,13 @@
       S = el.__talkChat = { el: el, pending: {}, edits: {}, errors: {}, editing: {}, boxes: {}, reports: {} };
       el.addEventListener('click', function (e) {
         var c = e.target && e.target.closest ? function (sel) { return e.target.closest(sel); } : function () { return null; };
+        if (S.jc && S.jc.click(e)) return;   // the answer card's own controls
         var l = c('[data-tc-line]');
         if (l) { var lid = 'line:' + l.getAttribute('data-tc-line'); OPEN[lid] = !OPEN[lid]; draw(S); return; }
         var r = c('[data-tc-row]');
         if (r) { var rid = 'row:' + r.getAttribute('data-tc-row'); OPEN[rid] = !OPEN[rid]; draw(S); return; }
+        var st = c('[data-tc-stop]');
+        if (st) { stopRun(S, st.getAttribute('data-tc-stop')); return; }
         var g = c('[data-tc-reassign]');
         if (g) { reassign(S, g.getAttribute('data-tc-reassign')); return; }
         var o = c('[data-tc-open]');
@@ -328,6 +390,7 @@
         if (t) tap(S, t.getAttribute('data-tc-msg'), t.getAttribute('data-tc-reply'));
       });
       el.addEventListener('input', function (e) {
+        if (S.jc && S.jc.input(e)) return;
         var t = e.target && e.target.closest && e.target.closest('[data-tc-edit]');
         if (!t) return;
         var m = findMessage(S, t.getAttribute('data-tc-edit'));

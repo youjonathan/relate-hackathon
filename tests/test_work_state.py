@@ -171,7 +171,7 @@ def seams(monkeypatch, opens=None, rows=None, agents=None, current=None):
     monkeypatch.setattr(handout, "current", lambda data: current or {})
 
 
-def test_the_switch_is_shipped_on_and_there_is_no_queue_switch():
+def test_the_switch_is_shipped_on_and_the_queue_switch_is_gone():
     shipped = json.loads(switches.FILE.read_text(encoding="utf-8"))
     assert shipped["work_list"] is True and "queue" not in shipped
 

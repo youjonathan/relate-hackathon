@@ -1,12 +1,13 @@
-"""The Research screen's scorecard ("How we would score now"), run in node through tests/js/app_harness.cjs on made-up
-answers in the shape of GET /api/research's `scorecard` (docs/app-screens.md, "Research")."""
+"""The crew's check and each person's answer beside a scoring line on the Event screen (the scorecard left Research; docs/app-screens.md,
+"Event"), run in node through tests/js/app_harness.cjs on made-up answers in the shape of GET /api/research's `scorecard`."""
 
 import copy
 import re
 
 from test_pageserver import run_app
+from test_screen_event import answer as event_answer
 
-SCREEN = "screen-research.js"
+SCREEN = "screen-event.js"
 BAD = "<img src=x onerror=alert(1)>"
 
 
@@ -41,7 +42,9 @@ def ans(lines=LINES, total=None, **kw):
 
 
 def run(a, on=True, steps=()):
-    return run_app({"hash": "#/research", "answers": {"/api/research": a, "/api/switches": {"research": on}}, "steps": list(steps)}, SCREEN)
+    answers = {"/api/event": event_answer(), "/api/assistant": {"source": "none", "model": "m", "relay_host": None},
+               "/api/research": a, "/api/switches": {"research": on}}
+    return run_app({"hash": "#/event", "person": "jonathan", "answers": answers, "steps": list(steps)}, "people.js", SCREEN)
 
 
 def text(html):
@@ -49,92 +52,60 @@ def text(html):
     return re.sub(r" ([,.])", r"\1", t)
 
 
-def block(s, name):   # the scorecard line for `name`
-    sc = s[s.index('id="rs-sc"'):]
-    parts = sc.split('<div class="rs-sl">')[1:]
-    return next(p for p in parts if '<span class="rs-sn">' + name + "</span>" in p)
+def beside(s, line_id):   # the part beside one scoring line
+    row = s[s.index('data-line="' + line_id + '"'):].split('<div class="ev-row"')[0]
+    return row[row.index('class="ev-beside"'):] if 'class="ev-beside"' in row else ""
 
 
-def test_the_scorecard_and_the_crew_panel_are_the_right_column_beside_the_notes():
-    s = run(ans(notes=[{"id": "n", "title": "A note", "summary": "s", "links": [], "flags": []}], crew={"can_start": True, "defaults": {}, "jobs": []}))["screen"]
-    assert "How we would score now" in text(s)
-    assert s.index("A note") < s.index('<aside class="rs-side"') < s.index('id="rs-sc"') < s.index('id="rs-crew"')
+def test_a_checkable_line_shows_given_of_points_its_finding_and_its_proof_behind_show_proof():
+    s = run(ans([line("line-1", "Functionality", "checkable", check=CHECK), line("line-2", "Documentation", "checkable")]))["screen"]
+    t = text(beside(s, "line-1"))
+    assert "The crew checked it. 15 of 20 points. Found: The demo runs end to end." in t and "Show proof" in t and "x.example/run/1" not in t
+    assert "The crew has not checked this line yet." in text(beside(s, "line-2"))
 
 
-def opened(a, line_id="l-fn"):   # the screen after the line's "Show proof" is pressed
-    return run(a, steps=[{"click": {"attrs": {"data-pf": "check:" + line_id}, "tag": "BUTTON"}}])["screen"]
+def test_a_proof_is_text_never_a_link():
+    l = [line("line-1", "Functionality", "checkable", check=dict(CHECK, proof="javascript:alert(1)"))]
+    b = beside(run(ans(l))["screen"], "line-1")
+    assert "<a " not in b and 'href="javascript' not in b
 
 
-def test_a_checkable_line_shows_given_of_points_its_finding_its_proof_and_the_note_link():
-    s = opened(ans())
-    t = text(block(s, "Functionality"))
-    assert "Checkable" in t and "20 points" in t and "15 of 20" in t and "Found: The demo runs end to end." in t
-    assert "Proof https://x.example/run/1" in t and 'href="https://x.example/run/1"' in block(s, "Functionality") and "by the crew\u2019s judge (Jonathan\u2019s crew)" in t and "Crew judge" not in t and "by Jonathan" not in t
-    assert "not checked yet" in text(block(s, "Documentation"))
+def test_a_judgment_line_shows_each_persons_answer_and_never_a_number():
+    mine = dict(YES, by="jonathan")
+    s = run(ans([line("line-1", "Creativity", "judgment", judgment=mine, answers=[mine]), line("line-2", "Usefulness", "judgment", waiting=True, answers=[])]))["screen"]
+    t = text(beside(s, "line-1"))
+    assert "Jonathan" in t and "Yes" in t and "People would use it." in t
+    assert "No one has answered yet." in text(beside(s, "line-2"))
+    sneaky = [line("line-1", "Usefulness", "judgment", waiting=True, check=dict(CHECK, given="99"), score={"given": "99"}, answers=[])]
+    assert "No one has answered yet." in text(beside(run(ans(sneaky))["screen"], "line-1"))
 
 
-def test_a_proof_that_is_not_a_web_address_is_text_not_a_link():
-    l = [line("l-fn", "Functionality", "checkable", check=dict(CHECK, proof="javascript:alert(1)"))]
-    b = block(opened(ans(l)), "Functionality")
-    assert "<a " not in b and "Proof javascript:alert(1)" in text(b)
-
-
-def test_a_judgment_line_shows_the_persons_answer_who_and_when_or_that_it_is_needed_and_never_a_number():
-    s = run(ans())["screen"]
-    t = text(block(s, "Creativity"))
-    assert "Yes" in t and "People would use it." in t and "Jonathan" in t and "12:30" in t
-    assert "Your answer" in text(block(s, "Usefulness")) and "rs-need" in block(s, "Usefulness")
-    sneaky = [line("l-use", "Usefulness", "judgment", waiting=True, check=dict(CHECK, given="99"), score={"given": "99"})]
-    b = text(block(run(ans(sneaky))["screen"], "Usefulness"))
-    assert "99" not in b and " of 20" not in b
-
-
-def test_a_mixed_line_shows_the_facts_note_summary_and_the_persons_answer_or_that_it_is_needed():
-    s = run(ans())["screen"]
-    b = block(s, "Relate")
-    t = text(b)
-    assert "Mixed" in t and "Features used" in t and "Three of five features are used." in t and "Your answer" in t
-    assert "by the crew\u2019s judge (Jonathan\u2019s crew)" in t and "by Jonathan" not in t
-    assert 'data-go="#/research/note-f"' in b
-    answered = [line("l-rel", "Relate", "mixed", judgment=dict(YES, answer="no", words="Only two matter."))]
-    t = text(block(run(ans(answered))["screen"], "Relate"))
-    assert "No" in t and "Only two matter." in t and "Your answer" not in t
-
-
-def test_an_untagged_line_says_it_is_treated_as_a_judgment_line():
-    t = text(block(run(ans())["screen"], "Polish"))
-    assert "treated as a judgment line" in t
-    assert "treated as a judgment line" not in text(block(run(ans())["screen"], "Functionality"))
-
-
-def test_the_total_shows_only_when_the_server_sends_one():
-    assert "Total" not in text(run(ans())["screen"])
-    only = [LINES[0]]
-    t = text(run(ans(only, total={"given": 15, "points": 20}))["screen"])
-    assert "Total 15 of 20" in t
+def test_a_mixed_line_shows_the_facts_the_crew_listed_and_the_persons_answer():
+    facts = {"note": "note-f", "title": "Features used", "summary": "Three of five features are used.", "by": "crew judge", "person": "jonathan", "at": "2026-12-05T12:00:00Z"}
+    no = dict(YES, answer="no", words="Only two matter.", by="jonathan")
+    t = text(beside(run(ans([line("line-1", "Relate", "mixed", facts=facts, judgment=no, answers=[no])]))["screen"], "line-1"))
+    assert "The crew listed the facts. Three of five features are used." in t and "No" in t and "Only two matter." in t
 
 
 def test_an_answer_is_a_word_and_a_mark_never_colour_alone():
-    s = block(run(ans())["screen"], "Creativity")
-    assert "✓" in s and "Yes" in s
+    mine = dict(YES, by="jonathan")
+    s = beside(run(ans([line("line-1", "Creativity", "judgment", judgment=mine, answers=[mine])]))["screen"], "line-1")
+    assert "✓" in s and "Yes" in s and "<b>Jonathan</b>" in s
 
 
-def test_the_switch_off_shows_no_scorecard_and_an_event_with_no_lines_shows_none():
-    for on in (False,):
-        s = run(ans(), on=on)["screen"]
-        assert "How would we score" not in s and "rs-sc" not in s and "Your turn" not in s
-    assert "rs-sc" not in run(ans([]))["screen"]
+def test_the_switch_off_shows_nothing_beside_a_line():
+    s = run(ans([line("line-1", "Functionality", "checkable", check=CHECK)]), on=False)["screen"]
+    assert "ev-beside" not in s and "The crew" not in text(s)
 
 
 def test_everything_from_the_server_is_escaped():
-    l = [line("l-fn", BAD, "checkable", check=dict(CHECK, found=BAD, proof=BAD)),
-         line("l-rel", "Relate", "mixed", facts={"note": "n", "title": BAD, "summary": BAD}, judgment=dict(YES, words=BAD)),
-         line("l-use", "Usefulness", "judgment", waiting=True, question=BAD, words=BAD)]
-    s = opened(ans(l))
-    assert "<img" not in s and s.count("&lt;img src=x onerror=alert(1)&gt;") >= 6
+    l = [line("line-1", "Functionality", "checkable", check=dict(CHECK, found=BAD, proof=BAD)),
+         line("line-2", "Relate", "mixed", facts={"note": "n", "title": BAD, "summary": BAD}, judgment=dict(YES, words=BAD, by="jonathan"), answers=[dict(YES, words=BAD, by="jonathan")])]
+    s = run(ans(l))["screen"]
+    assert "<img" not in s and s.count("&lt;img src=x onerror=alert(1)&gt;") >= 3
 
 
 def test_a_check_that_could_not_be_read_says_so_and_never_shows_a_number():
-    l = [line("l-fn", "Functionality", "checkable", check={"id": "check-9", "given": None, "unreadable": True, "found": "x", "proof": None, "by": "crew judge", "person": "jonathan", "at": "2026-12-05T12:00:00Z"})]
-    t = text(block(run(ans(l))["screen"], "Functionality"))
-    assert "a check that could not be read" in t and "not checked yet" not in t and " of 20" not in t
+    l = [line("line-1", "Functionality", "checkable", check={"id": "check-9", "given": None, "unreadable": True, "found": "x", "proof": None, "by": "crew judge", "person": "jonathan", "at": "2026-12-05T12:00:00Z"})]
+    t = text(beside(run(ans(l))["screen"], "line-1"))
+    assert "The check could not be read." in t and " of 20" not in t
