@@ -23,7 +23,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from gatekeeper import client, giveback, handout, hooks, oscompat, runchange, signins, switches, taking, talkrecords
+from gatekeeper import client, giveback, handout, hooks, oscompat, partreport, runchange, signins, switches, taking, talkrecords
 from gatekeeper import start as gk_start
 from gatekeeper.launcher import LAUNCHER, LAUNCHER_PATH
 
@@ -1262,6 +1262,117 @@ class Night:
         self.note(f"Helper {n} gave {title} back ({giveback.REASON_WHY[given]}); its state note is {path} on {branch}.")   # stand-in words (picks page)
         return reason
 
+    def report_end(self, record: dict, result: dict | None = None) -> None:
+        """The part reports (switch `part_reports`): one `PartReport` for the end of a helper that had a part, written
+        after the give-back step, the "done when" check and the merge attempt (`result`: the merge's answer, None when
+        none was tried), saved in the helper's record under `report` (`partreport.as_saved`). Never raises and never stops
+        the night: a report that cannot be recorded is saved with no id and one note line says why."""
+        try:
+            if not switches.is_on(partreport.SWITCH, self.kit.copy) or isinstance(record.get("report"), dict):
+                return
+            n, part, branch = int(record["n"]), record.get("part") or {}, record.get("branch")
+            if not part.get("id") or not branch:
+                return
+            saved = self.part_report(record, result, n, part, branch)
+            if saved is not None:
+                record["report"] = saved
+                write_json(self.run.helper(n).record, record)
+        except Exception as error:
+            self.note(f"A report on a helper's part could not be made: {str(error) or type(error).__name__}")   # stand-in words (picks page)
+
+    def blob_at(self, ref: str, path: str) -> str | None:
+        try:
+            return workspace.git(self.kit.project, "rev-parse", "--verify", "--quiet", f"{ref}:{path}")
+        except OvernightError:
+            return None
+
+    def part_report(self, record: dict, result: dict | None, n: int, part: dict, branch: str) -> dict | None:
+        from gatekeeper.pagedata import PageData
+        pid, title = part["id"], part.get("title") or ""
+        name = client.copy_name(self.kit.copy) or ""
+        gave = record.get("gave_back") if isinstance(record.get("gave_back"), dict) else None
+        reason = record.get("end_reason") or ""
+        failed_words = {   # stand-in words (picks page)
+            "stopped": "the run stopped it before it finished",   # stand-in words (picks page)
+            "cap": "the run stopped it at its usage cap",   # stand-in words (picks page)
+            "usage-line": "the run stopped it at the usage line of its account",   # stand-in words (picks page)
+            "error": "its process ended without finishing",   # stand-in words (picks page)
+            "needs-person": "it stopped to ask a person",   # stand-in words (picks page)
+            "checklist-failed": "it finished, but its “done when” list was not all met",   # stand-in words (picks page)
+            "checks-failed": "it finished, but the run's own check of its work failed, so the part was given back and its branch was not merged"   # stand-in words (picks page)
+                             + (f" ({(record.get('given_back') or {}).get('line')})" if (record.get("given_back") or {}).get("line") else ""),   # stand-in words (picks page)
+            "max-turns": "it ran out of turns before it finished",   # stand-in words (picks page)
+            "stop-time": "the run stopped it at the stop time",   # stand-in words (picks page)
+            "dropped": "its part left the plan, so the run stopped it",   # stand-in words (picks page)
+            "claim-missing": "it did not take its part, so the run stopped it"}   # stand-in words (picks page)
+        if gave:
+            end, why = "given-back", giveback.REASON_WHY.get(gave.get("reason"), "")
+        elif reason == "finished" and record.get("merge"):
+            end, why = "done", "finished and merged"   # stand-in words (picks page)
+        elif reason == "finished" and not (result and not result.get("merged") and result.get("reason") != merge.NO_TEST):
+            end, why = "done", "finished; " + merge.NO_TEST + ", so the work waits on its branch"   # stand-in words (picks page)
+        elif reason == "finished":
+            end, why = "failed", f"it finished, but its branch was not merged: {result.get('reason')}"   # stand-in words (picks page)
+        else:
+            end, why = "failed", failed_words.get(reason, f"it ended as {reason or 'unknown'}")
+        found = None
+        if gave:   # one report for one end: the one already made for this record's own give-back (the helper's own `hooks give-back` makes one) is the one saved, never one found by part, branch or time
+            try:
+                data = PageData(self.kit.copy)
+                try:
+                    found = partreport.for_giveback(data, gave.get("id"))
+                finally:
+                    data.close()
+            except Exception:
+                found = None   # not readable now: record tries on its own
+        if found is not None:
+            return partreport.as_saved(found)
+        head = workspace.git(self.kit.project, "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}")
+        start = record.get("start_commit")
+        tests = ""
+        try:
+            lines = [x for x in self.run.helper(n).root.joinpath("tests.txt").read_text(encoding="utf-8", errors="replace").splitlines() if x.strip()]
+            tests = lines[-1].strip()[:giveback.TESTS_MAX] if lines else ""
+        except OSError:
+            pass
+        text, by, note = None, "program", ""
+        if gave:
+            note = giveback.note_path(pid)
+            text = partreport.read_on_branch(self.kit.project, branch, note)
+            by = gave.get("by") if gave.get("by") in partreport.BYS and text else "program"
+            if not text:
+                note = ""
+        else:
+            path = partreport.report_path(pid)
+            blob = self.blob_at(head, path)
+            carried = (record.get("carried_from") or {}).get("tip")
+            if blob is not None and blob != (self.blob_at(start, path) if start else None) and (not carried or blob != self.blob_at(carried, path)):
+                text = partreport.read_on_branch(self.kit.project, branch, path)
+                if text:
+                    by, note = "helper", path
+        if not text:
+            subjects = []
+            if start:
+                try:
+                    subjects = workspace.git(self.kit.project, "log", "-20", "--format=%s", f"{start}..refs/heads/{branch}").splitlines()
+                except OvernightError:
+                    pass
+            text = partreport.program_report(title, pid, end, why, branch, head, tests, f"helper {n:02d}", subjects)
+        agent = hooks.agent_item_id(name, record["session"]) if record.get("session") else None
+        if agent is not None and not partreport.agent_in_plan(self.kit.copy, agent):
+            agent = None   # the helper died before its SessionStart: no Agent of its own in the plan, so the program's report is the talk box's
+        rid, error = None, ""
+        try:
+            rid = partreport.record(self.kit.copy, pid, end, text, branch, head, tests, by=by, agent=agent,
+                                    giveback_id=gave.get("id") if gave else None, title=title, note=note)
+        except Exception as problem:
+            error = str(problem) or type(problem).__name__
+        if error:
+            self.note(f"Helper {n}'s report on {title} was not recorded: {error}")   # stand-in words (picks page)
+        return partreport.as_saved({"id": rid, "at": utc_now(), "end": end, "by": by, "title": title, "branch": branch, "commit": head,
+                                    "tests": giveback.clean_tests(tests), "text": partreport.clean_text(text, copy=self.kit.copy),
+                                    "note": note, "part": pid})
+
     def start_helper(self, the_plan: dict, part: dict, program: str, taken: dict | None = None) -> dict | None:
         """The same steps for the loop and for `start_one`: a worktree, the hooks, the helper. Returns the
         helper's record, None when the part was skipped before a helper existed. `taken` is `takenext.next_for`'s answer
@@ -1568,6 +1679,7 @@ class Night:
         reason = self.check_done_when(record, reason)
         write_json(paths.record, record)
         self.say(f"helper {n:02d} ({part.get('title', '')}): ended, {reason}")
+        result = None
         if reason == "finished":
             more = checks.more_for(self, record) if self.settings.get("checks") else None
             result = merge.try_merge(Path(self.data["integration_worktree"]), record["branch"], self.settings.get("test"),
@@ -1594,6 +1706,7 @@ class Night:
             if result["merged"] and worktree.is_dir():
                 removed, text = workspace.remove_worktree(self.kit, worktree)
                 self.say(text)
+        self.report_end(record, result)   # the part reports: one report for this end, when the switch is on
         if not record.get("merge") and record.get("branch"):
             self.check_unsafe(record, part, worktree)
         return record

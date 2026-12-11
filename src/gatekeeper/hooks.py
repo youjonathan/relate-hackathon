@@ -164,13 +164,13 @@ _HOOK_SLIP_LINES = (
 
 def __getattr__(name):
     if name == "SLIP_LINES":
-        from . import (alreadybuilt, demotests, giveback, handoutheard, notesrecords, pins, productdrawing, research, room,
-                       runchange, signins, taking, talkrecords)
+        from . import (alreadybuilt, demotests, giveback, handoutheard, notesrecords, partreport, pins, productdrawing,
+                       research, room, runchange, signins, taking, talkrecords)
         lines = globals()["SLIP_LINES"] = (_HOOK_SLIP_LINES + handoutheard.SLIP_LINES + research.SLIP_LINES
                                            + talkrecords.SLIP_LINES + demotests.SLIP_LINES + alreadybuilt.SLIP_LINES
                                            + room.SLIP_LINES + taking.SLIP_LINES + runchange.SLIP_LINES
                                            + signins.SLIP_LINES + giveback.SLIP_LINES + notesrecords.SLIP_LINES
-                                           + pins.SLIP_LINES + productdrawing.SLIP_LINES)
+                                           + pins.SLIP_LINES + productdrawing.SLIP_LINES + partreport.SLIP_LINES)
         return lines
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
@@ -1470,6 +1470,15 @@ def give_back_statement(copy_dir, session: str, part: str | None = None) -> str:
             "cap): " + give_back_command(copy_dir, session))   # stand-in words (picks page)
 
 
+def part_report_statement(part: str | None = None) -> str:
+    """The sentence of the session opening on the helper's own report (the switch `part_reports`): where it goes and what
+    it holds."""
+    from . import partreport
+    path = partreport.report_path(part if isinstance(part, str) and part.startswith("choice-") else "PART_ID")   # a part of the plan, never an option
+    return (f"Before this helper ends, it writes its report at {path} (what it did, what is left in order, where the work is, "   # stand-in words (picks page)
+            "and the last test result) and commits it on this branch.")   # stand-in words (picks page)
+
+
 NOTE_STATEMENT = ("Something read for this project (a page, a thread, a talk, another team's entry) is saved "
                   "for the whole team as a research note, with what it supports, contradicts or concerns, "
                   "by running the command below. Pasted or copied text is saved to a file first and the file passed "
@@ -1949,6 +1958,8 @@ class Run:
             parts[0] += "\n" + ask_team_statement(self.copy, self.session)
         if parts and not self.inner and not stop_mode_stopped and switches.is_on(SWITCH_WORK_LIST, self.copy):
             parts[0] += "\n" + give_back_statement(self.copy, self.session, (self.st.data.get("work") or {}).get("choice"))
+        if parts and not self.inner and not stop_mode_stopped and switches.is_on("part_reports", self.copy):
+            parts[0] += "\n" + part_report_statement((self.st.data.get("work") or {}).get("choice"))
         used = len(parts[0]) if parts else 0
         told, told_o = [], []
         clash = None
@@ -4523,13 +4534,23 @@ def give_back(copy_dir, reason: str, note: str | None = None, folder=None, sessi
     try:
         if not giveback.agent_holds(copy, agent, part):   # the session's own file says the part; the plan must agree
             raise HooksError(giveback.NOT_HELD)
-        giveback.record(copy, part, reason, path, branch, commit, "", by="helper", agent=agent)
+        gid = giveback.record(copy, part, reason, path, branch, commit, "", by="helper", agent=agent)
     except giveback.GiveBackError as e:
         raise HooksError(str(e)) from None
     except Abandon:
         raise HooksError(f"{DISPLAY_NAME} was asked but did not answer in time; the part may or may not be "  # stand-in words (picks page)
                          "given back, and nothing was noted. Check again before asking twice") from None
-    return [f"The part {part} is given back to the open list with its note at {path} on {branch}."]   # stand-in words (picks page)
+    lines = [f"The part {part} is given back to the open list with its note at {path} on {branch}."]   # stand-in words (picks page)
+    if switches.is_on("part_reports", copy):   # the part reports: the note is the report; one that cannot be recorded never undoes the give-back
+        from . import partreport
+        try:
+            text = partreport.read_on_branch(base, branch, path)
+            if not text:
+                raise partreport.PartReportError("the note could not be read from the branch")   # stand-in words (picks page)
+            partreport.record(copy, part, "given-back", text, branch, commit, "", by="helper", agent=agent, giveback_id=gid, note=path)
+        except Exception as e:
+            lines.append(f"The report of the part was not recorded: {e}")   # stand-in words (picks page)
+    return lines
 
 
 def installed_mode(base, program: str) -> str | None:

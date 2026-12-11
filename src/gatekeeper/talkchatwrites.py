@@ -253,7 +253,7 @@ class TalkChatWrites:
             feed, inp, _, _, nstate = self._feed()
             seen = feed[conv]["messages"]   # what the person had in front of them
             if conv == "you":   # the news lines the page drew stay in You as the person's own kept messages, then `looked_at` moves to the newest
-                waiting = [m for m in seen if m["id"].startswith("news:") and m["id"] != "news:more" and m["id"] not in {k["id"] for k in inp.state["news"]}]
+                waiting = [m for m in seen if m["id"].startswith("news:") and m["id"] not in ("news:more", talkchat.MORE_REPORTS_ID) and m["id"] not in {k["id"] for k in inp.state["news"]}]
                 ids, upto = talkchat.read_news(waiting, sent)
                 if ids:
                     talkchat.keep_news(inp.state, [m for m in waiting if m["id"] in ids], nstate.get("looked_at") or "", upto)
