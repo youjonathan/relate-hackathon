@@ -404,3 +404,26 @@ def test_join_invite_admitting_a_github_person_refuses_a_non_collaborator_before
     monkeypatch.setattr(start, "warn_repo_access", lambda login, project: pytest.fail("warned in git mode"))
     with pytest.raises(join.JoinError, match="has no Relate key"):
         join.github_person_slip(None, SimpleNamespace(requests=Path("/x")), {"invites": {}}, NEW_COPY, data, None)
+
+
+def test_join_invite_from_the_app_goes_on_when_the_collaborator_check_cannot_be_made(monkeypatch, capsys):
+    monkeypatch.setattr(join, "need_terminal", lambda why: pytest.fail("the app cannot ask"))
+    monkeypatch.setattr(start, "need_terminal", lambda why: pytest.fail("the app cannot ask"))
+    monkeypatch.setattr(join, "person_slip_matches", lambda copy, name, data: False)
+    monkeypatch.setattr(join, "names_in_use", lambda home, copy, state: set())
+    monkeypatch.setattr(copy_mod, "load_slipbook", lambda copy: (SimpleNamespace(history=lambda person: []), []))
+    monkeypatch.setattr(githubkeys, "read_user", lambda login: SimpleNamespace(login=login, id=7))
+    monkeypatch.setattr(githubkeys, "check_repo_access", lambda login, repo: None)   # no gh, or GitHub did not answer
+    monkeypatch.setattr(githubkeys, "read_relate_keys", lambda login: [])
+    data = {"person": "noor", "github": "noor", "person_key": "x"}
+    app = SimpleNamespace(fingerprint=lambda *a: True)   # the app's answers: given, so nothing is asked in a terminal
+    with pytest.raises(join.JoinError, match="has no Relate key"):   # past the check, on to the key
+        join.github_person_slip(None, SimpleNamespace(requests=Path("/x")), {"invites": {}}, NEW_COPY, data, None,
+                                "https://github.com/team/pantry-weekend", app)
+    out = capsys.readouterr().out
+    assert out.count("Could not check that noor is a collaborator of team/pantry-weekend") == 1
+    # a check that answers "not a collaborator" still refuses, from the app too
+    monkeypatch.setattr(githubkeys, "check_repo_access", lambda login, repo: False)
+    with pytest.raises(join.StartError, match="noor is not a collaborator of team/pantry-weekend"):
+        join.github_person_slip(None, SimpleNamespace(requests=Path("/x")), {"invites": {}}, NEW_COPY, data, None,
+                                "https://github.com/team/pantry-weekend", app)
