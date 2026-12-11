@@ -1219,6 +1219,10 @@ def invite_parser() -> argparse.ArgumentParser:
     return p
 
 
+def key_store_words() -> str:
+    return "this PC's Credential Manager" if start.oscompat.IS_WINDOWS else "this Mac's Keychain"   # stand-in words (picks page)
+
+
 def join_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="join",
@@ -1238,7 +1242,7 @@ def join_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-project", action="store_true", help="this machine has no project folder: join with a home of "
                    "its own, install no hooks and start up with no --project (also what happens outside any git repo)")
     p.add_argument("--app-permission", action="store_true", help="with a git code (rj2) for a repo on GitHub: use the GitHub "
-                   "permission the desktop app keeps in this Mac's Keychain, with no git sign-in of this laptop's own "
+                   f"permission the desktop app keeps in {key_store_words()}, with no git sign-in of this laptop's own "
                    "(kept for every later run of this home; the desktop app passes it)")
     p.add_argument("--request-only", action="store_true", help="make the request and show the key id, then stop; run "
                    "again without this to wait for the owner's slips and finish")
