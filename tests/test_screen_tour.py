@@ -81,11 +81,11 @@ def test_on_any_other_copy_or_with_the_switch_off_nothing_is_drawn():
         assert out["posted"] == [] and out["errors"] == []
 
 
-def test_the_last_card_says_what_talk_is_for_and_that_it_needs_claude_code():
+def test_the_last_card_says_what_talk_answers_and_that_it_needs_claude_code():
     out = tour(JUDGE, steps=[{"eval": "JudgeTour.cards(function () { return true; })"}])
     last = out["values"][0][-1]
-    assert last["text"] == ("Talk is where you ask what to build next. It needs Claude Code on this laptop; "
-                            "without it you can still read everything here.")
+    assert last["text"] == ("Talk answers questions about Clipboard when this Mac has Claude Code. "
+                            "Everything here can be read without it.")
     assert "Ask Talk" not in last["text"] and "open the Clipboard folder" not in last["text"]
 
 

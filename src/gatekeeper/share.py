@@ -29,7 +29,7 @@ MEASURED_SECONDS = (5.57, 12.68)
 # stand-in words (picks page)
 WORDS = {
     "no_repo": "There is no repo to look in: pick the project's folder or type the repo's address.",
-    "no_sign_in": "Git on this Mac cannot reach {where}: it has no GitHub sign-in, or the owner has not added you to the repo yet. Ask the owner to add you on GitHub (the repo's Settings, then Collaborators). Git on this Mac also needs a GitHub sign-in, for example with GitHub's `gh` tool (get it at https://cli.github.com, then run `gh auth login`). Then try again.",
+    "no_sign_in": "Git on this Mac cannot reach {where}: it has no GitHub sign-in, or the owner has not added you to the repo yet. Ask the owner to add you on GitHub (the repo's Settings, then Collaborators). Then sign in to git on this Mac once, with GitHub Desktop (https://desktop.github.com) or GitHub's `gh` tool (https://cli.github.com, then run `gh auth login`), and try again.",
     "not_found": "{where} was not found, or this Mac's git sign-in is not allowed to read it. Ask the owner to add you on GitHub (the repo's Settings, then Collaborators), then try again.",
     "offline": "Could not reach {where}. Check this laptop's internet connection, then try again.",
     "bad_address": "{where} is not a repo address this can use.",

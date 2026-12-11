@@ -994,9 +994,9 @@ def check_repo_sign_in(url: str, config=(), prefix: str = LEGACY_PREFIX) -> None
                         "Settings, then Collaborators), then run the same join line again. Nothing was made")
     # stand-in words (picks page)
     raise JoinError(f"git on this Mac cannot reach {url}: it has no GitHub sign-in, or the owner has not added you to the "
-                    "repo yet. Ask the owner to add you on GitHub (the repo's Settings, then Collaborators). Git on this Mac "
-                    "also needs a GitHub sign-in, for example with GitHub's `gh` tool (get it at https://cli.github.com, "
-                    "then run `gh auth login`). Then run the same join line again. Nothing was made")
+                    "repo yet. Ask the owner to add you on GitHub (the repo's Settings, then Collaborators). Then sign in to git "
+                    "on this Mac once, with GitHub Desktop (https://desktop.github.com) or GitHub's `gh` tool "
+                    "(https://cli.github.com, then run `gh auth login`), and run the same join line again. Nothing was made")
 
 
 def release_gate(code: dict) -> int | None:
