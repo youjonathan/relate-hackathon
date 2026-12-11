@@ -210,7 +210,7 @@ With `pins` on, a demo test's own picture becomes the step's picture. The runner
 `DEMO_TEST_STILL`, a path in the run's own temporary folder; a test that saves a PNG there (the web step template,
 `demotests_templates/web_step.py`, saves the whole window) has it stored and recorded as a Picture of the step, source
 `demo-step`, by `demotests.record_still(copy_dir, step_id, result, by="demo test")`. It never raises and never changes the
-test's result: with the switch off, no picture, or any trouble, it records nothing. The Demo screen shows the newest picture of
+test's result: with the switch off, no picture, or any trouble, it records nothing. The Demo section of Event shows the newest picture of
 a step with its marks and the buttons "Pin a note" and "Pin this screen" (the address of the page to capture).
 
 ## Video frames

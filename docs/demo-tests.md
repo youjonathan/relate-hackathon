@@ -67,7 +67,7 @@ With the switch `pins` on, the runner gives a test's command `DEMO_TEST_STILL`, 
 
 ## What the reads show
 With the switch on, each step's newest result (`test`, with its one-sentence `line`) and the reasons to test it again (`test_again`) are read from the graph, and a step whose newest test failed or timed out is "broken (test failed)". A passing test never makes a step "worked": that stays a person's confirmed "I ran it and it worked". Where they show:
-- The Demo screen ("Can we demo right now?"): each step's test line, the reasons to test again and the test's output one click away.
+- The Demo section of Event ("Can we demo right now?"): each step's test line, the reasons to test again and the test's output one click away.
 - The home screen (Event): the test line in each required item's row and under "Shown by".
 - The commands `demo` and `event`, and `./try`: a line under each step and one "To test again" line for each reason.
 - The shared agent in Talk: facts about each step's test and each reason to test again (`docs/talk.md`, "Demo test facts").

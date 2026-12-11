@@ -45,7 +45,7 @@ The example also holds five test results, the demo tests' `TestRun` records (`do
 
 The steps, the runs and the new task are written by the example's script (`demo/sessions/make_example.py`), not by a person or by a hook; Jonathan's passkey is a software key made for the example, so nobody really ran a step. One consequence for the sections above: emma-claude-2 now has two pieces of work, so its WARNING line reads `(work: "Pins", "Pin search")`.
 
-`tools/screen-stills/stills.py` takes two more stills from a play of every record: `demo.png` (the Demo screen at the end of the example) and `newchange-breaks.png` (New change's review of a drafted cut of Pins, showing "This cut breaks"; nothing is signed).
+`tools/screen-stills/stills.py` takes two more stills from a play of every record: `demo.png` (the Demo section of Event at the end of the example) and `newchange-breaks.png` (New change's review of a drafted cut of Pins, showing "This cut breaks"; nothing is signed).
 
 ## The event in the example
 

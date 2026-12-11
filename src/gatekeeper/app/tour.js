@@ -24,6 +24,8 @@
     { go: 'demo', title: 'Demo', text: 'The steps of the demo, and whether each still works after the latest changes.' },
     { go: 'talk', title: 'Now build on it', text: 'Talk is where you ask what to build next. It needs Claude Code on this laptop; without it you can still read everything here.', only: 'talk', last: true }
   ];
+  // stand-in words (picks page): the Event card, with `tabs_seven` on (it covers what the Demo card said)
+  var EVENT_TEXT = 'The event, how its scoring lines stand, and the demo steps with whether each still works after the latest changes.';
   var RING_MS = 500;
 
   var S = { judge: null, open: false, at: 0, timer: null, ringed: null, wired: false };
@@ -37,8 +39,10 @@
   // The cards for this page's switches: 5 to 7, one per main screen, the last one always "Now build on it".
   function cards(switchOn) {
     var on = typeof switchOn === 'function' ? switchOn : function () { return false; };
-    var out = CARDS.filter(function (c) { return !c.only || c.last || on(c.only); }).map(function (c) {
-      return { go: c.go, title: c.go === 'helpers' && on('tabs_seven') ? 'Agents' : c.title, text: c.text, last: !!c.last };
+    var seven = on('tabs_seven');   // seven side bar rows: no Notes card, and the Demo card is the Event card
+    var out = CARDS.filter(function (c) { return (!c.only || c.last || on(c.only)) && !(seven && c.go === 'notes'); }).map(function (c) {
+      if (seven && c.go === 'demo') return { go: 'event', title: 'Event', text: EVENT_TEXT, last: false };
+      return { go: c.go, title: c.go === 'helpers' && seven ? 'Agents' : c.title, text: c.text, last: !!c.last };
     });
     var last = out[out.length - 1];
     if (!on('talk')) last.go = 'product';   // with Talk off the last card opens Product

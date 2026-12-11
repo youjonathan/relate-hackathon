@@ -27,6 +27,17 @@ def test_cards_one_per_main_screen_and_the_last_opens_talk():
         assert all(c["text"].endswith(".") and c["text"].count(". ") == 0 for c in cards[:-1])   # one sentence each; the last says two things
 
 
+def test_tabs_seven_drops_notes_and_the_demo_card_becomes_the_event_card():
+    seven = "function (n) { return n === 'tabs_seven' || n === 'talk' || n === 'research'; }"
+    out = tour(JUDGE, steps=[{"eval": "JudgeTour.cards(%s)" % seven}, {"eval": "JudgeTour.cards(function (n) { return n === 'talk'; })"}])
+    on, off = out["values"]
+    assert [c["go"] for c in on] == ["product", "graph", "research", "helpers", "event", "talk"]
+    assert [c["title"] for c in on] == ["Product", "Graph", "Research", "Agents", "Event", "Now build on it"]
+    assert "scoring lines" in on[4]["text"] and "demo steps" in on[4]["text"] and on[4]["text"].endswith(".")
+    assert [c["go"] for c in off] == ["product", "graph", "notes", "helpers", "demo", "talk"]   # switch off: as before
+    assert [c["title"] for c in off][3] == "AI helpers"
+
+
 def test_on_a_judge_copy_the_mark_and_the_first_card_show_by_themselves():
     out = tour(JUDGE)
     host = out["els"]["judge-tour"]
