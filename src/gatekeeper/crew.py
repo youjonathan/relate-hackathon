@@ -85,8 +85,8 @@ End every reply with exactly one line of JSON and nothing after it: {{"done": [.
 "done" lists, word for word, every checklist item you have finished so far (in this call and the earlier ones); "left" lists the rest.{marks_words}"""
 
 MARKS_WORDS = """ "marks" lists your drafted marks: {"thing": "<part or demo step id>", "target": "<scoring line or required item id>", "why": "one line"}.
-"checks" lists what you checked, for lines tagged checkable only: {"line": "<scoring line id>", "given": <whole points, 0 to the line's points>, "found": "what you found, one line", "proof": "what a reader can test: a file and lines, a command and the sha256 of its output, or an address"}.
-"facts" lists, for lines tagged mixed only, what you used: {"line": "<scoring line id>", "summary": "one line, no score"}.
+"checks" lists what you checked, for lines tagged checkable only: {"line": "<scoring line id>", "given": <whole points, 0 to the line's points>, "found": "what you found, said the way a teammate would say it out loud: one or two short plain sentences, no score, no bracketed lists", "proof": "what a reader can test: a file and lines, a command and the sha256 of its output, or an address"}.
+"facts" lists, for lines tagged mixed only, what you used: {"line": "<scoring line id>", "summary": "the facts you used, said the way a teammate would say it out loud: one or two short plain sentences, no score, no bracketed lists, no opener like 'Facts from' or 'The crew'"}.
 "questions" lists, for every line tagged judgment, mixed or not tagged: {"line": "<scoring line id>", "question": "one plain question for the team, one line, no number"}."""
 
 

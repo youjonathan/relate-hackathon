@@ -191,7 +191,7 @@ def main():
             page.wait_for_selector('[data-f="name"]')
             page.fill('[data-f="name"]', "Clipboard")
             page.fill('[data-f="sentence"]', "An app saves everything you copy, so you can paste it again later")
-            page.fill('[data-f="product"]', "Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; you sign in so your copies follow you to your laptop.")
+            page.fill('[data-f="product"]', "A phone app for iPhone users who miss clipboard history. It saves everything you copy so you can find it again on any of your devices.")
             for i, n in enumerate(["Background saver", "Account sign-in", "Laptop link"], 1):
                 page.click('[data-nw="add"]')
                 page.fill('[data-f="at:%d"]' % i, n)

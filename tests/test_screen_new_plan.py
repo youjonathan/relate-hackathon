@@ -11,7 +11,7 @@ PLAN_ID = "suggestion-20261206-ab12cd34"
 ROUTE = "#/new/plan/" + PLAN_ID
 URL = "/api/suggestions/" + PLAN_ID
 PLAN = {"idea": "Clipboard", "sentence": "An app saves your copies",
-        "reason": "The app misses most copies in the background", "product": "Everything you copy on your iPhone is saved in one app.",
+        "reason": "The app misses most copies in the background", "product": "A phone app for iPhone users who miss clipboard history. It saves everything you copy so you can find it again on any of your devices.",
         "parts": [{"title": "Background saver", "description": "Pick a copy", "quote": ""},
                   {"title": "Keyboard row", "description": "Tap a copy to paste it", "quote": "tap a copy"},
                   {"title": "Laptop link", "description": "", "quote": ""}]}

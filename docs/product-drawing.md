@@ -1,11 +1,16 @@
 # The product drawn
 
 The one contract the product drawn works to. With the switch on, the Product screen is a 50/50 split:
-the text on the left (name, the product sentence, the parts in the current signed version with what each does and who builds
-it, and what was dropped and why), a drawing of the product on the right. Every IN IT part has one spot on the
+the text on the left, a drawing of the product on the right. The main view (`#/product`) leads with the name, the product
+statement (what the product is and who it is for, in two or three short sentences, written by the assistant with no list of parts),
+the version line and a link "Product requirements". The link opens the requirements view (`#/product/requirements`): a back link
+to Product, the product statement, every IN IT part with what it does and who builds it, the underneath parts, and what was
+dropped with each reason and a "Why" link to the change. `#/product/<part id>` is the requirements view with that part selected; a press on a spot of the
+drawing goes there, and the drawing stays on the right in both views. `requirements` is never read as a part id. With the switch off,
+`#/product/requirements` shows the ordinary Product screen with no part selected. Every IN IT part has one spot on the
 drawing: the live top-level parts that are not underneath parts. An underneath part (`productdrawing.is_underneath`: a part
-titled "Groundwork", the project's setup, the same rule the screen uses for its quiet "Underneath:" line) is listed in that
-line, not in "IN IT", and has no spot: it is never tagged, drawn, boxed or placed. Pointing at a spot selects its part; selecting a part lights its spot and opens its pop-up. Parts nested inside a
+titled "Groundwork", the project's setup, the same rule the screen uses for its "Underneath" section) is listed in that
+section, not in "IN IT", and has no spot: it is never tagged, drawn, boxed or placed. Pointing at a spot selects its part; selecting a part lights its spot and opens its pop-up. Parts nested inside a
 part sit inside their parent's spot.
 
 Where the drawing comes from, in order:
