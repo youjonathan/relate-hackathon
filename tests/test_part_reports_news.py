@@ -176,7 +176,7 @@ def test_the_dock_lists_the_report_lines_first_newest_first_each_with_its_open_b
         assert status == 200
         news_msgs = [m for m in talkacts.flat(f["you"]["messages"]) if m["id"].startswith("news:")]
         assert [m["id"] for m in news_msgs[:3]] == [f"news:report:{r}" for r in reversed(made)]
-        assert all(any(b == {"id": "report", "label": partreport.OPEN_REPORT, "kind": "report"} for b in m["buttons"]) for m in news_msgs[:3])
+        assert all(m["buttons"] == [] and m["link"]["label"] == partreport.OPEN_REPORT and m["link"]["href"] == "" and m["link"]["report"] == m["id"][len("news:report:"):] for m in news_msgs[:3])
         assert not any(m["id"].startswith("news:report:") for m in news_msgs[3:]) and news_msgs[3:]
         def waiting(feed):   # the top-level messages holding a news line that is still the agent's (not yet kept as the person's own)
             return [m["id"] for m in feed["you"]["messages"] if any(l["id"].startswith("news:") and l["id"] not in NOTES and l["from"] == "agent" for l in talkacts.flat([m]))]

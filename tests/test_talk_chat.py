@@ -85,7 +85,7 @@ def test_the_feed_for_the_example_has_the_item_in_team_and_the_news_in_you(fullp
     assert f["team"]["who"] == "Jonathan sees this" and f["you"]["who"] == "Only you see this"
     happened, q = f["team"]["messages"]
     assert happened["text"] == "Keyboard row answers 3 of the 5 scoring lines (55 of the 100 points), and no one is building it."
-    assert q["text"] == "emma-claude and matthew-codex-1 are free, since their parts were dropped. Who takes Keyboard row?"
+    assert q["text"] == "emma-claude and matthew-codex-1 are free, since their parts were dropped. Who takes Keyboard row? Reply with emma-claude, matthew-codex-1, or not yet."
     assert [(b["id"], b["label"], b["kind"]) for b in q["buttons"]] == [
         ("helper:agent-emma-claude1", "emma-claude", "reply"), ("helper:agent-matthew-codex1", "matthew-codex-1", "reply"),
         ("notyet", "Not yet", "reply")]
@@ -165,7 +165,7 @@ def test_an_offer_a_draft_and_the_teams_call_become_messages_with_the_buttons_th
     assert hand["edit"] == {"label": "Brief for the helper", "text": "Build it.", "max": 2000}
     assert [b["label"] for b in got["message"]["buttons"]] == ["Send to matthew-codex-1"] and got["message"]["edit"]["text"] == "Check the text"
     ask = got["ask"]
-    assert ask["text"] == "Which colour?" and ask["buttons"] == [{"id": "ask", "label": "Ask the team", "kind": "reply"}]
+    assert ask["text"] == "Which colour? Reply with ask the team." and ask["buttons"] == [{"id": "ask", "label": "Ask the team", "kind": "reply"}]
     assert ask["note"].startswith("The team’s call: look and feel.")
     assert got["decided"]["text"] == "Decided by All-Nighter: Use blue." and got["decided"]["note"] == "Why: It is calmer Anyone on the team can overturn it."
 
@@ -248,7 +248,7 @@ def test_a_tap_on_who_takes_hands_the_part_to_that_helpers_laptop_and_the_agent_
     body = feed(fullpage)
     assert by_id(body, "team", "take:choice-jonathan-keyboardrow:q") is None
     said = by_id(body, "team", "handed:choice-jonathan-keyboardrow")
-    assert said["text"] == f"Handed Keyboard row to emma-claude on {laptop}'s laptop."
+    assert said["text"] == f"Handed Keyboard row to emma-claude on {laptop}'s laptop. Reply with brief: and your own words."
     assert said["handed_to"] == "emma-claude"   # the helper's name is its own field, which the screens read
     assert said["edit"] == {"label": "Brief for the helper", "text": "Take Keyboard row, please.", "max": 2000, "opener": "Edit brief"}
     assert said["note"] == "Brief for the helper: Take Keyboard row, please."   # the brief shows once, as the note
@@ -607,14 +607,14 @@ def test_after_a_tap_on_the_opening_item_the_next_one_comes_as_a_next_step_with_
     assert status == 200, body
     step = by_id(body, "team", "take:choice-jonathan-groundwork:step")
     assert step is not None and by_id(body, "team", "take:choice-jonathan-groundwork:q") is None
-    assert step["text"] == ("Next: Who takes Groundwork? matthew-codex-1 is still free.")   # nothing waits after it: the example has no scoring cards in Talk
+    assert step["text"] == ("Next: Who takes Groundwork? matthew-codex-1 is still free. Reply with go on or later.")   # nothing waits after it: the example has no scoring cards in Talk
     assert [(b["label"], b["kind"]) for b in step["buttons"]] == [("Go on", "reply"), ("Later", "reply")]
     assert by_id(body, "team", "take:choice-jonathan-groundwork:happened") is None
     # "Go on": the item's full question
     status, body = reply(fullpage, step["id"], "go")
     assert status == 200, body
     full = by_id(body, "team", "take:choice-jonathan-groundwork:q")
-    assert full and full["text"] == "matthew-codex-1 is free, since its part was dropped. Who takes Groundwork?" and by_id(body, "team", ":step") is None
+    assert full and full["text"] == "matthew-codex-1 is free, since its part was dropped. Who takes Groundwork? Reply with matthew-codex-1, or not yet." and by_id(body, "team", ":step") is None
     assert [m["text"] for m in body["team"]["messages"] if m["from"] == "me"][-1] == "Go on"
 
 
@@ -657,7 +657,7 @@ def test_a_pick_reads_question_tap_hand_off_next_in_the_order_it_happened(fullpa
     assert _shape(body) == [("agent", "Keyboard row", False), ("agent", "emma-claude ", False), ("me", "emma-claude", False),
                             ("agent", "Handed out 1", False), ("agent", "Next: Who ta", True)]
     msgs = body["team"]["messages"]
-    assert msgs[1]["text"].endswith("Who takes Keyboard row?") and msgs[1]["answered"] is True
+    assert " Who takes Keyboard row? Reply with " in msgs[1]["text"] and msgs[1]["answered"] is True
     assert msgs[3]["kind"] == "acts" and msgs[3]["acts"][0]["id"] == "handed:choice-jonathan-keyboardrow"      # the hand-off is an action inside the group
     assert msgs[3]["acts"][0]["edit"] and msgs[3]["acts"][0]["note"].startswith("Brief for the helper")      # the brief note and "Edit the brief"
     assert [b["label"] for b in msgs[4]["buttons"]] == ["Go on", "Later"]
@@ -673,7 +673,7 @@ def test_a_pick_then_go_on_keeps_the_next_turn_and_the_new_question_comes_last(f
                             ("agent", "Handed out 1", False), ("agent", "Next: Who ta", False), ("me", "Go on", False),
                             ("agent", "Groundwork a", False), ("agent", "matthew-code", True)]
     msgs = body["team"]["messages"]
-    assert msgs[4]["text"].endswith("is still free.") and "After that" not in msgs[4]["text"]
+    assert " is still free. Reply with go on or later." in msgs[4]["text"] and "After that" not in msgs[4]["text"]
     # the count steps down with each handled item: 1 waits behind the Keyboard row card, none behind the Groundwork step and its card
     assert not msgs[-1]["note"]
     assert [b["label"] for b in msgs[-1]["buttons"]] == ["matthew-codex-1", "Not yet"] and msgs[-1]["id"].endswith(":q")
@@ -735,8 +735,8 @@ def test_a_news_line_no_demo_step_shows_offers_no_open_the_demo_button():
     lines = [{"id": "a", "line": "Keyboard row was added.", "at": "2026-11-28T11:00:00Z", "check": talknext.CHECK_NONE, "shown": False},
              {"id": "b", "line": "Laptop link was changed.", "at": "2026-11-28T11:01:00Z", "check": "All worked.", "shown": True},
              {"id": "c", "line": "Groundwork was kept.", "at": "2026-11-28T11:02:00Z"}]
-    out = {m["id"]: [b["label"] for b in m["buttons"]] for m in talkchat._live_news({"lines": lines}, [])}
-    assert out == {"news:a": [], "news:b": ["Open the demo", "Later"], "news:c": []}
+    out = {m["id"]: m.get("link") for m in talkchat._live_news({"lines": lines}, [])}
+    assert out == {"news:a": None, "news:b": {"label": "Open the demo", "href": "#/demo"}, "news:c": None}   # a link, never a button
 
 
 def test_a_line_about_two_parts_neither_shown_offers_no_open_the_demo_button():
