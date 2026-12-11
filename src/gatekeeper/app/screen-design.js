@@ -502,8 +502,8 @@
   function zoomFocus(el, want, again) {   // focus in the large view: on the button asked for, else back on "Back to all versions"; the view itself when no button took it
     var root = el.querySelector ? el.querySelector('.dz-zoom') : null;
     if (!root) return;
-    var b = want ? root.querySelector(want) : null;
-    if (!b || b.disabled) b = root.querySelector('[data-dz="zoom-close"]');
+    var b = want ? root.querySelector('button' + want) : null;   // buttons only: the backdrop carries data-dz="zoom-close" too and cannot take focus
+    if (!b || b.disabled) b = root.querySelector('button[data-dz="zoom-close"]');
     if (b && b.focus) b.focus();
     var a = typeof document !== 'undefined' ? document.activeElement : null;
     if (a && root.contains && !root.contains(a) && root.focus) root.focus();   // the page kept focus on the body or the old tile: the view takes it, so the keys reach it
