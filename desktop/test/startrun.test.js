@@ -556,7 +556,7 @@ test('a folder the app did not make is still never reused, and another name make
   assert.equal(made, 0);
 });
 
-test('the repo was made and the question was answered No: the folder goes, the repo is reused on the next Start', async () => {
+test('the repo was made and the question was answered No: the folder stays with the repo, the repo is reused on the next Start', async () => {
   const w0 = world();
   const spawn = fakeSpawn((child, call) => asking(w0.home, path.join(w0.home, 'copy'))(child, call));
   let made = 0;
@@ -565,10 +565,43 @@ test('the repo was made and the question was answered No: the folder goes, the r
   await waitFor(w.runner, 'asking');
   w.runner.answer('publish', 'no');
   assert.equal((await finish(w.runner)).phase, 'failed');
-  assert.ok(!fs.existsSync(path.join(w.parent, 'Bird Tracker')));
+  assert.ok(fs.existsSync(path.join(w.parent, 'Bird Tracker')));
   w.runner.startProject(EMPTY(w, { makeRepo: true }));
   await waitFor(w.runner, 'asking');
   assert.equal(made, 1, 'no second repository');
   w.runner.answer('publish', 'yes');
   assert.equal((await finish(w.runner)).phase, 'done');
+});
+
+test('the first push worked, then the key was refused: folder and repo stay together, Start again reuses both and the push still works', async () => {
+  const bare = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'relate-bare-')), 'remote.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare], { env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
+  const key = fakeKey();
+  const w0 = world();
+  const spawn = fakeSpawn((child, call) => happy(w0.home, path.join(w0.home, 'copy'), call.opts.cwd)(child));
+  let made = 0;
+  const w = world({ spawn, key, createTeamRepo: async () => { made += 1; key.denyUse = true; return { fullName: 'j/Bird-Tracker', cloneUrl: bare }; } });
+  const saved = { ...process.env };
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' });
+  try {
+    w.runner.startProject(EMPTY(w, { makeRepo: true }));
+    const first = await finish(w.runner);
+    assert.equal(first.phase, 'failed');
+    assert.match(first.error, /not unlocked/);
+    assert.equal(made, 1);
+    const folder = path.join(w.parent, 'Bird Tracker');
+    assert.ok(fs.existsSync(path.join(folder, '.git')), 'the folder stays with its repository');
+    assert.match(execFileSync('git', ['--git-dir', bare, 'log', '--oneline'], { encoding: 'utf8' }), /First commit/, 'the first push worked');
+    key.denyUse = false;
+    assert.deepEqual(w.runner.startProject(EMPTY(w, { makeRepo: true })), { ok: true });
+    const s = await finish(w.runner);
+    assert.equal(s.phase, 'done', JSON.stringify(s));
+    assert.equal(made, 1, 'no second repository');
+    assert.ok(s.lines.some((l) => /Using the folder and the private repository/.test(l)));
+    assert.ok(!s.lines.some((l) => /could not push/.test(l)), 'no wrong sign-in advice');
+    assert.equal(fs.readdirSync(w.parent).filter((n) => n.startsWith('Bird Tracker')).length, 1, 'no second folder');
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
 });
