@@ -500,8 +500,54 @@ function bestMs(fn, runs = 3) {
   return Math.round(best);
 }
 
+// the speed of this machine and this process right now: processor time in ms of two fixed loops, one of trigonometry and one of small
+// objects and distances (about 310 ms together on a Modal container, 195 to 340 ms across containers). Nothing from Bloom runs in them,
+// so a slower layout does not slow the calibration; of the loops tried (plain arithmetic, integer, allocation, pointer chasing, strings)
+// these two follow the layout's own speed best from one container to the next
+let calSink = 0;
+function calibrationMs() {
+  const t = process.cpuUsage();
+  let x = 0, n = 0;
+  for (let i = 0; i < 1.5e6; i++) x += Math.atan2(Math.sin(i), Math.cos(i * 0.5)) + Math.sqrt(i);
+  for (let k = 0; k < 60; k++) {
+    const pts = [];
+    for (let i = 0; i < 4000; i++) pts.push({ x: Math.cos(i) * 300, y: Math.sin(i * 1.3) * 200 });
+    let best = 0;
+    for (let i = 0; i < pts.length; i += 3) for (let j = i + 1; j < Math.min(pts.length, i + 60); j++) {
+      const d = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y);
+      if (d > best) best = d;
+    }
+    n += best;
+  }
+  calSink += x + n;   // keeps the loops from being dropped
+  const used = process.cpuUsage(t);
+  return (used.user + used.system) / 1000;
+}
+// the calibration's ms on the reference machine: one where the layout of s1-19 at 1280x840 takes about 1700 ms. Across Modal containers
+// that layout took 1220 to 2570 ms for a calibration of 250 to 400 ms, so the loops follow only about half of the difference; scaled,
+// the layout comes out at 1300 to 2100 ms. The limit therefore guards against a large slowdown: a layout 50 percent slower fails on
+// every container measured, one 30 percent slower on about half of them
+const REFERENCE_CALIBRATION_MS = 265;
+// processor time of `fn` in ms on the reference machine: after one warm-up run, `runs` timed runs, each scaled by the calibration run just
+// before and just after it, and the median of those (the best of a few still moved by a tenth between runs of unchanged code)
+function referenceMs(fn, runs = 5) {
+  fn();
+  calibrationMs();   // a first run to warm the loops up
+  const scaled = [];
+  let before = calibrationMs();
+  for (let i = 0; i < runs; i++) {
+    const t = process.cpuUsage();
+    fn();
+    const used = process.cpuUsage(t), after = calibrationMs();
+    scaled.push(((used.user + used.system) / 1000) * REFERENCE_CALIBRATION_MS / ((before + after) / 2));
+    before = after;
+  }
+  scaled.sort((a, b) => a - b);
+  return Math.round(scaled[scaled.length >> 1]);
+}
+
 module.exports = {
-  WORK_MAX, bestMs,
+  WORK_MAX, bestMs, calibrationMs, referenceMs,
   SENTENCE, KINDS, SIZES, MARGIN, measure, make, shapes, awkward, fixtures, withExtraHelper, stats, drawnEdges,
   layoutOf, viewFor, crossings, doublesBack, labelProblems, tagProblems, knotProblems, outOfFrame, orderOnRings, orderOf, markBox, rng
 };
