@@ -12,7 +12,8 @@
 // the tapped label shows at once as the person's own bubble; when the call fails (it rejects, or answers
 // { error: "one plain line" }) the pills come back with that line. When it answers a whole feed ({ team, you }), that
 // feed is drawn. An edit with a `placeholder` is a small box (two rows) with that placeholder and no label (an AI helper's
-// question to the team: its answer box). The agent names no pick: no pill is marked. An "open" button is a link. Every word is the feed's, but
+// question to the team: its answer box). The agent names no pick: no pill is marked. An "open" button is a link. A "report" button (a part report's
+// news line in You, id news:report:<id>) reads GET /api/reports/<id> and shows the full report under its bubble until it is closed. Every word is the feed's, but
 // the few fixed words below; every text is escaped. The dock calls this again with each new feed on the same element;
 // the listeners are put on the element once. A classic script that registers with window.App.
 (function () {
@@ -32,6 +33,14 @@
   };
 
   var OPEN = {};   // which summary lines and act rows are open, by id: kept while the page lives, across redraws and conversations
+  var REPORT_ID = 'news:report:';
+  var CLOSE_REPORT = 'Close';   // stand-in words (picks page)
+  var LOADING_REPORT = 'Reading the report…';   // stand-in words (picks page)
+  var REPORT_FAILED = 'The report could not be opened. Try again.';   // stand-in words (picks page)
+  var BRANCH_LABEL = 'Branch';   // stand-in words (picks page)
+  var COMMIT_LABEL = 'Last commit';   // stand-in words (picks page)
+  var TESTS_LABEL = 'Last test result';   // stand-in words (picks page)
+  var NO_TESTS = 'none ran';   // stand-in words (picks page)
 
   function nb(text) {   // a helper's name does not break at its hyphen
     return esc(text).replace(/[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+/g, '<span class="tc-nb">$&</span>');
@@ -81,8 +90,20 @@
         var href = safeHref(b.href);
         return '<a class="tc-pill tc-open" href="' + esc(href) + '">' + nb(b.label) + '</a>';
       }
+      if (b.kind === 'report') return '<button type="button" class="tc-pill" data-tc-report="' + esc(String(m.id).slice(REPORT_ID.length)) + '">' + nb(b.label) + '</button>';
       return '<button type="button" class="tc-pill" data-tc-reply="' + esc(b.id) + '" data-tc-msg="' + esc(m.id) + '">' + nb(b.label) + '</button>';
     }).join('') + '</div>';
+  }
+
+  function reportBox(S, m) {   // the full report of a part report's line, once opened: its words as plain text, then where the work is
+    var r = String(m.id).indexOf(REPORT_ID) === 0 ? S.reports[String(m.id).slice(REPORT_ID.length)] : null;
+    if (!r) return '';
+    if (r.state === 'loading') return '<span class="tc-note">' + nb(LOADING_REPORT) + '</span>';
+    if (r.state === 'failed') return '<span class="tc-err">' + nb(REPORT_FAILED) + '</span>';
+    var d = r.data || {};
+    return '<div class="tc-report"><pre class="tc-rtext">' + esc(d.text || '') + '</pre><span class="tc-note">' +
+      nb(BRANCH_LABEL + ': ' + (d.branch || '') + '. ' + COMMIT_LABEL + ': ' + (d.commit || '') + '. ' + TESTS_LABEL + ': ' + (d.tests || NO_TESTS)) +
+      '</span><div class="tc-pills"><button type="button" class="tc-pill tc-small" data-tc-rclose="' + esc(String(m.id).slice(REPORT_ID.length)) + '">' + nb(CLOSE_REPORT) + '</button></div></div>';
   }
 
   function editBox(S, m) {
@@ -112,7 +133,7 @@
       (m.note && !open ? '<span class="tc-note">' + nb(m.note) + '</span>' : '') + restsOn(m.rests_on) +
       (live && shut ? '<div class="tc-pills"><button type="button" class="tc-pill tc-small" data-tc-open="' + esc(m.id) + '">' + nb(m.edit.opener) + '</button></div>' : '') +
       (live && m.edit && !shut ? editBox(S, m) : '') + (live && !shut ? pills(m) : '') +
-      (S.errors[m.id] && !pend ? '<span class="tc-err">' + nb(S.errors[m.id]) + '</span>' : '');
+      reportBox(S, m) + (S.errors[m.id] && !pend ? '<span class="tc-err">' + nb(S.errors[m.id]) + '</span>' : '');
     var out;
     if (mine) {
       out = '<div class="tc-row tc-' + (m.from === 'me' ? 'me' : 'other') + '"><div class="tc-col">' +
@@ -230,6 +251,16 @@
     return null;
   }
 
+  function openReport(S, id) {
+    var r = S.reports[id] = { state: 'loading', data: null };
+    draw(S);
+    App.get('/api/reports/' + encodeURIComponent(id)).then(function (d) {
+      if (S.reports[id] !== r) return;
+      if (d && typeof d === 'object' && d.ok !== false && typeof d.text === 'string') { r.state = 'ready'; r.data = d; } else r.state = 'failed';
+      draw(S);
+    }, function () { if (S.reports[id] === r) { r.state = 'failed'; draw(S); } });
+  }
+
   function failureLine(x) {
     if (!x) return NOT_SENT;
     if (typeof x === 'string') return x;
@@ -277,7 +308,7 @@
   function talkChat(el, conversation, feed, onReply) {
     var S = el.__talkChat;
     if (!S) {
-      S = el.__talkChat = { el: el, pending: {}, edits: {}, errors: {}, editing: {}, boxes: {} };
+      S = el.__talkChat = { el: el, pending: {}, edits: {}, errors: {}, editing: {}, boxes: {}, reports: {} };
       el.addEventListener('click', function (e) {
         var c = e.target && e.target.closest ? function (sel) { return e.target.closest(sel); } : function () { return null; };
         var l = c('[data-tc-line]');
@@ -288,6 +319,10 @@
         if (g) { reassign(S, g.getAttribute('data-tc-reassign')); return; }
         var o = c('[data-tc-open]');
         if (o) { S.editing[o.getAttribute('data-tc-open')] = true; draw(S); return; }
+        var rp = e.target && e.target.closest && e.target.closest('[data-tc-report]');
+        if (rp) { openReport(S, rp.getAttribute('data-tc-report')); return; }
+        var rc = e.target && e.target.closest && e.target.closest('[data-tc-rclose]');
+        if (rc) { delete S.reports[rc.getAttribute('data-tc-rclose')]; draw(S); return; }
         var t = c('[data-tc-reply]');
         if (t) tap(S, t.getAttribute('data-tc-msg'), t.getAttribute('data-tc-reply'));
       });

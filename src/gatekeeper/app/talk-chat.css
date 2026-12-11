@@ -41,6 +41,8 @@
 .tc-count{align-self:flex-end;font-size:11px;line-height:14px;color:var(--text3);font-variant-numeric:tabular-nums}
 .tc-decided{margin-top:0;padding:0 2px;font-size:12px;line-height:17px;color:var(--text3);text-wrap:pretty}
 .tc-edit-t.tc-edit-s{min-height:0}
+.tc-report{display:flex;flex-direction:column;gap:6px;min-width:0;margin-top:4px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.tc-rtext{margin:0;max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/17px var(--font-text);color:var(--text)}
 
 /* what All-Nighter did: the grey summary line, the box of rows, a row opened in place (the V1 drawing's own sizes) */
 .tc-sum,.tc-step,.tc-link,.tc-goto{margin:0;border:0;background:none;font:inherit;text-align:left;cursor:pointer}

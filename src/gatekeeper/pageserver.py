@@ -44,7 +44,7 @@ MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
              "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/questions", "/api/listings",
-             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/notes", "/api/invite", "/api/room", "/api/rights", "/api/connection", "/api/work", "/api/judge",
+             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/reports/<id>", "/api/notes", "/api/invite", "/api/room", "/api/rights", "/api/connection", "/api/work", "/api/judge",
              "/api/agents", "/api/agents/weekly/<id>", "/api/agents/<run>/<n>/diff"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
@@ -602,6 +602,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(self.server.talk_chat.get)
             elif path == "/api/talk/next" and talk_on(self.server.data.root):
                 self._answer(self.server.talk_next.get)
+            elif path.startswith("/api/reports/") and talk_on(self.server.data.root) and switches(self.server.data.root).get("part_reports") is True:
+                self._answer(lambda: self.server.talk_next.report(path[len("/api/reports/"):]))
             elif path.startswith("/api/talk/") and talk_on(self.server.data.root):
                 self._answer(lambda: self.server.talk.get_turn(path[len("/api/talk/"):]))
             elif path == "/api/invite" and invite_on(self.server.data.root):
