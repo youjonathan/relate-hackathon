@@ -862,7 +862,7 @@ class AlwaysOn:
         try:
             self._room_look()
         except Exception as e:  # a reading that cannot be taken must never stop `up`
-            if not self._shut:
+            if not getattr(self, "_shut", False):  # a bare instance (no __init__) has no `_shut` yet; room_tick must never raise
                 print(f"warning: room reading did not finish ({type(e).__name__}: {e})", file=sys.stderr, flush=True)
 
     def _room_say_once(self, line: str, key: str = "_room_said") -> None:
