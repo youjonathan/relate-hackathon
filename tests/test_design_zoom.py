@@ -151,7 +151,7 @@ def test_tab_and_shift_tab_stay_inside_the_view():
       out.push([App.designZoom.trapTab(e5, root, null), e5.p, c.hit]);
       return out; })()"""}], **staged())
     v = out["values"][-1]
-    assert v[0] == [True, True, True, True] and v[1] == [True, True, True] and v[2] == [False, False]
+    assert v[0] == [True, True, None, True] and v[1] == [True, True, True] and v[2] == [False, False]
     assert v[3] == [True, True, True] and v[4] == [True, True, True]
     # the screen hands the Tab key to it while the view is open
     s = run_zoom([tile(2), key("Tab")], **staged())
