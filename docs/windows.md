@@ -23,6 +23,8 @@ No administrator rights and no winget or Microsoft Store. It is safe to paste ag
 
 `try.cmd`, `start.cmd`, `join.cmd` and `all-nighter.cmd` are the Windows twins of the shell scripts of the same name. `all-nighter.cmd` starts the overnight runner, which refuses on Windows (see below).
 
+In a team of Mac and Windows computers, the owner's invite line shows the owner's own system's form; a teammate on the other system types their own folder's `join` (Mac) or `join.cmd` (Windows) followed by the code, and pasting just the code into the app works on both.
+
 ## The unsigned installer
 
 The app installer built from the release is not signed: Windows shows "Windows protected your PC". Choose "More info", then "Run anyway". A signing certificate is not part of this.

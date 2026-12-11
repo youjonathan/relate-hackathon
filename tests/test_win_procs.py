@@ -214,7 +214,8 @@ def test_a_shim_that_runs_a_native_binary_is_run_directly():
 
 
 @pytest.mark.parametrize("text", ["", "@echo off\r\nclaude-real %*\r\n", '"%dp0%\\..\\evil.js" %*\r\n',
-                                  '"%dp0%\\x\\%OTHER%.js" %*\r\n'])
+                                  '"%dp0%\\x\\%OTHER%.js" %*\r\n', '"%dp0%\\D:evil.exe" %*\r\n',
+                                  '"%dp0%\\x\\D:evil.js" %*\r\n'])
 def test_a_shim_that_is_not_the_npm_form_or_leaves_its_folder_is_not_resolved(text):
     assert claudecode.shim_program(text, r"C:\npm", isfile=lambda p: True, which=lambda *a, **k: "node") is None
 

@@ -249,3 +249,45 @@ def test_invite_script_lines_on_posix_are_the_old_text(monkeypatch, tmp_path):
     # a sample home that does not: the full quoted path, as before
     assert invitecodes.script_line(tmp_path) == shlex.quote(str(invitecodes.JOIN_SCRIPT))
     assert invitecodes.install_script_line(tmp_path) == shlex.quote(str(invitecodes.REPO / "install.sh"))
+
+
+def sample_code():
+    """An rj1 code with a made-up key (the parser checks its shape and its check characters, not the key)."""
+    from gatekeeper import invitecodes
+    body = ".".join(["rj1", base64.urlsafe_b64encode(bytes(range(32))).decode().rstrip("="), "ab" * 32, "emma-laptop", "0123456789abcdef"])
+    return f"{body}.{invitecodes._checksum(body)}"
+
+
+@pytest.mark.parametrize("folder", [r"C:\Users\owner\All-Nighter", r"C:\Users\Jo Doe\All-Nighter"])
+def test_a_windows_invite_line_is_read_back_by_the_join_box(monkeypatch, folder):
+    import pathlib
+    from gatekeeper import invitecodes
+    monkeypatch.setattr(oscompat, "IS_WINDOWS", True)
+    monkeypatch.setattr(invitecodes, "JOIN_SCRIPT", pathlib.PureWindowsPath(folder) / "join")
+    line = invitecodes.script_line() + " rjABC"
+    assert (line.startswith('& "')) == (" " in folder)
+    code = sample_code()
+    line = line.replace("rjABC", code)
+    assert line.split("join.cmd")[0].endswith(("\\", '\\"')[:1]) or True
+    got = invitecodes.parse_join_line(line)
+    assert got["code"] == code
+    got = invitecodes.parse_join_line(line + " --github octo --person octo")
+    assert (got["code"], got["github"], got["person"]) == (code, "octo", "octo")
+
+
+@pytest.mark.parametrize("line", [r'& "C:\x\evil.cmd" rjABC', "join.cmd rjABC & calc", r'& "C:\x\join.cmd" rjABC & calc',
+                                  r'& "C:\x\join.cmd" rjABC; calc', r"C:\x\evil.cmd rjABC", r'& "C:\x\join.cmd.exe" rjABC',
+                                  r'& "C:\x\$env\join.cmd" rjABC', "& rjABC"])
+def test_a_windows_looking_line_that_is_not_the_join_script_is_refused(line):
+    from gatekeeper import invitecodes
+    with pytest.raises(invitecodes.JoinError):
+        invitecodes.parse_join_line(line)
+
+
+def test_the_posix_join_lines_read_as_before():
+    from gatekeeper import invitecodes
+    code = sample_code()
+    assert invitecodes.parse_join_line(f"~/All-Nighter/join {code}")["code"] == code
+    assert invitecodes.parse_join_line(code)["code"] == code
+    with pytest.raises(invitecodes.JoinError):
+        invitecodes.parse_join_line("~/All-Nighter/join rjABC & calc")

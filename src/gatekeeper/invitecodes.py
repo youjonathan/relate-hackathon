@@ -562,6 +562,34 @@ def _program_is_join(token: str) -> bool:
     return token.rsplit("/", 1)[-1] == "join"
 
 
+_BAD_CHARS = (";", "&", "`", "$(", ">", "<", "|")
+_WIN_QUOTED = re.compile(r'(?:&\s*)?"([^"`$]+)"(?:\s+(.*))?', re.DOTALL)
+
+
+def _windows_join_tokens(text: str) -> list[str] | None:
+    """The tokens of the join line `script_line` prints on Windows (`C:\\x\\join.cmd CODE ...`, or PowerShell's
+    `& "C:\\a b\\join.cmd" CODE ...`), as `["--join", ...]`; None for any other text, which then goes through the
+    ordinary checks (so every `&` that is not that leading one is still refused). The program's last path part, split on
+    `/` or `\\`, must be `join` or `join.cmd`."""
+    quoted = _WIN_QUOTED.fullmatch(text)
+    if quoted:
+        program, rest = quoted.group(1), quoted.group(2) or ""
+    elif text.startswith("&"):
+        return None
+    else:
+        program, _, rest = text.partition(" ")
+        if "\\" not in program and not program.lower().endswith(".cmd"):
+            return None   # a POSIX line: read as before
+    if re.split(r"[\\/]", program)[-1].lower() not in ("join", "join.cmd"):
+        return None
+    if any(c in rest for c in _BAD_CHARS):
+        return None
+    try:
+        return ["--join", *shlex.split(rest)]
+    except ValueError:
+        return None
+
+
 def _install_tokens(text: str) -> list[str] | None:
     """The tokens after `bash -s --` of an install line (`curl -fsSL URL | bash -s -- --join CODE ...`), or None
     when the text has a `|` that is not that line's one."""
@@ -595,9 +623,12 @@ def parse_join_line(text: str) -> dict:
         raise _line_error("long")
     if "\n" in text or "\r" in text:
         raise _line_error("lines")
-    if any(c in text for c in (";", "&", "`", "$(", ">", "<")):
+    win = _windows_join_tokens(text)
+    if win is None and any(c in text for c in (";", "&", "`", "$(", ">", "<")):
         raise _line_error("chars")
-    if "|" in text:
+    if win is not None:
+        tokens = win
+    elif "|" in text:
         tokens = _install_tokens(text)
         if tokens is None:
             raise _line_error("chars")

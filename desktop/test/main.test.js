@@ -206,9 +206,9 @@ const PAGE = (n) => fs.readFileSync(path.join(DESKTOP, 'pages', n), 'utf8');
 test('main.js: the Keychain program is chosen by securityProgram, and a self-test or the plain test store never gets the real one', () => {
   assert.match(MAIN, /keep\.switchOn\('github_keep', \{ env: process\.env, file: keep\.switchesFile\(REPO, process\.env, app\.isPackaged\) \}\)/);
   assert.match(MAIN, /keep\.securityProgram\(process\.env, app\.isPackaged, Boolean\(TEST_STORE \|\| process\.env\.RELATE_DESKTOP_SELFTEST\)\)/);
-  assert.match(MAIN, /const kept = KEEP_ON && KEEP_PROGRAM \? keep\.createKeptPermission\(\{ service: keep\.serviceName\(PRODUCT\), program: KEEP_PROGRAM, env: KEEP_ENV \}\) : null/);
+  assert.match(MAIN, /const kept = KEEP_ON && KEEP_PROGRAM\s*\? \(WIN \? keepwin\.createKeptPermission\(\{ program: KEEP_PROGRAM, repo: REPO, env: KEEP_ENV \}\)\s*: keep\.createKeptPermission\(\{ service: keep\.serviceName\(PRODUCT\), program: KEEP_PROGRAM, env: KEEP_ENV \}\)\)\s*: null/);
   // the stand-in's variables reach the program only when it is not the real one; nothing else is passed
-  assert.match(MAIN, /if \(KEEP_PROGRAM && KEEP_PROGRAM !== keep\.REAL_SECURITY\)/);
+  assert.match(MAIN, /if \(KEEP_PROGRAM && KEEP_PROGRAM !== KEEP_REAL\)/);
   assert.match(MAIN, /\['RELATE_STANDIN_KEYCHAIN', 'RELATE_STANDIN_KEYCHAIN_LOCKED'\]/);
   assert.match(MAIN, /keep: kept, existingIdentity: \(\) => store\.identity\(\)/);
   // the same rule, run: never the real program in a test run, and a packaged app ignores the test override

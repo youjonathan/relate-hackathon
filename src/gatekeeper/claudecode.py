@@ -134,6 +134,9 @@ def shim_program(text: str, folder: str, *, isfile=os.path.isfile, which=shutil.
     if any(q in (".", "..") for q in parts):
         return None
     target = ntpath.join(folder, *parts)
+    inside = ntpath.normcase(ntpath.normpath(folder)).rstrip("\\") + "\\"
+    if not ntpath.normcase(ntpath.normpath(target)).startswith(inside):   # a drive letter in a part ("D:evil.exe") resets the join
+        return None
     if not isfile(target):
         return None
     if target.lower().endswith(".exe"):
