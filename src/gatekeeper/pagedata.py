@@ -19,11 +19,16 @@ from . import changes as changes_mod
 from . import event, hooks
 from . import labels as labels_mod
 from . import alreadybuilt, builtstate, endings, demostate, eventstate, queuestate, researchstate, saidback, switches
-from . import session, sorting
+from . import sorting
 from .copy import CopyError, kinds_in_force
 from .records import RecordError, parse_entry, saw
 from .kinds import loads as load_kinds
 from .kinds import shop as shop_kinds
+
+# The two names a played copy is known by; session._REPLAY_SUFFIX and session.MARKER are their source (a test holds them equal).
+# Not imported from there: `up` loads this module, and session would add its own import chain to every start of `up`.
+_REPLAY_SUFFIX = "-replay"
+_SESSION_MARKER = ".relate-session-root"
 
 NAME_FIELDS = ("title", "sentence", "name", "path")
 START_WAIT = 30  # seconds to wait for the read-only server to answer
@@ -674,10 +679,10 @@ class PageData:
         """The laptop this copy replays when it is a played session's copy (a viewer), else None. A played copy is known by its
         name (`session.replay_name`: `<laptop>-replay`) and the session marker beside its folder, or beside the real folder when
         it is served through a symlink. A copy moved out of its play folder has no marker and is not detected."""
-        suffix = session._REPLAY_SUFFIX
+        suffix = _REPLAY_SUFFIX
         if not self.name.endswith(suffix) or len(self.name) <= len(suffix):
             return None
-        if (self.root.parent / session.MARKER).is_file() or (self.root.resolve().parent / session.MARKER).is_file():
+        if (self.root.parent / _SESSION_MARKER).is_file() or (self.root.resolve().parent / _SESSION_MARKER).is_file():
             return self.name[:-len(suffix)]
         return None
 

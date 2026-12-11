@@ -980,3 +980,9 @@ def test_a_name_is_cut_by_characters_as_the_hooks_cut_it(copy_dir):
     with PageData(copy_dir) as pd:
         line = pd.change("version-2")["opening"]["matthew-codex-1"]
     assert line.startswith(title[:39] + "\u2026 was dropped by Jonathan") and line == _hook_line(copy_dir, "matthew-codex-1")
+
+
+def test_the_replay_names_match_the_session_ones():
+    from gatekeeper import pagedata, session
+    assert pagedata._REPLAY_SUFFIX == session._REPLAY_SUFFIX
+    assert pagedata._SESSION_MARKER == session.MARKER
