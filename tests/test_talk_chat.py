@@ -25,8 +25,10 @@ TURN = "talkturn-jonathan-0123456789abcdef"
 
 @pytest.fixture(scope="module")
 def full(tmp_path_factory):
-    """The saved example played whole: Keyboard row and Groundwork have no builder; emma-claude and matthew-codex-1 are free."""
-    return played_until(tmp_path_factory.mktemp("full"), None)
+    """The saved example played up to the shelf's first record (11:15:20): Keyboard row and Groundwork have no builder;
+    emma-claude and matthew-codex-1 are free. The shelf's own Talk turns and research rows are left out: they are tested in
+    tests/test_screen_talk_research.py and tests/test_talk_research_server.py, and would sit among every message these tests count."""
+    return played_until(tmp_path_factory.mktemp("full"), "2026-11-28T11:15:10Z")
 
 
 @pytest.fixture

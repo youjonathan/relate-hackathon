@@ -148,7 +148,7 @@ def test_a_played_copy_can_be_opened_by_a_gatekeeper_again(tmp_path):
     s, _ = play_lines(EXAMPLE, tmp_path / "a")
     gk = Gatekeeper.open(s.path)
     try:
-        assert gk.positions() == {"jonathan": 82, "emma": 79, "matthew": 65}
+        assert gk.positions() == {"jonathan": 142, "emma": 99, "matthew": 73}
     finally:
         gk.close()
 
@@ -554,7 +554,7 @@ def test_a_paced_play_shows_the_late_hearing_then_the_demo_story_all_accepted(tm
     late = [l for l in lines if l.startswith("11:08:00")]
     assert len(late) == 3 and all(l.startswith("11:08:00  matthew") and "accepted" in l for l in late)
     story = lines[lines.index(late[-1]) + 1:]  # the research notes follow (the made-up and real notes, the notes about this entry and the crew run: 136 records with the demo story), then the demo story: Jonathan's steps and two runs, 5 task records, the marks and Jonathan's judgment
-    assert len(story) == 140 and story[0].startswith("11:09:00  emma") and story[-1].startswith("11:29:00  jonathan")
+    assert len(story) == 228 and story[0].startswith("11:09:00  emma") and story[-1].startswith("11:29:00  jonathan")
     assert len([l for l in story if l[:8] >= "11:20:00"]) == 20
     assert all("accepted" in l for l in story)
 

@@ -210,10 +210,11 @@ def test_a_route_that_sorts_answers_its_last_good_answer_when_the_store_keeps_ch
 
 
 APP = ROOT / "src" / "gatekeeper" / "app"
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "rights", "work", "research", "talk", "question", "video")
-STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript", "invite.js": "text/javascript", "invite.css": "text/css", "talk-next.js": "text/javascript", "talk-next.css": "text/css",
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "rights", "work", "research", "question", "video")
+STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript", "invite.js": "text/javascript", "invite.css": "text/css",
           "talk-record.js": "text/javascript", "talk-record.css": "text/css",
           "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css",
+          "people.js": "text/javascript", "people.css": "text/css", "judge-cards.css": "text/css",
           **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
           **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}
 

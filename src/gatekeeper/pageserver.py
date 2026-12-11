@@ -53,11 +53,10 @@ WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview"
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs/app-screens.md)
 SWITCHES_ENV = switch_file.ENV          # comma-separated names switched on for this run, over the file
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "rights", "work", "research", "talk", "question", "video")
-FRAME_FILES = {"talk-next.js": "text/javascript", "talk-next.css": "text/css",
-               "talk-record.js": "text/javascript", "talk-record.css": "text/css",
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "rights", "work", "research", "question", "video")
+FRAME_FILES = {"talk-record.js": "text/javascript", "talk-record.css": "text/css",
                "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css",
-               "people.js": "text/javascript", "people.css": "text/css"}   # the talk box, and the people's colours (docs/research-shelf.md) (docs/app-screens.md)
+               "people.js": "text/javascript", "people.css": "text/css", "judge-cards.css": "text/css"}   # the talk box, the people's colours and the judgment cards' lines (docs/research-shelf.md) (docs/app-screens.md)
 SKY_FILES = {"sky.js": "text/javascript", "sky.css": "text/css"}   # the night sky behind the app (docs/app-screens.md)
 FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-screens.md, "The type")
     "fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-var.woff2": "font/woff2",

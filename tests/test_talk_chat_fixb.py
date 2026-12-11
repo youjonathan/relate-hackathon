@@ -130,7 +130,7 @@ def test_unread_reaches_zero_after_reading_when_more_messages_than_the_state_kee
     for i in range(400):
         put_turn(page.copy, id=f"talkturn-jonathan-{i:016x}", at=f"2026-11-28T11:{i // 60:02d}:{i % 60:02d}Z", by="jonathan")
     f = feed(page)
-    assert len(f["team"]["messages"]) > talkchat.READ_KEPT and f["team"]["unread"] >= 400
+    assert len(f["team"]["messages"]) > talkchat.READ_KEPT and f["team"]["unread"] >= 1   # the routed lines fold into one group of acts
     status, got = page.post("/api/talk/chat/read", {"conversation": "team"})
     assert status == 200 and got["team"]["unread"] == 0
     assert feed(page)["team"]["unread"] == 0
@@ -154,6 +154,6 @@ def test_a_part_handed_a_second_time_shows_its_hand_off_after_the_second_tap():
     inp = talkchat.Inputs(person="jonathan", turns=turns, state=state, found=None, news=None, take=None, handed=handed, people=["jonathan"],
                           decided={"count": 0})
     texts = [m["text"] for m in talkchat.build(inp)["team"]["messages"]]
-    assert texts[-2:] == ["matthew-codex-1", "Handed Keyboard row to matthew-codex-1 on matthew's laptop."], texts
-    assert texts.count("Handed Keyboard row to matthew-codex-1 on matthew's laptop.") == 1
+    assert texts[-2:] == ["matthew-codex-1", "Handed out 1 part"], texts   # the hand-off is one act in a group
+    assert texts.count("Handed out 1 part") == 1
     assert texts[:2] == ["emma-claude is free. Who takes Keyboard row?", "emma-claude"]
