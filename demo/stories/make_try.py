@@ -402,6 +402,8 @@ class World:
         os.environ.update(self.env)
         self._every = handoutauto.EVERY_SECONDS
         handoutauto.EVERY_SECONDS = 10 ** 9   # `up`'s 30-second hand-out timer is the story's to run (`hand_out`), never a timer's: it would tick between the story's own rounds
+        self._watch_every = pageserver.DrawingWatch.EVERY
+        pageserver.DrawingWatch.EVERY = 10 ** 9   # the page server's 20-second drawing look would start a background drawing (a thread that takes counter ids) whenever the story runs past 20 seconds: only on a slow run
         pageserver.log = lambda *a, **k: None
         self.server = self.thread = None
         try:
@@ -468,6 +470,7 @@ class World:
                 gk.close()
         self.standin.close()
         handoutauto.EVERY_SECONDS = self._every
+        pageserver.DrawingWatch.EVERY = self._watch_every
         for k, v in self._old.items():
             if v is None:
                 os.environ.pop(k, None)
