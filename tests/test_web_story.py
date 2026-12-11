@@ -154,8 +154,9 @@ def test_every_says_id_is_in_its_feed_and_every_held_text_in_an_answer(story):
 
 def test_held_follows_the_stand_in_marks_in_talkchat(story, recorder):
     named = {name for name, _ in recorder.stand_ins()}
-    assert story["held"] == []   # the recorded story is the one with `orchestrator_decides` off: none of the marked lines is in its answers
-    assert {h["source"].split()[-1] for h in story["held"]} <= named
+    held = {h["source"].split()[-1] for h in story["held"]}
+    assert "AUTO_HANDED" in held and held <= named   # the story is made with `orchestrator_decides` on: All-Nighter's own hand-out line is a stand-in, held whole
+    assert all(len(h["text"]) > 40 for h in story["held"] if h["source"].endswith("AUTO_HANDED"))
 
 
 def test_the_recorder_checks_its_own_file(story, recorder):

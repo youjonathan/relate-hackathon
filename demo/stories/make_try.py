@@ -50,7 +50,7 @@ os.environ.setdefault("DO_NOT_TRACK", "1")
 import relate  # noqa: E402
 
 from gatekeeper import (always_on, gatekeeper as gk_module, handoutauto, hooks, pageserver, records, session,  # noqa: E402
-                        switches, talkchat, webreplay)
+                        switches, talkchat, talkrun, webreplay)
 from gatekeeper.gatekeeper import Gatekeeper  # noqa: E402
 from gatekeeper.store import Store, same_snapshot  # noqa: E402
 
@@ -148,6 +148,17 @@ class Counter:
 
 
 COUNTER = Counter()
+
+
+class StoryTime:
+    """The `time` module as `talkrun` uses it (the time a command's turn is dated), with `time()` reading the story's clock."""
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+    @staticmethod
+    def time() -> float:
+        return dt.datetime.strptime(CLOCK.iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).timestamp()
 REAL_TOKEN_HEX = secrets.token_hex
 
 
@@ -166,6 +177,7 @@ def fixed_world():
     for name, module in list(sys.modules.items()):
         if name.startswith("gatekeeper.") and getattr(module, "datetime", None) is dt.datetime:
             patches.append(mock.patch.object(module, "datetime", FixedDatetime))
+    patches.append(mock.patch.object(talkrun, "time", StoryTime()))
     from gatekeeper import demostate
     patches.append(mock.patch.object(demostate, "utcnow", lambda: FixedDatetime.now(dt.timezone.utc)))
     with contextlib.ExitStack() as stack:
@@ -789,7 +801,7 @@ def _pattern(template: str):
         if i % 2 == 0:
             out.append(re.escape(part))
         else:
-            out.append(r"\d+" if part == "n" else r"(?:s|es)?" if part in ("s", "es") else r"[^\n]+?")
+            out.append(r"\d+" if part == "n" else r"(?:s|es)?" if part in ("s", "es") else r"[^\n]+" if i == len(parts) - 2 else r"[^\n]+?")
     return re.compile("".join(out))
 
 
