@@ -21,10 +21,10 @@ CMP = {"compare": {"id": "r1"}}
 SCROLL = {"eval": "window.__body.scrollTop"}
 
 
-def run(tmp_path, steps, second):
+def run(tmp_path, steps, second, *more):
     saved, dock.CHAT = dock.CHAT, CHAT
     try:
-        return go(tmp_path, [feed(team=[msg(1, "a")]), feed(team=second)], chat=True, steps=steps)
+        return go(tmp_path, [feed(team=[msg(1, "a")]), feed(team=second)] + [feed(team=m) for m in more], chat=True, steps=steps)
     finally:
         dock.CHAT = saved
 
@@ -42,3 +42,17 @@ def test_a_person_who_scrolled_up_is_left_where_they_are(tmp_path):
 def test_a_newest_message_without_versions_still_scrolls_to_the_end(tmp_path):
     out = run(tmp_path, [{"fire": 4000}, SCROLL], [msg(1, "a"), msg(2, "plain")])
     assert out["steps"][1]["value"] == 2000
+
+
+CMP_FEED = [msg(1, "a"), msg(2, "emma-claude made 4 versions", **CMP)]
+LATER = CMP_FEED + [msg(3, "AI helpers decided something")]
+
+
+def test_a_line_after_the_versions_keeps_their_top_in_view(tmp_path):
+    out = run(tmp_path, [{"fire": 4000}, SCROLL, {"fire": 4000}, SCROLL], CMP_FEED, LATER)
+    assert out["steps"][1]["value"] == 600 and out["steps"][3]["value"] == 600
+
+
+def test_a_person_who_scrolled_after_the_versions_is_left_alone_when_a_line_follows(tmp_path):
+    out = run(tmp_path, [{"fire": 4000}, {"eval": "window.__body.scrollTop = 900"}, {"fire": 4000}, SCROLL], CMP_FEED, LATER)
+    assert out["steps"][3]["value"] == 900

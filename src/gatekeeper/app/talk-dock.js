@@ -184,12 +184,29 @@
     return !!(m && m.compare);
   }
 
+  function cmpRow(el) {
+    var cmp = el.querySelectorAll ? el.querySelectorAll('[data-tc-cmp]') : null;
+    return cmp && cmp.length ? cmp[cmp.length - 1] : null;
+  }
+
+  function alignCmp(el) {   // the newest design round's row has its top at the top of the list; its place is kept to tell a later scroll by the person
+    var row = cmpRow(el);
+    if (!row || !row.getBoundingClientRect || !el.getBoundingClientRect) return false;
+    el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    ui.scrolled++;
+    el._tdPin.top = el.scrollTop;
+    return true;
+  }
+
   function drawBody(el) {
     var f = ui.feed;
     if (!f) return;
     var key = ui.rev + ':' + ui.tab;
     var wasNear = el._tdTab !== ui.tab || !(el.scrollHeight > 0) || el.scrollHeight - el.scrollTop - el.clientHeight < 40;   // before a redraw changes the height
-    if (el._tdKey !== key) {
+    // a person who scrolled since the pin was set (or who changed tab) ends it: the list is theirs from then on
+    if (el._tdPin && (el._tdPin.tab !== ui.tab || Math.abs(el.scrollTop - el._tdPin.top) > 2)) { el._tdLeft = el._tdPin.tab === ui.tab; el._tdPin = null; }
+    var redrawn = el._tdKey !== key;
+    if (redrawn) {
       el._tdKey = key;
       if (App.talkChat) App.talkChat(el, ui.tab, f, onReply); else plainBody(el, f[ui.tab]);
     }
@@ -199,12 +216,12 @@
       var a = typeof document !== 'undefined' ? document.activeElement : null;   // not while the person types in a box of the chat
       var inBox = !!(a && a.getAttribute && a.getAttribute('data-tc-edit') != null && el._tdTab === ui.tab);
       el._tdTab = ui.tab;
-      var cmp = newestHasCompare(f[ui.tab]) && el.querySelectorAll ? el.querySelectorAll('[data-tc-cmp]') : null;
-      var row = cmp && cmp.length ? cmp[cmp.length - 1] : null;
-      if (row && row.getBoundingClientRect && el.getBoundingClientRect) {   // a design round's versions: its top, not its end, is what the person reads first
-        if (wasNear && !inBox) { el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top; ui.scrolled++; }
-      } else if (!inBox) { el.scrollTop = el.scrollHeight || 0; ui.scrolled++; }
-    }
+      if (newestHasCompare(f[ui.tab]) && cmpRow(el)) {   // a design round's versions: its top, not its end, is what the person reads first
+        if (wasNear && !inBox) { el._tdPin = { tab: ui.tab, top: 0 }; alignCmp(el); }
+      } else if (el._tdPin) {   // later lines come after the round: its top stays in view until the person scrolls
+        alignCmp(el);
+      } else if (!inBox && !(el._tdLeft && !wasNear)) { el._tdLeft = false; el.scrollTop = el.scrollHeight || 0; ui.scrolled++; }   // a person who scrolled away from the round keeps their place
+    } else if (redrawn && el._tdPin) alignCmp(el);
   }
 
   function render(host, mode) {   // mode: 'panel' or 'wide'
