@@ -22,6 +22,7 @@ with one summary line (`talkacts.fold`) before unread is counted; a group is unr
 builds add actions by appending a function to `talkacts.SOURCES`.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -150,6 +151,7 @@ class Inputs:
     rooms: list | None = None        # `PageData.rooms()`'s rows while the switch `room` is on, else None (the take item is then as it always was)
     tools: dict = field(default_factory=dict)   # helper id to its program (`claude-code`, `codex`), read with `rooms`
     pins: list = field(default_factory=list)   # `talknext.pin_events`, filled only while the switch `pins` is on
+    notes: dict | None = None        # `{"edits", "seen"}` (the Notes edits and the person's notes seen mark), filled only while `tabs_seven` and `notes_writer` are on; else None (Talk is then as it was)
 
 
 # ---- small words ---------------------------------------------------------------------------------
@@ -688,13 +690,83 @@ def queue_item(inp: Inputs) -> Item | None:
                 subject=with_stop(str(item.get("title") or "")), after=more)
 
 
+# ---- the notes, said in Talk (the switches `tabs_seven` and `notes_writer`; docs/talk.md) ----------------
+# stand-in words (picks page)
+NOTES_CHANGED = "The notes changed: {parts}."
+NOTES_ADDED = "added “{line}” under {section}"
+NOTES_GONE = "gone “{line}” under {section}"
+NOTES_SECTIONS = {"who": "Who it is for", "undecided": "Not decided yet"}
+NOTES_ASK = "Not decided yet: {question}"
+NOTES_WAITING = "Waiting for you."
+NOTES_TALK = "Talk about it"
+NOTES_NEWS_MAX = 5                                 # the newest edits one look says
+NOTES_LINE_MAX = 120
+
+
+def notes_id(question: str) -> str:
+    """One undecided question's own id, from its words, so a hidden one stays hidden and a new one can show."""
+    return "notes:" + hashlib.sha1(question.encode("utf-8")).hexdigest()[:12]
+
+
+def notes_unseen(edits: list, seen: dict | None) -> list:
+    """The edits newer than the person's seen mark, oldest first (as `noteswrites.compose` reads the mark: none or one
+    that is not in the list is the newest edit alone)."""
+    ids = [e["id"] for e in edits]
+    if seen is not None and seen.get("edit") == "":
+        return edits
+    if seen is not None and seen.get("edit") in ids:
+        return edits[ids.index(seen["edit"]) + 1:]
+    return edits[-1:]
+
+
+def notes_line(edit: dict, before: dict) -> str:
+    """What one edit changed in the two sections against the edit (or the empty notes) before it; "" when neither changed."""
+    parts = []
+    for name, section in NOTES_SECTIONS.items():
+        for line in edit[name]:
+            if line not in before[name]:
+                parts.append(NOTES_ADDED.format(line=talknext._fit(line, NOTES_LINE_MAX), section=section))
+        for line in before[name]:
+            if line not in edit[name]:
+                parts.append(NOTES_GONE.format(line=talknext._fit(line, NOTES_LINE_MAX), section=section))
+    return NOTES_CHANGED.format(parts="; ".join(parts)) if parts else ""
+
+
+def notes_news(notes: dict | None) -> list:
+    """One news line for each unseen edit that changed "Who it is for" or "Not decided yet", by the edit's own time, oldest first."""
+    if not notes or not notes.get("edits"):
+        return []
+    edits = notes["edits"]
+    before = {e["id"]: (edits[i - 1] if i else {"who": [], "undecided": []}) for i, e in enumerate(edits)}
+    out = []
+    for e in notes_unseen(edits, notes.get("seen")):
+        line = notes_line(e, before[e["id"]])
+        if line:
+            out.append(msg("news:notes-" + e["id"], "agent", line, e["at"], buttons=[button("later", LATER)]))
+    return out[-NOTES_NEWS_MAX:]
+
+
+def notes_item(inp: Inputs) -> Item | None:
+    """One question the notes say is not decided yet, as a waiting card; the first one the person has not set aside."""
+    edits = (inp.notes or {}).get("edits") or []
+    if not edits:
+        return None
+    waiting = [q for q in edits[-1]["undecided"] if not inp.state["held"].get(notes_id(q))]
+    if not waiting:
+        return None
+    q = waiting[0]
+    fill = {"id": "talk", "label": NOTES_TALK, "kind": "fill", "text": q}   # the screen puts the words in Talk's box; no reply is sent
+    return Item(id=notes_id(q), text=NOTES_ASK.format(question=q), buttons=[fill, button("notyet", NOT_YET)], note=NOTES_WAITING,
+                subject=with_stop(q), after=len(waiting) - 1)
+
+
 def invite_item(inp: Inputs) -> Item | None:
     """The key-id check of an invite that has asked (the switch `invite_talk`); `invitetalk.py` makes it."""
     from . import invitetalk   # inside the function: invitetalk reads this module's types
     return invitetalk.item(inp)
 
 
-ITEM_BUILDERS = (take_item, queue_item, invite_item)
+ITEM_BUILDERS = (take_item, queue_item, invite_item, notes_item)
 
 
 def the_item(inp: Inputs) -> Item | None:
@@ -785,7 +857,7 @@ def keep_news(state: dict, messages: list, looked_at: str, upto: str) -> None:
         state["tied"] = {"at": upto, "ids": ([*state["tied"]["ids"], *ids] if same else ids)[-TIED_KEPT:]}
 
 
-def news_messages(news: dict | None, later: list, kept: list = ()) -> list:
+def news_messages(news: dict | None, later: list, kept: list = (), notes: list = ()) -> list:
     """What the news shows in You: the lines kept at an earlier read (unless set aside with "Later"), then what is
     new now, all in time order."""
     now = (news or {}).get("kept_lines") or {}   # a kept line reads as it reads now (a message heard since, or said back)
@@ -794,6 +866,8 @@ def news_messages(news: dict | None, later: list, kept: list = ()) -> list:
            for k in kept if k["id"][len("news:"):] not in later]
     have = {m["id"] for m in out}
     out += [m for m in _live_news(news, later) if m["id"] not in have]
+    have |= {m["id"] for m in out}
+    out += [m for m in notes if m["id"] not in have and m["id"][len("news:"):] not in later]   # the notes' lines, kept or set aside like any other
     return sorted(out, key=lambda m: (not m["at"], m["at"], m["id"] == "news:more"))   # "and N more" after the lines it follows
 
 
@@ -946,7 +1020,7 @@ def build(inp: Inputs) -> dict:
     for source in talkacts.SOURCES:   # what other builds did, by their own times
         convs["team"] = merge_by_time(convs["team"], source(inp))
     convs["team"] = merge_by_time(convs["team"], pin_messages(inp.pins))   # so does each pin line
-    convs["you"] = merge_by_time(convs["you"], news_messages(inp.news, inp.state["later"], inp.state["news"]))   # and so does each news line
+    convs["you"] = merge_by_time(convs["you"], news_messages(inp.news, inp.state["later"], inp.state["news"], notes_news(inp.notes)))   # and so does each news line
     item = the_item(inp)
     if item is not None:
         conv = conversation_of(item.for_people, person)
