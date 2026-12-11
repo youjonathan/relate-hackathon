@@ -124,9 +124,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 const writeJson = (file, data) => { fs.writeFileSync(file + '.tmp', JSON.stringify(data) + '\n'); fs.renameSync(file + '.tmp', file); };
 
-function python(args, input) {
+function python(args, input, timeout = 60000) {
   return new Promise((resolve, reject) => {
-    const child = execFile(path.join(REPO, '.venv', 'bin', 'python'), args, { cwd: REPO, timeout: 60000,
+    const child = execFile(path.join(REPO, '.venv', 'bin', 'python'), args, { cwd: REPO, timeout,
       env: { ...process.env, PYTHONPATH: path.join(REPO, 'src'), DO_NOT_TRACK: '1' } },
     (err, stdout, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve(stdout)));
     if (input !== undefined) child.stdin.end(input);   // only `parse-line` reads its text from stdin
@@ -292,7 +292,7 @@ async function doShow() {
   }
   let home = choice.home;
   appPerson = null;
-  if (identity && !skipped) {
+  if (lib.needsPersonCheck(home, identity, skipped)) {   // a judge's home is a played copy whose person has no slip
     try {
       appPerson = lib.ownPerson(JSON.parse(await python(['-m', 'gatekeeper.desktop', 'people', home.copy_dir])), identity.public_key);
     } catch (e) { return fail(e.message); }
@@ -303,10 +303,11 @@ async function doShow() {
     }
     home = { ...home, person: appPerson };
   }
+  if (lib.judgeServerServes(server, home, win.webContents.getURL(), server && server.child.exitCode === null && !server.child.killed)) return;
   try {
     const s = await startServer(home);
     win.setTitle(lib.windowTitle(DISPLAY, home.project));
-    await win.loadURL(`http://localhost:${s.port}/`);
+    await win.loadURL(lib.homeUrl(s.port, home));
   } catch (e) { fail(e.message); }
 }
 
@@ -403,9 +404,10 @@ const runner = createJoinRunner({ spawn: joinProgram.spawn, python: joinProgram.
 const joinIdle = () => lib.resumeDecision(joinState) === 'none';
 const signedInIdentity = () => (identity && !skipped ? identity : null);
 const refuseJoin = (reason) => ({ ok: false, reason: reason || lib.JOIN_WORDS.cannotRun });
-async function joinPathsOn() {
-  try { return JSON.parse(await python(['-m', 'gatekeeper.desktop', 'switches'])).join_paths === true; } catch { return false; }
+async function switchesNow() {
+  try { const s = JSON.parse(await python(['-m', 'gatekeeper.desktop', 'switches'])); return s && typeof s === 'object' ? s : {}; } catch { return {}; }
 }
+async function joinPathsOn() { return (await switchesNow()).join_paths === true; }
 function isFolder(p) { try { return fs.statSync(p).isDirectory(); } catch { return false; } }
 // Starts the runner for the kept join; a start that cannot happen ends the join.
 async function runJoin() {
@@ -435,7 +437,12 @@ function joinView() {
     stoppedWaiting: s.stoppedWaiting, offers: step === 'offers' ? s.offers : [], wrote: step === 'wrote' ? lib.keptWrote(joinState, s.wrote) : [], ownFingerprint: identity ? identity.fingerprint : null, notice: joinNotice };
 }
 
-ipcMain.handle('relate:join-switches', async (e) => (fromBundledPage(e) ? { join_paths: await joinPathsOn() } : null));
+ipcMain.handle('relate:join-switches', async (e) => {
+  if (!fromBundledPage(e)) return null;
+  const s = await switchesNow();
+  return { join_paths: s.join_paths === true, judge_path: s.judge_path === true };
+});
+
 ipcMain.handle('relate:join-choose-folder', async (e) => {
   if (!fromBundledPage(e) || selfTestPath) return null;      // a self-test never opens the picker
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
@@ -619,6 +626,35 @@ async function selfTestConfirm() {
   say(`the Confirm window is closed: ${confirmWin === null}`);
   app.quit();
 }
+
+// ---- the judge's path (switch judge_path, docs/judge-path.md) ------------------------------------------------
+// The judge's path: "Try this out if you're a Relate judge" on the no-copy page.
+// The Mac's folder picker (a save panel, so the name can be new; default "~/All-Nighter Clipboard"), then
+// `python -m gatekeeper.judgepath make FOLDER`, which copies templates/clipboard/, makes it a git repo and plays the saved
+// example into a team copy; then the app opens that copy on Product. A self-test never opens the picker: an unpackaged
+// run may name the folder in RELATE_DESKTOP_TEST_JUDGE_FOLDER instead. Answers {ok, problems, notes} or {cancelled: true}.
+let judgeBusy = false;
+ipcMain.handle('relate:judge-start', async (e) => {
+  if (!fromBundledPage(e) || judgeBusy) return null;
+  if ((await switchesNow()).judge_path !== true) return null;
+  let folder = null;
+  const testFolder = !app.isPackaged ? process.env.RELATE_DESKTOP_TEST_JUDGE_FOLDER : null;
+  if (testFolder) folder = testFolder;
+  else if (selfTestPath) return { cancelled: true };
+  else {
+    const r = await dialog.showSaveDialog(win, { title: lib.JUDGE_WORDS.pickTitle, buttonLabel: lib.JUDGE_WORDS.pickButton,
+      defaultPath: lib.judgeFolderDefault(os.homedir(), DISPLAY), properties: ['createDirectory'] });
+    if (r.canceled || !r.filePath) return { cancelled: true };
+    folder = r.filePath;
+  }
+  if (!lib.judgeFolderOk(folder)) return lib.judgeVerdict(null);
+  judgeBusy = true;
+  let verdict;
+  try { verdict = lib.judgeVerdict(JSON.parse(await python(['-m', 'gatekeeper.judgepath', 'make', folder], undefined, 300000))); } catch { verdict = lib.judgeVerdict(null); }
+  judgeBusy = false;
+  if (verdict.ok) { writeJson(CHOICE_FILE, { copy_dir: verdict.copy_dir }); show(); }
+  return verdict;
+});
 
 // ---- start and quit ----------------------------------------------------------------------
 if (!app.requestSingleInstanceLock()) {

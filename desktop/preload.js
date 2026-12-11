@@ -61,5 +61,7 @@ if (location.protocol === 'file:') {
     joinWaitAgain: () => ipcRenderer.invoke('relate:join-wait-again'),
     joinBack: () => ipcRenderer.invoke('relate:join-back'),
     joinTestLine: () => ipcRenderer.invoke('relate:join-test-line'),
+    // the judge's path (switch judge_path): the folder picker, the Clipboard project and the played example
+    judgeStart: () => ipcRenderer.invoke('relate:judge-start'),
   });
 }
