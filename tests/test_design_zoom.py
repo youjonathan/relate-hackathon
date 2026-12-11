@@ -128,11 +128,11 @@ def draw_into_recorder(before):
 
 def test_focus_goes_to_back_on_open_and_returns_to_the_tile_on_close():
     opened = run_zoom([{"eval": draw_into_recorder("d.zoom(3)")}], **staged())
-    assert opened["values"][-1] == ['[data-dz="zoom-close"]']   # the button, and nothing else, takes focus
+    assert opened["values"][-1] == ['button[data-dz="zoom-close"]']   # the button, and nothing else, takes focus
     closed = run_zoom([{"eval": draw_into_recorder("d.zoom(3); d.zoom(null)")}], **staged())
     assert closed["values"][-1][-1] == '.cv-item[data-cv-n="3"]'
     stepped = run_zoom([{"eval": draw_into_recorder("d.zoom(3)")}, {"eval": draw_into_recorder("")}], **staged())
-    assert stepped["values"][-1] == ['[data-dz="zoom-close"]']   # a redraw while open puts focus back inside the view
+    assert stepped["values"][-1] == ['button[data-dz="zoom-close"]']   # a redraw while open puts focus back inside the view
 
 
 def draw_with_focus_outside(inside):
@@ -148,9 +148,9 @@ def draw_with_focus_outside(inside):
 
 def test_when_the_button_did_not_take_focus_the_view_itself_does():
     kept = run_zoom([{"eval": draw_with_focus_outside(True)}], **staged())
-    assert kept["values"][-1] == ['[data-dz="zoom-close"]']
+    assert kept["values"][-1] == ['button[data-dz="zoom-close"]']
     lost = run_zoom([{"eval": draw_with_focus_outside(False)}], **staged())
-    assert lost["values"][-1] == ['[data-dz="zoom-close"]', ".dz-zoom"]   # the page kept focus on the body: the view (tabindex -1) takes it
+    assert lost["values"][-1] == ['button[data-dz="zoom-close"]', ".dz-zoom"]   # the page kept focus on the body: the view (tabindex -1) takes it
 
 
 def test_the_view_root_can_hold_focus_and_the_keys_reach_it_from_the_body():
