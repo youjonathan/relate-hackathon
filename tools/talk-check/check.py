@@ -198,7 +198,7 @@ def run(args):
     S.folders.append(shared)
     up = S.start("gatekeeper (up) on the played copy",
                  ["-m", "gatekeeper", "up", copy, "--shared", shared, "--helper", "talk-check-helper", "--every", "1"],
-                 log_path=os.path.join(folder, "up.log"), extra_env=env_on)
+                 log_path=os.path.join(folder, "up.log"), extra_env={"PYTHONPATH": env_on["PYTHONPATH"]})   # the on side's switch file, not its RELATE_SWITCHES_ON: `up` writes those names into the copy's run file, which the talk-off server reads too
     S.wait_until(lambda: up.poll() is not None or os.path.exists(os.path.join(copy, "gatekeeper.sock")), "the gatekeeper's socket", 30, 0.2)
     if up.poll() is not None:
         raise S.Failure("The gatekeeper (up) stopped early: " + open(os.path.join(folder, "up.log")).read()[-300:])
