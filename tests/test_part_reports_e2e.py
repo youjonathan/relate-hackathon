@@ -11,7 +11,7 @@ import sys
 
 import pytest
 
-from gatekeeper import giveback, partreport, talknext
+from gatekeeper import design, giveback, partreport, talknext
 from gatekeeper.overnight import plan, summary
 from gatekeeper.pagedata import PageData
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
@@ -88,7 +88,9 @@ def test_three_parts_end_three_ways_and_the_plan_talk_and_the_summary_tell_the_s
     finally:
         data.close()
     assert [l["report"] for l in lines[:3]] == [r["id"] for r in every]
-    assert [l["line"] for l in lines[:3]] == [partreport.line(r) for r in every]
+    shown = design.shown_names({r["agent"] or r["id"]: r["helper"] for r in every})   # the news leaves a session id off, unless another helper on screen would read the same
+    for l, r in zip(lines[:3], every):
+        assert l["line"] in (partreport.line(r), partreport.line(r, shown[r["agent"] or r["id"]]))
     assert not any(l.get("report") for l in lines[3:])
 
     # each line's report opens in full through the page server
@@ -103,12 +105,12 @@ def test_three_parts_end_three_ways_and_the_plan_talk_and_the_summary_tell_the_s
     # the morning summary lists the same three, in the same order, with the same texts
     built = summary.build(kitchen.run())
     assert [x["id"] for x in built["reports"]] == [r["id"] for r in every]
-    assert [x["line"] for x in built["reports"]] == [l["line"] for l in lines[:3]]
+    assert [x["line"] for x in built["reports"]] == [partreport.line(r) for r in every]   # the summary keeps the stored name
     assert [x["text"] for x in built["reports"]] == [r["text"] for r in every]
     assert all(x["in_plan"] for x in built["reports"])
     text = summary.as_text(built)
     rows = text.split("\n")
     assert rows.index("Reports") < rows.index("Waiting for you")
-    assert [l for l in rows if l.startswith("- ") and "“" in l and " at 20" in l] == [f"- {l['line']}" for l in lines[:3]]
+    assert [l for l in rows if l.startswith("- ") and "“" in l and " at 20" in l] == [f"- {partreport.line(r)}" for r in every]
     for r in every:
         assert r["text"].split("\n")[0] in text

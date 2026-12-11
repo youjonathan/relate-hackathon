@@ -62,9 +62,7 @@
 .pr-dqr>.pr-dqf,.pr-dqr>.pr-dqt{text-align:right}
 .ovt{margin-top:4px;display:flex;flex-direction:column;gap:6px;min-width:0}
 .ovt>.btn{align-self:flex-start}
-.ovt-in{width:100%;min-width:0;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 13px/18px var(--font-text);outline:none;padding:6px 8px;resize:vertical;overflow-wrap:anywhere}
-.ovt-in:focus{border-color:var(--accent)}
-.ovt-in::placeholder{color:var(--text3)}
+.ovt-in{width:100%;min-width:0;resize:vertical;overflow-wrap:anywhere}
 .ovt-act{gap:8px}
 .ovt-foot{color:var(--attn)}
 .ovt-done{margin-top:4px;overflow-wrap:anywhere;text-wrap:pretty}

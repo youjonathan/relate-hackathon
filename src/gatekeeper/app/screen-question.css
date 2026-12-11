@@ -47,10 +47,8 @@
 .qu-f{display:flex;flex-direction:column;gap:4px;min-width:0}
 .qu-top{margin-top:24px}
 .qu-fl{font:600 12px/16px var(--font-text);color:var(--text2)}
-.qu-in{width:100%;min-width:0;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 13px/18px var(--font-text);outline:none;padding:6px 8px;overflow-wrap:anywhere}
+.qu-in{width:100%;min-width:0;overflow-wrap:anywhere}
 textarea.qu-in{resize:vertical}
-.qu-in:focus{border-color:var(--accent)}
-.qu-in::placeholder{color:var(--text3)}
 .qu-orow{display:flex;gap:6px;align-items:center}
 .qu-chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:18px;overflow-wrap:anywhere;cursor:pointer}
 .qu-chk input{margin-top:2px;flex:none}

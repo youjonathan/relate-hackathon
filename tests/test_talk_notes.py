@@ -3,7 +3,7 @@
 Only while `tabs_seven` and `notes_writer` are on. The pure parts run on handmade inputs; the routes on a real copy with
 real Notes edits, a page server in this process on a port the system gives (never 8770), the model a stand-in."""
 
-from gatekeeper import notesrecords, noteswrites, talkchat, talknext
+from gatekeeper import notesrecords, noteswrites, talkacts, talkchat, talknext
 from test_always_on import ups, wait_for  # noqa: F401  (the `ups` fixture `team` uses)
 from test_notes_writes import team  # noqa: F401  (a signed copy with a page server for jonathan)
 from test_talk_records import world  # noqa: F401  (the copies `team` is built on)
@@ -70,7 +70,7 @@ def test_the_other_items_keep_their_place_and_with_no_notes_the_feed_is_as_it_wa
     base = talkchat.build(inputs(None))
     withnotes = talkchat.build(inputs({"edits": EDITS, "seen": None}))
     assert base["you"]["messages"] == [] and base["team"]["messages"] == []
-    assert [m["id"] for m in withnotes["you"]["messages"]] == ["news:notes-notesedit-c", talkchat.notes_id(Q2) + ":q"]   # the card is for the person: it sits in You, after the news
+    assert [m["id"] for m in talkacts.flat(withnotes["you"]["messages"])] == ["news:notes-notesedit-c", talkchat.notes_id(Q2) + ":q"]   # the card is for the person: it sits in You, after the news
     assert withnotes["team"]["messages"] == []
 
 
@@ -88,11 +88,11 @@ def record(world, who, undecided, by="matthew"):
 
 
 def news_lines(f):
-    return [m for m in f["you"]["messages"] if m["id"].startswith("news:notes-")]
+    return [m for m in talkacts.flat(f["you"]["messages"]) if m["id"].startswith("news:notes-")]
 
 
 def notes_lines(f, conv):
-    return [m for m in f[conv]["messages"] if m["id"].startswith(("news:notes-", "notes:"))]
+    return [m for m in talkacts.flat(f[conv]["messages"]) if m["id"].startswith(("news:notes-", "notes:"))]
 
 
 def test_a_new_edit_is_one_news_line_that_reading_keeps_and_the_notes_seen_mark_moves(team):
@@ -139,7 +139,7 @@ def test_a_notes_edit_newer_than_the_waiting_news_never_moves_looked_at_past_lin
     dock_read(page, f)
     assert talknext.read_state(world.laptop, "jonathan")["looked_at"] == "2026-11-28T10:00:39Z"   # line 39, not the edit's time
     f = feed(page)
-    assert {f"Thing {i} happened." for i in range(40, 60)} <= set(things(f)) and f["you"]["unread"] == 20
+    assert {f"Thing {i} happened." for i in range(40, 60)} <= set(things(f)) and f["you"]["unread"] == 1   # the 20 lines are one folded group, unread while any is
 
 
 def test_the_notes_lines_never_set_the_time_a_read_moves_looked_at_to():

@@ -130,8 +130,8 @@ def _judgment_items(research: dict, person: str | None = None) -> list[dict]:
     """A judgment or mixed line that waits for this person's view: they have no Judgment on it newer than its newest
     evidence (with no person, or a scorecard that lists no answers, the line's own `waiting`). Its id names the newest
     evidence note on the line, so new evidence asks again and nothing else does. The item carries the line itself
-    (`line`: the contest's words, the crew's check or facts with proof, the evidence and this person's own answer) so
-    Talk's waiting thing can be answered where it is shown."""
+    (`line`: the contest's words, the crew's check or facts with proof, the evidence and this person's own answer). Talk
+    never offers it (`talknext.next_thing` leaves it out); the Event screen's "Before the write-up" counts it."""
     sc = research.get("scorecard") or {}
     by_id = {n.get("id"): n for n in research.get("notes") or []}
     out = []
@@ -152,7 +152,7 @@ def _judgment_items(research: dict, person: str | None = None) -> list[dict]:
         name = str(line.get("name") or "good").lower()
         why = (WHY_MIXED if line["kind"] == "mixed" else WHY_JUDGMENT).format(name=name)
         item = _item(f"judgment:{line['id']}:{newest}", "judgment", line.get("question") or f"Is this actually {name}?",
-                     why, at, f"#/talk/ask/{quote(str(line['id']), safe='')}")
+                     why, at, "#/event")
         item["line"] = {"id": line["id"], "name": line.get("name"), "points": line.get("points"), "words": line.get("words"),
                         "kind": line["kind"], "question": item["title"], "card": line.get("card"), "evidence": line.get("evidence") or {},
                         "check": line.get("check"), "facts": line.get("facts"), "judgment": mine or (None if isinstance(line.get("answers"), list) else line.get("judgment")),
