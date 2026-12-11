@@ -30,7 +30,7 @@ from gatekeeper.pagedata import ReadOnlyConnection  # noqa: E402
 from test_changes import World, first, second, b64, L, JONATHAN  # noqa: E402
 
 PYTHON = str(REPO / ".venv" / "bin" / "python")  # a worktree's .venv is a link to the main checkout's
-EVIDENCE = Path("/Users/jonathanyou/Obsidian Vault/Projects/Relate Hackathon/Evidence/Codex listeners 2026-12-05")
+EVIDENCE = Path(os.environ.get("RELATE_EVIDENCE_DIR") or Path.home() / "relate-evidence" / "codex-listeners")   # where the check writes what it saw
 OLD_CHECK = EVIDENCE.parent / "Fable review 2 2026-11-27" / "codex-local-model-check"
 CHOICE, TITLE = "choice-laptop-copyalerts", "alert badge"
 SIGNED_SENTENCE = "You paste earlier copies from the keyboard, not from an app."
