@@ -31,6 +31,8 @@ Rings are circles round the card. An item is one ring further out than every sto
 
 So a small plan has small rings, and the largest plan has rings out to the frame. The faint guides are drawn once for each kind of mark that has marks (parts, tasks, helpers), at that kind's first ring: no guide stands where no mark does. The unit of the polar maths in the layout is the outer ring (`center.rx` and `center.ry` are both its radius; a mark's `f` is its ring's radius over it), so the measures in `tests/js/bloom_shapes.cjs` read the rings as circles.
 
+A mark with two or more steps going out to marks further round the centre is never nudged (for a label) so that its farthest step lies more than 158 degrees round from it (or more than it did before the nudge): a step further round than that dips toward the centre however far its control point is pushed out. The marks it steps to are held the same way.
+
 Marks on one ring are kept at least 34 px apart (44 px for helpers) by pushing neighbours apart along the ring, never past each other: the order on a ring is the order the tree gives.
 
 The whole drawing is turned (in steps of 5 degrees) when that gives the helper labels more room inside the frame: a helper's label has room when it fits to the right of its dot (right half) or to the left (left half), and the turn with the fewest helpers short of room wins.
