@@ -101,3 +101,11 @@ def test_where_the_assistant_cannot_answer_the_dock_offers_the_same_quiet_line(t
     foot = dock_go(tmp_path, dock_feed(can_ask=False))["els"]["td-foot"]
     assert LINE in foot and "textarea" not in foot and "<button" not in foot
     assert LINE not in dock_go(tmp_path, dock_feed())["els"]["td-foot"]
+
+
+def test_the_dock_hands_the_blocks_the_context_again_on_a_draw_that_does_not_redraw_the_list():
+    ctx = {"route": "talk", "params": []}
+    first = (BLOCK + "App.talkChat(document.getElementById('scr'), 'team', %s, function () { return new Promise(function () {}); }, %s);"
+             " App.talkChat.changes(document.getElementById('scr'), %s); 1") % (json.dumps(feed(DRAFT1)), json.dumps(ctx), json.dumps(ctx))
+    out = run_app({"defaults": False, "hash": "", "answers": {"/api/switches": {}}, "steps": [{"eval": first}, {"eval": "window.__attached"}]}, CHAT)
+    assert [a[1] for a in out["steps"][1]["value"]] == ["suggested/s1", "suggested/s1"]

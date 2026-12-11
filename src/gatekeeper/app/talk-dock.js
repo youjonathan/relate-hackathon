@@ -330,7 +330,7 @@
     if (redrawn) {
       el._tdKey = key;
       if (App.talkChat) App.talkChat(el, ui.tab, f, onReply, ui.ctx); else plainBody(el, f[ui.tab]);
-    }
+    } else if (App.talkChat && App.talkChat.changes) App.talkChat.changes(el, ui.ctx);   // a change block draws its own answers
     var fresh = freshCompare(f[ui.tab]) && !!cmpRow(el);   // a design round's versions: its top, not its end, is what the person reads first
     var a = typeof document !== 'undefined' ? document.activeElement : null;   // not while the person types in a box of the chat
     var inBox = !!(a && a.getAttribute && a.getAttribute('data-tc-edit') != null && el._tdTab === ui.tab);

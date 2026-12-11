@@ -459,5 +459,13 @@
     draw(S);
   }
 
+  // A change block redraws itself when its own answers arrive (App.redraw): the list is not drawn again then, so the dock and the
+  // Talk screen call this on every draw to hand the blocks the frame's context again.
+  talkChat.changes = function (el, ctx) {
+    var S = el && el.__talkChat;
+    if (!S || !S.hosts || !S.hosts.length) return;
+    if (ctx) S.ctx = ctx;
+    attachChanges(S);
+  };
   App.talkChat = talkChat;
 })();
