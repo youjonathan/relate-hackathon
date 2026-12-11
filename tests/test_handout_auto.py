@@ -181,17 +181,15 @@ def test_the_pins_hook_gives_what_talks_take_item_reads_and_is_passed_to_take_pa
 
 
 def test_with_pins_on_a_pinned_part_that_answers_no_scoring_line_is_handed_out(tmp_path, monkeypatch, switch_on):
-    ev = event(["a", "b", "c", "d"], LINES)   # d answers no line
-    hs = [helper("x", laptop="one")]
-    plain = Plan(monkeypatch, tmp_path / "plain", "one", hs, ev=ev)
+    ev = event(["d"], LINES)   # d answers no line
+    plain = Plan(monkeypatch, tmp_path / "plain", "one", [helper("x", laptop="one")], ev=ev)
     plain.tick()
-    assert [c["part"] for c in plain.calls] == ["b"]   # without a pin, d is never offered
+    assert plain.calls == []   # without a pin, d is never offered
     monkeypatch.setattr(talknext, "pins_read", lambda data: [open_pin("d")])
-    p = Plan(monkeypatch, tmp_path / "pin", "one", [helper("x", laptop="one"), helper("y", laptop="one")], ev=ev)
+    p = Plan(monkeypatch, tmp_path / "pin", "one", [helper("x", laptop="one")], ev=ev)
     p.tick()
-    assert sorted(c["part"] for c in p.calls) == ["b", "d"]
-    why = next(c["why"] for c in p.calls if c["part"] == "d")
-    assert why == "Handed by All-Nighter: y takes “D”: it answers 0 of the 3 scoring lines, it has an open pin from Jonathan, and y's usage is not known."
+    assert [(c["part"], c["laptop"], c["by"]) for c in p.calls] == [("d", "one", "")]
+    assert p.calls[0]["why"] == "Handed by All-Nighter: x takes “D”: it answers 0 of the 3 scoring lines, it has an open pin from Jonathan, and x's usage is not known."
 
 
 def test_with_pins_off_the_real_pins_read_gives_no_pins_and_nothing_changes(tmp_path, monkeypatch, switch_on):
