@@ -112,15 +112,28 @@ def test_a_long_step_title_is_cut_and_its_full_stop_dropped():
     assert designtalk.about(short) == "the step “Paste it”"
 
 
-def test_a_hook_session_name_loses_its_id_unless_two_helpers_would_read_the_same():
-    class Data:
-        def __init__(self, names):
-            self._h = [{"id": f"a{i}", "name": n} for i, n in enumerate(names)]
+class Data:
+    def __init__(self, names):
+        self._h = [{"id": f"a{i}", "name": n} for i, n in enumerate(names)]
 
-        def helpers(self):
-            return {"helpers": self._h}
+    def helpers(self):
+        return {"helpers": self._h}
 
-    got = design._labels(Data(["emma-claude 5a5a5a5a", "matthew-claude 1b2c3d4e", "jonathan-opencode", "relate 1a2b3c4d (Explore)"]))
-    assert got == {"a0": "emma-claude", "a1": "matthew-claude", "a2": "jonathan-opencode", "a3": "relate 1a2b3c4d (Explore)"}
-    got = design._labels(Data(["emma-claude 5a5a5a5a", "emma-claude 9f9f9f9f", "matthew-claude 1b2c3d4e"]))
-    assert got == {"a0": "emma-claude 5a5a5a5a", "a1": "emma-claude 9f9f9f9f", "a2": "matthew-claude"}
+
+def test_a_hook_session_name_loses_its_id_unless_two_named_helpers_would_read_the_same():
+    d = Data(["emma-claude 5a5a5a5a", "matthew-claude 1b2c3d4e", "jonathan-opencode", "relate 1a2b3c4d (Explore)"])
+    assert design._labels(d, {"a0", "a1", "a2", "a3"}) == {"a0": "emma-claude", "a1": "matthew-claude", "a2": "jonathan-opencode",
+                                                          "a3": "relate 1a2b3c4d (Explore)"}
+    d = Data(["emma-claude 5a5a5a5a", "emma-claude 9f9f9f9f", "matthew-claude 1b2c3d4e"])
+    assert design._labels(d, {"a0", "a1", "a2"}) == {"a0": "emma-claude 5a5a5a5a", "a1": "emma-claude 9f9f9f9f", "a2": "matthew-claude"}
+
+
+def test_a_second_session_of_the_same_name_that_the_screen_does_not_name_keeps_the_first_ones_id_off():
+    d = Data(["emma-claude 5a5a5a5a", "emma-claude 9f9f9f9f"])   # two sessions in the graph; only a0 is on the screen
+    rounds = [{"owner": {"id": "a0", "name": "emma-claude 5a5a5a5a"}, "advice": {"by": "a0"}}]
+    owners = {"c1": [{"id": "a0", "name": "emma-claude 5a5a5a5a"}]}
+    design._shown(d, rounds, owners)
+    assert rounds[0]["owner"]["name"] == "emma-claude" and owners["c1"][0]["name"] == "emma-claude"
+    both = [{"owner": {"id": "a0", "name": "emma-claude 5a5a5a5a"}, "advice": None}, {"owner": {"id": "a1", "name": "emma-claude 9f9f9f9f"}, "advice": None}]
+    design._shown(d, both, {})
+    assert [r["owner"]["name"] for r in both] == ["emma-claude 5a5a5a5a", "emma-claude 9f9f9f9f"]

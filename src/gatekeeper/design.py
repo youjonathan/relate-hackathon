@@ -441,16 +441,29 @@ def _s(value) -> str:
 _SESSION_ID = re.compile(r"^(.*\S) [0-9a-f]{8}$")
 
 
-def _labels(data) -> dict:
-    """`{helper id: name to show}`: a hook session's name is its folder and the first 8 characters of its session id
-    (`hooks.agent_name`); the id is left off, and kept only for helpers whose names would then be the same (as the helpers
-    screen shows the laptop only when two helpers share a name)."""
-    helpers = [(h["id"], _s(h.get("name")) or h["id"]) for h in data.helpers()["helpers"]]
-    bare = {i: (_SESSION_ID.match(n).group(1) if _SESSION_ID.match(n) else n) for i, n in helpers}
+def _labels(data, ids) -> dict:
+    """`{helper id: name to show}` for the helpers `ids` names (the ones one read puts on the screen): a hook session's name
+    is its folder and the first 8 characters of its session id (`hooks.agent_name`); the id is left off, and kept only when
+    two of those helpers would then read the same (as the helpers screen shows the laptop only when two helpers share a name)."""
+    names = {h["id"]: _s(h.get("name")) or h["id"] for h in data.helpers()["helpers"] if h["id"] in ids}
+    bare = {i: (_SESSION_ID.match(n).group(1) if _SESSION_ID.match(n) else n) for i, n in names.items()}
     counts: dict[str, int] = {}
     for b in bare.values():
         counts[b] = counts.get(b, 0) + 1
-    return {i: (bare[i] if counts[bare[i]] == 1 else n) for i, n in helpers}
+    return {i: (bare[i] if counts[bare[i]] == 1 else n) for i, n in names.items()}
+
+
+def _shown(data, rounds, owners) -> None:
+    """Put `_labels` on the names of `rounds`' owners and of the `owners` map, in place, counting only the helpers they name."""
+    ids = {r["owner"]["id"] for r in rounds if r.get("owner")} | {r["advice"]["by"] for r in rounds if r.get("advice")}
+    ids |= {o["id"] for row in owners.values() for o in row}
+    labels = _labels(data, ids)
+    for r in rounds:
+        if r.get("owner") and r["owner"]["id"] in labels:
+            r["owner"]["name"] = labels[r["owner"]["id"]]
+    for row in owners.values():
+        for o in row:
+            o["name"] = labels.get(o["id"], o["name"])
 
 
 def _int(value):
@@ -499,8 +512,7 @@ def _rounds(copy: Path, data) -> list[dict]:
 
     pics = {p["id"]: p for p in r["pictures"]}
     parts = pinstate._parts(r["round_parts"])
-    labels = _labels(data)
-    owners = {o["round"]: {"id": o["id"], "name": labels.get(o["id"]) or _s(o.get("name")) or o["id"]} for o in r["owners"]}
+    owners = {o["round"]: {"id": o["id"], "name": _s(o.get("name")) or o["id"]} for o in r["owners"]}
     after = {a["round"]: a["version"] for a in r["after"]}
     versions: dict[str, list] = {}
     for v in r["versions"]:
@@ -542,8 +554,9 @@ def read(copy_dir, data, person) -> dict:
     with none."""
     copy = Path(copy_dir)
     can, why = may_record(copy)
-    return {"switched_on": switched_on(copy), "can_record": can, "why": why, "rounds": _rounds(copy, data),
-            "owners": _owners(data)}
+    rounds, owners = _rounds(copy, data), _owners(data)
+    _shown(data, rounds, owners)
+    return {"switched_on": switched_on(copy), "can_record": can, "why": why, "rounds": rounds, "owners": owners}
 
 
 def _owners(data) -> dict:
@@ -552,7 +565,7 @@ def _owners(data) -> dict:
     from . import handout
     helpers = data.helpers()["helpers"]
     live = handout._plan(data)
-    names = _labels(data)
+    names = {h["id"]: _s(h.get("name")) or h["id"] for h in helpers}
     out = {}
     for part in sorted(live):
         ids = pins.owners_of(helpers, live, [part])
@@ -563,4 +576,6 @@ def _owners(data) -> dict:
 
 def read_round(copy_dir, data, person, round_id) -> dict | None:
     """One round as `read` gives it, or None when there is no such round."""
-    return next((r for r in _rounds(Path(copy_dir), data) if r["id"] == round_id), None)
+    rounds = [r for r in _rounds(Path(copy_dir), data) if r["id"] == round_id]
+    _shown(data, rounds, {})
+    return rounds[0] if rounds else None
