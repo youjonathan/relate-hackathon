@@ -80,5 +80,6 @@ if (location.protocol === 'file:') {
     startPick: (kind) => ipcRenderer.invoke('relate:setup-start-pick', String(kind)),
     startProject: (opts) => ipcRenderer.invoke('relate:setup-start-project', opts),   // not `relate:setup-start`: the sign-in screens own that name
     startState: () => ipcRenderer.invoke('relate:setup-start-state'),
+    startAnswer: (key, value) => ipcRenderer.invoke('relate:setup-start-answer', String(key), String(value)),   // the answer to a question the run asked (the public-repo question)
   });
 }

@@ -9,13 +9,16 @@
 //                                       { way: 'empty', name, sentence, parent, kind: 'website'|'cli'|'phone', team: [{github, person}], makeRepo }.
 //                                       Checks every argument, then runs in the background.
 //   relate:setup-start-state    ()      the run so far.
+//   relate:setup-start-answer   (key, value)  the person's answer to a question the run asked (startState().ask): ('publish', 'yes'|'no').
 //
 // The answers (ONE shape each; setup.html and start-empty.html read exactly these and nothing else):
 //   startPick(kind)     { folder: '/absolute/path' }  |  { cancelled: true }  (the picker was closed; a self-test never opens it)
 //                       null for another kind or a call from outside the app's own pages.
 //   startProject(opts)  { ok: true }  (the run goes on in the background: its progress and its end are in startState())
 //                       |  { ok: false, reason: 'one plain line' }  (nothing was made).  null from outside the app's own pages.
-//   startState()        { phase: 'idle'|'preparing'|'working'|'done'|'failed', way: 'folder'|'empty'|null,
+//   startAnswer(key, value)  { ok: true } | { ok: false }; null from outside the app's own pages.
+//   startState()        { phase: 'idle'|'preparing'|'working'|'asking'|'done'|'failed', way: 'folder'|'empty'|null,
+//                         ask: { key: 'publish', text } | null (phase 'asking': the run waits for startAnswer; Yes reruns `start` with --answer publish=yes),
 //                         steps: [{ key, text, done }], lines: [at most 30 lines of text, oldest first],
 //                         error: 'one plain line' | null (set when phase is 'failed'), repoCode: { userCode, address } | null
 //                         (the code to type on GitHub while the team repository is made), terminalLine: 'a Terminal line' | null }
@@ -66,9 +69,9 @@ const WORDS = {
   // stand-in words (picks page)
   busy: 'A project is already being started.',
   // stand-in words (picks page)
-  noKeychain: 'This app cannot keep your owner key on this Mac, so it cannot start a project for you. Nothing was made. In Terminal, in your project folder, run: {line}',
+  noKeychain: 'This app cannot keep your owner key on this Mac, so it cannot start a project for you. Nothing was made. In Terminal, run: {line}',
   // stand-in words (picks page)
-  encryptedKey: 'You already have an owner key with a passphrase, and this app never asks for a passphrase. Nothing was made. In Terminal, in your project folder, run: {line}',
+  encryptedKey: 'You already have an owner key with a passphrase, and this app never asks for a passphrase. Nothing was made. In Terminal, run: {line}',
   // stand-in words (picks page)
   keyFailed: 'The owner key could not be made or opened, so nothing was started.',
   // stand-in words (picks page)
@@ -94,7 +97,13 @@ const WORDS = {
   // stand-in words (picks page)
   makeFailed: 'The project folder could not be made ({why}). Nothing was started.',
   // stand-in words (picks page)
-  pushFailed: 'The private team repository was made, but the first commit could not be pushed to it yet; push it yourself later.',
+  pushFailed: 'The private team repository was made, but this Mac\u2019s git could not push to it. Sign git in to GitHub (GitHub Desktop at https://desktop.github.com, or gh at https://cli.github.com), then press Start again.',
+  // stand-in words (picks page)
+  repoReused: 'Using the folder and the private repository this app already made for {name}.',
+  // stand-in words (picks page)
+  publishNo: 'You chose No, so nothing was made.',
+  // stand-in words (picks page)
+  askUnknown: 'The project needs an answer this app cannot ask yet. Nothing was made.',
   // stand-in words (picks page)
   repoUnavailable: 'Making a repository is not available in this build. Untick that box, or make the repository on GitHub yourself.',
   // stand-in words (picks page)
@@ -160,8 +169,14 @@ function setupJson(o, now) {
 }
 
 function freshState() {
-  return { phase: 'idle', way: null, steps: [], lines: [], error: null, repoCode: null, terminalLine: null };
+  return { phase: 'idle', way: null, steps: [], lines: [], error: null, repoCode: null, terminalLine: null, ask: null };
 }
+
+// A word for the shell: plain text stays bare, anything else goes in single quotes.
+const shq = (v) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(String(v)) ? String(v) : `'${String(v).replace(/'/g, "'\\''")}'`);
+const ASK_ANSWERS = ['yes', 'no'];
+const ASK_TIMEOUT_MS = 10 * 60 * 1000;   // a question nobody answers is "No" after this long, so the run does not stay busy for ever
+const ASK_TEXT_MAX = 600;
 
 function stepsFor(opts) {
   const keys = opts.way === 'empty' ? ['folder', 'git', ...(opts.makeRepo ? ['repo'] : []), ...START_STEPS] : START_STEPS;
@@ -179,11 +194,15 @@ function createStartRunner(deps) {
   let st = freshState();
   let busy = false;
 
-  const state = () => ({ ...st, steps: st.steps.map((s) => ({ ...s })), lines: [...st.lines], repoCode: st.repoCode ? { ...st.repoCode } : null });
+  let pending = null;   // { key, resolve }: the question the run waits on
+  let kept = null;      // { folder, name, repo }: what the last empty-way run made, kept so Start again with the same name reuses it
+  const state = () => ({ ...st, steps: st.steps.map((s) => ({ ...s })), lines: [...st.lines], repoCode: st.repoCode ? { ...st.repoCode } : null, ask: st.ask ? { ...st.ask } : null });
   const say = (line) => { st.lines.push(String(line).slice(0, MAX_LINE_CHARS)); if (st.lines.length > MAX_LINES) st.lines.splice(0, st.lines.length - MAX_LINES); };
   const tick = (key) => { const s = st.steps.find((x) => x.key === key); if (s) s.done = true; };
   const fail = (text, extra = {}) => { st.phase = 'failed'; st.error = text; Object.assign(st, extra); };
-  const startLine = () => `${path.join(repoRoot, 'start')}`;
+  // The one Terminal line when the app cannot run `start` for the person: cd into the project folder (the folder way; the empty way has
+  // made no folder yet) and `start --github LOGIN`, the GitHub path, so Terminal does not fall back to the old passkey one.
+  const startLine = (folder, login) => `${folder ? `cd ${shq(folder)} && ` : ''}${shq(path.join(repoRoot, 'start'))}${login && LOGIN_RE.test(login) ? ` --github ${login}` : ''}`;
 
   function git(args, cwd, extraEnv = {}) {
     return new Promise((resolve, reject) => {
@@ -193,23 +212,25 @@ function createStartRunner(deps) {
   }
 
   // The owner key is ready, or the plain line why not. Returns null when ready.
-  async function prepareOwnerKey() {
-    if (!ownerkey.available()) return { text: WORDS.noKeychain.replace('{line}', startLine()), terminal: true };
+  async function prepareOwnerKey(folder, login) {
+    const line = startLine(folder, login);
+    if (!ownerkey.available()) return { text: WORDS.noKeychain.replace('{line}', line), terminal: line };
     const file = path.join(homedir(), '.config', product, 'owner.key');
     try {
-      if ((await ownerKeyPrepare(ownerkey, file, (f) => fsx.readFileSync(f))) === 'locked') return { text: WORDS.encryptedKey.replace('{line}', startLine()), terminal: true };
+      if ((await ownerKeyPrepare(ownerkey, file, (f) => fsx.readFileSync(f))) === 'locked') return { text: WORDS.encryptedKey.replace('{line}', line), terminal: line };
     } catch { return { text: WORDS.keyFailed }; }
     return null;
   }
 
   // Runs `start` with the key on its stdin (given inside ownerkey.use). Resolves { code, done } when it exits; rejects with the
   // plain line when the key could not be given (the child was never started).
-  async function runStart(folder, login, fingerprint, person) {
-    const args = ['-u', '-m', 'gatekeeper.start', '--events', '--owner-key-stdin', '--github', login, '--key-fingerprint', fingerprint, '--person', person, '--no-open'];
+  async function runStart(folder, login, fingerprint, person, extra = []) {
+    const args = ['-u', '-m', 'gatekeeper.start', '--events', '--owner-key-stdin', '--github', login, '--key-fingerprint', fingerprint, '--person', person, '--no-open', ...extra];
     const childEnv = { ...env, PYTHONPATH: path.join(repoRoot, 'src'), DO_NOT_TRACK: '1' };
     let child = null;
     let exited = null;
     let done = null;
+    let ask = null;
     let buffer = '';
     const handle = (line) => {
       if (!line.trim()) return;
@@ -220,6 +241,8 @@ function createStartRunner(deps) {
       else if (ev.event === 'step') {
         if (isStr(ev.key)) tick(ev.key);
         if (ev.key === 'done') done = { home: ev.home, copy: ev.copy, port: ev.port, project: ev.project };
+      } else if (ev.event === 'ask') {
+        if (isStr(ev.key)) ask = { key: ev.key, text: isStr(ev.text) ? ev.text.slice(0, ASK_TEXT_MAX) : '' };
       } else if (ev.event === 'error') st.error = isStr(ev.text) ? ev.text : WORDS.startFailed.replace('{why}', 'no reason given');
     };
     try {
@@ -246,8 +269,9 @@ function createStartRunner(deps) {
       if (!child) throw new Error(WORDS.keyDenied);
     }
     const code = await exited;
-    return { code, done };
+    return { code, done, ask };
   }
+
 
   async function run(opts) {
     const identity = getIdentity();
@@ -258,8 +282,8 @@ function createStartRunner(deps) {
     try {
       if (!identity || !identity.login) return fail(WORDS.notSignedIn);
       if (!identity.fingerprint) return fail(WORDS.noFingerprint);
-      const blocked = await prepareOwnerKey();
-      if (blocked) return fail(blocked.text, blocked.terminal ? { terminalLine: startLine() } : {});
+      const blocked = await prepareOwnerKey(opts.way === 'folder' ? folder : null, identity.login);
+      if (blocked) return fail(blocked.text, blocked.terminal ? { terminalLine: blocked.terminal } : {});
       if (opts.way === 'folder') {
         let isDir = false;
         try { isDir = fsx.statSync(folder).isDirectory(); } catch { isDir = false; }
@@ -268,37 +292,60 @@ function createStartRunner(deps) {
         let parentOk = false;
         try { parentOk = fsx.statSync(opts.parent).isDirectory(); } catch { parentOk = false; }
         if (!parentOk) return fail(WORDS.badParent);
-        if (fsx.existsSync(folder)) return fail(WORDS.folderTaken.replace('{name}', opts.name));
-        try { fsx.mkdirSync(folder); created.push(folder); } catch (e) { return fail(WORDS.makeFailed.replace('{why}', e.code || e.message)); }
-        tick('folder');
-        try {
-          fsx.writeFileSync(path.join(folder, 'README.md'), readmeText(opts.name, opts.sentence), { flag: 'wx' });
-          await git(['init', '-b', 'main'], folder);
-          let gitName = ''; let gitEmail = '';
-          try { gitName = await git(['config', '--get', 'user.name'], folder); } catch { gitName = ''; }
-          try { gitEmail = await git(['config', '--get', 'user.email'], folder); } catch { gitEmail = ''; }
-          const who = ['-c', `user.name=${gitName || identity.login}`, '-c', `user.email=${gitEmail || `${identity.login}@users.noreply.github.com`}`];
-          await git(['add', 'README.md'], folder);
-          await git([...who, 'commit', '-q', '-m', 'First commit'], folder);
-        } catch (e) { return fail(WORDS.makeFailed.replace('{why}', (e && (e.code || e.message)) || 'git')); }
-        tick('git');
+        // Start again after a failure with the same name: the folder and the repository this app made last time are reused, not made twice.
+        const again = kept && kept.name === opts.name;
+        const sameFolder = again && kept.folder === folder && fsx.existsSync(path.join(folder, '.git'));
+        if (fsx.existsSync(folder) && !sameFolder) return fail(WORDS.folderTaken.replace('{name}', opts.name));
+        if (sameFolder) { tick('folder'); tick('git'); say(WORDS.repoReused.replace('{name}', opts.name)); }
+        else {
+          try { fsx.mkdirSync(folder); created.push(folder); } catch (e) { return fail(WORDS.makeFailed.replace('{why}', e.code || e.message)); }
+          kept = { folder, name: opts.name, repo: again ? kept.repo : null };
+          tick('folder');
+          try {
+            fsx.writeFileSync(path.join(folder, 'README.md'), readmeText(opts.name, opts.sentence), { flag: 'wx' });
+            await git(['init', '-b', 'main'], folder);
+            let gitName = ''; let gitEmail = '';
+            try { gitName = await git(['config', '--get', 'user.name'], folder); } catch { gitName = ''; }
+            try { gitEmail = await git(['config', '--get', 'user.email'], folder); } catch { gitEmail = ''; }
+            const who = ['-c', `user.name=${gitName || identity.login}`, '-c', `user.email=${gitEmail || `${identity.login}@users.noreply.github.com`}`];
+            await git(['add', 'README.md'], folder);
+            await git([...who, 'commit', '-q', '-m', 'First commit'], folder);
+          } catch (e) { return fail(WORDS.makeFailed.replace('{why}', (e && (e.code || e.message)) || 'git')); }
+          tick('git');
+        }
         if (opts.makeRepo) {
           if (!createTeamRepo) return fail(WORDS.repoUnavailable);
-          let repo;
-          try {
-            repo = await createTeamRepo({ name: opts.name.replace(/ +/g, '-'), description: opts.sentence, onCode: ({ userCode, address }) => { st.repoCode = { userCode: String(userCode), address: String(address) }; } });
-          } catch (e) { return fail(WORDS.repoFailed.replace('{why}', (e && e.message) || 'no reason given')); }
+          let repo = kept.repo;
+          if (repo) { if (!sameFolder) say(WORDS.repoReused.replace('{name}', opts.name)); }
+          else {
+            try {
+              repo = await createTeamRepo({ name: opts.name.replace(/ +/g, '-'), description: opts.sentence, onCode: ({ userCode, address }) => { st.repoCode = { userCode: String(userCode), address: String(address) }; } });
+            } catch (e) { return fail(WORDS.repoFailed.replace('{why}', (e && e.message) || 'no reason given')); }
+            kept.repo = repo;
+          }
           st.repoCode = null;
           tick('repo');
           try {
-            await git(['remote', 'add', 'origin', repo.cloneUrl], folder);
+            let hasRemote = true;
+            try { await git(['remote', 'get-url', 'origin'], folder); } catch { hasRemote = false; }
+            if (!hasRemote) await git(['remote', 'add', 'origin', repo.cloneUrl], folder);
             await git(['push', '-u', 'origin', 'main'], folder);
           } catch { say(WORDS.pushFailed); }
         }
       }
       st.phase = 'working';
+      const login = identity.login;
+      const person = personFromLogin(login);
       let result;
-      try { result = await runStart(folder, identity.login, identity.fingerprint, personFromLogin(identity.login)); } catch (e) { return fail(e.message); }
+      try { result = await runStart(folder, login, identity.fingerprint, person); } catch (e) { return fail(e.message); }
+      // `start` asks before it makes anything when the repo is public or unknown (exit code 3, one `ask` event): the person answers on
+      // the page, and Yes runs the same command again with --answer publish=yes.
+      if (result.code === 3 && result.ask && !result.done) {
+        if (result.ask.key !== 'publish') return fail(WORDS.askUnknown);
+        if (!(await askPerson(result.ask))) return fail(WORDS.publishNo);
+        st.phase = 'working'; st.error = null;
+        try { result = await runStart(folder, login, identity.fingerprint, person, ['--answer', 'publish=yes']); } catch (e) { return fail(e.message); }
+      }
       created.length = 0;   // the start began: what it left is kept, whatever happens next
       if (result.code !== 0 || !result.done) {
         return fail(st.error || WORDS.startStopped.replace('{code}', String(result.code)));
@@ -313,16 +360,41 @@ function createStartRunner(deps) {
         } catch (e) { say(WORDS.setupFailed.replace('{why}', e.code || e.message)); }
       }
       st.phase = 'done';
+      kept = null;
       await showTeamHome(copy, opts.way === 'empty' ? '#/first-plan' : '#/product');
     } catch (e) {
       fail(WORDS.startFailed.replace('{why}', (e && e.message) || 'unknown'));
     } finally {
       if (st.phase === 'failed') {   // a folder made here and never started is taken away again (only the folder this run made)
-        for (const f of created) { try { fsx.rmSync(f, { recursive: true, force: true }); } catch { /* left; the person can delete it */ } }
+        for (const f of created) {
+          try { fsx.rmSync(f, { recursive: true, force: true }); if (kept && kept.folder === f) kept.folder = null; } catch { /* left; the person can delete it */ }
+        }
       }
       busy = false;
     }
     return undefined;
+  }
+
+  // Shows the question on the page (phase 'asking') and waits for startAnswer; true on Yes. No answer for ASK_TIMEOUT_MS is No.
+  function askPerson(ask) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => answer(ask.key, 'no'), ASK_TIMEOUT_MS);
+      if (timer.unref) timer.unref();
+      pending = { key: ask.key, resolve: (yes) => { clearTimeout(timer); resolve(yes); } };
+      st.ask = ask;
+      st.phase = 'asking';
+    });
+  }
+
+  // The page's answer. { ok: true } when the run was waiting on that question.
+  function answer(key, value) {
+    if (!pending || pending.key !== key || !ASK_ANSWERS.includes(value)) return { ok: false };
+    const { resolve } = pending;
+    pending = null;
+    st.ask = null;
+    st.phase = 'working';
+    resolve(value === 'yes');
+    return { ok: true };
   }
 
   // Answers { ok: true } (running in the background) or { ok: false, reason }.
@@ -340,7 +412,7 @@ function createStartRunner(deps) {
     return { ok: true };
   }
 
-  return { startProject, state, checkOptions };
+  return { startProject, state, answer, checkOptions };
 }
 
 function register(ctx) {
@@ -371,6 +443,7 @@ function register(ctx) {
   });
   ipcMain.handle('relate:setup-start-project', async (e, opts) => ((await allowed(e)) ? runner.startProject(opts) : null));
   ipcMain.handle('relate:setup-start-state', async (e) => ((await allowed(e)) ? runner.state() : null));
+  ipcMain.handle('relate:setup-start-answer', async (e, key, value) => ((await allowed(e)) ? runner.answer(String(key), String(value)) : null));
 }
 
 module.exports = { register, createStartRunner, checkOptions, personFromLogin, readmeText, setupJson, START_STEPS, STEP_TEXT };

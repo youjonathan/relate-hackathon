@@ -39,6 +39,10 @@
     <p id="judgemsg" class="warn" hidden></p>
     <ul id="judgefix" hidden></ul>
   </div>
+  <div id="signinbox" hidden>
+    <button id="signinbtn" class="wide main">Sign in with GitHub</button>
+    <p class="small">Starting a project needs a GitHub sign-in. Joining with a code does not.</p>
+  </div>
   <button id="startproject" class="wide">Start a project</button>
   <button id="joincode" class="wide">Join with a code</button>
 </div>
@@ -48,8 +52,13 @@
   <button id="startempty" class="wide">An empty project, walked through</button>
   <p id="startbusy" class="small" hidden>Starting your project&hellip;</p>
   <ul id="startlines" hidden></ul>
+  <div id="startask" hidden>
+    <p id="asktext"></p>
+    <p><button id="askyes" class="main">Yes, go on</button> <button id="askno">No</button></p>
+  </div>
   <p id="startmsg" class="warn" hidden></p>
   <ul id="startfix" hidden></ul>
+  <p id="signinbox2" hidden><button id="signinbtn2" class="main">Sign in with GitHub</button></p>
   <div id="judge2" class="judge" hidden>
     <p><button id="judgego2" class="main">Try this out if you&rsquo;re a Relate judge</button></p>
     <p id="judgebusy2" class="small" hidden>Making your Clipboard project&hellip;</p>
@@ -81,6 +90,7 @@
     // stand-in words (picks page)
     startTryAgain: 'Try again.',
   };
+  const PUBLISH = 'publish';
   const say = (id, text) => { $(id).textContent = text || ''; $(id).hidden = !text; };
   const SCREENS = ['claude', 'choose', 'startway'];
   let current = null;
@@ -154,11 +164,19 @@
     list.replaceChildren();
     for (const t of lines.slice(-6)) { const li = document.createElement('li'); li.textContent = String(t); list.append(li); }
     list.hidden = lines.length === 0;
+    // the question the run waits on (the repo is public or unknown): Yes reruns it, No ends it; main sends the text
+    const ask = s && s.phase === 'asking' && s.ask && typeof s.ask.text === 'string' ? s.ask : null;
+    $('startask').hidden = !ask;
+    if (ask) { $('asktext').textContent = ask.text; $('askyes').disabled = false; $('askno').disabled = false; }
     if (s && s.phase === 'failed') {
       startEnded();
       problemsList('startfix', 'startmsg', WORDS.startStopped, [{ line: s.error || WORDS.startCouldNot[0].line, fix: WORDS.startTryAgain }]);
     } else if (s && s.phase === 'done') startEnded();   // main opens the team page
     else if (starting) setTimeout(watchStart, PROGRESS_EVERY_MS);
+  }
+  function answerAsk(value) {
+    $('askyes').disabled = true; $('askno').disabled = true;
+    return api.startAnswer(PUBLISH, value);
   }
   async function startFromFolder() {
     if (starting) return;
@@ -174,13 +192,18 @@
     startEnded();
     problemsList('startfix', 'startmsg', WORDS.startStopped, [r && typeof r.reason === 'string' && r.reason ? { line: r.reason, fix: WORDS.startTryAgain } : WORDS.startCouldNot[0]]);
   }
-  async function startChoose() {
+  async function startChoose(signedIn) {
+    $('signinbox').hidden = signedIn; $('signinbox2').hidden = signedIn;   // sign-in is always reachable while nobody is signed in
     let on = null;
     try { on = await api.joinSwitches(); } catch (e) { on = null; }
     const judge = Boolean(on && on.judge_path === true);   // main answers the judge button only while its switch is on
     $('judge').hidden = !judge; $('judge2').hidden = !judge;
     wireJudge({ go: 'judgego', busy: 'judgebusy', msg: 'judgemsg', fix: 'judgefix' });
     wireJudge({ go: 'judgego2', busy: 'judgebusy2', msg: 'judgemsg2', fix: 'judgefix2' });
+    $('askyes').onclick = () => answerAsk('yes');
+    $('askno').onclick = () => answerAsk('no');
+    $('signinbtn').onclick = () => api.setupGo('signin-now');
+    $('signinbtn2').onclick = () => api.setupGo('signin-now');
     $('startproject').onclick = () => showScreen('startway');
     $('joincode').onclick = () => api.setupGo('join');
     $('startfolder').onclick = startFromFolder;
@@ -192,7 +215,7 @@
     try { s = await api.setupState(); } catch (e) { s = null; }
     const asked = /(^|[?&])step=([a-z-]+)/.exec(String((window.location && window.location.search) || ''));
     const step = asked ? asked[2] : (s && typeof s.step === 'string' ? s.step : 'claude');
-    await startChoose();
+    await startChoose(Boolean(s && s.signedIn === true));
     if (step === 'join' || step === 'start-empty' || step === 'signin') { api.setupGo(step); return; }
     if (step === 'choose') showScreen('choose');
     else if (step === 'start-folder') showScreen('startway');

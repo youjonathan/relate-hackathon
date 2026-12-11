@@ -4,7 +4,9 @@
 // functions (`parseCheck`, `go`, `copyInstallLine`, `flowState`) that node tests load with fakes.
 const path = require('node:path');
 
-const STEPS = ['claude', 'signin', 'choose', 'join', 'start-folder', 'start-empty'];
+// 'signin' is the step after the Claude Code check (it passes a remembered "Continue without GitHub"); 'signin-now' is the person's own
+// press of "Sign in with GitHub" and always shows the sign-in page.
+const STEPS = ['claude', 'signin', 'signin-now', 'choose', 'join', 'start-folder', 'start-empty'];
 const INSTALL_LINE = 'curl -fsSL https://claude.ai/install.sh | bash';
 const CHECK_STEPS = ['install', 'signin', 'ready'];
 const CHECK_TIMEOUT_MS = 20000;
@@ -46,8 +48,9 @@ async function go(ctx, step) {
   if (!STEPS.includes(step)) return { ok: false };
   const win = ctx.getWin();
   if (!win) return { ok: false };
-  if (step === 'signin') {
+  if (step === 'signin' || step === 'signin-now') {
     if (ctx.getIdentity()) return go(ctx, 'choose');   // already signed in: nothing to do here
+    if (step === 'signin' && ctx.isSkipped && ctx.isSkipped()) return go(ctx, 'choose');   // a remembered "Continue without GitHub" holds until the person asks to sign in
     flow.step = 'choose';                              // the sign-in page hands back to show(), which comes back to 'choose'
     await (ctx.showSignIn || ctx.show)();              // the sign-in page (its "Continue without GitHub" button also comes back to 'choose')
     return { ok: true, step: 'signin' };

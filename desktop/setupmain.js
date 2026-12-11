@@ -20,6 +20,7 @@
 //                       alone shows setup first, so this is the way to the sign-in page. Done or "Continue without GitHub"
 //                       returns to setup's 'choose'.
 //   githubClientId, githubAddresses ({base, api}), fetch   what desktop/repocreate.js needs to make a team repository
+//   isSkipped()         true while "Continue without GitHub" is remembered (setup's 'signin' step then goes to 'choose'; 'signin-now' still shows the sign-in page)
 //   getIdentity()       the GitHub identity the app is signed in as ({login, fingerprint, ...}), or null (also null
 //                       after "Continue without GitHub")
 //
