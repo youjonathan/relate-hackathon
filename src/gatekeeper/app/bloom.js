@@ -632,13 +632,19 @@
     model.overlaps = countOverlaps(model, placed);
   }
 
-  // the drawing is centred in the frame by what it holds (the card, marks, labels and tags), not by the area
-  function recentre(model) {
-    var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, size = model.size, cd = model.card;
+  // the box that holds the card, the marks, the labels and the tags (layout px): the drawing is centred by it and the screen keeps a banner clear of it
+  function contentBoxOf(model) {
+    var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     function take(b) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
-    take(cd);
+    take(model.card);
     model.list.forEach(function (n) { take(markBox(n)); if (n.label.show) take(n.label.box); });
     model.furniture.forEach(take);
+    return { x0: x0, y0: y0, x1: x1, y1: y1 };
+  }
+
+  // the drawing is centred in the frame by what it holds (the card, marks, labels and tags), not by the area
+  function recentre(model) {
+    var size = model.size, cd = model.card, b = contentBoxOf(model), x0 = b.x0, y0 = b.y0, x1 = b.x1, y1 = b.y1;
     var dx = (SAFE.x + size.w - SAFE.x) / 2 - (x0 + x1) / 2, dy = (SAFE.top + size.h - SAFE.bottom) / 2 - (y0 + y1) / 2;
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
     model.C.x += dx; model.C.y += dy; cd.x += dx; cd.y += dy;
@@ -1533,7 +1539,8 @@
       marks.push({ id: n.id, type: n.type, name: n.name, x: n.x, y: n.y, f: n.f, r: n.r, ring: n.ring, part: n.part || null,
                    label: n.label.show ? { text: n.label.text, x: n.label.box.x, y: n.label.box.y, w: n.label.box.w, h: n.label.box.h, side: n.label.side, tag: n.label.tagText || null, pins: n.label.pinText || null } : null });
     });
-    return { size: m.size, center: m.C, scale: m.scale, overlaps: m.overlaps, hard: m.hard, work: WORK, card: m.card, marks: marks, model: m,
+    var cb = contentBoxOf(m);
+    return { size: m.size, content: { x: cb.x0, y: cb.y0, w: cb.x1 - cb.x0, h: cb.y1 - cb.y0 }, center: m.C, scale: m.scale, overlaps: m.overlaps, hard: m.hard, work: WORK, card: m.card, marks: marks, model: m,
              lines: function (view) { return lines(m, view); }, furniture: m.furniture, helperIds: m.D.helpers.map(function (h) { return h.id; }) };
   }
 
@@ -1778,8 +1785,12 @@
       el.textContent = it.text;   // always text, never markup
       wrap.appendChild(el); els.push(el);
     });
-    var out = { count: L.count, overlaps: L.overlaps };
-    qstates.set(wrap, { lay: lay, key: key, els: els, out: out });
+    var out = { count: L.count, overlaps: L.overlaps }, box = null;
+    L.items.forEach(function (it) {
+      if (!box) box = { x0: it.x, y0: it.y, x1: it.x + it.w, y1: it.y + it.h };
+      else { box.x0 = Math.min(box.x0, it.x); box.y0 = Math.min(box.y0, it.y); box.x1 = Math.max(box.x1, it.x + it.w); box.y1 = Math.max(box.y1, it.y + it.h); }
+    });
+    qstates.set(wrap, { lay: lay, key: key, els: els, out: out, box: box });
     return out;
   }
 
@@ -1895,6 +1906,26 @@
     var lw = Math.max(MIN_SIZE.w, Math.floor(w / STEP) * STEP), fit = Math.min(1, w / lw);
     var lh = Math.max(MIN_SIZE.h, Math.floor(h / fit / STEP) * STEP);   // a narrow room is laid out taller, so the shrunk drawing still fills its height
     return { w: lw, h: lh, scale: Math.min(1, w / lw, h / lh) };
+  }
+
+  // Where the screen puts the drawing in its room: `out` is what `render` returned (`size`, `scale`, `content`), `size` {w, h} the room,
+  // `keepClear` the box of a banner over the room's top ({bottom} or {y, h}, in room px) or null. With nothing to keep clear the drawing is
+  // centred by its laid-out size; with a banner its content (card, marks, labels, tags, question boxes) is kept CLEAR_GAP px below the banner's
+  // bottom: moved down when the room below allows (above the bottom band), else shrunk by the least that makes it fit. Pure, no DOM.
+  var CLEAR_GAP = 8;
+  function fitInRoom(out, size, keepClear) {
+    var sc = out.scale > 0 ? out.scale : 1;
+    var left = Math.max(0, Math.round((size.w - out.size.w * sc) / 2)), top = Math.max(0, Math.round((size.h - out.size.h * sc) / 2));
+    var c = out.content, bottom = keepClear && (keepClear.bottom != null ? keepClear.bottom : keepClear.y + keepClear.h);
+    if (!c || !(bottom >= 0)) return { left: left, top: top, scale: sc };
+    var need = bottom + CLEAR_GAP, floor = size.h - SAFE.bottom;
+    var r = Math.round(sc * 1000) / 1000;   // the screen sets the scale to three places
+    var y0 = top + c.y * r, y1 = top + (c.y + c.h) * r;
+    if (y0 >= need) return { left: left, top: top, scale: sc };
+    var shift = need - y0;
+    if (y1 + shift <= floor) return { left: left, top: top + Math.ceil(shift), scale: sc };
+    var k = Math.floor(Math.max(0.05, (floor - need) / c.h) * 1000) / 1000;   // the least scale that holds the content between the banner and the bottom band
+    return { left: Math.max(0, Math.round((size.w - out.size.w * k) / 2)), top: Math.ceil(need - c.y * k), scale: k };
   }
 
   function render(wrap, data) {
@@ -2089,13 +2120,22 @@
     // z-order: the card, marks and labels stay above the lines (they are appended after the layers)
     st.kinds = kinds;
     var result = { size: { w: size.w, h: size.h }, scale: size.scale, overlaps: m.overlaps, lit: litN, dark: darkN, late: lateN, labels: labels };
-    if (data.questions != null || qstates.has(wrap)) result.questions = renderQuestions(wrap, lay, data.questions, size);
+    var c = lay.content;
+    if (data.questions != null || qstates.has(wrap)) {
+      result.questions = renderQuestions(wrap, lay, data.questions, size);
+      var qb = qstates.has(wrap) && qstates.get(wrap).box;   // the question boxes are part of what is drawn
+      if (qb) {
+        var cx0 = Math.min(c.x, qb.x0), cy0 = Math.min(c.y, qb.y0);
+        c = { x: cx0, y: cy0, w: Math.max(c.x + c.w, qb.x1) - cx0, h: Math.max(c.y + c.h, qb.y1) - cy0 };
+      }
+    }
+    result.content = c;
     return result;
   }
 
   var Bloom = {
     render: render, layout: layout, questionsLayout: questionsLayout, lines: function (lay, view) { return lines(lay.model, view); },
-    versionNumber: versionNumber, layoutKey: layoutKey, areaSize: sizeOf,
+    versionNumber: versionNumber, layoutKey: layoutKey, areaSize: sizeOf, fitInRoom: fitInRoom,
     colours: COL,
     fonts: { get name() { return fontName(); }, get small() { return fontSmall(); } },
     // the page calls this when the text face has loaded (or --font-text changed): labels are measured again
