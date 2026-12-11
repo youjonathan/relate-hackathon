@@ -164,7 +164,7 @@ test('the page has the same content security policy as the no-copy page and no r
   const csp = (h) => /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(h)[1];
   assert.equal(csp(html), csp(none));
   assert.ok(!/\son\w+=/.test(html.replace(/<script>[\s\S]*<\/script>/, '')), 'no inline handlers');
-  assert.ok(!/(src|href)=/.test(html));
+  assert.ok(!/(src|href)=/.test(html.replace('<link rel="stylesheet" href="app.css">', '')));   // the one link is the shared stylesheet beside the pages
   for (const w of ['A website', 'A command-line tool', 'A phone app', 'Make a private GitHub repo for the team', 'Later']) assert.ok(html.includes(w), w);
   assert.ok(!/Shift Match|Maya|Theo|Priya/.test(html));
 });
