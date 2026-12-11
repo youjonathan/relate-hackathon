@@ -705,17 +705,15 @@
 
 
   // ---- "Before the write-up": where the questions wait (research switch on) ----
-  function writeUpHtml() {   // one line saying where the waiting questions are; nothing at all while the research switch is off
+  function writeUpHtml() {   // one line saying how many scoring lines have no answer from this person; nothing at all while the research switch is off
     var sc = S.research && S.research.scorecard;
     if (!App.switchOn('research') || S.mode !== 'read' || !sc || !Array.isArray(sc.lines)) return '';
     var asked = U.askedLines(sc);
     if (!asked.length) return '';
     var mine = S.queue && Array.isArray(S.queue.items) ? S.queue.items.filter(function (i) { return i.kind === 'judgment' && i.line; }) : null;   // this person's own waiting things
     var waiting = mine ? mine.length : asked.filter(function (l) { return l.waiting; }).length;
-    var first = mine && mine.length ? mine[0].line.id : (asked.filter(function (l) { return l.waiting; })[0] || {}).id;
-    var link = App.switchOn('talk') && first ? ' <span class="lk ev-link" data-go="#/talk/ask/' + esc(encodeURIComponent(first)) + '">' + (waiting === 1 ? 'Answer it' : 'Answer them') + '</span>' : '';
     return '<div class="ev-sec" id="ev-write">Before the write-up</div><div class="ev-ptr">' +   // stand-in words (picks page)
-      (waiting ? esc(plural(waiting, 'question waits', 'questions wait')) + ' for you in Talk\u2019s waiting things.' + link : 'Nothing is waiting for you. Every answer is above, beside its line.') + '</div>';
+      (waiting ? esc(plural(waiting, 'line has', 'lines have')) + ' no answer from you yet.' : 'Nothing is waiting for you. Every answer is above, beside its line.') + '</div>';
   }
 
   // ---- the crew judge's drafted marks (docs/app-screens.md): unsigned, shown with the research switch on ----
