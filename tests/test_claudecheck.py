@@ -15,8 +15,10 @@ from pathlib import Path
 
 import pytest
 
+from test_talk_routes import AFTER_JONATHAN_BEFORE_MATTHEW, WHO, Live, played_until
 from gatekeeper import assistant, claudecheck, claudecode, talk, talkanswers, talkchat, talknext, talkwrites
 
+ORIGINAL_PATH = os.environ.get("PATH", "")   # before a test empties it
 ROOT = Path(__file__).resolve().parent.parent
 SIGNED_IN = '#!/bin/sh\nif [ "$1 $2" = "auth status" ]; then echo \'{"loggedIn": true, "authMethod": "claude.ai"}\'; exit 0; fi\nexit 2\n'
 NOT_SIGNED_IN = '#!/bin/sh\nif [ "$1 $2" = "auth status" ]; then echo \'{"loggedIn": false, "authMethod": "none"}\'; exit 1; fi\nexit 2\n'
@@ -264,8 +266,12 @@ def test_the_answer_is_kept_a_few_seconds_then_asked_again(no_assistant):
     assert claudecheck.not_connected_words("sign in") == claudecheck.READY_NOT_USED
 
 
-def test_the_chat_and_the_turn_route_say_the_same_install_step(no_assistant, tmp_path):
-    from test_talk_routes import Live, WHO, played_until, AFTER_JONATHAN_BEFORE_MATTHEW
+def test_the_chat_and_the_turn_route_say_the_same_install_step(no_assistant, tmp_path, monkeypatch):
+    import shutil
+    only_git = tmp_path / "onlygit"   # the example is played with git; no Claude Code is on the PATH
+    only_git.mkdir()
+    (only_git / "git").symlink_to(shutil.which("git", path=ORIGINAL_PATH))
+    monkeypatch.setenv("PATH", str(only_git))
     page = Live(played_until(tmp_path / "x", AFTER_JONATHAN_BEFORE_MATTHEW))
     try:
         status, chat = page.get("/api/talk/chat")
