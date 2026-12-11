@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import test_handout_records as hr
-from gatekeeper import client, handout, handoutauto, talkchat, talknext
+from gatekeeper import client, handout, handoutauto, talkacts, talkchat, talknext
 from gatekeeper.always_on import AlwaysOn
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.pagedata import PageData
@@ -361,7 +361,7 @@ def test_with_the_switch_on_take_item_gives_no_item_and_off_it_is_as_it_was():
 def test_a_program_hand_out_is_one_team_message_with_no_buttons_and_the_brief_once_under_it():
     held = {"g": {"handout": "h1", "laptop": "emma", "by": "", "why": AUTO_WHY, "at": "2026-12-10T10:00:00Z", "brief": "Build “Groundwork”. You are the only one on it."}}
     handed = talkchat.handed_of(held, {"g": "Groundwork"})
-    [m] = [m for m in talkchat.build(inputs(handed=handed, auto=True))["team"]["messages"] if m["id"].startswith("handed:")]
+    [m] = [m for m in talkacts.flat(talkchat.build(inputs(handed=handed, auto=True))["team"]["messages"]) if m["id"].startswith("handed:")]
     assert m["from"] == "agent" and m["text"] == "Handed Groundwork to emma-claude: it answers 1 of the 5 scoring lines, and emma has 60% of their usage left."
     assert m["buttons"] == [] and m["edit"] is None and m["handed_to"] == "emma-claude"
     assert m["note"] == "Brief for the helper: Build “Groundwork”. You are the only one on it."
@@ -373,7 +373,7 @@ def test_a_program_hand_out_is_one_team_message_with_no_buttons_and_the_brief_on
 def test_a_persons_hand_out_shows_as_it_does_today_with_its_button():
     held = {"g": {"handout": "h1", "laptop": "emma", "by": "jonathan", "why": "Chosen in Talk: emma-claude takes “Groundwork”",
                   "at": "2026-12-10T10:00:00Z", "brief": "Take it."}}
-    [m] = [m for m in talkchat.build(inputs(handed=talkchat.handed_of(held, {"g": "Groundwork"}), auto=True))["team"]["messages"] if m["id"].startswith("handed:")]
+    [m] = [m for m in talkacts.flat(talkchat.build(inputs(handed=talkchat.handed_of(held, {"g": "Groundwork"}), auto=True))["team"]["messages"]) if m["id"].startswith("handed:")]
     assert m["text"] == "Handed Groundwork to emma-claude on emma's laptop." and [b["label"] for b in m["buttons"]] == ["Save the brief"]
 
 

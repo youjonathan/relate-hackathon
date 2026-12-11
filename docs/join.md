@@ -164,3 +164,6 @@ The invite names the owner's release. `join CODE` compares it with this kit's ow
 - At a terminal: the same words, the line that brings this kit to the team's release (`~/All-Nighter/install.sh --release <ref>`, or the kit's own path), and "Nothing was made."; exit status 3.
 
 The app updates the kit to `team` and runs the same join line again, which then goes through. A kit that is not a git checkout cannot name its release, so the check is skipped for it. `tests/test_team_release_e2e.py` runs it with two kit checkouts at two tags.
+
+## On Windows
+`join --app-permission` uses the GitHub permission the desktop app keeps in Windows Credential Manager (see `docs/start.md`, "On Windows: the GitHub permission"); everything else about the permission is as on the Mac.

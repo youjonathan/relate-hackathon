@@ -536,7 +536,10 @@ def test_handed_to_comes_from_the_field_of_talks_message_even_when_the_sentence_
                                       "at": "2026-11-28T12:00:00Z", "by": "jonathan", "brief": "", "handout": "h1"}])[0]
     assert "is free" not in said["text"] and said["handed_to"] == "emma-claude"
     public = {k: v for k, v in said.items() if not k.startswith("_")}   # what /api/talk sends
-    feed = {"team": {"messages": [public]}}
+    from gatekeeper import talkacts
+    folded = talkacts.fold([{**public, "act": talkacts.make("handout", public["text"])}])
+    assert folded[0]["kind"] == "acts"   # the feed comes folded, as talkchat.build sends it
+    feed = {"team": {"messages": folded}}
     dock = "App.talkDock={state:function(){return {feed:" + json.dumps(feed) + "};}};"
     out = run(answers_after(), steps=[{"eval": dock}, {"hash": "#/product/choice-jonathan-keyboardrow"}])
     now = rows_of(out["steps"][1]["screen"], "In it now")

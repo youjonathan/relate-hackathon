@@ -11,7 +11,6 @@ import contextlib
 import http.client
 import json
 import os
-import pty
 import re
 import select
 import shutil
@@ -56,11 +55,17 @@ def git(*args, cwd=None, git_dir=None, **kw):
     return subprocess.run([*base, *args], cwd=cwd, check=True, capture_output=True, text=True, **kw)
 
 
+NEEDS_PTY = "needs a pseudo-terminal (pty) to type the passphrase, which Windows does not have; tests/test_win_startjoin.py runs start and join there"
+
+
 class Run:
     """One run of a script (`start` or `join`) under a pseudo-terminal; what the person would see and type."""
 
     def __init__(self, script, argv, cwd, home_dir):
         env = {**ENV, "HOME": str(home_dir), "RELATE_NO_BROWSER": "1"}
+        if os.name == "nt":
+            pytest.skip(NEEDS_PTY)
+        import pty   # POSIX only: the pseudo-terminal that carries the passphrase prompt
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             try:
@@ -146,6 +151,8 @@ class Run:
 def processes_naming(folders):
     """(process id, command) of every process, by `ps`, whose command names one of `folders` (the tests'
     own random folder names, never a pattern that could match another session's processes)."""
+    if os.name == "nt":
+        return []   # no `ps`; the tests that start processes are skipped there
     out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=30).stdout
     found = []
     for line in out.splitlines():
@@ -188,7 +195,7 @@ class World:
     """A project (a git repo whose `origin` is a local bare repository), an owner key folder, a home, a port."""
 
     def __init__(self):
-        self.base = Path(tempfile.mkdtemp(prefix="start-git-test-", dir="/tmp")).resolve()
+        self.base = Path(tempfile.mkdtemp(prefix="start-git-test-", dir=None if os.name == "nt" else "/tmp")).resolve()
         TEST_FOLDERS.append(self.base)
         self.remote = self.base / "remote.git"
         self.url = f"file://{self.remote}"
@@ -302,6 +309,8 @@ def nothing_left_running_at_the_end():
 
 @pytest.fixture
 def world():
+    if os.name == "nt":
+        pytest.skip(NEEDS_PTY)
     w = World()
     try:
         yield w

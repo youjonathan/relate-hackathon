@@ -12,7 +12,7 @@
 //   (the join never gets `--app-permission`; the field stays for main.js) and `env` is the child's
 //   environment: the app's own without RELATE_TEST_KEYCHAIN_PROGRAM, RELATE_STANDIN_KEYCHAIN and RELATE_GITHUB_GIT, which come back only in
 //   an unpackaged run whose Keychain program is the test override (`testProgram`): the repo's tests/standin_security.py, the app's own
-//   RELATE_STANDIN_KEYCHAIN and RELATE_GITHUB_GIT when it has them.
+//   RELATE_STANDIN_KEYCHAIN and RELATE_GITHUB_GIT when it has them. With `platform: 'win32'` the test variables are RELATE_SECRETSTORE and RELATE_GITHUB_GIT instead.
 // createJoinRunner({ spawn, python, repo, env, onChange }) -> { start(opts) -> Promise<void>, stop() -> Promise<void>, state() }
 //   state(): { phase: 'idle'|'starting'|'waiting'|'requested'|'ready'|'failed'|'stopped'|'release', keyId, grouped, copy, home, shared,
 //              admitted (true once the owner's slips are installed; `up` may still be starting), copyDir, upPid,
@@ -52,9 +52,15 @@ function joinArgs(opts) {
 }
 
 const TEST_ENV_NAMES = ['RELATE_TEST_KEYCHAIN_PROGRAM', 'RELATE_STANDIN_KEYCHAIN', 'RELATE_GITHUB_GIT'];
+const WIN_TEST_ENV_NAMES = ['RELATE_SECRETSTORE', 'RELATE_GITHUB_GIT'];   // Windows: the key store's stand-in (keepwin.js) replaces the Keychain stand-in
 function permissionJoin(o) {
   const env = { ...(o.env || {}) };
   for (const name of TEST_ENV_NAMES) delete env[name];
+  if (o.platform === 'win32') {
+    delete env.RELATE_SECRETSTORE;
+    if (!o.isPackaged && o.program && o.testProgram) for (const name of WIN_TEST_ENV_NAMES) if (o.env && o.env[name]) env[name] = o.env[name];
+    return { appPermission: false, env };
+  }
   if (!o.isPackaged && o.program && o.testProgram) {
     env.RELATE_TEST_KEYCHAIN_PROGRAM = path.join(o.repo, 'tests', 'standin_security.py');
     for (const name of ['RELATE_STANDIN_KEYCHAIN', 'RELATE_GITHUB_GIT']) if (o.env && o.env[name]) env[name] = o.env[name];
@@ -80,7 +86,8 @@ function freshState() {
 
 function createJoinRunner(deps) {
   const { spawn, python, repo, env, onChange } = deps;
-  const kill = deps.kill || process.kill.bind(process);
+  // Windows has no signal to a child: process.kill ends only that one process, hard, and not what it started. There the whole tree is ended.
+  const kill = deps.kill || (process.platform === 'win32' ? (pid) => { require('./winproc.js').killTree(pid); } : process.kill.bind(process));
   const killAfterMs = deps.killAfterMs === undefined ? KILL_AFTER_MS : deps.killAfterMs;
   let st = freshState();
   let child = null;
@@ -139,7 +146,7 @@ function createJoinRunner(deps) {
     const childEnv = { ...(opts.env || env || {}), PYTHONPATH: path.join(repo, 'src'), DO_NOT_TRACK: '1' };
     let c;
     try {
-      c = spawn(python, args, { cwd, env: childEnv, stdio: ['ignore', 'pipe', 'ignore'] });
+      c = spawn(python, args, { cwd, env: childEnv, stdio: ['ignore', 'pipe', 'ignore'], ...(process.platform === 'win32' ? { windowsHide: true } : {}) });
     } catch (e) {
       st.phase = 'failed'; st.error = `The join could not start (${e.message}).`; changed();
       return Promise.reject(e);

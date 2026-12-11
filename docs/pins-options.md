@@ -98,8 +98,9 @@ the other versions' branches stay as they are.
 `designtalk.messages(rounds)` puts three kinds of line in Team, among the others by time: started ("Emma asked emma-claude for
 options on the Paste step's picture: “…”."), ready ("emma-claude made 4 versions of the Paste step. All-Nighter's pick: 2,
 “…”.", carrying the COMPARE and a button "Open side by side" to `#/compare/<id>`) and picked ("Emma picked 2 for the Paste
-step; sent to emma-claude as its brief." or "Emma mixed: “…”; sent to emma-claude as its brief."). Both the dock and `#/talk`
-draw the COMPARE through `App.compare`.
+step; sent to emma-claude as its brief." or "Emma mixed: “…”; sent to emma-claude as its brief."). The picked line carries an act, so it
+sits under a folded grey line (`acts:design:<round id>:picked`) until that line is opened; the check in `tools/pins-options-check`
+opens it. Both the dock and `#/talk` draw the COMPARE through `App.compare`.
 
 ## The view
 

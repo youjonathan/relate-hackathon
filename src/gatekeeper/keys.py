@@ -152,7 +152,7 @@ def public_key_b64(key: Ed25519PublicKey) -> str:
 
 def save_public_key(key: Ed25519PublicKey, path: str | Path) -> None:
     """Write the base64 of the raw 32 bytes, plus a newline."""
-    Path(path).write_text(base64.b64encode(_raw(key)).decode("ascii") + "\n")
+    Path(path).write_text(base64.b64encode(_raw(key)).decode("ascii") + "\n", newline="\n")
 
 
 def load_public_key(path: str | Path) -> Ed25519PublicKey:

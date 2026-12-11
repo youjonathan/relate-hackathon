@@ -104,7 +104,10 @@
   function handedTo(partId) {   // who a tap on Talk's "Who takes <part>?" handed the part to, until that helper's claim arrives
     var feed = window.App.talkDock && window.App.talkDock.state ? window.App.talkDock.state().feed : null;
     var msgs = (feed && feed.team && feed.team.messages) || [];
-    for (var i = 0; i < msgs.length; i++) if (msgs[i].id === 'handed:' + partId) return String(msgs[i].handed_to || '');
+    for (var i = 0; i < msgs.length; i++) {   // the hand-off sits in an actions group once the feed is folded
+      var inside = msgs[i].kind === 'acts' ? msgs[i].acts || [] : [msgs[i]];
+      for (var j = 0; j < inside.length; j++) if (inside[j].id === 'handed:' + partId) return String(inside[j].handed_to || '');
+    }
     return '';
   }
 
@@ -364,6 +367,10 @@
     return String(ans.shows_line || '');
   }
 
+  function liveOn() {   // the live frame: both switches on and its script loaded
+    return !!(window.App.switchOn && window.App.switchOn('product_live') && window.App.switchOn('product_drawn') && window.App.productLive && window.App.productLive.sync);
+  }
+
   function drawRight(model, ans) {
     var pick = S.pick;
     var holder = S.holder, foot = S.foot;
@@ -380,12 +387,22 @@
     }
     var parts = kitParts(model, ans);
     var key = JSON.stringify([ans.shows, ans.frame, ans.tree || null, ans.picture || null, ans.regions || [], parts, selected,
-      boxing ? ['box', pick.index, pick.boxes] : 0, ans.can_record, ans.can_record_why, showsLine(ans), ans.frames, pick ? [pick.stage, pick.error, pick.hint] : 0, model.rows.length, S.frameError || '', S.notice || '']);
+      boxing ? ['box', pick.index, pick.boxes] : 0, ans.can_record, ans.can_record_why, showsLine(ans), ans.frames, pick ? [pick.stage, pick.error, pick.hint] : 0, model.rows.length, S.frameError || '', S.notice || '',
+      S.liveOn ? window.App.productLive.key() : 0]);
     if (S.rightKey === key) return;
     S.rightKey = key;
     var kit = window.App.productKit;
-    // the holder: one element whose child is replaced (a later slice puts live content in it the same way)
-    if (boxing || (ans.shows === 'picture' && ans.picture)) {
+    // the holder: one element whose child is replaced; the live frame (product-live.js) takes it while a product runs or a picture of it shows
+    var live = S.liveOn && !boxing ? window.App.productLive : null;
+    S.liveShown = false;
+    if (live && live.wants({ ans: ans })) {
+      if (!live.holds(holder)) { destroyHandles(); clear(holder); }
+      S.liveShown = live.mount(holder, { model: model, ans: ans, selected: selected, onSelect: selectFromRegion, regionMap: regionMap,
+        titleOf: function (id) { var r = modelIndex(model)[id]; return String((r && r.title) || id); } });
+    }
+    if (S.liveShown) {
+      S.kitDrawn = false;
+    } else if (boxing || (ans.shows === 'picture' && ans.picture)) {
       destroyHandles();
       if (boxing) {
         var boxed = pick.boxes.map(function (b) { return { part: b.part, x: b.x, y: b.y, w: b.w, h: b.h }; });
@@ -431,11 +448,12 @@
     clear(foot);
     var line = el('div', 'pd-shows', '', foot);
     var acts = el('div', 'pd-acts', '', foot);
-    if (!pick) el('span', 'pd-shows-t', showsLine(ans), line);
+    var lv = !pick && S.liveOn ? window.App.productLive.foot(line, acts, { base: showsLine(ans) }) : null;   // the live frame's words and buttons, when it has any
+    if (!pick && !lv) el('span', 'pd-shows-t', showsLine(ans), line);
     if (!pick && S.frameError) el('div', 'pd-err', S.frameError, line);
     if (!pick && S.notice) el('div', 'pd-why-not', S.notice, line);   // why nothing was recorded: only after a person tried, and only for a moment
     if (pick) { pickFoot(line, acts, model); return; }
-    if (ans.shows !== 'picture') {
+    if (ans.shows !== 'picture' && (!lv || lv.menu)) {
       var names = frameNames(ans);
       if (names.length > 1) {
         var lab = el('label', 'pd-frames', '', acts);
@@ -451,7 +469,7 @@
         sel.addEventListener('change', function () { if (cannotRecord(ans)) { sel.value = ans.frame; return; } postFrame(sel.value); });
       }
     }
-    if (picturesOn()) button(W.usePicture, '', function () { if (!cannotRecord(ans)) startPick('ask'); }, acts);   // pictures are Pins' routes: no button while `pins` is off
+    if ((!lv || lv.picture) && picturesOn()) button(W.usePicture, '', function () { if (!cannotRecord(ans)) startPick('ask'); }, acts);   // pictures are Pins' routes: no button while `pins` is off
   }
 
   function pickFoot(line, acts, model) {
@@ -703,11 +721,13 @@
       if (S) leave(S);
       if (S && S.ro && S.ro.disconnect) S.ro.disconnect();
       S = { el: el_, verId: null, answer: null, answerVer: null, failed: false, pick: null, rightKey: null, leftKey: null, timer: null, reading: false,
-        lastDraw: 0, selected: null, model: null, kitHandle: null, kitDrawn: false, layer: null, fit: null };
+        lastDraw: 0, selected: null, model: null, kitHandle: null, kitDrawn: false, layer: null, fit: null, liveOn: false, liveShown: false };
       build(el_);
       listen();
     }
     S.lastDraw = now();
+    S.liveOn = liveOn();
+    if (S.liveOn) window.App.productLive.sync(ctx.ver.id, { redraw: function () { if (S) { S.rightKey = null; window.App.redraw(); } } });
     var selected = ctx.params && ctx.params[0] ? String(ctx.params[0]) : null;
     S.selected = selected;
     if (S.verId !== ctx.ver.id) {

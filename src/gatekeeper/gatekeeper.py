@@ -10,7 +10,6 @@ arrive through `receive`: the sender is never trusted, so each is verified and r
 against this copy's own slips and store before it is replayed.
 """
 
-import fcntl
 import json
 import os
 import queue
@@ -28,6 +27,7 @@ from typing import Callable, Literal
 import relate
 
 from . import actions, changes, demo, endings, keys, kindsupgrade, labels as labels_mod, passkeys, rights, sshkeys
+from . import oscompat
 from .actions import InvalidAction
 from .copy import Copy, CopyError, load_helper_key, load_slipbook
 from .ledger import Ledger
@@ -487,7 +487,7 @@ def _take_copy_lock(copy: Copy, attempts: int, wait: float) -> int:
     try:
         for attempt in range(1, max(1, attempts) + 1):
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                oscompat.flock(fd, oscompat.LOCK_EX | oscompat.LOCK_NB)
                 return fd
             except BlockingIOError:
                 if attempt < max(1, attempts):

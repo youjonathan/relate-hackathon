@@ -2,12 +2,11 @@ import atexit
 import json
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
 import pytest
-
-from gatekeeper.store import Store
 
 # No test, and no process a test starts, may open a browser on the machine (start.open_in_browser).
 os.environ["RELATE_NO_BROWSER"] = "1"
@@ -28,8 +27,11 @@ os.environ["RELATE_DEMO_TESTS_DIR"] = str(_LOCK_DIR / "demo-tests")
 # copies this environment). A test that needs a recording `codex` puts its own in front.
 _STUB_DIR = Path(tempfile.mkdtemp(prefix="stub-codex-"))
 atexit.register(shutil.rmtree, _STUB_DIR, ignore_errors=True)
-(_STUB_DIR / "codex").write_text("#!/bin/sh\necho 'stub codex: no test runs the real codex' >&2\nexit 0\n")
-(_STUB_DIR / "codex").chmod(0o755)
+if os.name == "nt":  # a .cmd is what a PATH lookup finds on Windows (PATHEXT)
+    (_STUB_DIR / "codex.cmd").write_text("@echo stub codex: no test runs the real codex 1>&2\r\n@exit /b 0\r\n")
+else:
+    (_STUB_DIR / "codex").write_text("#!/bin/sh\necho 'stub codex: no test runs the real codex' >&2\nexit 0\n")
+    (_STUB_DIR / "codex").chmod(0o755)
 os.environ["PATH"] = f"{_STUB_DIR}{os.pathsep}{os.environ.get('PATH', '')}"
 
 
@@ -37,11 +39,18 @@ os.environ["PATH"] = f"{_STUB_DIR}{os.pathsep}{os.environ.get('PATH', '')}"
 # command it runs is a stub that says `auth status` is not signed in and fails anything else. A test that needs Claude
 # Code puts tests/claude_standin.py there instead (RELATE_ASSISTANT_CLAUDE).
 _STUB_CLAUDE = _STUB_DIR / "claude-stub"
-_STUB_CLAUDE.write_text("#!/bin/sh\n"
-                        "if [ \"$1\" = \"auth\" ]; then echo '{\"loggedIn\": false}'; exit 1; fi\n"
-                        "echo 'stub claude: no test runs the real claude' >&2\nexit 1\n")
-_STUB_CLAUDE.chmod(0o755)
-os.environ["RELATE_ASSISTANT_CLAUDE"] = str(_STUB_CLAUDE)
+if os.name == "nt":  # no shell script runs there: a Python stub, named with forward slashes because the command is split like a POSIX line
+    _STUB_CLAUDE = _STUB_DIR / "claude-stub.py"
+    _STUB_CLAUDE.write_text("import sys\n"
+                            "if sys.argv[1:2] == ['auth']:\n    print('{\"loggedIn\": false}')\n    sys.exit(1)\n"
+                            "print('stub claude: no test runs the real claude', file=sys.stderr)\nsys.exit(1)\n")
+    os.environ["RELATE_ASSISTANT_CLAUDE"] = f'"{Path(sys.executable).as_posix()}" "{_STUB_CLAUDE.as_posix()}"'
+else:
+    _STUB_CLAUDE.write_text("#!/bin/sh\n"
+                            "if [ \"$1\" = \"auth\" ]; then echo '{\"loggedIn\": false}'; exit 1; fi\n"
+                            "echo 'stub claude: no test runs the real claude' >&2\nexit 1\n")
+    _STUB_CLAUDE.chmod(0o755)
+    os.environ["RELATE_ASSISTANT_CLAUDE"] = str(_STUB_CLAUDE)
 
 # No test may post to the real Anthropic address: the default is a closed local port. A test that wants a server sets
 # its own `RELATE_ANTHROPIC_URL` (monkeypatch), which wins.
@@ -58,6 +67,7 @@ def _no_held_key(monkeypatch):
 
 @pytest.fixture
 def store(tmp_path):
+    from gatekeeper.store import Store  # not at the top: a module that is not Windows-ready must not stop every test file from loading
     s = Store.open(tmp_path / "store")
     try:
         yield s
@@ -68,6 +78,7 @@ def store(tmp_path):
 @pytest.fixture
 def make_store(tmp_path):
     """Open any number of fresh stores; all are closed at the end."""
+    from gatekeeper.store import Store
     opened = []
 
     def make():
@@ -140,6 +151,12 @@ def pins_off(monkeypatch, tmp_path_factory):
 def product_drawn_off(monkeypatch, tmp_path_factory):
     """The `product_drawn` switch off, every other switch as the shipped file has it, the same way as `pins_off` does for `pins`."""
     _switches_off(monkeypatch, tmp_path_factory, "product_drawn")
+
+
+@pytest.fixture
+def product_live_off(monkeypatch, tmp_path_factory):
+    """The `product_live` switch off, every other switch as the shipped file has it, the same way as `product_drawn_off` does for `product_drawn`."""
+    _switches_off(monkeypatch, tmp_path_factory, "product_live")
 
 
 @pytest.fixture

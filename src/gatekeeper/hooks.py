@@ -14,7 +14,6 @@ in each working folder's `.claude/settings.local.json`, and with `--codex` its `
 
 import argparse
 import contextlib
-import fcntl
 import hashlib
 import io
 import json
@@ -31,7 +30,7 @@ import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import actions, client, saidback, switches
+from . import actions, client, launcher_win, oscompat, saidback, switches
 from .launcher import KIT_NAME, LAUNCHER, LAUNCHER_PATH
 from .name import DISPLAY_NAME
 from .client import GatekeeperDown, NoAnswer
@@ -513,8 +512,11 @@ def codex_headless() -> bool:
     if _HEADLESS is None:
         _HEADLESS = False
         with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError):
-            args = subprocess.run(["ps", "-o", "args=", "-p", str(os.getppid())], capture_output=True, text=True,
-                                  timeout=2).stdout.split()
+            if oscompat.IS_WINDOWS:   # no `ps`: the parent's command line from the platform layer
+                args = (oscompat.process_command(os.getppid()) or "").split()
+            else:
+                args = subprocess.run(["ps", "-o", "args=", "-p", str(os.getppid())], capture_output=True, text=True,
+                                      timeout=2).stdout.split()
             _HEADLESS = subcommand_of(args) in HEADLESS_WORDS
     return _HEADLESS
 
@@ -711,7 +713,7 @@ class State:
     def __enter__(self):
         self.dir.mkdir(parents=True, exist_ok=True)
         self._lock = os.open(self.dir / f"{self.id}.lock", os.O_RDWR | os.O_CREAT, 0o600)
-        fcntl.flock(self._lock, fcntl.LOCK_EX)
+        oscompat.flock(self._lock, oscompat.LOCK_EX)
         try:
             self.data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -729,7 +731,7 @@ class State:
         fd, tmp = tempfile.mkstemp(dir=self.dir, prefix=".tmp-")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(self.data, f, indent=1)
-        os.replace(tmp, self.path)
+        oscompat.replace(tmp, self.path)
 
     def agent(self, key: str) -> dict:
         return self.data.setdefault("agents", {}).setdefault(key, {})
@@ -2308,7 +2310,7 @@ class Run:
             code, path = entry[:2], entry[3:]
             if code[0] in "RC":
                 next(entries, None)  # a rename's or copy's old path follows
-            if "D" in code or path.startswith(str(self.state_dir) + "/"):
+            if "D" in code or path.startswith(self.state_dir.as_posix() + "/"):
                 continue
             with contextlib.suppress(OSError):
                 st = (top / path).stat()  # a nested repo or folder shows as `nested/`: not a file
@@ -2335,10 +2337,10 @@ class Run:
         for p in raw:
             path = Path(p) if os.path.isabs(p) else self.cwd / p
             try:
-                rel = os.path.relpath(os.path.realpath(path), os.path.realpath(self.folder))
+                rel = oscompat.record_path(path, self.folder)
             except ValueError:
                 continue
-            if rel.startswith("..") or rel == "." or len(rel) > 1000 or rel.startswith(str(self.state_dir)):
+            if rel.startswith("..") or rel == "." or len(rel) > 1000 or rel.startswith(self.state_dir.as_posix()):
                 continue  # outside the working folder (or our own state): not part of the work
             if rel not in out:
                 out.append(rel)
@@ -3918,6 +3920,11 @@ class Replaced(Exception):
 
 
 def pid_alive(pid) -> bool:
+    if oscompat.IS_WINDOWS:   # `os.kill(pid, 0)` would end the process there; None (cannot tell) counts as alive
+        try:
+            return oscompat.pid_alive(int(pid)) is not False
+        except (ValueError, TypeError):
+            return True
     try:
         os.kill(int(pid), 0)
     except ProcessLookupError:
@@ -3929,6 +3936,11 @@ def pid_alive(pid) -> bool:
 
 def command_of(pid) -> str | None:
     """The command line of a process, or None when it cannot be read."""
+    if oscompat.IS_WINDOWS:
+        try:
+            return oscompat.process_command(int(pid))
+        except (ValueError, TypeError):
+            return None
     try:
         done = subprocess.run(["ps", "-o", "command=", "-p", str(int(pid))], capture_output=True, text=True, timeout=2)
     except (OSError, subprocess.SubprocessError, ValueError, TypeError):
@@ -4765,7 +4777,7 @@ def write_settings(path: Path, data: dict, text: str | None = None) -> None:
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(json.dumps(data, indent=indent) + ("\n" if newline else ""))
-    os.replace(tmp, path)
+    oscompat.replace(tmp, path)
 
 
 def is_run(handler) -> bool:
@@ -5287,6 +5299,10 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool, openco
         launcher.write_bytes(LAUNCHER.encode("utf-8"))
         out.append(f"{folder}: wrote {LAUNCHER_PATH}")
     launcher.chmod(0o755)
+    # the line endings git keeps for the launchers go in on every system (a Windows teammate clones what a Mac owner
+    # committed); the .cmd form only on Windows
+    extras = launcher_win.write_extras(folder) if oscompat.IS_WINDOWS else launcher_win.write_attribute_lines(folder)
+    out += extras[0]
     if is_our_statusline(claude_data.get("statusLine")):
         del claude_data["statusLine"]  # an earlier install put it in the committed file; it lives in the local file now
     if merge_shared(folder / SHARED_SETTINGS, claude_data, claude_text, False, copy_dir):
@@ -5307,7 +5323,7 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool, openco
     fd, tmp = tempfile.mkstemp(dir=common, prefix=".tmp-")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(kit)
-    os.replace(tmp, kit_file)
+    oscompat.replace(tmp, kit_file)
     out.append(f"{folder}: {'wrote' if changed else 'kept'} this clone's kit file {kit_file} ({mode} mode)")
     if opencode:
         out += write_opencode_plugin(folder)
@@ -5334,6 +5350,7 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool, openco
                            "a merge of the committed file will be refused there until they move their entries")
     files = [str(LAUNCHER_PATH), str(SHARED_SETTINGS)] + ([str(CODEX_SETTINGS)] if codex else []) \
         + ([str(OPENCODE_PLUGIN_PATH)] if opencode else [])
+    files += extras[1]
     for rel in files:
         if ignored(folder, Path(rel)):
             out.append(f"warning: git ignores {rel} here, so it cannot be committed; take it out of the ignore list")
@@ -5411,11 +5428,16 @@ def uninstall_shared(folder) -> list[str]:
             out.append(f"{f}: removed our status line from {SETTINGS}")
     launcher = folder / LAUNCHER_PATH
     if launcher.exists():
-        if launcher.read_bytes() == LAUNCHER.encode("utf-8"):
+        text = launcher.read_bytes()
+        if oscompat.IS_WINDOWS:
+            text = text.replace(b"\r\n", b"\n")  # a Windows checkout may hold CRLF
+        if text == LAUNCHER.encode("utf-8"):
             launcher.unlink()
             out.append(f"{folder}: deleted {LAUNCHER_PATH}")
         else:
             out.append(f"{folder}: left {LAUNCHER_PATH} (its text is not what install wrote)")
+    if oscompat.IS_WINDOWS:
+        out += launcher_win.remove_extras(folder)
     plugin_there = opencode_plugin_state(folder) in ("current", "older")
     out += uninstall_opencode(folder)
     common = common_dir(folder)
@@ -5478,7 +5500,7 @@ def write_kit(folder, copy_dir, person: str, mode: str) -> str:
     fd, tmp = tempfile.mkstemp(dir=common, prefix=".tmp-")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(kit)
-    os.replace(tmp, kit_file)
+    oscompat.replace(tmp, kit_file)
     add_excludes(folder, (str(Path("/") / STATE_DIR) + "/",) + opencode_state_excludes(folder))
     return str(kit_file)
 

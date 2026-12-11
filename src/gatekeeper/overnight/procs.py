@@ -9,10 +9,13 @@ import sys
 import time
 from pathlib import Path
 
+from .. import oscompat
 from . import safety
 from . import layout
 from .layout import HelperPaths, read_json
 from .stamp import started_of  # noqa: F401  the one `started_of` (the wrapper compares its text)
+
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)  # Windows has no SIGKILL
 
 
 def watch_args(paths: HelperPaths) -> list[str]:
@@ -56,9 +59,9 @@ def spawn_stamped(argv: list[str], cwd: Path, env: dict, paths: HelperPaths) -> 
                "--err", str(paths.stderr), "--exit", str(paths.exit), *watch_args(paths),
                "--keys-fd", str(read_end), *key_args(values), "--", "/usr/bin/env", "-u", "PYTHONSAFEPATH", *back, *argv]
     try:
-        proc = subprocess.Popen(command, cwd=str(cwd), env=child_env, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-                                pass_fds=(read_end,))
+        proc = oscompat.popen_group(command, cwd=str(cwd), env=child_env, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, outlive=True,
+                                    pass_fds=(read_end,))
     finally:
         os.close(read_end)
     try:
@@ -72,6 +75,8 @@ def spawn_stamped(argv: list[str], cwd: Path, env: dict, paths: HelperPaths) -> 
 def alive(pid) -> bool:
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return False
+    if oscompat.IS_WINDOWS:   # `os.kill(pid, 0)` ends the process on Windows; None (could not tell) counts as alive
+        return oscompat.pid_alive(pid) is not False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -96,7 +101,7 @@ def command_of(pid) -> str:
 
 def group_alive(pgid: int) -> bool:
     try:
-        os.killpg(pgid, 0)
+        oscompat.kill_group(pgid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
@@ -111,7 +116,7 @@ def stop_group(pid: int, must_contain: str, grace: float = 10.0) -> bool:
     if not must_contain or must_contain not in command_of(pid):
         return False
     try:
-        os.killpg(pid, signal.SIGTERM)
+        oscompat.kill_group(pid, signal.SIGTERM)
     except ProcessLookupError:
         return False
     deadline = time.monotonic() + grace
@@ -119,7 +124,7 @@ def stop_group(pid: int, must_contain: str, grace: float = 10.0) -> bool:
         time.sleep(0.05)
     if any_left(pid):
         try:
-            os.killpg(pid, signal.SIGKILL)
+            oscompat.kill_group(pid, KILL)
         except ProcessLookupError:
             pass
         end = time.monotonic() + 5

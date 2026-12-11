@@ -84,6 +84,23 @@ Process groups (`popen_group`, `kill_group`, `group_alive`, `group_id`)
     a table keyed by the child's pid. `kill_group(pid, sig)` stops the whole job for any `sig` except 0, which only
     checks: both raise `ProcessLookupError` when nothing is left (or no job is known), as `os.killpg` does.
 
+Asking about other processes (`pid_alive`, `process_command`, `parent_pid`, `process_name`, `process_start`)
+    `os.kill(pid, 0)` on Windows does not check a process: Python turns any signal other than CTRL_C_EVENT and
+    CTRL_BREAK_EVENT into `TerminateProcess`, so it KILLS it. Nothing may call it there; `pid_alive` is the check.
+    POSIX: `pid_alive` is `os.kill(pid, 0)` (no such process -> False, not ours to signal -> True) and
+    `process_command`, `parent_pid` and `process_name` are `ps -p PID -o command=`, `-o ppid=` and `-o comm=` (name
+    cut to its base name), exactly what start.py, invitecodes.py and crew.py ran. Windows: `pid_alive` opens the
+    process with PROCESS_QUERY_LIMITED_INFORMATION and compares `GetExitCodeProcess` with STILL_ACTIVE (an
+    access-denied open means it exists: True; any other failure: None, "cannot tell"; nothing is ever sent to it).
+    `parent_pid` and `process_name` (the program's name without `.exe`) read a `CreateToolhelp32Snapshot` list;
+    `process_start` is the process's creation time as text (`GetProcessTimes`; None on POSIX, where holders.py
+    reads `ps -o lstart=` itself). `process_command` is the full command line, read by PowerShell
+    (`Get-CimInstance Win32_Process`, `.CommandLine`, `-NoProfile`, a timeout): a command line lives in the other
+    process's memory and no documented call reads it, so the choice was between that and walking the other process's
+    PEB by hand with offsets that differ by bitness; the CIM class is documented and works for any process the
+    user's own account may see. It costs a PowerShell start (a fraction of a second); None when it cannot be read.
+    `lsof` has no Windows form: start.py's `processes_in` answers None ("cannot tell").
+
 `IS_WINDOWS` is `os.name == "nt"`.
 """
 import errno
@@ -643,3 +660,157 @@ else:
         finally:
             if transient and job:
                 _k32.CloseHandle(job)
+
+
+# ---- asking about other processes (see the module docstring) ---------------------------------------
+
+_PS_TIMEOUT = 10
+
+
+def _ps(pid, field: str, timeout: float = _PS_TIMEOUT) -> str | None:
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return None
+    try:
+        out = subprocess.run(["ps", "-p", str(pid), "-o", field], capture_output=True, text=True,
+                             timeout=timeout).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out or None
+
+
+if not IS_WINDOWS:
+    def pid_alive(pid) -> bool | None:
+        """Whether a process with this id exists (`os.kill(pid, 0)`: it sends nothing)."""
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+
+    def process_command(pid, timeout: float = _PS_TIMEOUT) -> str | None:
+        """The command line of a running process as one text, or None."""
+        return _ps(pid, "command=", timeout)
+
+    def parent_pid(pid) -> int | None:
+        out = _ps(pid, "ppid=")
+        return int(out) if out and out.isdigit() else None
+
+    def process_name(pid) -> str:
+        """The program's base name (`ps -o comm=`, whole path, spaces kept), "" when unknown."""
+        return os.path.basename(_ps(pid, "comm=") or "")
+
+    def process_start(pid) -> str | None:
+        return None
+else:
+    _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    _STILL_ACTIVE = 259
+    _ERROR_ACCESS_DENIED = 5
+    _ERROR_INVALID_PARAMETER = 87
+    _TH32CS_SNAPPROCESS = 2
+    _MAX_PATH = 260
+
+    class _ProcessEntry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", ctypes.c_wchar * _MAX_PATH)]
+
+    _k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    _k32.OpenProcess.restype = wintypes.HANDLE
+    _k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    _k32.GetExitCodeProcess.restype = wintypes.BOOL
+    _k32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    _k32.GetProcessTimes.restype = wintypes.BOOL
+    _k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    _k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    _k32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ProcessEntry)]
+    _k32.Process32FirstW.restype = wintypes.BOOL
+    _k32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ProcessEntry)]
+    _k32.Process32NextW.restype = wintypes.BOOL
+
+    def _valid_pid(pid) -> bool:
+        return isinstance(pid, int) and not isinstance(pid, bool) and 0 < pid < 2 ** 32
+
+    def pid_alive(pid) -> bool | None:
+        """Whether a process with this id exists and has not ended. Sends it nothing. None: could not be told."""
+        if not _valid_pid(pid):
+            return False
+        ctypes.set_last_error(0)
+        handle = _k32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            err = ctypes.get_last_error()
+            if err == _ERROR_INVALID_PARAMETER:
+                return False
+            return True if err == _ERROR_ACCESS_DENIED else None
+        try:
+            code = wintypes.DWORD()
+            if not _k32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return None
+            return code.value == _STILL_ACTIVE
+        finally:
+            _k32.CloseHandle(handle)
+
+    def _snapshot_entry(pid):
+        """The Toolhelp row of one process (parent id, exe file name), or None."""
+        if not _valid_pid(pid):
+            return None
+        snap = _k32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+        if not snap or snap == _INVALID_HANDLE:
+            return None
+        try:
+            entry = _ProcessEntry()
+            entry.dwSize = ctypes.sizeof(_ProcessEntry)
+            ok = _k32.Process32FirstW(snap, ctypes.byref(entry))
+            while ok:
+                if entry.th32ProcessID == pid:
+                    return entry.th32ParentProcessID, entry.szExeFile
+                ok = _k32.Process32NextW(snap, ctypes.byref(entry))
+        finally:
+            _k32.CloseHandle(snap)
+        return None
+
+    def parent_pid(pid) -> int | None:
+        row = _snapshot_entry(pid)
+        return row[0] if row else None
+
+    def process_name(pid) -> str:
+        """The program's name without `.exe` ("claude" for claude.exe), "" when unknown."""
+        row = _snapshot_entry(pid)
+        name = row[1] if row else ""
+        return name[:-4] if name.lower().endswith(".exe") else name
+
+    def process_start(pid) -> str | None:
+        """The process's creation time (100-ns ticks since 1601, as text): with the pid it names one process for ever."""
+        if not _valid_pid(pid):
+            return None
+        handle = _k32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return None
+        try:
+            made, ended, kernel, user = (wintypes.FILETIME() for _ in range(4))
+            if not _k32.GetProcessTimes(handle, ctypes.byref(made), ctypes.byref(ended), ctypes.byref(kernel),
+                                        ctypes.byref(user)):
+                return None
+            return str((made.dwHighDateTime << 32) | made.dwLowDateTime)
+        finally:
+            _k32.CloseHandle(handle)
+
+    _CIM = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+            "(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine")
+
+    def process_command(pid, timeout: float = _PS_TIMEOUT) -> str | None:
+        """The full command line of a running process (PowerShell reading `Win32_Process`), or None."""
+        if not _valid_pid(pid) or not pid_alive(pid):
+            return None
+        try:
+            done = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", _CIM.format(pid=pid)],
+                                  capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if done.returncode != 0:
+            return None
+        return done.stdout.decode("utf-8", "replace").strip() or None
