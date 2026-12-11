@@ -4,6 +4,7 @@ rest test the same logic on Linux and the Mac by switching `oscompat.IS_WINDOWS`
 
 import ast
 import io
+import json
 import os
 import shutil
 import signal
@@ -15,9 +16,10 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import claudecode, demotests, oscompat
+from gatekeeper import agentroutes, assistant, claudecode, demotests, oscompat
 from gatekeeper.demotests import DemoTestsError, Test
 from gatekeeper.overnight import __main__ as overnight_main
+from gatekeeper.overnight import procs
 
 WINDOWS = pytest.mark.skipif(os.name != "nt", reason="Windows only")
 SRC = Path(__file__).resolve().parent.parent / "src" / "gatekeeper"
@@ -180,6 +182,107 @@ def test_windows_claude_cmd_and_claude_exe_are_found_and_run(tmp_path, monkeypat
     assert out is not None and out[0] == 0 and out[1].strip() == "7"
 
 
+# ---- claudecode: an npm `claude.cmd` shim never carries the prompt through cmd.exe ------------------------
+
+NPM_SHIM = ('@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\n'
+            'IF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n)\r\n\r\n'
+            'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  '
+            '"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n')
+REQUEST = {"model": "m", "system": 'Line one "quoted" & more\nLine two: say "no" | stop\r\n%PATH% ^caret',
+           "output_config": {"format": {"schema": {"type": "object", "properties": {"a": {"type": "string"}}}}}}
+ARGV_DUMP = "import json, sys\nopen(sys.argv[1], 'w', encoding='utf-8').write(json.dumps(sys.argv[1:]))\n"
+
+
+def test_the_shim_text_names_the_script_beside_node(monkeypatch):
+    seen = {r"C:\npm\node.exe", r"C:\npm\node_modules\@anthropic-ai\claude-code\cli.js"}
+    assert claudecode.shim_program(NPM_SHIM, r"C:\npm", isfile=seen.__contains__) == [
+        r"C:\npm\node.exe", r"C:\npm\node_modules\@anthropic-ai\claude-code\cli.js"]
+
+
+def test_the_shim_falls_back_to_node_on_the_path(monkeypatch):
+    seen = {r"C:\npm\node_modules\@anthropic-ai\claude-code\cli.js"}
+    got = claudecode.shim_program(NPM_SHIM, r"C:\npm", isfile=seen.__contains__, which=lambda name, path=None: r"D:\n\node.exe")
+    assert got == [r"D:\n\node.exe", r"C:\npm\node_modules\@anthropic-ai\claude-code\cli.js"]
+    assert claudecode.shim_program(NPM_SHIM, r"C:\npm", isfile=seen.__contains__, which=lambda name, path=None: None) is None
+
+
+def test_a_shim_that_runs_a_native_binary_is_run_directly():
+    text = '"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*\r\n'
+    exe = r"C:\npm\node_modules\@anthropic-ai\claude-code\bin\claude.exe"
+    assert claudecode.shim_program(text, r"C:\npm", isfile={exe}.__contains__) == [exe]
+
+
+@pytest.mark.parametrize("text", ["", "@echo off\r\nclaude-real %*\r\n", '"%dp0%\\..\\evil.js" %*\r\n',
+                                  '"%dp0%\\x\\%OTHER%.js" %*\r\n'])
+def test_a_shim_that_is_not_the_npm_form_or_leaves_its_folder_is_not_resolved(text):
+    assert claudecode.shim_program(text, r"C:\npm", isfile=lambda p: True, which=lambda *a, **k: "node") is None
+
+
+def test_a_shim_whose_script_is_missing_is_not_resolved():
+    assert claudecode.shim_program(NPM_SHIM, r"C:\npm", isfile=lambda p: False) is None
+
+
+def test_on_windows_an_unreadable_cmd_refuses_with_one_line(monkeypatch, tmp_path):
+    windows(monkeypatch)
+    bad = tmp_path / "claude.cmd"
+    bad.write_text("@echo off\r\nsomething-else %*\r\n")
+    with pytest.raises(assistant.SuggestionError) as e:
+        claudecode.launchable([str(bad)])
+    assert str(e.value) == claudecode.SHIM_UNSAFE
+    with pytest.raises(assistant.SuggestionError):
+        claudecode.launchable([str(tmp_path / "missing.cmd")])
+
+
+def test_on_windows_an_exe_and_a_stand_in_override_are_left_alone(monkeypatch):
+    windows(monkeypatch)
+    for cmd in ([r"C:\a\claude.exe"], [sys.executable, "stand-in.py"]):
+        assert claudecode.launchable(cmd) is cmd
+
+
+def test_on_windows_ask_refuses_before_any_run_when_the_shim_is_unsafe(monkeypatch, tmp_path):
+    windows(monkeypatch)
+    bad = tmp_path / "claude.cmd"
+    bad.write_text("@echo off\r\nsomething-else %*\r\n")
+    monkeypatch.setenv(claudecode.COMMAND_ENV, f'"{bad}"')
+    monkeypatch.setattr(claudecode, "_run", lambda *a, **k: pytest.fail("a run was started"))
+    request = {**REQUEST, "messages": [{"role": "user", "content": "hi"}]}
+    with pytest.raises(assistant.SuggestionError) as e:
+        claudecode.ask(request)
+    assert str(e.value) == claudecode.SHIM_UNSAFE
+
+
+def test_on_posix_the_argv_and_the_launch_are_what_they_were(monkeypatch):
+    schema = REQUEST["output_config"]["format"]["schema"]
+    expected = ["claude", "-p", "--output-format", "json", "--model", "m", "--system-prompt", REQUEST["system"],
+                "--json-schema", json.dumps(schema, ensure_ascii=False), "--tools", "", "--disallowedTools",
+                "mcp__*,Read,Grep,Glob,LS,NotebookRead,Edit,Write,WebFetch,WebSearch,Bash", "--settings",
+                json.dumps({"permissions": {"deny": ["Read", "Edit", "Bash", "WebFetch", "WebSearch"]}}),
+                "--max-turns", "3", "--no-session-persistence", "--restricted", "--strict-mcp-config",
+                "--disable-slash-commands", "--safe-mode"]
+    assert claudecode.argv_for(["claude"], REQUEST) == expected
+    monkeypatch.setattr(oscompat, "IS_WINDOWS", False)
+    shim = [r"C:\npm\claude.cmd", "x"]
+    assert claudecode.launchable(shim) is shim   # POSIX never reads or rewrites the command
+
+
+@WINDOWS
+def test_windows_an_npm_shim_run_delivers_every_flag_and_the_whole_prompt(tmp_path):
+    npm = tmp_path / "npm"
+    script = npm / "node_modules" / "@anthropic-ai" / "claude-code" / "cli.js"
+    script.parent.mkdir(parents=True)
+    script.write_text(ARGV_DUMP)
+    shutil.copy(sys.executable, npm / "node.exe")   # a real program under the name `node.exe`
+    (npm / "claude.cmd").write_text(NPM_SHIM)
+    out = tmp_path / "argv.json"
+    cmd = claudecode.launchable([str(npm / "claude.cmd"), str(out)])
+    assert Path(cmd[0]).name == "node.exe"
+    ran = claudecode._run(claudecode.argv_for(cmd, REQUEST), dict(os.environ), "", str(tmp_path), 30)
+    assert ran is not None and ran[0] == 0
+    got = json.loads(out.read_text(encoding="utf-8"))
+    assert got == claudecode.argv_for([str(out)], REQUEST)   # every flag, the prompt byte for byte
+    assert "--restricted" in got and "--safe-mode" in got and got[got.index("--tools") + 1] == ""
+
+
 # ---- demotests: the run line, the lock, the environment ---------------------------------------------------
 
 def test_the_run_line_is_bin_sh_on_posix():
@@ -284,3 +387,26 @@ def test_every_overnight_module_imports_without_fcntl_of_its_own():
     for name in ("procs", "safety", "merge", "runner", "slots", "stamp", "checks", "power"):
         module = importlib.import_module(f"gatekeeper.overnight.{name}")
         assert not hasattr(module, "fcntl"), name
+
+
+# ---- the overnight buttons and the liveness check on Windows ----------------------------------------------------
+
+@pytest.mark.parametrize("route,args", [("_start", ({},)), ("_overnight", ({},)), ("_merge", ("run-1", "1"))])
+def test_on_windows_the_overnight_routes_refuse_up_front_with_the_command_lines_words(monkeypatch, route, args):
+    windows(monkeypatch)
+    monkeypatch.setattr(agentroutes.runner, "cmd_start", lambda *a, **k: pytest.fail("the runner was started"))
+    code, body = getattr(agentroutes, route)(object(), *args)   # the server is never even looked at
+    assert code == 409 and body == {"ok": False, "reason": overnight_main.WINDOWS_REFUSAL}
+
+
+def test_on_posix_the_routes_do_not_refuse(monkeypatch):
+    assert agentroutes._windows_refusal() is None
+
+
+def test_on_windows_alive_never_calls_os_kill_and_reads_pid_alive(monkeypatch):
+    windows(monkeypatch)
+    monkeypatch.setattr(os, "kill", lambda *a: pytest.fail("os.kill was called"))
+    for answer, want in ((True, True), (False, False), (None, True)):   # None: could not tell, counts as alive
+        monkeypatch.setattr(oscompat, "pid_alive", lambda pid, answer=answer: answer)
+        assert procs.alive(1234) is want
+    assert procs.alive(0) is False and procs.alive(None) is False

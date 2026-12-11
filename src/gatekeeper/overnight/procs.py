@@ -72,6 +72,8 @@ def spawn_stamped(argv: list[str], cwd: Path, env: dict, paths: HelperPaths) -> 
 def alive(pid) -> bool:
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return False
+    if oscompat.IS_WINDOWS:   # `os.kill(pid, 0)` ends the process on Windows; None (could not tell) counts as alive
+        return oscompat.pid_alive(pid) is not False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

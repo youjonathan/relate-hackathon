@@ -44,7 +44,7 @@ from argparse import Namespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import decided, hooks, reviewdata, sessions, switches
+from . import decided, hooks, oscompat, reviewdata, sessions, switches
 from .appwrites import WriteError
 from .overnight import cards, checks, claude, donewhen, layout, merge, plan, procs, prompt, runner, safety, summary, workspace
 from .overnight.layout import OvernightError, RunPaths
@@ -883,7 +883,17 @@ def _running(kit: layout.Kit) -> tuple[RunPaths, dict] | None:
     return next(((r, d) for r, d in _runs(kit) if _run_running(d)), None)
 
 
+def _windows_refusal() -> tuple[int, dict] | None:
+    """On Windows the overnight runner does not run (the command line's own refusal line); the buttons say the same."""
+    if not oscompat.IS_WINDOWS:
+        return None
+    from .overnight.__main__ import WINDOWS_REFUSAL
+    return 409, {"ok": False, "reason": WINDOWS_REFUSAL}
+
+
 def _start(server, body: dict) -> tuple[int, dict]:
+    if (refused := _windows_refusal()) is not None:
+        return refused
     kit = _kit_of(server)
     state = _state_of(server)
     part_id = _need(body, "part", str, "the id of the part")
@@ -911,6 +921,8 @@ def _start(server, body: dict) -> tuple[int, dict]:
 
 
 def _overnight(server, body: dict) -> tuple[int, dict]:
+    if (refused := _windows_refusal()) is not None:
+        return refused
     kit = _kit_of(server)
     state = _state_of(server)
     parts = body.get("parts")
@@ -1094,6 +1106,8 @@ def _spawn_merge(state: _State, kit: layout.Kit, run: RunPaths, n: int) -> None:
 
 
 def _merge(server, run_id: str, n: str) -> tuple[int, dict]:
+    if (refused := _windows_refusal()) is not None:
+        return refused
     kit = _kit_of(server)
     state = _state_of(server)
     run, data, record = _find_helper(kit, run_id, n)

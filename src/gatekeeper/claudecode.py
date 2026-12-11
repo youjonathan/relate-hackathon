@@ -12,7 +12,9 @@ or tool that starts a page server can reach the real `claude` by accident.
 
 import contextlib
 import json
+import ntpath
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -42,6 +44,8 @@ BUSY = "Claude Code has used its limit or is busy. Try again in a minute."
 TIMED_OUT = "Claude Code did not answer in time. Try again in a minute."
 UNREADABLE = "Claude Code's answer came back unreadable. Try again in a minute."
 COULD_NOT = "Claude Code could not write an answer. Try again in a minute."
+SHIM_UNSAFE = "Claude Code here starts through a script that cannot carry Talk's limits safely. Install Claude Code with its own installer, then ask again."  # stand-in words (picks page)
+SHIM_TARGET = re.compile(r'"%dp0%\\([^"%\r\n]+\.(?:js|mjs|cjs|exe))"', re.IGNORECASE)   # npm's shim: `"%dp0%\...\cli.js" %*`
 
 # What keeps the person's own setup out of a print-mode run without dropping their login (never `--bare`: it
 # ignores the login). `--safe-mode` turns off their CLAUDE.md files, skills, plugins, hooks, MCP servers, agents,
@@ -118,6 +122,45 @@ def command() -> list[str] | None:
     return None
 
 
+def shim_program(text: str, folder: str, *, isfile=os.path.isfile, which=shutil.which) -> list[str] | None:
+    """The real program an npm `claude.cmd` shim runs, from the shim's own text: `["node", "<cli.js>"]` for a script
+    (the `node.exe` beside the shim, else the one on the PATH) or `["<claude.exe>"]` for a binary. None when the text
+    names no such file inside the shim's folder, or no `node` is to be found: the caller then refuses, because a
+    `.cmd` run through cmd.exe loses everything after the first line break of an argument."""
+    found = SHIM_TARGET.findall(text)
+    if not found:
+        return None
+    parts = [q for q in found[-1].replace("/", "\\").split("\\") if q]
+    if any(q in (".", "..") for q in parts):
+        return None
+    target = ntpath.join(folder, *parts)
+    if not isfile(target):
+        return None
+    if target.lower().endswith(".exe"):
+        return [target]
+    beside = ntpath.join(folder, "node.exe")
+    node = beside if isfile(beside) else which("node", path=folder + os.pathsep + os.environ.get("PATH", ""))
+    return [node, target] if node else None
+
+
+def launchable(cmd: list[str]) -> list[str]:
+    """`cmd` as a list that can be started directly. Only on Windows, an npm `claude.cmd` (or `.bat`) first part is
+    replaced by the program its shim runs (`shim_program`), because cmd.exe would cut a multi-line prompt at its first
+    line break and drop every flag after it (`--tools ""`, `--restricted`, ...). Raises `assistant.SuggestionError`
+    when the shim cannot be read safely. Everywhere else it is `cmd` itself."""
+    if not oscompat.IS_WINDOWS or not cmd or not cmd[0].lower().endswith((".cmd", ".bat")):
+        return cmd
+    try:
+        with open(cmd[0], encoding="utf-8", errors="replace") as handle:
+            text = handle.read(65536)
+    except OSError:
+        raise assistant.SuggestionError(SHIM_UNSAFE) from None
+    real = shim_program(text, os.path.dirname(cmd[0]))
+    if real is None:
+        raise assistant.SuggestionError(SHIM_UNSAFE)
+    return [*real, *cmd[1:]]
+
+
 def _environment(cmd: list[str], **extra) -> dict:
     """`crew.child_env()` with the program's own folder first on the PATH (an npm-installed `claude` needs the
     `node` beside it)."""
@@ -135,15 +178,17 @@ def _check(generation: int) -> None:
     try:
         cmd = command()
         if cmd is not None:
+            env = _environment(cmd)
+            cmd = launchable(cmd)
             folder = tempfile.mkdtemp(prefix="relate-claude-")   # `auth status` takes no `--restricted`: a fresh empty folder
             try:
                 out = subprocess.run([*cmd, "auth", "status"], capture_output=True, text=True, timeout=CHECK_LIMIT,
-                                     env=_environment(cmd), stdin=subprocess.DEVNULL, cwd=folder)
+                                     env=env, stdin=subprocess.DEVNULL, cwd=folder)
             finally:
                 shutil.rmtree(folder, ignore_errors=True)
             status = json.loads(out.stdout)
             signed = isinstance(status, dict) and status.get("loggedIn") is True
-    except (OSError, subprocess.SubprocessError, ValueError):
+    except (OSError, subprocess.SubprocessError, ValueError, assistant.SuggestionError):
         signed = False
     with _lock:
         if generation == _generation:
@@ -287,9 +332,10 @@ def ask(request: dict, *, timeout: float = assistant.TIMEOUT) -> dict:
     cmd = command()
     if cmd is None:
         raise assistant.SuggestionError(NOT_FOUND)
+    run_cmd = launchable(cmd)   # a Windows npm shim becomes the program it runs, or this refuses
     try:
         message = request["messages"][0]["content"]
-        argv = argv_for(cmd, request)
+        argv = argv_for(run_cmd, request)
     except (KeyError, IndexError, TypeError):
         raise assistant.SuggestionError(COULD_NOT) from None
     if not isinstance(message, str):
