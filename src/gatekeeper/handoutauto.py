@@ -190,6 +190,8 @@ def tick(copy_dir, now=None, project=None) -> list[str]:
     tools = {h["id"]: h.get("tool") for h in helpers}
     barred = {p for p, h in held.items() if not h.get("laptop")}   # taken back: only a person hands it again
     event = {**event, "parts": [p for p in event.get("parts") or [] if p["id"] not in barred]}
+    if extra_pins:   # a taken-back part is offered by no pin either: a take-back is never replaced or undone
+        extra_pins = {k: v for k, v in extra_pins.items() if k not in barred} or None
     before, seen, waited = _SEEN.get(key, {}), {}, _WAIT.get(key, {})
     kept_waits = {}
     made, sim = [], dict(held)

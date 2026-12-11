@@ -193,13 +193,42 @@ def test_with_pins_on_a_pinned_part_that_answers_no_scoring_line_is_handed_out(t
 
 
 def test_with_pins_off_the_real_pins_read_gives_no_pins_and_nothing_changes(tmp_path, monkeypatch, pins_off, switch_on):
-    data = type("D", (), {"root": tmp_path})()
+    class Data:   # a copy that holds one open pin: with the switch `pins` on the real read gives it
+        root = tmp_path
+
+        def _read(self, fn):
+            return fn()
+
+        def _rows(self, query):
+            return {talknext._PINS: [{"id": "p1", "at": "2026-12-10T09:00:00Z", "by": "jonathan", "words": "fix"}]}.get(query, [])
+
+        def _log_entries(self):
+            return [], None
+
+    data = Data()
+    monkeypatch.setattr("gatekeeper.pins._kinds_allow", lambda kinds: True)
+    monkeypatch.setattr("gatekeeper.research._kinds_in_force", lambda root: None)
+    monkeypatch.setattr("gatekeeper.pins.tied_seqs", lambda entries, states: {})
     assert talknext.pins_read(data) == []   # the switch `pins` is off (`pins_off`, then the run's own names on): no pins whatever the copy holds
+    monkeypatch.setenv("RELATE_SWITCHES_ON", BOTH_ON + ",pins")
+    assert [p["id"] for p in talknext.pins_read(data)] == ["p1"]   # the same copy with the switch on does give its pin
+    monkeypatch.setenv("RELATE_SWITCHES_ON", BOTH_ON)
     assert handoutauto.pinned(data, [helper("x")], event(["a", "d"], LINES)) is None
     ev = event(["a", "b", "c", "d"], LINES)
     p = Plan(monkeypatch, tmp_path, "one", [helper("x", laptop="one"), helper("y", laptop="one")], ev=ev)
     p.tick()
     assert p.calls and "d" not in [c["part"] for c in p.calls]   # d answers no line and no pin counts
+
+
+def test_a_part_a_person_took_back_is_not_offered_by_its_open_pin(tmp_path, monkeypatch, switch_on):
+    back = {"handout": "h-t", "laptop": "", "by": "jonathan", "why": "Taken back", "at": "2026-12-10T09:00:00Z", "brief": ""}
+    ev = event(["a", "b"], LINES)
+    for taken in (["a"], ["a", "b"]):   # one part taken back, then every part taken back, each with its open pin
+        monkeypatch.setattr(talknext, "pins_read", lambda data, taken=taken: [open_pin(k) for k in taken])
+        p = Plan(monkeypatch, tmp_path / "".join(taken), "one", [helper("x", laptop="one")], ev=event(taken, LINES) if len(taken) == 1 else ev,
+                 held={k: dict(back) for k in taken})
+        assert p.tick(times=4) == [] and p.calls == []
+        assert all(p.held[k]["handout"] == "h-t" for k in taken)
 
 
 def test_a_take_part_without_the_pinned_keyword_is_never_given_it(tmp_path, monkeypatch, switch_on):
