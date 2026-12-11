@@ -3,13 +3,15 @@ server and records through `pins.py` as the laptop's helper with `by` = that per
 plain reason): 409 when pins cannot be recorded here now (All-Nighter not running, kinds or slip too old), 404 for a pin or
 picture that is not there, 422 for anything wrong in what was sent."""
 
-from . import pins
+from . import design, pins
 from .appwrites import WriteError
 
 NOT_A_PIN = "there is no such pin"  # stand-in words (picks page)
 NOT_A_PICTURE = "there is no such picture"  # stand-in words (picks page)
 NOT_OBJECT = "what was sent is not a set of fields, so nothing was recorded"  # stand-in words (picks page)
-_PICTURE = ("MATCH (p:Picture {id: $id}) OPTIONAL MATCH (p)-[:OF]->(s:DemoStep) RETURN p.id AS id, s.id AS step")
+_PICTURE = ("MATCH (p:Picture {id: $id}) OPTIONAL MATCH (p)-[:OF]->(s:DemoStep) RETURN p.id AS id, s.id AS step, "
+            "p.source AS source")
+_VERSION = "MATCH (v:DesignVersion)-[:SHOWN_AS]->(p:Picture {id: $id}) RETURN v.id AS version LIMIT 1"   # only a version's own picture
 _PICTURE_PARTS = "MATCH (p:Picture {id: $id})-[:ABOUT]->(c:Choice) RETURN c.id AS part ORDER BY c.id"
 _STEP_PARTS = "MATCH (s:DemoStep {id: $id})-[:SHOWS]->(c:Choice) RETURN c.id AS part ORDER BY c.id"
 _NUMBERS = "MATCH (n:Pin)-[:PINNED_ON]->(p:Picture {id: $id}) RETURN n.n AS n"
@@ -46,7 +48,8 @@ def _need_pin(data, pin_id) -> None:
 
 
 def make_pin(copy_dir, data, person: str, body: dict) -> dict:
-    """`POST /api/pins`: answers `{"pin": id, "n", "to": [agent ids]}`, plus `"unrouted": true` when the pin has no parts and no
+    """`POST /api/pins`: answers `{"pin": id, "n", "to": [agent ids]}`, plus `"round": id` when the pin started a design round
+    (or `"round_error": the line` when it could not; the pin stands), plus `"unrouted": true` when the pin has no parts and no
     helper in `to`, so no one will hear it (the screen asks for a part first; this is the safety net, and the talk box counts
     such a pin nowhere). The pin goes to the helpers whose current task serves
     one of its parts (`pins.owners_of`) and to every helper in `to`; `parts` default to the picture's own."""
@@ -82,6 +85,14 @@ def make_pin(copy_dir, data, person: str, body: dict) -> dict:
             raise WriteError(422, f"{a} is not an AI helper in the plan, so nothing was recorded")
     owners = pins.owners_of(data.helpers()["helpers"], live, parts)
     sent = list(dict.fromkeys([*owners, *to]))
+    source, version = found[0].get("source") or "", ""
+    if source == design.SOURCE:   # only a version's own picture has this source, so the kind is there to read
+        shown = data._read(lambda: data._rows(_VERSION, {"id": picture}))
+        version = shown[0]["version"] if shown else ""
+    if design.asks(copy_dir, body, source):   # the round's owner hears the pin, so it is one of the helpers it goes to
+        owner = design.owner_for(data, source, version, sent)
+        if owner and owner not in sent:
+            sent.append(owner)
     taken = [r["n"] for r in data._read(lambda: data._rows(_NUMBERS, {"id": picture}))]
     n = 1 + max([int(t) for t in taken if isinstance(t, str) and t.isdigit()], default=0)
     try:
@@ -93,6 +104,7 @@ def make_pin(copy_dir, data, person: str, body: dict) -> dict:
     answer = {"pin": pin, "n": n, "to": sent}
     if not parts and not to:
         answer["unrouted"] = True
+    design.on_pin(copy_dir, data, person, pin, body, answer, source, version)   # a pin that asks for options starts a design round
     return answer
 
 

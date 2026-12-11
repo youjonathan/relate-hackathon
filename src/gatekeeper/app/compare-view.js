@@ -1,0 +1,186 @@
+// The shared compare view (switches `pins` and `pins_options`): App.compare.html(spec, opts) draws one COMPARE (the
+// answer's `compare` of GET /api/design/<round id>, or a message's `compare` in Talk): a small greyed "Now" picture, then
+// the versions side by side at equal widths, each picture kept at its own aspect ratio. Each version has its number, its
+// title, "Pick this" while a pick is open, "Pin a note" (a link to the version's picture on the Pins screen) and its changed
+// files folded. The advised version carries a quiet mark and its why is one line under the row. A box "Mix them in words"
+// sends a mix. After a pick the picked version is outlined and the others are dimmed with "Kept on <branch>"; a mix shows
+// its words. opts.compact draws the same layout smaller (the Talk dock). App.compare.attach(root) puts one delegated click
+// and input listener on root (once): a press posts {n} or {words} to the spec's pick_url, the buttons wait while it runs,
+// a refusal shows its plain reason, a success redraws the app and tells whoever asked through onPicked. Every text from the
+// server is set through esc, never as markup. A classic script that registers with window.App.
+(function () {
+  'use strict';
+
+  var esc = App.util.esc;
+
+  // stand-in words (picks page)
+  var W = {
+    versions: ['1 version', ' versions'],
+    now: 'Now',
+    none: 'No picture was taken; the changed files are below.',
+    pick: 'Pick this',
+    note: 'Pin a note',
+    files: 'Files',
+    noFiles: 'No changed files listed',
+    advised: 'All-Nighter’s pick',
+    advisedLine: 'All-Nighter’s pick: ',
+    picked: 'Picked',
+    keptOn: 'Kept on ',
+    kept: 'Kept',
+    mixed: 'Mixed: ',
+    mixLabel: 'Mix them in words',
+    mixPh: 'For example: the left side of 1 and the right side of 3',
+    send: 'Send',
+    sending: 'Sending…',
+    notSent: 'That did not go through: ',
+    unreached: 'The server could not be reached.',
+    server: 'The server answered '
+  };
+
+  var MIX_MAX = 500;
+  var words = {};       // the mix box's words by round id, kept across redraws
+  var busy = {};        // round ids with a pick on its way
+  var errs = {};        // the plain reason a pick was refused, by round id
+  var heard = [];       // onPicked listeners
+
+  function num(v) { var n = Number(v); return isFinite(n) && n > 0 ? n : 0; }
+  function safeUrl(u) { return /^(\/|https?:)/.test(String(u || '')) ? String(u) : ''; }
+  function list(x) { return Array.isArray(x) ? x : []; }
+
+  function frame(url, w, h, badge) {
+    var src = safeUrl(url), W0 = num(w), H0 = num(h);
+    var inner = src
+      ? '<img class="cv-img" alt="" src="' + esc(src) + '"' + (W0 && H0 ? ' style="aspect-ratio:' + W0 + ' / ' + H0 + '"' : '') + '>'
+      : '<div class="cv-nopic s12 t3">' + esc(W.none) + '</div>';
+    return '<div class="cv-frame">' + inner + '</div>';
+  }
+
+  function nowTile(now) {
+    return '<div class="cv-tile cv-now">' + frame(now.url, now.width, now.height, '') +
+      '<div class="cv-label s12 t3">' + esc(now.label || W.now) + '</div></div>';
+  }
+
+  function filesFold(files) {
+    var fs = list(files);
+    if (!fs.length) return '';
+    return '<details class="cv-files"><summary class="s12 t2">' + esc(W.files) + ' <span class="t3">' + fs.length + '</span></summary><ul class="cv-flist s12 t2">' +
+      fs.map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('') + '</ul></details>';
+  }
+
+  function itemTile(spec, it, ctx) {
+    var cls = 'cv-tile cv-item cv-' + (it.state === 'picked' ? 'picked' : it.state === 'kept' ? 'kept' : 'open') + (ctx.advised === Number(it.n) ? ' cv-advised' : '');
+    var h = '<div class="' + cls + '" data-cv-n="' + esc(it.n) + '">';
+    var num = it.label != null && it.label !== '' ? it.label : it.n;
+    h += (num !== '' && num != null ? '<span class="cv-badge">' + esc(num) + '</span>' : '') + frame(it.url, it.width, it.height);
+    h += '<div class="cv-title">' + esc(it.title) + '</div>';
+    if (ctx.advised === Number(it.n)) h += '<div class="cv-mark s12">' + esc(W.advised) + '</div>';
+    if (it.state === 'picked') h += '<div class="cv-state cv-state-picked s12">' + esc(W.picked) + '</div>';
+    else if (it.state === 'kept' && spec.pick) h += '<div class="cv-state cv-state-kept s12 t3">' + esc(it.branch ? W.keptOn + it.branch : W.kept) + '</div>';
+    var acts = '';
+    if (spec.can_pick && !spec.pick) {
+      acts += '<button type="button" class="btn sm pri cv-pick" data-cv-pick="' + esc(it.n) + '" data-cv-id="' + esc(spec.id) + '" data-cv-url="' + esc(spec.pick_url) + '"' + (ctx.busy ? ' disabled' : '') + '>' + esc(W.pick) + '</button>';
+    }
+    if (it.picture) acts += '<a class="cv-note s12" href="#/pins/' + esc(encodeURIComponent(it.picture)) + '">' + esc(W.note) + '</a>';
+    if (acts) h += '<div class="cv-acts">' + acts + '</div>';
+    h += filesFold(it.files);
+    return h + '</div>';
+  }
+
+  function mixBox(spec, ctx) {
+    var id = spec.id;
+    return '<div class="cv-mix"><label class="cv-mix-l s12 t2">' + esc(W.mixLabel) +
+      '<textarea class="cv-mix-t" rows="2" maxlength="' + MIX_MAX + '" data-cv-words="' + esc(id) + '" placeholder="' + esc(W.mixPh) + '" aria-label="' + esc(W.mixLabel) + '">' + esc(words[id] || '') + '</textarea></label>' +
+      '<button type="button" class="btn sm cv-send" data-cv-send="' + esc(id) + '" data-cv-id="' + esc(id) + '" data-cv-url="' + esc(spec.pick_url) + '"' + (ctx.busy ? ' disabled' : '') + '>' + esc(ctx.busy ? W.sending : W.send) + '</button></div>';
+  }
+
+  function html(spec, opts) {
+    if (!spec || typeof spec !== 'object') return '';
+    var items = list(spec.items), compact = !!(opts && opts.compact);
+    var ctx = { busy: !!busy[spec.id], advised: spec.advice && spec.advice.n != null ? Number(spec.advice.n) : null };
+    var count = items.length;
+    var h = '<div class="cv' + (compact ? ' cv-compact' : '') + '" data-cv="' + esc(spec.id) + '">';
+    h += '<div class="cv-head">' + esc((count === 1 ? W.versions[0] : count + W.versions[1])) + '</div>';
+    h += '<div class="cv-row">';
+    if (spec.now && (spec.now.url || spec.now.label)) h += nowTile(spec.now);
+    h += items.map(function (it) { return itemTile(spec, it, ctx); }).join('');
+    h += '</div>';
+    if (spec.advice && spec.advice.why) h += '<div class="cv-why s12 t2">' + esc(W.advisedLine + spec.advice.n + ', “' + spec.advice.why + '”') + '</div>';
+    if (spec.pick && spec.pick.n == null && spec.pick.words) h += '<div class="cv-mixed">' + esc(W.mixed + '“' + spec.pick.words + '”') + '</div>';
+    if (spec.can_pick) h += mixBox(spec, ctx);
+    if (errs[spec.id]) h += '<div class="cv-err s12 red" role="status">' + esc(errs[spec.id]) + '</div>';
+    return h + '</div>';
+  }
+
+  // ---- the press ----
+  function reasonOf(r) {
+    var b = r && r.body;
+    return b && b.reason ? String(b.reason) : W.server + (r ? r.status : 'nothing') + '.';
+  }
+
+  function holders(root, id) {   // every drawn view of this round under root
+    if (!root || !root.querySelectorAll) return [];
+    var all = root.querySelectorAll('[data-cv]'), out = [];
+    for (var i = 0; i < all.length; i++) if (all[i].getAttribute('data-cv') === id) out.push(all[i]);
+    return out;
+  }
+  function paint(root, id) {   // buttons wait while a pick is on its way; a refusal shows at once
+    holders(root, id).forEach(function (el) {
+      var bs = el.querySelectorAll ? el.querySelectorAll('button') : [];
+      for (var i = 0; i < bs.length; i++) bs[i].disabled = !!busy[id];
+    });
+  }
+
+  function send(root, id, url, body) {
+    if (busy[id] || !url) return;
+    busy[id] = true; delete errs[id];
+    paint(root, id);
+    function done() { busy[id] = false; }
+    App.post(url, body).then(function (r) {
+      done();
+      if (r.status === 200) {
+        words[id] = '';
+        App.redraw();
+        if (window.App.talkDock && typeof window.App.talkDock.refresh === 'function') window.App.talkDock.refresh();
+        heard.slice().forEach(function (f) { try { f(id); } catch (e) { /* a listener's trouble is its own */ } });
+      } else {
+        errs[id] = reasonOf(r);
+        App.redraw();
+        paint(root, id);
+      }
+    }, function () {
+      done();
+      errs[id] = W.notSent + W.unreached;
+      App.redraw();
+      paint(root, id);
+    });
+  }
+
+  function attach(root) {
+    if (!root || root.__cvAttached || !root.addEventListener) return;
+    root.__cvAttached = true;
+    root.addEventListener('click', function (e) {
+      var t = e.target && e.target.closest ? e.target.closest('[data-cv-pick],[data-cv-send]') : null;
+      if (!t || t.hasAttribute('disabled')) return;
+      var id = t.getAttribute('data-cv-id'), url = t.getAttribute('data-cv-url');
+      if (t.hasAttribute('data-cv-pick')) {
+        var n = parseInt(t.getAttribute('data-cv-pick'), 10);
+        if (n > 0) send(root, id, url, { n: n });
+      } else {
+        var w = String(words[id] || '').trim();
+        if (w) send(root, id, url, { words: w.slice(0, MIX_MAX) });   // empty words do nothing
+      }
+    });
+    root.addEventListener('input', function (e) {
+      var t = e.target && e.target.getAttribute ? e.target : null;
+      var id = t ? t.getAttribute('data-cv-words') : null;
+      if (id != null) words[id] = String(t.value == null ? '' : t.value).slice(0, MIX_MAX);
+    });
+  }
+
+  function onPicked(f) {   // f(round id) runs after a pick was recorded; the result takes it off again
+    heard.push(f);
+    return function () { heard = heard.filter(function (g) { return g !== f; }); };
+  }
+
+  App.compare = { html: html, attach: attach, onPicked: onPicked };
+})();
