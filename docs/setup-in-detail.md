@@ -2,7 +2,7 @@
 
 ## The Mac install line
 
-On a Mac, paste this in Terminal. It builds the app on your own Mac and opens it. Then press the blue button "Try this out if you're a Relate judge"; no GitHub sign-in is needed. <!-- waits on landing: the judge's button with no GitHub needed --> The app asks where to save the example (the default, `~/All-Nighter Clipboard`, is fine), then opens it with a short tour. Nothing leaves your Mac.
+On a Mac, paste this in Terminal. It builds the app on your own Mac and opens it. Then press the button "Try this out if you're a Relate judge"; no GitHub sign-in is needed. <!-- waits on landing: the judge's button with no GitHub needed --> The app asks where to save the example (the default, `~/All-Nighter Clipboard`, is fine), then opens it with a short tour. Nothing leaves your Mac.
 
 ```
 curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash
@@ -43,7 +43,7 @@ The install line builds `All-Nighter.app` on your own Mac, so macOS shows no war
 
 The app's GitHub sign-in asks for one permission, `write:ssh_signing_key`, the right to add a signing key to your account. It gives git no access and cannot read or change your repositories.
 
-The blue judge's button, "Try this out if you're a Relate judge", sits on the page "No team copy on this Mac yet" and needs no GitHub sign-in. <!-- waits on landing: the judge's button with no GitHub needed --> The judge's copy is a viewer of the saved example: nothing can be signed in it.
+The judge's button, "Try this out if you're a Relate judge", sits on the page "No team copy on this Mac yet" and needs no GitHub sign-in. <!-- waits on landing: the judge's button with no GitHub needed --> The judge's copy is a viewer of the saved example: nothing can be signed in it.
 
 ## Your own team
 
@@ -58,9 +58,11 @@ A one-line PowerShell install exists (`irm https://raw.githubusercontent.com/you
 
 ## Talk, Claude Code and your own key
 
-Talk (the app's chat with Claude about your plan) also drafts a change from what the team says or pastes into it. Talk, drafting a change, the news lines and the Event fill-in ("Suggest from this page") use Claude: Claude Code installed and signed in on that laptop (install with `curl -fsSL https://claude.ai/install.sh | bash`, then run `claude` once), or your own Anthropic key. When both are there, the key wins. The Research screen needs Claude Code, and the Design versions and the overnight run need Claude Code or Codex on that laptop; they never use the key. The app reads and stores no login or key. Without either, everything else works. Talk sends what a person says or pastes, with the product's signed state, to Anthropic.
+Talk (the app's chat with Claude about your plan) also drafts a change from what the team says or pastes into it. Talk, drafting a change, the news lines and the Event fill-in ("Suggest from this page") use Claude: Claude Code installed and signed in on that laptop (install with `curl -fsSL https://claude.ai/install.sh | bash`, then run `claude` once), or your own Anthropic key. When both are there, the key wins. The Research screen needs Claude Code signed in on that laptop, and the Design versions and the overnight run need Claude Code or Codex on that laptop; they never use the key. The app reads and stores no login or key. Without either, everything else works. Talk sends what a person says or pastes, with the product's signed state, to Anthropic.
 
-To run them with your own key, open a new Terminal window, type this (it asks for the key and shows nothing as you paste, and the key stays out of your shell history):
+To run them with your own key, open a new Terminal window, type this (it asks for the key and shows nothing as you paste, and the key stays out of your shell history).
+
+In the Mac's Terminal:
 
 ```
 read -rs "ANTHROPIC_API_KEY?Paste your Anthropic key, then press Return: "; export ANTHROPIC_API_KEY

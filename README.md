@@ -4,33 +4,35 @@ Remember your last hackathon? Everyone had their own AI agents, and half the nig
 
 All-Nighter is one app where your team's agents work from one plan, kept in a Relate graph on every laptop. It takes care of the logistics of building with a team, so you can bring a bigger idea.
 
-**Research and the rubric.** The Event screen holds the deadline and the judging rubric. Paste the contest's rules page and Claude fills in the scoring lines and required items for a person to check. Research agents read sources, challenge your idea and draft rubric scores for a person to sign. Under each scoring line, the Event screen says which parts of your product answer it.
+The pictures below are of an example team: Jonathan, Matthew and Emma are building Clipboard, an iPhone app that keeps what you copy, made of parts such as History, Pins and Keyboard row.
+
+**Research and the rubric.** The Event screen holds the deadline and the judging rubric. Paste the contest's rules page and Claude fills in the scoring lines and required items for a person to check. Research agents read sources, challenge your idea and draft which part answers each rubric line, for a person to sign. Signing means approving with a passkey or a signing key the app adds to that person's GitHub account. Once signed, the Event screen shows those parts under each scoring line.
 
 ![The Event screen: the deadline and the scoring lines, each with the parts that answer it](docs/screens/readme-event.png)
 
-**Building, with the work split up.** Each agent takes a part of the plan, and the Agents screen shows who has what. <!-- waits on landing: the Agents panels -->
+**Building, with the work split up.** Each agent takes a part of the plan, and the Agents screen lists each agent with its task. <!-- waits on landing: the Agents panels -->
 
-![The Agents screen: each agent and the part of the plan it works on](docs/screens/readme-agents.png)
-
-**The Graph.** The Graph screen puts a change in the middle and lights a line to every agent that has heard it. An agent that has not heard yet keeps a dark line.
-
-![The Graph screen: a change in the middle, with lit lines to the agents that heard it](docs/screens/readme-graph.png)
-
-**Design.** On the Design screen you point at a spot in your product, and the agent that owns that part builds three or four versions in real code, side by side, and names its pick. Click a version to see it up close. <!-- waits on landing: the Design close-up --> Press "Use this" and the agent builds that one.
+**Design.** On the Design screen you point at a spot in your product, and the agent that owns that part builds three or four versions in real code, side by side, and names its pick. Click a version to see it up close. <!-- waits on landing: the Design close-up --> Press "Use this" and the agent builds that one. <!-- waits on landing: the Design tab switched on, about 3:15 PM, and your own run with a real model -->
 
 ![The Design screen: four versions of one spot side by side, the agent's pick outlined](docs/screens/readme-design.png)
 
-**Is the demo ready?** "Can we demo right now?" on the Event screen walks your demo step by step: what works, what to run again, what a change broke. Each step can have its own test, run on your laptop.
+**Is the demo ready?** "Can we demo right now?" on the Event screen walks your demo step by step: what works, what to run again, what a change broke.
 
 **Teammates.** Teammates join with the owner's join code, a GitHub sign-in or one Terminal line, and bring the agents they already pay for (Claude Code, Codex or OpenCode). Your designers' and writers' subscriptions get used too.
 
-**When the plan changes.** A person signs the change (approves it with their own key), and each agent hears it at its next step without anyone telling it, with what it means for its own task. In the example team, Jonathan, Matthew and Emma are building Clipboard, an iPhone app that keeps everything you copy. Jonathan drops background saving, because iPhone apps can't read the clipboard in the background. The two agents on dropped parts stop, the others carry on, and one that was away stays dark on the Graph until it hears. I counted my own Claude Code sessions for a month: 21 of my 71 changes of plan landed while an agent was already working on that exact thing.
+**When the plan changes.** In the example, Jonathan signs a new plan: "You paste earlier copies from the keyboard, not from an app." iPhone apps can't read the clipboard in the background, so the change drops Background saver and Account sign-in. Each agent hears it at its next step without anyone telling it, with what it means for its own task.
 
-**You stay in charge.** Talk is the app's chat with Claude. You talk a change through there, Talk drafts it, and only a person signs it. <!-- waits on landing: Talk as plain chat, with New change inside it --> Choices that need a person, like whether the idea is any good, come back to you as one line in Talk.
+The two agents on dropped parts stop and the others carry on. The Graph screen puts the change in the middle and draws a line to every agent it reaches: red for stopped, white for warned, green for carried on, dashed for not heard yet. In a month of my own builds, 21 of my 71 changes of plan landed while an agent was already working on that exact thing.
 
-![Talk: the chat with Claude, with a drafted change under it](docs/screens/readme-talk.png)
+![The Graph screen a moment after the change: 3 of 5 agents have heard, and matthew-codex-1 has not heard yet](docs/screens/readme-graph.png)
 
-**Overnight.** Claude Code or Codex agents work through the plan's next parts while you sleep, stopping an hour before the deadline (8 AM if the deadline isn't that night). Work merges only when its tests pass, and the morning summary says what waits for you.
+![The Agents screen a little later: 4 of 5 have heard, matthew-codex-1 has stopped, and each agent's row says what it heard and what it did](docs/screens/readme-agents.png)
+
+**You stay in charge.** Talk is the app's chat with Claude. You talk a change through there, Talk drafts it, and only a person signs it. <!-- waits on landing: Talk as plain chat, with New change inside it --> Questions only a person can answer, like whether the idea is any good, come back to you in Talk as one line with Yes, No and Unsure. <!-- waits on landing: product words -->
+
+![Talk, the chat with Claude, with the box where a person writes a change](docs/screens/readme-talk.png)
+
+**While you sleep.** Overnight, Claude Code or Codex agents work through the plan's next parts and stop at the time you set. Work merges only when its tests pass, and the morning summary says what waits for you.
 
 This is an entry in the Relate by Neo4j hackathon.
 
@@ -46,7 +48,7 @@ curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/i
 
 Then press "Try this out if you're a Relate judge". <!-- waits on landing: the judge's button with no GitHub needed --> The app saves the example team to a folder you pick and opens it with a short tour. Nothing leaves your Mac.
 
-On any Mac or Linux with git, curl, and uv or Python 3.11 to 3.13:
+On any Mac or Linux with git, curl, and uv or Python 3.11 to 3.13, `./try` prints in Terminal what the change means for each of the five agents; on Linux that is all you get:
 
 ```
 git clone https://github.com/youjonathan/relate-hackathon.git
@@ -103,7 +105,9 @@ cd relate-hackathon
 
 `./setup` installs the pinned Python packages and the `relate` 1.3.0 program inside the clone. `./try` plays the example team's weekend into a temporary copy, prints what Jonathan's signed change means for each of the five agents with the graph path beside each answer, and removes the copy. It takes a few seconds.
 
-Your own Anthropic key is optional. A key, or Claude Code signed in on that laptop, runs Talk, drafting a change, the news lines and the Event fill-in. The Research screen needs Claude Code, and the Design versions and the overnight run need Claude Code or Codex on that laptop. To keep the key off the screen and out of your shell history, open a new Terminal window and type:
+Your own Anthropic key is optional. A key, or Claude Code signed in on that laptop, runs Talk, drafting a change, the news lines and the Event fill-in. The Research screen needs Claude Code signed in on that laptop, and the Design versions and the overnight run need Claude Code or Codex on that laptop. To keep the key off the screen and out of your shell history, open a new Terminal window and type the line below.
+
+In the Mac's Terminal:
 
 ```
 read -rs "ANTHROPIC_API_KEY?Paste your Anthropic key, then press Return: "; export ANTHROPIC_API_KEY
