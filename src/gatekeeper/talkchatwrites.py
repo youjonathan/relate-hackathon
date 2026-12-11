@@ -73,6 +73,9 @@ class TalkChatWrites:
     # ---- what the feed is built from -------------------------------------------------------------
 
     def _team_people(self) -> list:
+        from . import judgepath
+        if self.person is not None and judgepath.is_judge_copy(self.root):
+            return [self.person]   # the judge's copy plays the example's people; the one who reads it is the judge
         from .copy import Copy, load_slipbook
         try:
             book, _ = load_slipbook(Copy.open(self.root))
