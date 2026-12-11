@@ -6,6 +6,7 @@
 // with no picture says so. The view shows the version's number and title, the helper's pick mark, "Picked" or "Kept", "Use
 // this" (the very same button the stage draws, so App.compare.attach posts it), Previous and Next with "2 of 4", and "Back to
 // all versions". The buttons carry data-dz="zoom-prev", "zoom-next" and "zoom-close"; screen-design.js handles them.
+// The view root carries tabindex="-1", so a click on its picture or text leaves focus inside it and the keys reach screen-design.js.
 // trapTab keeps Tab inside the view. Every text from the server is set through esc, never as markup.
 // A classic script that registers with window.App.
 (function () {
@@ -64,7 +65,7 @@
     var who = (opts && opts.who) || (spec.advice && spec.advice.who) || W.fallbackWho;
     var advised = spec.advice && spec.advice.n != null && Number(spec.advice.n) === Number(it.n);
     var st = pickState(spec, it.n);
-    var h = '<div class="dz-zoom" role="dialog" aria-modal="true" aria-label="' + esc(W.version + it.n + ': ' + it.title) + '" data-dz-zoom-n="' + esc(it.n) + '">';
+    var h = '<div class="dz-zoom" tabindex="-1" role="dialog" aria-modal="true" aria-label="' + esc(W.version + it.n + ': ' + it.title) + '" data-dz-zoom-n="' + esc(it.n) + '">';
     h += '<div class="dz-zoom-back" data-dz="zoom-close"></div><div class="dz-zoom-box">';
     h += '<div class="dz-zoom-top"><button type="button" class="btn sm dz-zoom-close" data-dz="zoom-close">' + esc(W.close) + '</button></div>';
     h += '<div class="dz-zoom-row"><div class="dz-zoom-phone" data-dz-phone><div class="dz-zoom-screen">' + screenHtml(it) + '</div></div>';
@@ -90,7 +91,7 @@
     var first = all[0], last = all[all.length - 1];
     var inside = active && (active === root || (root.contains && root.contains(active)));
     var go = null;
-    if (!inside) go = e.shiftKey ? last : first;
+    if (!inside || active === root) go = e.shiftKey ? last : first;   // the view itself holds focus after a click on its picture or text
     else if (e.shiftKey && active === first) go = last;
     else if (!e.shiftKey && active === last) go = first;
     if (!go) return false;

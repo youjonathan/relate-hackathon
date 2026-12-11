@@ -106,7 +106,7 @@ def test_previous_and_next_and_the_arrow_keys_step_round_the_ends():
 
 
 def test_back_escape_and_the_backdrop_close_it():
-    for how in (click_dz("zoom-close"), key("Escape"), {"click": {"attrs": {"class": "dz-zoom-back"}, "tag": "DIV"}},
+    for how in (click_dz("zoom-close"), key("Escape"), key("Escape", tag="BODY"),
                 {"click": {"attrs": {"class": "dz-zoom-back", "data-dz": "zoom-close"}, "tag": "DIV"}}):
         out = run_zoom([tile(3), how, STATE], **staged())
         assert zoom_state(out) is None and "dz-zoom" not in out["screen"] and "dz-stage" in out["screen"], how
@@ -128,11 +128,45 @@ def draw_into_recorder(before):
 
 def test_focus_goes_to_back_on_open_and_returns_to_the_tile_on_close():
     opened = run_zoom([{"eval": draw_into_recorder("d.zoom(3)")}], **staged())
-    assert opened["values"][-1] == ['.dz-zoom', '[data-dz="zoom-close"]'] or opened["values"][-1][-1] == '[data-dz="zoom-close"]'
+    assert opened["values"][-1] == ['[data-dz="zoom-close"]']   # the button, and nothing else, takes focus
     closed = run_zoom([{"eval": draw_into_recorder("d.zoom(3); d.zoom(null)")}], **staged())
     assert closed["values"][-1][-1] == '.cv-item[data-cv-n="3"]'
     stepped = run_zoom([{"eval": draw_into_recorder("d.zoom(3)")}, {"eval": draw_into_recorder("")}], **staged())
-    assert stepped["values"][-1][-1] == '[data-dz="zoom-close"]'   # a redraw while open puts focus back inside the view
+    assert stepped["values"][-1] == ['[data-dz="zoom-close"]']   # a redraw while open puts focus back inside the view
+
+
+def draw_with_focus_outside(inside):
+    """Draw the open view into a fake panel while document.activeElement is `inside` the view or not; list what got focus."""
+    expr = ("(function () { var d = App.screenDef('design'), rec = [], real = App.redraw, out = {nodeType: 1};"
+            " function mk(q) { return {focus: function () { rec.push(q); }, disabled: false, querySelector: mk, hasAttribute: function () { return false; },"
+            " contains: function (x) { return " + ("true" if inside else "false") + "; }}; }"
+            " var fake = {_html: '', addEventListener: function () {}, querySelector: mk};"
+            " document.activeElement = out; App.redraw = function () {}; d.zoom(3); App.redraw = real;"
+            " d.draw(fake, {ver: {id: d.state().verId}}); return rec; })()")
+    return expr
+
+
+def test_when_the_button_did_not_take_focus_the_view_itself_does():
+    kept = run_zoom([{"eval": draw_with_focus_outside(True)}], **staged())
+    assert kept["values"][-1] == ['[data-dz="zoom-close"]']
+    lost = run_zoom([{"eval": draw_with_focus_outside(False)}], **staged())
+    assert lost["values"][-1] == ['[data-dz="zoom-close"]', ".dz-zoom"]   # the page kept focus on the body: the view (tabindex -1) takes it
+
+
+def test_the_view_root_can_hold_focus_and_the_keys_reach_it_from_the_body():
+    assert 'class="dz-zoom" tabindex="-1" role="dialog"' in shown(open_at(2))
+    for tag in ("DIV", "BODY", "IMG"):   # after a click on the picture, the title or the side text
+        out = run_zoom([tile(2), key("ArrowRight", tag=tag), STATE], **staged())
+        assert zoom_state(out) == 3, tag
+        out = run_zoom([tile(2), key("Escape", tag=tag), STATE], **staged())
+        assert zoom_state(out) is None, tag
+    # the document listener is on while the view is open and off once it is closed or the screen is left
+    on = run_zoom([tile(2), {"eval": f"{SCREEN_DEF}.state().docOn"}], **staged())
+    assert on["values"][-1] is True
+    off = run_zoom([tile(2), key("Escape"), {"eval": f"{SCREEN_DEF}.state().docOn"}], **staged())
+    assert off["values"][-1] is False
+    never = run_zoom([{"eval": f"{SCREEN_DEF}.state().docOn"}], **staged())
+    assert never["values"][-1] is False
 
 
 def test_tab_and_shift_tab_stay_inside_the_view():
@@ -149,13 +183,20 @@ def test_tab_and_shift_tab_stay_inside_the_view():
       out.push([App.designZoom.trapTab(e4, root, {n: 'outside'}), e4.p, a.hit]);   // outside comes in at the first
       b.hit = false;
       out.push([App.designZoom.trapTab(e5, root, null), e5.p, c.hit]);
+      c.hit = false; a.hit = false;
+      var e6 = ev(true), e7 = ev(false);
+      out.push([App.designZoom.trapTab(e6, root, root), e6.p, c.hit]);   // the view's own focus: Shift+Tab goes to the last, not out of the view
+      out.push([App.designZoom.trapTab(e7, root, root), e7.p, a.hit]);
       return out; })()"""}], **staged())
     v = out["values"][-1]
     assert v[0] == [True, True, None, True] and v[1] == [True, True, True] and v[2] == [False, False]
     assert v[3] == [True, True, True] and v[4] == [True, True, True]
-    # the screen hands the Tab key to it while the view is open
-    s = run_zoom([tile(2), key("Tab")], **staged())
-    assert 'data-dz-zoom-n="2"' in s["screen"]
+    assert v[5] == [True, True, True] and v[6] == [True, True, True]
+    # the screen hands the Tab key to it while the view is open: here the trap is called with the page's focus (none) and moves it in
+    seen = run_zoom([tile(2), {"eval": "(function () { window.__tab = []; var real = App.designZoom.trapTab;"
+                                       " App.designZoom.trapTab = function (e, r, a) { window.__tab.push(e.key + ':' + (r ? 'root' : 'none')); return real(e, r, a); }; })()"},
+                     key("Tab"), {"eval": "window.__tab"}], **staged())
+    assert seen["values"][-1] and all(t.startswith("Tab:") for t in seen["values"][-1])   # the Tab key reached the trap
 
 
 def test_use_this_in_the_large_view_is_the_stages_own_button_and_a_pick_closes_the_view():

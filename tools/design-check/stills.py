@@ -324,13 +324,13 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context
     step(page.locator('.dz-zoom[role="dialog"][data-dz-zoom-n="2"]').count() == 1 and page.locator(".dz-zoom .dz-zoom-phone img.dz-zoom-img").count() == 1,
          "a click on version 2 opens it large in the drawn phone (.dz-zoom, dialog)")
     zoom = page.evaluate("""() => {
-        var i = document.querySelector('.dz-zoom img.dz-zoom-img'), a = document.activeElement;
-        return {h: i ? i.getBoundingClientRect().height : 0, focus: !!a && a.matches('button[data-dz="zoom-close"]'),
+        var d = document.querySelector('.dz-zoom .pk-device'), a = document.activeElement;
+        return {h: d ? d.getBoundingClientRect().height : 0, focus: !!a && a.matches('button[data-dz="zoom-close"]'),
                 title: ((document.querySelector('.dz-zoom-title') || {}).innerText || '').slice(0, 60)};
     }""")
     S.say("Large view: %s; the single product phone was %s px high." % (zoom, phone_h))
     step(zoom["h"] > 0 and bool(phone_h) and zoom["h"] >= phone_h,
-         "the large picture is at least as high as the single product phone (%.0f px against %.0f px)" % (zoom["h"], phone_h or 0))
+         "the large view's phone (.pk-device) is at least as high as the single product phone (%.0f px against %.0f px)" % (zoom["h"], phone_h or 0))
     step(zoom["focus"], "focus is on the large view's close button")
     shot(page, out, "design-zoom.png")
     S.nap(pause)
