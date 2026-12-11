@@ -54,10 +54,13 @@ errors = []
 # One change per version, written into dist/index.html of its own folder: a <style> block that targets the app's data-testid
 # elements (the Keyboard row, its chips, the message field, Send). `!important`: the app's own styles are atomic classes.
 CSS = {
-    1: """[data-testid="keyboard-row"]{background:#1c1c1e !important;padding:12px 12px !important;gap:8px !important}
+    1: """div:has(> [data-testid="keyboard-row"]){background:#1c1c1e !important}
+[data-testid="message-field"]{background:#2c2c2e !important;color:#fff !important;border-color:#48484a !important}
+[data-testid="keyboard-row"]{background:#1c1c1e !important;padding:12px 12px !important;gap:8px !important}
 [data-testid^="chip-"]{border-radius:999px !important;background:#0a84ff !important;padding:12px 18px !important;border:0 !important}
 [data-testid^="chip-"] *{color:#fff !important;font-size:16px !important;font-weight:600 !important}""",
-    2: """[data-testid="keyboard-row"]{order:-1;margin:10px 14px 4px !important;padding:12px !important;background:#fff !important;
+    2: """div:has(> [data-testid="keyboard-row"]){background:#e8f0ff !important}
+[data-testid="keyboard-row"]{order:-1;margin:10px 14px 4px !important;padding:12px !important;background:#fff !important;
 border-radius:20px !important;box-shadow:0 8px 24px rgba(40,60,90,.18) !important;gap:8px !important}
 [data-testid^="chip-"]{border-radius:12px !important;background:#eef3fb !important;padding:10px 14px !important}""",
     3: """[data-testid="keyboard-row"]{flex-wrap:nowrap !important;overflow:hidden !important;gap:0 !important;padding:0 !important;
@@ -68,6 +71,7 @@ border-right:1px solid #d6d6db !important;padding:8px 6px !important}
     4: """[data-testid="keyboard-row"]{background:#fff7d6 !important;padding:12px !important;gap:8px !important;border-top:3px solid #111 !important}
 [data-testid^="chip-"]{background:#ffd60a !important;border:2px solid #111 !important;border-radius:6px !important;padding:10px 12px !important}
 [data-testid^="chip-"] *{color:#111 !important;font-weight:800 !important;font-size:15px !important}
+[data-testid="copy-list"] *{color:#000 !important;font-weight:700 !important}
 [data-testid="send"]{background:#e5251d !important;padding:18px 26px !important;border-radius:10px !important}
 [data-testid="send"] *{color:#fff !important;font-size:20px !important;font-weight:800 !important}""",
 }
@@ -154,8 +158,13 @@ def jget(port, path):
     return json.loads(api(port, path))
 
 
-def shot(page, out, name):
+def shot(page, out, name, scroll=None, block="center"):
+    """One picture of the window. `scroll` is a selector put in the middle of the window just before it is taken (a redraw puts a
+    screen back at its top, so the scroll comes last)."""
     S.nap(0.9)
+    if scroll:
+        page.evaluate("([s, b]) => { var c = document.querySelector(s); if (c) c.scrollIntoView({block: b}); }", [scroll, block])
+        S.nap(0.3)
     page.screenshot(path=os.path.join(out, name))
     files.append(name)
     S.say("Took %s." % name)
@@ -374,11 +383,10 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, env):
     page.mouse.click(img["x"] + img["width"] * (bx + bw * 0.5), img["y"] + img["height"] * (by + bh * 0.5))
     S.wait_until(lambda: page.query_selector(".pn-card textarea") is not None, "the open card", 20, 0.2)
     page.fill(".pn-card textarea", WORDS)
-    page.locator(".pn-card").scroll_into_view_if_needed()
-    S.nap(0.5)
+    page.select_option('.pn-card [data-pn-sel="card-part"]', label="Keyboard row")   # the part the stand-in owner's task serves
     ticked = page.locator('input[data-pn-chk="options"]')
     step(ticked.count() == 1 and ticked.is_checked(), "typing \"%s\" ticks Show me options on the pin card" % WORDS)
-    shot(page, out, "options-card.png")
+    shot(page, out, "options-card.png", scroll=".pn-card")
     page.locator('[data-pn="save-pin"]').click()
     try:
         S.wait_until(lambda: jget(port, "/api/pins")["pins"], "the pin to be recorded", 8, 0.3)
@@ -388,7 +396,7 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, env):
         page.keyboard.press("Meta+Enter")
         S.wait_until(lambda: jget(port, "/api/pins")["pins"], "the pin to be recorded", 20, 0.3)
     pin = jget(port, "/api/pins")["pins"][0]
-    S.say("The pin: %s, sent to %s." % (pin["id"], [t["name"] for t in pin["to"]]))
+    S.say("The pin: %s, sent to %s, about %s." % (pin["id"], [t["name"] for t in pin["to"]], pin.get("parts")))
     rounds = S.wait_until(lambda: jget(port, "/api/design")["rounds"], "the design round", 20, 0.3)
     rid = rounds[0]["id"]
     step(rounds[0]["state"] == "waiting" and rounds[0]["owner"] is not None,
@@ -439,26 +447,25 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, env):
     S.talk_dock(page, True)
     page.evaluate("() => { var t = document.querySelector('[data-td=tab][data-tab=team]'); if (t) t.click(); }")
     S.wait_until(lambda: page.query_selector(".td-in-wrap .cv-item") is not None, "the versions in Talk's dock", 30, 0.3)
-    page.evaluate("() => { var c = document.querySelector('.td-in-wrap .cv'); if (c) c.scrollIntoView({block: 'center'}); }")
-    shot(page, out, "options-talk-dock.png")
+    shot(page, out, "options-talk-dock.png", scroll=".td-in-wrap .cv-row")
     page.goto(base + "#/talk")
     S.wait_until(lambda: page.query_selector(".cv-item") is not None, "the versions on the Talk screen", 30, 0.3)
-    page.evaluate("() => { var c = document.querySelector('.cv'); if (c) c.scrollIntoView({block: 'center'}); }")
-    shot(page, out, "options-talk-wide.png")
+    shot(page, out, "options-talk-wide.png", scroll=".cv-row")
     page.goto(base + "#/compare/" + rid)
-    S.wait_until(lambda: len(page.query_selector_all(".cv-item")) == 4, "four versions on #/compare", 30, 0.3)
+    S.wait_until(lambda: len(page.query_selector_all(".cm-main .cv-item")) == 4, "four versions on #/compare", 30, 0.3)
+    shot(page, out, "options-compare-dock-open.png")   # Talk's dock takes a third of the window: the row scrolls sideways here
+    S.talk_dock(page, False)
     S.wait_until(lambda: all(page.evaluate("() => [...document.querySelectorAll('.cv-img')].every(i => i.complete && i.naturalWidth > 0)")
                              for _ in [0]), "the version pictures to load", 30, 0.3)
     shot(page, out, "options-compare.png")
-    marked = page.locator('.cv-item[data-cv-n="%d"] .cv-mark' % PICK)
-    step(marked.count() == 1 and page.locator(".cv-mark").count() == 1, "the helper's pick is marked on version %d only" % PICK)
-    step(page.locator("button.cv-pick").count() == 4 and page.locator("a.cv-note").count() == 4,
-         "each version has Pick this and Pin a note")
+    big = page.locator(".cm-main")   # the compare screen itself (Talk's dock draws the same view beside it)
+    step(big.locator('.cv-item[data-cv-n="%d"] .cv-mark' % PICK).count() == 1 and big.locator(".cv-mark").count() == 1,
+         "the helper's pick is marked on version %d only" % PICK)
+    step(big.locator("button.cv-pick").count() == 4 and big.locator("a.cv-note").count() == 4, "each version has Pick this and Pin a note")
     page.goto(base + "#/pins/" + pid)
     S.wait_until(lambda: page.query_selector("#pn-big .cv-item") is not None or page.query_selector(".pn-opts .cv-item") is not None,
                  "the compare strip under the pinned picture", 30, 0.3)
-    page.evaluate("() => { var c = document.querySelector('.pn-opts'); if (c) c.scrollIntoView({block: 'center'}); }")
-    shot(page, out, "options-pins-strip.png")
+    shot(page, out, "options-pins-strip.png", scroll=".pn-opts")
 
     # ---- the mix in words ----
     page.goto(base + "#/compare/" + rid)
@@ -472,8 +479,7 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, env):
          "the mix \"%s\" is recorded as Jonathan's pick with its brief message %s" % (MIX, pick["message"]))
     page.goto(base + "#/talk")
     S.wait_until(lambda: "as its brief" in (page.inner_text("body") or ""), "the Talk line saying the mix went to the helper", 30, 0.3)
-    page.evaluate("() => { var c = document.querySelector('.cv'); if (c) c.scrollIntoView({block: 'start'}); }")
-    shot(page, out, "options-mixed.png")
+    shot(page, out, "options-mixed.png", scroll=".cv-mixed")
     step(bool(re.search(r"mixed.*sent to .* as its brief", page.inner_text("body"), re.S | re.I)),
          "Talk says the mix went to the helper as its brief")
 
@@ -482,8 +488,8 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, env):
     for t in heard:
         S.say("BRIEF HEARD: " + t.replace("\n", " | ")[:400])
     step(len(heard) >= 1, "the stand-in owner heard the brief (“%s”)" % MIX)
-    branches = git(proj, "branch", "--list", "design/*").split()
-    step(len([b for b in branches if b.startswith("design/")]) == 4, "the four scratch branches still exist after the pick (%s)" % ", ".join(branches))
+    branches = git(proj, "for-each-ref", "--format=%(refname:short)", "refs/heads/design/").split()
+    step(len(branches) == 4, "the four scratch branches still exist after the pick (%s)" % ", ".join(branches))
     add_style(proj, MIXED_CSS, "mixed")
     git(proj, "commit", "-q", "-am", "the mix: version 1's dark bar with version 3's thin dividers")
     built = py("import sys; from gatekeeper import demotests; t = demotests.load_tests(sys.argv[2])[sys.argv[3]];"
@@ -495,7 +501,7 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, env):
     page.goto(base + "#/pins/" + new)
     S.wait_until(lambda: page.query_selector("#pn-big .pl2-img") is not None, "the built picture", 40, 0.2)
     S.nap(1.2)
-    shot(page, out, "options-built.png")
+    shot(page, out, "options-built.png", scroll="#pn-big .pl2-img", block="end")
 
 
 def main():
