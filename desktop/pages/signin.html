@@ -72,7 +72,7 @@
   async function tick() { try { paint(await api.state()); } catch (e) {} setTimeout(tick, 700); }
   $('open').onclick = () => api.openGitHub();
   $('again').onclick = () => { started = true; api.start(); };
-  $('skip').onclick = () => api.continueWithout();
+  $('skip').onclick = () => api.continueWithout({ remember: true });
   // The judge's path (switch judge_path): the same button and messages as pages/none.html; main runs it (relate:judge-start).
   // stand-in words (picks page): each entry, until the owner picks the wording.
   const JUDGE = {
@@ -104,11 +104,12 @@
     $('judgego').onclick = async () => {
       $('judgego').disabled = true; show('judgebusy', true); judgeShow([]);
       show('github', false);                       // pressing it counts as "Continue without GitHub": main stops the sign-in and remembers that
-      try { await api.continueWithout(true); } catch (e) {}
+      try { await api.continueWithout({ remember: true, stay: true }); } catch (e) {}
       let r = null;
       try { r = await api.judgeStart(); } catch (e) { r = null; }
       $('judgego').disabled = false; show('judgebusy', false);
       if (r && r.ok === true) return;               // main opens the project's page
+      try { await api.continueWithout({ forget: true }); } catch (e) {}   // the skip stays remembered only when the judge's run worked
       show('github', true); started = true; api.start();   // the picker was closed or it failed: the GitHub steps come back with a fresh code
       if (r && r.cancelled === true) return;        // nothing to say
       judgeShow(r && Array.isArray(r.problems) && r.problems.length ? r.problems : [JUDGE.failed]);

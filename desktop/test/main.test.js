@@ -246,7 +246,7 @@ test('main.js: relate:setup-state adds only keep; the sign-out handler answers o
   assert.match(out, /else keptHas = await kept\.has\(\);/);
   const preload = fs.readFileSync(path.join(DESKTOP, 'preload.js'), 'utf8');
   assert.match(preload, /signOut: \(\) => ipcRenderer\.invoke\('relate:setup-signout'\),/);
-  assert.equal([...preload.matchAll(/^    (\w+): \((?:stay)?\) =>/gm)].map((m) => m[1]).join(), 'state,start,openGitHub,continueWithout,recheck,signOut,commands,hasCopy,joinSwitches,joinChooseFolder,joinSignIn,joinInvites,joinState,joinMatch,joinNoMatch,joinOpen,joinWaitAgain,joinBack,updateState,updateRetry,updateBack,joinTestLine,judgeStart,setupState,claudeCheck,startState');   // the join methods are the join_paths switch's; judgeStart is judge_path's
+  assert.equal([...preload.matchAll(/^    (\w+): \((?:o)?\) =>/gm)].map((m) => m[1]).join(), 'state,start,openGitHub,continueWithout,recheck,signOut,commands,hasCopy,joinSwitches,joinChooseFolder,joinSignIn,joinInvites,joinState,joinMatch,joinNoMatch,joinOpen,joinWaitAgain,joinBack,updateState,updateRetry,updateBack,joinTestLine,judgeStart,setupState,claudeCheck,startState');   // the join methods are the join_paths switch's; judgeStart is judge_path's
 });
 
 test('main.js: the Sign out menu entry exists only when the permission is kept, and the token goes nowhere', () => {
