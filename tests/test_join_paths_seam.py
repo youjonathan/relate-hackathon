@@ -128,7 +128,7 @@ def test_request_problem_refuses_a_v1_request_with_the_older_version_line(github
     with pytest.raises(JoinError) as e:
         check(data)
     assert str(e.value) == (f"the join request for {COPY} was made by an older version of join; the other machine "
-                            "must run the same commit as this one. It is ignored")
+                            "must be on the same release as this one. It is ignored")
 
 
 def test_request_problem_refuses_a_mismatched_id_with_todays_message():

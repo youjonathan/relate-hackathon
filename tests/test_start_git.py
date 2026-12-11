@@ -1,4 +1,4 @@
-"""`start --share git` (docs/start.md, docs/sync.md "Git mode"): the team's plan travels on `relate/<copy>`
+"""`start --share git` (docs/start.md, docs/sync.md "Git mode"): the team's plan travels on `all-nighter/records/<copy>`
 branches of the project's own repository.
 
 Every run here is the real `start` script under a pseudo-terminal, in temporary folders: a project that is a
@@ -37,6 +37,7 @@ OWNER_COPY = "maya-laptop"
 ENV = {**os.environ, "DO_NOT_TRACK": "1"}
 SAY_BACK = ("When the hooks tell you about a signed change, record in one line, with the say-back command "
             "they name, what the change means for your task.")
+PREFIX = "all-nighter/records/"   # the branches of a new team
 TEST_FOLDERS = []   # every World's folder of this run, for the check at the end of the module
 
 
@@ -264,19 +265,19 @@ class World:
         return out
 
     def branches(self):
-        """`relate/<copy>` -> commit id on the remote."""
-        out = git("for-each-ref", "--format=%(refname:strip=3) %(objectname)", "refs/heads/relate/", git_dir=self.remote).stdout
+        """`<copy>` -> commit id of each records branch on the remote."""
+        out = git("for-each-ref", "--format=%(refname:lstrip=4) %(objectname)", f"refs/heads/{PREFIX}", git_dir=self.remote).stdout
         return dict(line.split() for line in out.splitlines())
 
     def branch_files(self, copy):
-        out = git("ls-tree", "-r", "--name-only", f"refs/heads/relate/{copy}", git_dir=self.remote).stdout
+        out = git("ls-tree", "-r", "--name-only", f"refs/heads/{PREFIX}{copy}", git_dir=self.remote).stdout
         return out.split()
 
     def plant_branch(self, copy, subject):
-        """A `relate/<copy>` branch on the remote whose only commit says `subject`."""
+        """A records branch for `copy` on the remote whose only commit says `subject`."""
         tree = git("mktree", git_dir=self.remote, input="").stdout.strip()
         commit = git("commit-tree", tree, "-m", subject, git_dir=self.remote).stdout.strip()
-        git("update-ref", f"refs/heads/relate/{copy}", commit, git_dir=self.remote)
+        git("update-ref", f"refs/heads/{PREFIX}{copy}", commit, git_dir=self.remote)
 
     def cleanup(self):
         for r in self.runs:
@@ -327,7 +328,7 @@ def test_start_share_git_makes_the_kit_and_the_bridge_a_second_run_changes_nothi
     flat = " ".join(out.split())
     assert "ssh command: ssh -o StrictHostKeyChecking=yes" in out and "http.extraheader: set" in out
     assert "s3cr3t-value" not in out   # a credential or http value is never printed
-    assert f"Git mode: the team's plan will travel on branches named relate/<copy> of the project's own repository, {world.url}" in flat
+    assert f"Git mode: the team's plan will travel on branches named all-nighter/records/<copy> of the project's own repository, {world.url}" in flat
     assert "Started the bridge" in out and "Bridge (git):" in out
 
     # what is kept: the origin, once; a random home id; the way of sharing
@@ -442,20 +443,20 @@ def test_a_copy_name_another_home_claims_on_the_remote_is_shown_and_a_no_makes_n
 
 def test_the_name_check_by_the_remote_branchs_last_commit_and_the_typed_yes(world, typed, capsys):
     url, mine = world.url, "a" * 24
-    start.check_copy_name_free(url, OWNER_COPY, mine, "advice")   # no such branch: fine, nothing asked
+    start.check_copy_name_free(url, OWNER_COPY, mine, "advice", prefix=PREFIX)   # no such branch: fine, nothing asked
     world.plant_branch(OWNER_COPY, f"relate-home {mine}")
-    start.check_copy_name_free(url, OWNER_COPY, mine, "advice")   # this home's own branch: fine
+    start.check_copy_name_free(url, OWNER_COPY, mine, "advice", prefix=PREFIX)   # this home's own branch: fine
     assert typed == [] and capsys.readouterr().out == ""
     for answer in ("no", "y", ""):   # another home's branch: only a typed yes carries on
         typed.append(answer)
         with pytest.raises(start.StartError, match="claimed .* by another home"):
-            start.check_copy_name_free(url, OWNER_COPY, "b" * 24, "advice")
+            start.check_copy_name_free(url, OWNER_COPY, "b" * 24, "advice", prefix=PREFIX)
     typed.append("yes")
-    start.check_copy_name_free(url, OWNER_COPY, "b" * 24, "advice")   # the override
+    start.check_copy_name_free(url, OWNER_COPY, "b" * 24, "advice", prefix=PREFIX)   # the override
     world.plant_branch("someone-else", "relate-home " + "c" * 24)   # another name: not in the way
-    start.check_copy_name_free(url, "mine-too", mine, "advice")
+    start.check_copy_name_free(url, "mine-too", mine, "advice", prefix=PREFIX)
     world.plant_branch("plain-junk", "just a message")   # a branch that names no home is not another home
-    start.check_copy_name_free(url, "plain-junk", mine, "advice")
+    start.check_copy_name_free(url, "plain-junk", mine, "advice", prefix=PREFIX)
 
 
 def test_an_unreachable_remote_at_first_start_is_one_plain_line_and_nothing_is_made(world):

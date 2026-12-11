@@ -132,6 +132,7 @@
   function stepLine(s) {
     if (s.phase === 'failed') return s.error || WORDS.failed;
     if (s.phase === 'stopped') return WORDS.stopped;
+    if (s.phase === 'release' && s.release && s.release.words) return s.release.words;
     if (s.phase === 'ready') return WORDS.ready;
     if (s.admitted) return WORDS.admitted;
     if (s.phase === 'requested') return s.way === 2 && !s.confirmed ? WORDS.compare : WORDS.waiting;
@@ -163,7 +164,7 @@
     $('match').textContent = WORDS.matches; show('match', choosing);
     $('nomatch').textContent = WORDS.noMatch; show('nomatch', choosing);
     $('again').textContent = WORDS.waitAgain; show('again', !noted && s.phase === 'failed' && s.stoppedWaiting === true);
-    $('back').textContent = WORDS.back; show('back', noted || s.phase === 'failed' || s.phase === 'stopped');
+    $('back').textContent = WORDS.back; show('back', noted || s.phase === 'failed' || s.phase === 'stopped' || s.phase === 'release');
     text('shared', s.shared ? String(s.shared) : '');
     text('lines', Array.isArray(s.lines) && !noted ? s.lines.slice(-5).map(String).join('\n') : '');
   }

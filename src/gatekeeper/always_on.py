@@ -27,6 +27,8 @@ from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
 
 LETGO_ENDED_BACK = 3600  # a session the record says ended up to this long before `up` started is still given back
 IDLE_SECONDS = 300  # a connection that sends nothing for this long is closed
+MARKER_PACE = 2.0  # seconds: a burst of accepted records asks the bridge for at most one push in this time
+INBOUND_POLL = 0.5  # seconds between looks at what other copies put in the shared folder while waiting for the next round
 STOP_WAIT = 30.0  # how long a stop waits for the requests in hand
 WORKING_NAME = "pending.working.jsonl"
 PROGRESS_NAME = "pending.working.progress"
@@ -79,6 +81,8 @@ class AlwaysOn:
         # written so the bridge pushes at once; it lives outside the shared folder and holds only the time
         self.push_marker = Path(push_marker) if push_marker is not None else None
         self._marker_due = False
+        self._marker_at = None  # monotonic time of the last marker left
+        self._inbound_seen = ()  # what the shared folder held when the last round ended: this copy's own writes are not news
         self.stop_event = threading.Event()
         self.sync_now = threading.Event()
         self._stopping = False
@@ -276,16 +280,26 @@ class AlwaysOn:
             self._ensure_tests_thread()
             self.tests_now.set()
             self._write_state_quietly()
+            self._inbound_seen = self._inbound_signature()
             return {"exported": self._info["own_records"], "brought": counts,
                     "arrivals": arrivals}
 
     def _sync_loop(self) -> None:
         while not self.stop_event.is_set():
-            due, self._marker_due = self._marker_due, False  # a change accepted from here on waits for the next round
+            if self._marker_due and self._marker_at is not None:
+                # records accepted in a burst share one round and one marker: wait out the pace first, so they all go in it
+                left = self._marker_at + MARKER_PACE - time.monotonic()
+                if left > 0 and self.stop_event.wait(left):
+                    return
+            due, self._marker_due = self._marker_due, False  # a record accepted from here on waits for the next round
             try:
-                self.sync_round()
+                try:
+                    self.sync_round()
+                finally:
+                    self._inbound_seen = self._inbound_signature()   # a round that fails is not run again for its own writes
                 if due:
                     self._leave_push_marker()
+                    self._marker_at = time.monotonic()
             except Exception as e:
                 if self.stop_event.is_set():
                     return
@@ -294,11 +308,42 @@ class AlwaysOn:
                 print(f"warning: sync did not finish ({type(e).__name__}: {e})",
                       file=sys.stderr, flush=True)
                 self._write_state_quietly()
-            self.sync_now.wait(self.every)
+            self._wait_for_round()
             self.sync_now.clear()
 
+    def _inbound_signature(self) -> tuple:
+        """What other copies have put in the shared folder (their .jsonl files and the slips, joins and invites folders), by size
+        and time; one stat each, so it is cheap to look at twice a second."""
+        out = []
+        try:
+            for p in self.shared.glob("*.jsonl"):
+                if p.name != f"{self.copy.name}.jsonl":
+                    st = p.stat()
+                    out.append((p.name, st.st_size, st.st_mtime_ns))
+            for d in ("slips", "joins", "invites"):
+                st = (self.shared / d).stat()
+                out.append((d, st.st_size, st.st_mtime_ns))
+        except OSError:
+            pass
+        return tuple(sorted(out))
+
+    def _wait_for_round(self) -> None:
+        """Wait `every` seconds for the next round, but start it at once when a change is asked for (`sync_now`) or another copy's
+        records arrive in the shared folder (the git-mode bridge just fetched them), so a teammate's change is heard in under a second.
+        Only in git mode (`--push-marker`); a shared folder waits for the timer, or `sync_now` from a `sync` request."""
+        if self.push_marker is None:
+            self.sync_now.wait(self.every)
+            return
+        end = time.monotonic() + self.every
+        while not self.stop_event.is_set():
+            left = end - time.monotonic()
+            if left <= 0 or self.sync_now.wait(min(INBOUND_POLL, left)):
+                return
+            if self._inbound_signature() != self._inbound_seen:
+                return
+
     def _leave_push_marker(self) -> None:
-        """Tell the git-mode bridge a person's change is in the shared folder now (nothing without `--push-marker`)."""
+        """Tell the git-mode bridge an accepted record is in the shared folder now (nothing without `--push-marker`)."""
         if self.push_marker is None:
             return
         with contextlib.suppress(OSError):
@@ -594,6 +639,9 @@ class AlwaysOn:
         if "request" not in request:
             return _error('a submit needs a "request"')
         out = self._submit(request["request"])
+        if out.outcome == "accepted" and self.push_marker is not None:   # git mode only: a shared folder keeps the timer's pace
+            self._marker_due = True  # every signed record leaves the laptop at once, a helper's too
+            self.sync_now.set()
         self._write_state_quietly()
         return {"ok": True, "outcome": out.to_dict()}
 
@@ -771,6 +819,8 @@ class AlwaysOn:
         with self._sync_lock:
             self.take_in_notes()
         self.bind()
+        from . import teamrelease
+        teamrelease.write_marker(self.copy, self.helper, self.shared)   # the release this laptop runs, for the team to read
         switches.write_run(self.copy.root)  # the switches this run holds, where every hook of the copy reads them
         self._write_state_quietly()
         for target, name in ((self._accept_loop, "gatekeeper-accept"), (self._sync_loop, "gatekeeper-sync")):
@@ -1031,6 +1081,50 @@ class AlwaysOn:
         return self._read(read)
 
 
+RELEASE_LOOK = 60.0   # seconds between looks at which commit this kit is at
+
+
+def kit_ready(kit: Path, timeout: float = 30.0) -> bool:
+    """Whether the kit's own Python can run this code and its packages are the ones `requirements.txt` pins (the stamp
+    `.venv/.requirements-sha256` that `setup` writes is the sha256 of that file). False while an update has the kit half
+    installed (no `.venv`, or packages not yet put in)."""
+    import hashlib
+    py = kit / ".venv" / "bin" / "python"
+    try:
+        want = hashlib.sha256((kit / "requirements.txt").read_bytes()).hexdigest()
+        if (kit / ".venv" / ".requirements-sha256").read_text().strip() != want:
+            return False
+        r = subprocess.run([str(py), "-c", "import gatekeeper.always_on"], cwd=str(kit), capture_output=True,
+                           timeout=timeout, env={**os.environ, "PYTHONPATH": str(kit / "src")})
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0
+
+
+def follow_kit(up, started: str | None, kit: Path | None = None) -> bool:
+    """When this kit is at another release than the one `up` started with (the kit was moved to another commit, for example
+    by the app's update; `release.same`, so a new tag on the same commit is no move) and the kit is ready to run
+    (`kit_ready`), writes the new release marker and returns True so `run` starts itself again on the new code. False
+    when nothing changed, the kit cannot be named, or the kit is not ready yet (it is looked at again next time)."""
+    from . import release, teamrelease
+    kit = release.REPO if kit is None else kit
+    try:
+        now = release.ref_of(kit)
+    except RuntimeError:
+        return False
+    if started is None or release.same(now, started, kit):
+        return False
+    if not kit_ready(kit):
+        return False
+    teamrelease.write_marker(up.copy, up.helper, up.shared, now)
+    return True
+
+
+def reexec() -> None:
+    """Starts this same command again in this process (same process id), so new code is read."""
+    os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
+
+
 def run(copy_dir, shared, helper: str, every: float, project=None, push_marker=None) -> int:
     """Run `up` until SIGTERM or Ctrl-C; returns 0 after a clean close."""
     root = Path(copy_dir).resolve()
@@ -1051,8 +1145,26 @@ def run(copy_dir, shared, helper: str, every: float, project=None, push_marker=N
     print(f"up: copy {gk.copy.name}, helper {helper}, socket {gk.copy.socket_path}, syncing "
           f"every {every:g} s with {up.shared}, process id {os.getpid()}",
           file=sys.stderr, flush=True)
+    from . import release
+    try:
+        started = release.ref_of()
+    except RuntimeError:
+        started = None
+    next_look, moved = time.monotonic() + RELEASE_LOOK, False
     while not up.stop_event.wait(1.0):
-        pass
+        if time.monotonic() >= next_look:
+            next_look = time.monotonic() + RELEASE_LOOK
+            if follow_kit(up, started):
+                moved = True
+                break
     up.stop()
     print(f"up: copy {gk.copy.name} closed cleanly", file=sys.stderr, flush=True)
+    if moved:
+        print("up: the kit moved to another release; starting again on it", file=sys.stderr, flush=True)
+        try:
+            reexec()
+        except OSError as e:
+            print(f"up: could not start again on the new release ({e}); carrying on with the code already loaded",
+                  file=sys.stderr, flush=True)
+            return run(copy_dir, shared, helper, every, project, push_marker)
     return 0

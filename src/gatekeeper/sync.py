@@ -26,12 +26,18 @@ MAX_LINE = records.MAX_RECORD_LINE  # bytes; a longer line is unreadable
 
 def export_records(gatekeeper: Gatekeeper, shared_dir) -> int:
     """Write this copy's own records (never received ones) to <shared>/<name>.jsonl,
-    replacing the file atomically. Returns how many records were written."""
+    replacing the file atomically, and only when its content changed (an unchanged file keeps its size and time, so other
+    copies watching the folder are not woken for nothing). Returns how many records the file holds."""
     shared = Path(shared_dir)
     shared.mkdir(parents=True, exist_ok=True)
     records = gatekeeper.own_records()  # read on the writer thread, so never mid-write
     text = "".join(canonical(r).decode("utf-8") + "\n" for r in records)
     target = shared / f"{gatekeeper.copy.name}.jsonl"
+    try:
+        if target.read_bytes() == text.encode("utf-8"):
+            return len(records)
+    except OSError:
+        pass
     fd, tmp = tempfile.mkstemp(dir=shared, prefix=f".{target.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
