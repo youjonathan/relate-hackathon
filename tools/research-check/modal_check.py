@@ -8,6 +8,7 @@ pictures and `research-check.log` come back into DIR; the check's last lines are
 
 Uses only the signed-in Modal client; no token is read, printed or written here.
 """
+import glob
 import shutil
 import subprocess
 import tempfile
@@ -50,7 +51,11 @@ def run_check(size: str, scale: str):
     setup = subprocess.run(["./setup"], env=env, capture_output=True, text=True)   # the repo's .venv and the real relate program, as the test run does
     if setup.returncode:
         return 1, "setup failed:\n" + (setup.stdout + setup.stderr)[-2500:], "", {}
-    r = subprocess.run([sys.executable, "tools/research-check/check.py", "/tmp/out", "--size", size, "--scale", scale],
+    # The tool looks for the browser in the Mac's cache folder; on Linux Playwright keeps it in ~/.cache/ms-playwright, so hand it the path.
+    shells = sorted(glob.glob("/root/.cache/ms-playwright/chromium_headless_shell-*/*/headless_shell"))
+    if not shells:
+        return 1, "no Chromium headless shell under /root/.cache/ms-playwright in the image", "", {}
+    r = subprocess.run([sys.executable, "tools/research-check/check.py", "/tmp/out", "--browser", shells[-1], "--size", size, "--scale", scale],
                        env=env, capture_output=True, text=True)
     files = {p.name: p.read_bytes() for p in Path("/tmp/out").glob("*") if p.is_file()}
     return r.returncode, r.stdout, r.stderr[-3000:], files
