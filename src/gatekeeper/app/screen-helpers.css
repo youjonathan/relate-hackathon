@@ -56,3 +56,14 @@ body.td-open .split>.hpanel{width:auto;flex:none;border-left:0;border-top:1px so
 .hp-ways{display:flex;flex-direction:column;flex-basis:100%;gap:2px;color:var(--text2)}
 .hp-way:before{content:"\2022\00a0"}
 .hp-asked{color:var(--text2)}
+/* tonight's run (switch orchestrator_decides) */
+.hp-tonight{padding:18px 0 6px;border-bottom:1px solid var(--line)}
+.hp-tlab{font-size:12px;line-height:16px;color:var(--text3)}
+.hp-choice{margin-top:6px;font-size:14px;line-height:20px;color:var(--text);overflow-wrap:anywhere}
+.hp-strip{display:flex;align-items:center;gap:10px;padding:10px 0}
+.hp-strip-t{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
+.hp-trow{display:flex;flex-wrap:wrap;align-items:center;column-gap:12px;row-gap:2px;padding:8px 0;font-size:13px;line-height:20px}
+.hp-tname{font-weight:var(--weight-heading);min-width:0;overflow-wrap:anywhere}
+.hp-tprog{flex-basis:auto;padding-left:0}
+.hp-tpart{min-width:0;overflow-wrap:anywhere;flex:1 1 140px;color:var(--text2)}
+.hp-tgo{cursor:pointer}

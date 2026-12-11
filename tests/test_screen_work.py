@@ -145,3 +145,29 @@ def test_with_the_switch_off_there_is_no_row_no_screen_and_nothing_asked_for():
 def test_the_queue_switch_does_not_bring_the_work_list_in():
     out = run_app(spec(switches={"queue": True, "work_list": False}), SCREEN)
     assert 'data-go="#/work"' not in out["sb"] and out["fetched"].count("/api/work") == 0
+
+
+def decided_spec(hash_="#/work"):
+    s = spec(switches={"work_list": True, "orchestrator_decides": True})
+    s["hash"] = hash_
+    s["answers"]["/api/agents"] = {"ok": True, "run": None, "choice": None, "agents": []}
+    return s
+
+
+def test_with_orchestrator_decides_on_there_is_no_work_list_row_and_the_work_address_opens_ai_helpers():
+    out = run_app(decided_spec(), SCREEN, "screen-helpers.js")
+    assert 'data-go="#/work"' not in out["sb"] and "Work list" not in text(out["sb"])
+    assert 'class="ni act" data-go="#/helpers"' in out["sb"] and text(out["tb"]).startswith("AI helpers")
+    assert "wk-wrap" not in out["screen"] and "wk-row" not in out["screen"] and out["screen"].strip() != ""
+    assert out["fetched"].count("/api/work") == 0
+
+
+def test_with_orchestrator_decides_on_a_work_address_with_more_after_it_opens_ai_helpers_too():
+    out = run_app(decided_spec("#/work/part-1"), SCREEN, "screen-helpers.js")
+    assert 'class="ni act" data-go="#/helpers"' in out["sb"] and "wk-wrap" not in out["screen"]
+    assert out["fetched"].count("/api/work") == 0
+
+
+def test_with_orchestrator_decides_off_and_work_list_on_the_row_and_the_screen_are_as_before():
+    out = run_app(spec(switches={"work_list": True, "orchestrator_decides": False}), SCREEN, "screen-helpers.js")
+    assert 'class="ni act" data-go="#/work"' in out["sb"] and "Work list" in text(out["screen"]) and out["fetched"].count("/api/work") == 1

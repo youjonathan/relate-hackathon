@@ -372,6 +372,8 @@
       try {
         var rest = m[2].replace(/^\//, '').replace(/\/$/, '');   // "#/helpers/" has no params
         var params = rest === '' ? [] : rest.split('/').map(decodeURIComponent);
+        if (m[1] === 'agents' && params.length < 2 && switchOn('orchestrator_decides')) return { name: 'helpers', params: [], section: null };   // All-Nighter decides: no Agents screen, AI helpers shows the run; #/agents/<run> alone has no screen either
+        if (m[1] === 'work' && switchOn('orchestrator_decides')) return { name: 'helpers', params: [], section: null };   // All-Nighter decides: no Work list screen, AI helpers opens instead
         return { name: m[1], params: params, section: null };
       } catch (e) { /* a malformed hash is an unknown one */ }
     }
@@ -809,8 +811,8 @@
     h += navItem('notes', ICON.notes, 'Notes', '', nav === 'notes');
     if (switchOn('research')) h += navItem('research', ICON.research, 'Research', '', nav === 'research');
     h += navItem('helpers', ICON.helpers, 'AI helpers', dot + (nHelpers == null ? '' : nHelpers), nav === 'helpers');
-    if (switchOn('overnight')) h += navItem('agents', ICON.agents, 'Agents', '', nav === 'agents');
-    if (switchOn('work_list')) h += navItem('work', ICON.work, 'Work list', '', nav === 'work');   // stand-in words (picks page)
+    if (switchOn('overnight') && !switchOn('orchestrator_decides')) h += navItem('agents', ICON.agents, 'Agents', '', nav === 'agents');
+    if (switchOn('work_list') && !switchOn('orchestrator_decides')) h += navItem('work', ICON.work, 'Work list', '', nav === 'work');   // stand-in words (picks page)
     if (switchOn('team_calls')) h += navItem('rights', ICON.rights, 'Rights', '', nav === 'rights');   // stand-in words (picks page)
     h += navItem('graph', ICON.graph, 'Graph', '', nav === 'graph');
     }

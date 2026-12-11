@@ -45,7 +45,7 @@ run.json:
 helpers/<nn>/record.json:
     {"n", "part": {"id","title"}, "program": "claude"|"codex", "session", "branch", "worktree",
      "pid", "started_at", "ended_at",
-     "end_reason" (null|"finished"|"needs-person"|"error"|"max-turns"|"stopped"|"cap"|"stop-time"
+     "end_reason" (null|"finished"|"needs-person"|"error"|"max-turns"|"stopped"|"cap"|"usage-line"|"stop-time"
                    |"dropped"|"claim-missing"|"checklist-failed"|"checks-failed"|"given-back"),
      "signin" (the work list: {"id","label"} of the sign-in a Handout gave the part to), "carried_from" ({"giveback",
      "branch","tip"}: the branch a carried part's worktree started from), "gave_back" ({"id","reason","by","note"}: a helper that
