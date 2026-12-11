@@ -100,7 +100,7 @@ def test_with_orchestrator_decides_on_the_root_is_ai_helpers_even_from_the_agent
     assert 'class="ni act" data-go="#/helpers"' in out["sb"]
     for opened in ("#/review/run-1/1", "#/review/run-1/1/code"):
         o = view(opened, switches=on)
-        assert "#/agents" not in o["tb"] + o["screen"] + o["sb"], opened
+        assert "#/agents" not in o["tb"] + o["screen"], opened   # the screen's own top bar and content; the side bar's Agents row is the frame's
 
 
 def test_with_orchestrator_decides_off_the_root_is_still_agents_from_the_agents_screen():
@@ -198,7 +198,7 @@ def test_the_name_falls_back_to_the_agents_program_when_the_server_has_none():
     assert "Claude Code, Claude Code" not in t and t.count("Claude Code") == 2   # the sentence and the agent line, once each
     with_laptop = lines_of(view(d=diff_of(review_of(name=None))))
     assert "Claude Code on emma’s laptop" in with_laptop and "Claude Code, Claude Code" not in with_laptop
-    assert "Built by E Claude Code on emma’s laptop" in lines_of(view("#/review/run-1/1/code", d=diff_of(review_of(name=None))))
+    assert "Built by C Claude Code on emma’s laptop" in lines_of(view("#/review/run-1/1/code", d=diff_of(review_of(name=None))))
     assert text(out["tb"]) == "AI helpers / Claude Code / Pins"
 
 

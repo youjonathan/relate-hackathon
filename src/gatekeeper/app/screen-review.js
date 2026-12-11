@@ -189,20 +189,21 @@
   // ---- the diff, cleaned of git's header lines ----
   // a git-quoted name ("caf\303\251.js"): the escapes undone, the bytes read as UTF-8
   function unquote(q) {
-    var bytes = [], enc = new TextEncoder(), esc1 = { n: 10, t: 9, r: 13, b: 8, f: 12, a: 7, v: 11 };
+    var out = '', esc1 = { n: 10, t: 9, r: 13, b: 8, f: 12, a: 7, v: 11 };
+    function pct(b) { return '%' + (b < 16 ? '0' : '') + b.toString(16); }
     for (var i = 0; i < q.length; i++) {
       var c = q.charAt(i);
-      if (c !== '\\') { enc.encode(c).forEach(function (b) { bytes.push(b); }); continue; }
+      if (c !== '\\') { out += /[\uD800-\uDBFF]/.test(c) && i + 1 < q.length ? encodeURIComponent(c + q.charAt(++i)) : /[\uD800-\uDFFF]/.test(c) ? c : encodeURIComponent(c); continue; }
       var d = q.charAt(i + 1);
       if (/[0-7]/.test(d)) {
         var o = /^[0-7]{1,3}/.exec(q.slice(i + 1))[0];
-        bytes.push(parseInt(o, 8) & 255); i += o.length;
+        out += pct(parseInt(o, 8) & 255); i += o.length;
       } else {
-        if (esc1[d] != null) bytes.push(esc1[d]); else enc.encode(d).forEach(function (b) { bytes.push(b); });
+        out += esc1[d] != null ? pct(esc1[d]) : encodeURIComponent(d);
         i += 1;
       }
     }
-    return new TextDecoder('utf-8').decode(new Uint8Array(bytes));
+    try { return decodeURIComponent(out); } catch (e) { return q; }   // bytes that are not UTF-8 stay as written
   }
   function quotedName(rest) {   // the name in `"..."` (git quotes a name with odd characters), else null
     var m = /^"((?:[^"\\]|\\.)*)"$/.exec(rest);

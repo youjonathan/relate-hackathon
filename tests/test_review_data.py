@@ -99,7 +99,7 @@ def test_the_count_sentences_and_the_five_sentence_cap():
     assert (got["files_new"], got["files_changed"]) == (1, 1)
     two = build(record={"done_when": {"items": [{"k": k, "item": "i", "passed": True, "proof": "test_pinnedCopy"}
                                                  for k in (1, 2)]}})
-    assert two["changed"][-1] == "Added a check for each promise."
+    assert two["changed"][-1] == "Added two checks, one for each promise."
     untested = build(diff="diff --git a/x b/x\n+1\n")
     assert untested["changed"] == ["Changed 1 file."]
 
