@@ -134,6 +134,8 @@
     // stand-in words (picks page)
     quietSignin: 'Talk needs Claude Code signed in.',
     // stand-in words (picks page)
+    quietFailed: 'Could not check Claude Code.',
+    // stand-in words (picks page)
     startStep: 'Step 2 of 2',
   };
   const PUBLISH = 'publish';
@@ -152,8 +154,10 @@
     if (name === 'choose') quietCheck();
   }
   // The quiet Claude Code line on the first screen: one check each time the screen shows; "Set it up" opens the Claude Code step.
+  // A check that cannot be read is asked again up to QUIET_TRIES times, 3 seconds apart, then the line says so.
+  const QUIET_TRIES = 3;
   let quietAsked = false;
-  async function quietCheck() {
+  async function quietCheck(tries = 1) {
     if (quietAsked) return;
     quietAsked = true;
     let r = null;
@@ -162,8 +166,10 @@
     const step = r && typeof r.step === 'string' ? r.step : 'unknown';
     const row = $('claudequietrow');
     if (row.dataset) row.dataset.state = step === 'ready' ? 'ready' : step === 'unknown' ? 'checking' : 'needed';
-    $('claudequiet').textContent = step === 'ready' ? WORDS.quietReady : step === 'install' ? WORDS.quietInstall : step === 'signin' ? WORDS.quietSignin : WORDS.checking;
+    const again = step === 'unknown' && tries < QUIET_TRIES;
+    $('claudequiet').textContent = step === 'ready' ? WORDS.quietReady : step === 'install' ? WORDS.quietInstall : step === 'signin' ? WORDS.quietSignin : again ? WORDS.checking : WORDS.quietFailed;
     $('claudehow').hidden = step === 'ready';
+    if (again) setTimeout(() => { if (current === 'choose') quietCheck(tries + 1); }, CHECK_EVERY_MS);
   }
   function problemsList(listId, msgId, stopped, problems) {
     const list = $(listId);
@@ -270,13 +276,14 @@
     $('askyes').onclick = () => answerAsk('yes');
     $('askno').onclick = () => answerAsk('no');
     $('signinbtn').onclick = () => api.setupGo('signin-now');
-    $('signinbtn2').onclick = () => api.setupGo('signin-now');
+    $('signinbtn2').onclick = () => api.setupGo('signin-start');   // after the sign-in the person comes back to Start a project
     $('startproject').onclick = () => (signedIn ? showScreen('startway') : api.setupGo('signin-start'));
     $('claudehow').onclick = startClaude;
     $('joincode').onclick = () => api.setupGo('join');
     $('startfolder').onclick = startFromFolder;
     $('startempty').onclick = () => api.setupGo('start-empty');
-    $('backchoose').onclick = () => showScreen('choose');
+    // Back also tells main, so a later sign-in or reload no longer counts as the way to Start a project
+    $('backchoose').onclick = () => { showScreen('choose'); api.setupGo('choose'); };
   }
   async function begin() {
     let s = null;

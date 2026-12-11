@@ -175,3 +175,12 @@ test('go: signin-start is Start a project pressed while nobody is signed in: the
   assert.deepEqual([signed.log.showSetup, signed.log.signIn], [['start-folder'], 0]);
   assert.ok(flow.STEPS.includes('signin-start'));
 });
+
+test('go: choose after the way to Start a project resets the remembered step, so a later sign-in or reload is no longer on that way', async () => {
+  const c = makeCtx({ identity: null });
+  await flow.go(c.ctx, 'signin-start');
+  assert.equal(flow.flow.step, 'start-folder');
+  assert.deepEqual(await flow.go(c.ctx, 'choose'), { ok: true, step: 'choose' });
+  assert.equal(flow.flow.step, 'choose');
+  assert.equal((await flow.flowState(c.ctx)).step, 'choose');
+});

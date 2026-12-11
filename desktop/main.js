@@ -355,13 +355,14 @@ async function selfTest() {
   app.quit();
 }
 
-// Whether setup (switch app_setup) is the first screen: it is on and this Mac has no team copy yet. Setup's own 'signin' step
-// then asks for the sign-in page (`showSignInFromSetup`), and the sign-in page hands back to show(), which returns to setup's 'choose'.
+// Whether setup (switch app_setup) is the first screen: it is on and this Mac has no team copy yet. Setup's sign-in steps ('signin',
+// 'signin-now', 'signin-start') then ask for the sign-in page (`showSignInFromSetup`), and the sign-in page hands back to show(), which
+// returns to setup's 'choose', or to 'start-folder' when Start a project asked.
 async function setupComesFirst() {
   if ((await switchesNow()).app_setup !== true) return false;
   try { return !lib.copyAppeared(JSON.parse(await python(['-m', 'gatekeeper.desktop', 'homes']))); } catch { return false; }
 }
-let signInWanted = false;   // setup's 'signin' step asked for the sign-in page: show it even though setup comes first
+let signInWanted = false;   // one of setup's sign-in steps asked for the sign-in page: show it even though setup comes first
 let homeWanted = null;      // {copy, hash}: the page showTeamHome asked for on that copy (one of lib.HOME_HASHES), used once by doShow
 function showSignInFromSetup() { setSkipped(false); signInWanted = true; return show(); }
 
@@ -509,8 +510,8 @@ async function switchesNow() {
   try { const s = JSON.parse(await python(['-m', 'gatekeeper.desktop', 'switches'])); return s && typeof s === 'object' ? s : {}; } catch { return {}; }
 }
 async function joinPathsOn() { return (await switchesNow()).join_paths === true; }
-// Setup in the app (switch app_setup): `step` is one of 'claude', 'signin', 'choose', 'join', 'start-folder', 'start-empty'.
-// Every step loads pages/setup.html; setupflow.js (relate:setup-go) moves between the steps.
+// Setup in the app (switch app_setup): `step` is 'choose' (the first screen), 'claude', 'start-folder', or 'join' (which the page hands
+// on to the join page); no step opens on the one setupflow.js remembers. setupflow.js (relate:setup-go) moves between the steps, the sign-in and join pages.
 async function showSetup(step) {
   if (!win) return;
   await stopServer();

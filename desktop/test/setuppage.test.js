@@ -181,9 +181,10 @@ test('Start a project, signed in, opens its second choice, without the judge but
   assert.ok(!/id="judgego2"/.test(page.html));
   page.els.backchoose.onclick();
   assert.deepEqual(shown(page), ['choose']);
+  assert.deepEqual(page.called('setupGo'), [['setupGo', 'choose']]);   // main forgets the way to Start a project
   page.els.startproject.onclick();
   page.els.startempty.onclick();
-  assert.deepEqual(page.called('setupGo'), [['setupGo', 'start-empty']]);
+  assert.deepEqual(page.called('setupGo'), [['setupGo', 'choose'], ['setupGo', 'start-empty']]);
 });
 
 test('a folder that already has a project: pick it, start it, and plain lines tick over until it ends', async () => {
@@ -334,7 +335,7 @@ test('Start a project has the same button next to its "Sign in with GitHub first
   assert.equal(page.els.startfix.children[0].textContent, 'Sign in with GitHub first; then you can start a project. To fix it: Try again.');
   assert.equal(page.els.signinbox2.hidden, false);
   page.els.signinbtn2.onclick();
-  assert.deepEqual(page.called('setupGo'), [['setupGo', 'signin-now']]);
+  assert.deepEqual(page.called('setupGo'), [['setupGo', 'signin-start']]);   // after the sign-in the person comes back to Start a project
 });
 
 test('the public-repo question on the folder way: the text, Yes, go on and No; an answer is sent once', async () => {
@@ -355,4 +356,18 @@ test('the public-repo question on the folder way: the text, Yes, go on and No; a
   await page.advance(1100);
   assert.equal(page.els.startask.hidden, true);
   assert.equal(page.els.startfix.children[0].textContent, 'You chose No, so nothing was made. To fix it: Try again.');
+});
+
+test('a Claude Code check that cannot be read is asked again up to three times on the first screen, then the line says so', async () => {
+  const page = makePage('setup.html', { ...BASE, claudeCheck: async () => null });
+  await page.settle();
+  assert.equal(page.els.claudequiet.textContent, 'Checking Claude Code…');
+  await page.advance(3000);
+  assert.equal(page.els.claudequiet.textContent, 'Checking Claude Code…');
+  await page.advance(3000);
+  assert.equal(page.called('claudeCheck').length, 3);
+  assert.equal(page.els.claudequiet.textContent, 'Could not check Claude Code.');
+  assert.equal(page.els.claudehow.hidden, false);
+  await page.advance(30000);
+  assert.equal(page.called('claudeCheck').length, 3);
 });
