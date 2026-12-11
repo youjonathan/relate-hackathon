@@ -18,7 +18,6 @@ body.td-closed-pill .tb{padding-right:84px}   /* the closed Talk opener sits in 
 .sky-on .td-wide-wrap .tc-pill:not(.tc-open):hover{background:linear-gradient(rgba(91,108,240,.24),rgba(91,108,240,.24)),rgb(15,22,50)}
 .sky-on .td-wide-wrap .tc-pill.tc-open{background:linear-gradient(rgba(24,32,54,.6),rgba(24,32,54,.6)),rgb(15,22,50)}
 .sky-on .td-wide-wrap .tc-pill.tc-open:hover{background:linear-gradient(rgba(32,42,68,.66),rgba(32,42,68,.66)),rgb(15,22,50)}
-.sky-on .td-wide-wrap .tc-edit-t{background:linear-gradient(rgba(12,18,34,.6),rgba(12,18,34,.6)),rgb(15,22,50)}
 .sky-on .td-wide-wrap .td-ph{background:linear-gradient(rgba(24,32,54,.6),rgba(24,32,54,.6)),rgb(15,22,50)}
 .td-in-wrap{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0}
 /* #/talk (the V1 drawing's full-screen frame): the tabs centred across the card, the column 700 px wide and centred under them, larger type */
@@ -49,7 +48,7 @@ body.td-closed-pill .tb{padding-right:84px}   /* the closed Talk opener sits in 
   -webkit-mask-image:linear-gradient(180deg,transparent 0,#000 8px,#000 calc(100% - 10px),transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 8px,#000 calc(100% - 10px),transparent 100%)}   /* what scrolls under the tabs or the box fades out instead of ending on a hard edge */
 .td-ph{margin-bottom:8px;padding:8px 12px;border-radius:12px;background:var(--raised);color:var(--text);max-width:92%}
 .td-foot{flex:none;padding:8px 12px 12px}
-.td-box{display:flex;flex-direction:column;gap:6px;min-height:46px;padding:0 7px 0 14px;border:1px solid rgba(190,210,255,.18);border-radius:14px;background:rgba(6,9,22,.55)}
+.td-box{display:flex;flex-direction:column;gap:6px;min-height:46px;padding:0 7px 0 14px;border-radius:14px}
 .td-in{flex:1;min-width:0;resize:none;border:0;outline:none;background:transparent;color:var(--text);font:400 13.5px/18px var(--font-text);
   padding:4px 0;max-height:140px;field-sizing:content}
 .td-in::placeholder{color:var(--text3)}

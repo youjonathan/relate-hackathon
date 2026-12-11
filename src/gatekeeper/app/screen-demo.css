@@ -68,11 +68,7 @@
 .dm-fb{margin-top:8px;display:flex;flex-direction:column;gap:6px}
 .dm-fb .dm-det{margin-top:0;font-size:12px;line-height:17px}
 /* the editor */
-.dm-in{width:100%;min-width:0;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 13px/18px var(--font-text);
-  letter-spacing:inherit;outline:none;padding:6px 8px;resize:none;field-sizing:content;min-height:32px;overflow-wrap:anywhere}
-.dm-in::placeholder{color:var(--text3)}
-.dm-in:hover{border-color:var(--text3)}
-.dm-in:focus{border-color:var(--accent)}
+.dm-in{width:100%;min-width:0;resize:none;field-sizing:content;min-height:32px;overflow-wrap:anywhere}
 .dm-sel{appearance:none;-webkit-appearance:none;height:24px;width:160px;max-width:100%;padding:0 22px 0 8px;border:1px solid var(--line2);border-radius:6px;background-color:var(--raised);
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14' fill='none' stroke='%23A0A3AC' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 5.5L7 8l2.5-2.5'/%3E%3C/svg%3E");
   background-repeat:no-repeat;background-position:right 4px center;color:var(--text);font:600 12px/16px var(--font-text);cursor:pointer;text-overflow:ellipsis}
@@ -80,7 +76,7 @@
 .dm-ed .dm-acts{margin-top:8px}
 .dm-ed .dm-acts .btn.ghost:first-child{margin-left:-8px}
 .dm-dlrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:20px}
-.dm-date{width:auto;min-height:28px;padding:3px 8px;color-scheme:dark}
+.dm-date{width:auto}
 .dm-foot{margin-top:12px}
 .dm-bar{margin-top:20px;gap:8px}
 /* the chat is docked and open (about 420 px): About this check goes under the steps */
@@ -101,7 +97,6 @@ body.td-open .dm-side{width:auto;flex:none;border-left:0;border-top:1px solid va
 .dm-pn-pic img{display:block;max-width:100%;height:auto}
 .dm-pn .dm-pn-acts{margin-top:0}
 .dm-pn-ask{display:flex;flex-direction:column;gap:6px;max-width:560px}
-.dm-pn-in{min-height:32px}
 .dm-pn-run{display:flex;align-items:center;gap:6px}
 .dm-pn-away{display:flex;align-items:center;justify-content:center;max-width:560px;min-height:96px;padding:8px;border:1px dashed var(--line2);border-radius:8px;text-align:center}
 .dm-pn-earlier{max-width:560px}

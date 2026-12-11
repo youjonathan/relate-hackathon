@@ -39,7 +39,7 @@
     rights: '<path d="M7 2.5v9M3.5 11.5h7M3 4.5h8M4.2 4.5L2.8 8h2.8L4.2 4.5zM9.8 4.5L8.4 8h2.8L9.8 4.5z"/>',
     work: '<path d="M3 3.5h8M3 7h8M3 10.5h8"/><path d="M1.6 3.5h.1M1.6 7h.1M1.6 10.5h.1"/>',
     agents: '<rect x="2.5" y="2.5" width="9" height="9" rx="2"/><path d="M5 7.2l1.5 1.5L9.2 5.6"/>',
-    gear: '<circle cx="7" cy="7" r="1.8"/><path d="M7 2v1.4M7 10.6V12M2 7h1.4M10.6 7H12M3.5 3.5l1 1M9.5 9.5l1 1M3.5 10.5l1-1M9.5 4.5l1-1"/>',
+    gear: '<path d="M6.4 3.0L6.4 1.2L7.6 1.2L7.6 3.0L9.4 3.7L10.7 2.5L11.5 3.3L10.3 4.6L11.0 6.4L12.8 6.4L12.8 7.6L11.0 7.6L10.3 9.4L11.5 10.7L10.7 11.5L9.4 10.3L7.6 11.0L7.6 12.8L6.4 12.8L6.4 11.0L4.6 10.3L3.3 11.5L2.5 10.7L3.7 9.4L3.0 7.6L1.2 7.6L1.2 6.4L3.0 6.4L3.7 4.6L2.5 3.3L3.3 2.5L4.6 3.7Z"/><circle cx="7" cy="7" r="1.8"/>',
     pins: '<path d="M7 12V8"/><circle cx="7" cy="5.2" r="2.7"/>',
     event: '<path d="M4 12V2.5"/><path d="M4 3h6.2l-1.4 2.3 1.4 2.3H4"/>',
     copy: '<rect x="5" y="5" width="6.5" height="6.5" rx="1.2"/>' +
@@ -807,8 +807,9 @@
     var nHelpers = state.helpers && state.helpers.helpers ? state.helpers.helpers.filter(function (h) { return !endedFor(h, ver); }).length :
       (ctx.graph ? (ctx.graph.paths || []).length : null);
     var dot = ctx.lateCount > 0 ? '<span class="dot attn"></span>' : '';
-    var h = '<div class="ws"><span class="wsav">' + esc(first(idea)) + '</span><b>' + esc(idea) + '</b>' +
-      '</div>';
+    var brand = displayName() || appName();   // the product's name top left; the project's own name sits quietly under it
+    var h = '<div class="ws"><span class="wsav">' + esc(first(brand)) + '</span><b>' + esc(brand) + '</b>' +
+      '</div>' + (idea ? '<div class="wsp">' + esc(idea) + '</div>' : '');
     var seven = switchOn('tabs_seven');
     if (seven) {   // seven rows; the rest of the old rows are sections of these screens (Settings has its own gear below)
       if (switchOn('talk')) h += navItem('talk', ICON.talk, 'Talk', '', nav === 'talk');
@@ -856,7 +857,7 @@
         '<span class="st">you</span>' + gear + '</div>';
     } else if (seven) h += '<div class="me">' + gear + '</div>';
     h += '<div class="foot"><span>' + (c ? 'Synced across ' + plural(laptops.length, 'laptop', 'laptops') : '') +
-      '</span><span>' + esc(displayName()) + '</span></div>';
+      '</span></div>';
     if (window.Sky && !seven) h += window.Sky.switchHtml();   // "Sky behind the app" (sky.js)
     return h;
   }

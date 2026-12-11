@@ -1,4 +1,4 @@
-"""The product's display name, All-Nighter: one place (`name.py`), seen in the app's page, the side bar's foot and the
+"""The product's display name, All-Nighter: one place (`name.py`), seen in the app's page, the side bar's header and the
 judges' page; the code name `PRODUCT_NAME` is untouched."""
 
 import re
@@ -39,9 +39,16 @@ def test_the_app_page_is_titled_with_the_display_name_from_the_server(server):
     assert "{{DISPLAY_NAME}}" in (APP / "index.html").read_text(encoding="utf-8")   # the file has the place; name.py has the word
 
 
-def test_the_side_bars_foot_shows_the_display_name_and_the_header_stays_the_projects_own():
-    out = run_app({"hash": "#/product", "answers": {}, "meta": {"display-name": DISPLAY_NAME}}, "screen-product.js")["sb"]
-    assert f"<span>{DISPLAY_NAME}</span></div>" in out and "<span>Relate</span>" not in out
+def test_the_side_bars_header_shows_the_display_name_and_the_project_name_sits_quietly_under_it():
+    change = {"id": "version-laptop-q7x2k9ab", "sentence": "You paste earlier copies", "idea": "Clipboard", "signer": "jonathan",
+              "at": "2026-11-28T12:00:00Z", "current": True, "replaces": []}
+    out = run_app({"hash": "#/product", "answers": {"/api/changes": {"changes": [change]}},
+                   "meta": {"display-name": DISPLAY_NAME}}, "screen-product.js")["sb"]
+    head = out.split('<div class="ws">')[1].split('<div class="ni')[0]
+    assert f"<b>{DISPLAY_NAME}</b>" in head and f'<span class="wsav">{DISPLAY_NAME[0]}</span>' in head
+    assert '<div class="wsp">Clipboard</div>' in head and "<b>Clipboard</b>" not in head
+    foot = out.split('class="foot"')[1]
+    assert DISPLAY_NAME not in foot and "Synced across" in foot
 
 
 def test_the_judges_page_title_and_header_are_the_display_name():
