@@ -65,7 +65,7 @@ for (const [name, answer, shown] of [['none', { source: 'none', step: 'signin' }
     const foot = out.els['td-foot'];
     assert.ok(foot.includes('td-cant') && text(foot).includes('Talk is not connected on this laptop.'));
     assert.ok(!text(foot).includes('None connected') && !text(foot).includes('Answering:'));
-    assert.equal(text(foot).split(OR_KEY).length - 1, shown ? 1 : 0);
+    assert.equal(foot.replace(/<[^>]+>/g, '').split(OR_KEY).length - 1, shown ? 1 : 0);   // the tags stripped with no space, as a reader sees it
     if (shown) assert.ok(/<a [^>]*href="#\/settings"[^>]*>See Settings<\/a>/.test(foot), foot);
     else assert.ok(!foot.includes('#/settings'));
   });
