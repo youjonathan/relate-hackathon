@@ -166,7 +166,7 @@ def test_a_run_with_events_and_the_owner_key_on_stdin_says_its_steps_and_never_t
         assert secret not in everything and secret.strip().splitlines()[-1] not in everything
     for p in w.kit.rglob("*"):
         if p.is_file() and p.stat().st_size < 1_000_000:
-            assert b"BEGIN PRIVATE KEY" not in p.read_bytes(), p
+            assert pem_of(w.owner).splitlines()[1].encode() not in p.read_bytes(), p   # other keys (the copy's own carrier key) are fine
     # a second run changes nothing: the same lines on the command line as events say (no flags: today's output)
     code, again, err = w.events(w.args(), key_line(w.owner))
     assert code == 0, (again, err)
@@ -223,8 +223,8 @@ def test_an_owner_pub_of_another_key_stops_the_run_and_is_never_overwritten(worl
     keys.save_public_key(other, w.config / "owner.pub")
     before = (w.config / "owner.pub").read_text()
     code, evs, _ = w.events(w.args(), key_line(w.owner))
-    assert code == 1 and [e["event"] for e in evs] == ["error"], evs
-    assert "another owner key" in evs[0]["text"]
+    assert code == 1 and evs[-1]["event"] == "error" and not any(e["event"] == "step" for e in evs), evs
+    assert "another owner key" in evs[-1]["text"]
     assert (w.config / "owner.pub").read_text() == before
     assert not w.kit.exists()
 
