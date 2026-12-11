@@ -552,7 +552,8 @@ def news(data, person: str | None, looked_at: str, project=None, skip=None) -> d
 
     With the switch `part_reports` on, the part reports after `looked_at` (the same rules, `skip` included) come FIRST in
     `lines`, newest first, each `{"id": "report:<id>", "kind": "PartReport", "item": <id>, ..., "report": <id>}`, at most
-    `REPORT_LINES_MAX` of them (with `skip` the OLDEST of them, as the other lines go, shown newest first); the answer then
+    `REPORT_LINES_MAX` of them (with `skip` the reports and the other lines are drawn from ONE oldest-first pool, up to the first
+    that would pass either cap, so every line drawn is older than every line left out; the drawn reports are then shown newest first); the answer then
     also has `"reports_more"`, how many it left out. They are never part of `total` (which counts only the other lines, so
     the summary of many and "and N more" are as they were) and the model is never given them. Off, the answer has no such key."""
     from . import switches, talkrecords
@@ -582,8 +583,16 @@ def news(data, person: str | None, looked_at: str, project=None, skip=None) -> d
     else:
         events = [e for e in events if e["at"] >= (looked_at or "") and e["id"] not in skip]
         reports = [e for e in reports if e["at"] >= (looked_at or "") and e["id"] not in skip]
-    kept = events[:SECTION["news_lines_max"]] if skip is not None else events[-SECTION["news_lines_max"]:]
-    kept_reports = reports[:REPORT_LINES_MAX] if skip is not None else reports[-REPORT_LINES_MAX:]
+    if skip is None:
+        kept = events[-SECTION["news_lines_max"]:]
+        kept_reports = reports[-REPORT_LINES_MAX:]
+    else:   # ONE oldest-first pool, so everything drawn is older than everything left out and a read can never skip a line
+        kept, kept_reports = [], []
+        for e in sorted(events + reports, key=lambda e: (e["at"], e["id"])):
+            into, cap = (kept_reports, REPORT_LINES_MAX) if e.get("report") else (kept, SECTION["news_lines_max"])
+            if len(into) >= cap:
+                break
+            into.append(e)
     kept_reports.reverse()   # newest first
     shown = kept_reports + kept
     by_part = demo_steps_by_part(data, project) if any(e["parts"] for e in shown) else {}

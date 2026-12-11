@@ -72,10 +72,12 @@ NOT_YET = "Not yet"
 LATER = "Later"
 OPEN_DEMO = "Open the demo"
 OPEN_REPORT = "Open the report"   # stand-in words (picks page)
+MORE_REPORTS_ID = "news:reports_more"   # "and N more reports": never a news line to keep or read, like "news:more"
 REPORT_ID = "news:report:"   # the id of a part report's news line in You (switch `part_reports`): "news:report:<report id>"
 OPTIONS = "Options: "
 DRAFTED = "Drafted: {what}. It waits in New change until a person confirms it."
 MORE_WAIT = "{n} more thing{s} wait{es} after this one."
+AND_MORE_REPORTS = "and {n} more report{s}"   # stand-in words (picks page)
 AND_MORE = "and {n} more"                          # the design's own words for the news's rest
 UPDATE_BRIEF = "Save the brief"
 EDIT_BRIEF = "Edit the brief"
@@ -710,11 +712,12 @@ def news_skip(state: dict, looked_at: str) -> set:
 
 def read_news(waiting: list, sent) -> tuple[list, str]:
     """What a read of You keeps of the news, `(ids to keep, the time looked_at moves to or "")`. `waiting` are the news
-    lines drawn now, oldest first (never "and N more"); `sent` the ids the page says it drew (None: all). The read keeps
-    the longest run from the oldest that the page drew, with no gap, so nothing older is left waiting behind a kept line,
+    lines drawn now (never "and N more"; the part reports come first in the feed, so they are put in time order here);
+    `sent` the ids the page says it drew (None: all). The read keeps the longest run from the oldest that the page drew,
+    with no gap, so nothing older is left waiting behind a kept line,
     and `looked_at` moves to the newest of them. A read that keeps none moves and marks nothing. No summary is made."""
     kept = []
-    for m in waiting:
+    for m in sorted(waiting, key=lambda m: (not m["at"], m["at"])):   # oldest first (stable: the feed's order within a second)
         if sent is not None and m["id"] not in sent:
             break
         kept.append(m)
@@ -753,7 +756,9 @@ def news_messages(news: dict | None, later: list, kept: list = ()) -> list:
     out = sorted(out, key=lambda m: (not m["at"], m["at"], m["id"] == "news:more"))   # "and N more" after the lines it follows
     reports = [m for m in out if m["id"].startswith(REPORT_ID)]
     if reports:   # the part reports first, newest first, then the rest as they were
-        return [*reversed(reports), *[m for m in out if m not in reports]]
+        hidden = (news or {}).get("reports_more") or 0
+        note = [msg(MORE_REPORTS_ID, "agent", AND_MORE_REPORTS.format(n=hidden, s="" if hidden == 1 else "s"), reports[-1]["at"])] if hidden else []   # stand-in words (picks page)
+        return [*reversed(reports), *note, *[m for m in out if m not in reports]]
     return out
 
 
@@ -916,7 +921,7 @@ def build(inp: Inputs) -> dict:
             if m["from"] not in ("agent", "person") or m["status"] == "waiting" or m.get("answered"):
                 return False
             if c == "you" and m["id"].startswith("news:"):   # a news line is unread until a read keeps it; "and N more" is never counted
-                return m["id"] != "news:more" and m["id"] not in kept_news_ids
+                return m["id"] not in ("news:more", MORE_REPORTS_ID) and m["id"] not in kept_news_ids
             return m["id"] not in read and not (upto and m["at"] and m["at"] <= upto)   # a kept question was read when it was asked
         unread = sum(1 for m in convs[c] if is_unread(m))
         out[c] = {"who": (join_names(names) + (" sees this" if len(names) == 1 else " see this")) if c == "team" and names
