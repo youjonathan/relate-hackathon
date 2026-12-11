@@ -2,7 +2,7 @@
 
 ## The Mac install line
 
-On a Mac, paste this in Terminal. It builds the app on your own Mac and opens it on the welcome screen. Sign in with GitHub first, then press "Try the example". To sign in, press "Start a project", sign in, then press Back. Signing in afterwards does not let that copy confirm changes. "Try the example" with no sign-in is for looking around. The app asks where to save the example (the default, `~/All-Nighter Clipboard`, is fine), then opens it with a short tour.
+On a Mac, paste this in Terminal. It builds the app on your own Mac and opens it on the welcome screen. Sign in with GitHub before you press "Try the example", because only a copy made while you are signed in lets you confirm changes. To sign in, press "Start a project", then "Sign in with GitHub", then Back. "Try the example" with no sign-in is for looking around. The app asks where to save the example (the default, `~/All-Nighter Clipboard`, is fine), then opens it with a short tour.
 
 ```
 curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash
@@ -18,7 +18,7 @@ Stuck? Open an issue on this repo's GitHub page.
 
 ## `./setup` and `./try`
 
-Needs `curl`, and either `uv` or a Python from 3.11 to 3.13. No sudo. On a Mac the install line above needs macOS 13 or newer and about 2 GB.
+Needs `curl`, and either `uv` or a Python from 3.11 to 3.13. No sudo. On a Mac the install line above needs macOS 13.5 or newer (13.0 to 13.4 need Node.js 22.12 installed first).
 
 `./setup` makes a `.venv` folder and a `.tools/` folder inside the clone, installs the pinned Python packages and downloads the `relate` 1.3.0 program, checking it against the release's `SHA256SUMS`. Machines it was run on and the steps: [install.md](install.md).
 
