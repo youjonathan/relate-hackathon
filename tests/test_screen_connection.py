@@ -102,7 +102,7 @@ def test_without_the_block_the_helpers_screen_is_unchanged():
 
 def test_the_speed_line_shows_only_when_the_answer_carries_the_measured_figure():
     out = go(conn(laptops()))
-    assert "cn-speed" not in out["screen"]   # no figure measured yet: nothing about speed
+    assert "cn-speed" not in out["screen"]   # an answer with no speed key: nothing about speed
     out = go({**conn(laptops()), "speed": "A signed change reaches a teammate in about 6 seconds (the slowest took 9)."})
     assert re.findall(r'<div class="cn-speed">(.*?)</div>', out["screen"]) == ["A signed change reaches a teammate in about 6 seconds (the slowest took 9)."]
     out = go({**conn(laptops()), "speed": EVIL})
