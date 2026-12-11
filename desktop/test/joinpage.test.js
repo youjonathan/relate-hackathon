@@ -436,3 +436,21 @@ test('join page: with nothing written there is no wrote block and no open button
   const waiting = await joinPage({ ...STATE, phase: 'waiting', wrote: ['stale'] });      // lines count only at Ready
   assert.equal(waiting.els.wrote.hidden, true);
 });
+
+// the heading while the owner is to confirm (switch app_setup, the in-app confirmation)
+test('join page: while waiting the heading says who is to confirm, with the key id and the app’s fingerprint the owner checks', async () => {
+  const page = await joinPage(STATE);
+  assert.equal(page.els.head.textContent, 'Waiting for your owner to confirm');
+  assert.equal(page.els.keyid.textContent, 'abcd 1234 efgh 5678');
+  assert.equal(page.els.own.textContent, 'Your app’s own key fingerprint: aaaa bbbb cccc dddd');
+  await page.next({ owner: 'Matthew' });
+  assert.equal(page.els.head.textContent, 'Waiting for Matthew to confirm');
+  await page.next({ owner: '<img src=x onerror=alert(1)>' });
+  assert.equal(page.els.head.textContent, 'Waiting for <img src=x onerror=alert(1)> to confirm');
+  await page.next({ admitted: true });
+  assert.equal(page.els.head.textContent, 'Joining the team');
+  const choosing = await joinPage({ ...STATE, way: 2, phase: 'requested' });   // Way 2 before "It matches": the person is to compare first
+  assert.equal(choosing.els.head.textContent, 'Joining the team');
+  await choosing.next({ confirmed: true });
+  assert.equal(choosing.els.head.textContent, 'Waiting for your owner to confirm');
+});
