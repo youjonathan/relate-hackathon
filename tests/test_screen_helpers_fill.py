@@ -44,7 +44,9 @@ def test_both_panels_are_drawn_beside_the_table_inside_hp_table():
     out = run(helpers=with_works(HELPERS, works))
     html = out["screen"]
     assert html.index('class="hp-col"') < html.index('<aside class="hp-side">')
-    assert html.index('<aside class="hp-side">') < html.index('<aside class="hpanel">') if '<aside class="hpanel">' in html else True
+    assert html.count('<aside class="hp-side">') == 1
+    if '<aside class="hpanel">' in html:   # a helper's panel, when one is open, comes after the side column
+        assert html.index('<aside class="hp-side">') < html.index('<aside class="hpanel">')
     assert re.search(r'<div class="tfull hp-table[^"]*">.*<aside class="hp-side">.*</aside></div>', html, re.S)   # the column is inside .hp-table, after .hp-col
     assert 'class="hp-card hp-heard"' in html and 'class="hp-card hp-over"' in html
     assert re.search(r'class="hd">Who heard the change<', html) and re.search(r'class="hd">Work over time<', html)
@@ -212,7 +214,8 @@ def test_a_work_later_than_now_is_left_out_and_one_inside_the_minute_stays_on_th
         assert float(left) + float(width) <= 100.001 and float(left) >= 0
 
 
-def test_waiting_rows_go_longest_wait_first_then_by_name_and_cannot_hear_rows_by_name():
+def test_waiting_rows_with_the_same_wait_go_by_name_and_cannot_hear_rows_by_name():
+    # every row still waiting has the same wait (the time since the signing, app.js `worked`), so a case of different waits cannot be built from the app's data
     extra = [("agent-aaa", "aaa-late", "claude-code", []), ("agent-zed", "zed-bare", "other-tool", []), ("agent-bee", "bee-bare", "other-tool", [])]
     s = spec(helpers=with_extra({}, extra))
     out = fill_side(go(s))

@@ -82,9 +82,9 @@ def outside(r):
     return (left, right) if left or right else None
 
 
-def expected_409(m):
-    # the one console line that is not an error: the Agents screen asks /api/agents, which answers 409 when no helper is running (the app shows nothing then)
-    return "status of 409" in m.text and (m.location or {}).get("url", "").split("?")[0].endswith("/api/agents")
+def expected_409(m, route):
+    # the one console line that is not an error (on a route other than #/graph): the Agents screen asks /api/agents, which answers 409 when no helper is running (the app shows nothing then)
+    return route != "#/graph" and "status of 409" in m.text and (m.location or {}).get("url", "").split("?")[0].endswith("/api/agents")
 
 
 def run(args):
@@ -107,7 +107,7 @@ def run(args):
             ss.wait_until(lambda: len(ss.get_json(port, "/api/changes")["changes"]) == 2, "version 2 in /api/changes", 120, 0.3)
             context = browser.new_context(**ss.context_args())
             page = context.new_page()
-            page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" and not expected_409(m) else None)
+            page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" and not expected_409(m, args.route) else None)
             page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
             page.goto("http://localhost:%d/#/product" % port)
 
@@ -117,6 +117,7 @@ def run(args):
             ss.wait_until(at_moment, "the session clock to reach %s" % args.at, 150, 0.2)
             page.evaluate("(h) => { location.hash = h; }", args.route)
             graph = args.route == "#/graph"
+            seen_errors = len(errors)   # the errors logged up to the first picture belong to it
             want = {"sel": [".gwrap .gcard", "[data-helper]"]} if graph else {"sel": [ready_of(args)]}   # what screen-stills waits for before its graph.png; any other route: the --ready selector
             if graph and args.ready:
                 want = {"sel": [args.ready]}
@@ -135,7 +136,8 @@ def run(args):
                 clock = ss.session_clock(port)
                 ss.say("Took %s (%s, chat %s) at session time %s UTC." % (path, args.route, "open" if dock_open else "closed", clock.strftime("%H:%M:%S") if clock else "unknown"))
                 if not graph:
-                    results.append({"state": name, "still": name + ".png", "chat": "open" if dock_open else "closed", "route": args.route, "commit": sha})
+                    results.append({"state": name, "still": name + ".png", "chat": "open" if dock_open else "closed", "route": args.route, "commit": sha, "errors": errors[seen_errors:]})
+                    seen_errors = len(errors)
                     continue
                 canvas, toast = got["canvas"], got["toast"]
                 hits = overlaps(toast, got["marks"]) if toast else []
@@ -150,7 +152,10 @@ def run(args):
         fh.write("\n")
     for r in results:
         if "canvas" not in r:   # another route: no banner to measure; the page drew and (checked in main) logged no console error
-            ss.say("PASS %s" % r["state"])
+            if r["errors"]:
+                ss.say("FAIL %s page console error: %s" % (r["state"], "; ".join(r["errors"])))
+            else:
+                ss.say("PASS %s" % r["state"])
         elif not r["canvas"] or not r["banner"]:
             ss.say("FAIL %s no %s on the screen" % (r["state"], "canvas" if not r["canvas"] else "banner"))
         elif r["overlaps"] or outside(r):
@@ -161,7 +166,7 @@ def run(args):
         else:
             b = r["banner"]
             ss.say("PASS %s canvas=%dx%d banner=%d,%d,%d,%d" % (r["state"], r["canvas"]["w"], r["canvas"]["h"], b["x"], b["y"], b["w"], b["h"]))
-    bad = [r for r in results if "canvas" in r and (not r["canvas"] or not r["banner"] or r["overlaps"] or outside(r))]
+    bad = [r for r in results if ("canvas" not in r and r["errors"]) or ("canvas" in r and (not r["canvas"] or not r["banner"] or r["overlaps"] or outside(r)))]
     return errors, bad
 
 
@@ -176,6 +181,11 @@ def main():
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
     ss.add_size_args(ap)
     args = ap.parse_args()
+    if args.route != "#/graph":
+        try:
+            ready_of(args)   # fails here, before any setup, for a route with no --ready and no default
+        except ss.Failure as e:
+            ap.error(str(e))
     ss.apply_size(args)
     signal.signal(signal.SIGTERM, lambda *_: ss.interrupted.append("TERM"))
     signal.signal(signal.SIGINT, lambda *_: ss.interrupted.append("INT"))
