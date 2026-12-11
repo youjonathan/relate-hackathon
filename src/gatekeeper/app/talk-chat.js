@@ -307,8 +307,26 @@
     if (typing != null) { s0 = act.selectionStart; s1 = act.selectionEnd; }
     var all = '<div class="tc" data-tc-conv="' + esc(S.conversation) + '">' + html +
       (S.conversation === 'team' ? decided(S.feed && S.feed.decided) : '') + '</div>';
+    // a change block's element is lifted out before the write and put back by attachChanges, so the write does not take the
+    // block's field with it: the field the person is in is found again afterwards, with its caret, and the list is not scrolled
+    var cbs = el.querySelectorAll ? Array.prototype.slice.call(el.querySelectorAll('.cb')) : [], inCb = null, cbField = null, c0, c1;
+    cbs.forEach(function (c) {
+      if (act && c.contains && c.contains(act) && act.getAttribute && act.getAttribute('data-f') != null) {
+        inCb = c; cbField = act.getAttribute('data-f'); c0 = act.selectionStart; c1 = act.selectionEnd;
+      }
+      if (c.parentNode && c.parentNode.removeChild) c.parentNode.removeChild(c);
+    });
     if (App.keepJudgeFocus) App.keepJudgeFocus(el, function () { el.innerHTML = all; }); else el.innerHTML = all;   // typing in an answer box keeps its focus
     attachChanges(S);
+    if (inCb && inCb.querySelector) {
+      var field = inCb.querySelector('[data-f="' + String(cbField).replace(/["\\]/g, '') + '"]');
+      if (field) {
+        try { field.focus({ preventScroll: true }); } catch (x) { field.focus(); }
+        try { field.setSelectionRange(c0, c1); } catch (x) { /* not a text field */ }
+        el.scrollTop = top;
+        return;
+      }
+    }
     var ask = /^#\/talk\/ask\/([^\/?]+)$/.exec(typeof location !== 'undefined' ? location.hash || '' : '');   // Event's "Answer it": the card scrolls into view once
     if (ask && S.asked !== ask[1] && el.querySelector) {
       var target = null;

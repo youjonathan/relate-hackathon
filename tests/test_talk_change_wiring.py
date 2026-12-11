@@ -109,3 +109,38 @@ def test_the_dock_hands_the_blocks_the_context_again_on_a_draw_that_does_not_red
              " App.talkChat.changes(document.getElementById('scr'), %s); 1") % (json.dumps(feed(DRAFT1)), json.dumps(ctx), json.dumps(ctx))
     out = run_app({"defaults": False, "hash": "", "answers": {"/api/switches": {}}, "steps": [{"eval": first}, {"eval": "window.__attached"}]}, CHAT)
     assert [a[1] for a in out["steps"][1]["value"]] == ["suggested/s1", "suggested/s1"]
+
+
+FAKE_LIST = r"""
+window.__log = [];
+window.__host = { id: 'tc-change-team-0', children: [], appendChild: function (c) { c.parentNode = window.__host; window.__host.children.push(c); return c; },
+  removeChild: function (c) { window.__host.children = window.__host.children.filter(function (x) { return x !== c; }); c.parentNode = null; return c; } };
+window.__field = { attrs: { 'data-f': 'sentence' }, selectionStart: 3, selectionEnd: 5,
+  getAttribute: function (k) { return k in window.__field.attrs ? window.__field.attrs[k] : null; },
+  focus: function () { document.activeElement = window.__field; window.__log.push('focus'); },
+  setSelectionRange: function (a, b) { window.__field.selectionStart = a; window.__field.selectionEnd = b; } };
+window.__cb = { parentNode: null, contains: function (n) { return n === window.__field; },
+  querySelector: function (sel) { return sel === '[data-f="sentence"]' ? window.__field : null; } };
+window.__list = { listeners: {}, scrollTop: 0, scrollHeight: 900, clientHeight: 400, _html: '',
+  addEventListener: function () {},
+  querySelector: function (sel) { return sel === '#tc-change-team-0' ? window.__host : null; },
+  querySelectorAll: function (sel) { return sel === '.cb' && window.__cb.parentNode ? [window.__cb] : []; } };
+Object.defineProperty(window.__list, 'innerHTML', { get: function () { return window.__list._html; }, set: function (v) {
+  window.__log.push('write:' + (window.__cb.parentNode === null ? 'cb-out' : 'cb-in'));
+  window.__list._html = v; window.__host.children = []; document.activeElement = null; } });
+App.changeBlock = { attach: function (h, k) { if (window.__cb.parentNode !== h) h.appendChild(window.__cb); }, forget: function () {}, open: function () { return false; } };
+window.__draw = function (f) { App.talkChat(window.__list, 'team', f, function () { return new Promise(function () {}); }, { route: 'talk', params: [] }); return 1; };
+1
+"""
+
+
+def test_a_redraw_of_the_list_keeps_the_focus_caret_and_scroll_of_the_field_typed_in_a_block():
+    again = feed(DRAFT1, msg("m9", "A new line arrived."))
+    out = run_app({"defaults": False, "hash": "", "answers": {"/api/switches": {}}, "steps": [
+        {"eval": FAKE_LIST}, {"eval": "window.__draw(%s)" % json.dumps(feed(DRAFT1))},
+        {"eval": "document.activeElement = window.__field; window.__field.selectionStart = 2; window.__field.selectionEnd = 7; window.__list.scrollTop = 120; window.__log = []; 1"},
+        {"eval": "window.__draw(%s)" % json.dumps(again)},
+        {"eval": "({ log: window.__log, focused: document.activeElement === window.__field, s: [window.__field.selectionStart, window.__field.selectionEnd], top: window.__list.scrollTop, inHost: window.__cb.parentNode === window.__host })"}]}, CHAT)
+    state = out["steps"][-1]["value"]
+    assert state["log"][0] == "write:cb-out"                       # the block was taken out before the list was written
+    assert state == {"log": ["write:cb-out", "focus"], "focused": True, "s": [2, 7], "top": 120, "inHost": True}
