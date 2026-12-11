@@ -11,6 +11,7 @@ or tool that starts a page server can reach the real `claude` by accident.
 """
 
 import contextlib
+import glob
 import json
 import os
 import shlex
@@ -26,6 +27,8 @@ from . import assistant, crew, crewwrites
 
 COMMAND_ENV = "RELATE_ASSISTANT_CLAUDE"  # the command that runs `claude`, for tests (the stand-in); wins over the crew's
 INSTALL_PLACES = ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
+RECHECK_AFTER = 3      # seconds a "not signed in" answer is trusted: a person who has just signed in is not told to sign in
+RECHECK_WAIT = 2       # seconds a read waits for that fresh check
 CHECK_EVERY = 60       # seconds before a page read asks `claude auth status` again (in the background)
 FIRST_CHECK_WAIT = 5   # seconds `enable` waits for the first check
 CHECK_LIMIT = 30       # seconds `claude auth status` may take
@@ -87,6 +90,31 @@ def _reset() -> None:
         _enabled, _signed, _checked_at, _checking, _closing = False, False, None, False, False
 
 
+def install_places() -> list[Path]:
+    """Every place a Claude Code install lands that a page server started from the Dock (a short PATH) would miss:
+    the native installer, Homebrew, nvm, fnm, volta, npm's global folder, and the Windows install paths."""
+    home = Path("~").expanduser()
+    places = [Path(p).expanduser() for p in INSTALL_PLACES]
+    for pattern in ("~/.nvm/versions/node/*/bin/claude", "~/.local/share/fnm/node-versions/*/installation/bin/claude",
+                    "~/Library/Application Support/fnm/node-versions/*/installation/bin/claude"):
+        places += sorted(Path(m) for m in glob.glob(str(Path(pattern).expanduser())))
+    places += [home / ".volta" / "bin" / "claude", home / ".npm-global" / "bin" / "claude"]
+    prefix = os.environ.get("NPM_CONFIG_PREFIX", "").strip()
+    with contextlib.suppress(OSError):   # npm's `prefix=` line, read without running npm
+        for line in (home / ".npmrc").read_text(encoding="utf-8", errors="replace").splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() == "prefix" and value.strip():
+                prefix = value.strip().replace("${HOME}", str(home)).replace("~", str(home), 1)
+    if prefix:
+        places.append(Path(prefix) / "bin" / "claude")
+    profile, appdata = os.environ.get("USERPROFILE", "").strip(), os.environ.get("APPDATA", "").strip()
+    if profile:
+        places.append(Path(profile) / ".local" / "bin" / "claude.exe")
+    if appdata:
+        places.append(Path(appdata) / "npm" / "claude.cmd")
+    return places
+
+
 def command() -> list[str] | None:
     """The command for `claude`: the tests' stand-ins, else `claude` on the PATH, else the usual install places
     (a page server started from the Dock has a short PATH). None when there is none."""
@@ -100,8 +128,7 @@ def command() -> list[str] | None:
     found = shutil.which("claude")
     if found:
         return [found]
-    for place in INSTALL_PLACES:
-        path = Path(place).expanduser()
+    for path in install_places():
         if path.is_file() and os.access(path, os.X_OK):
             return [str(path)]
     return None
@@ -117,23 +144,27 @@ def _environment(cmd: list[str], **extra) -> dict:
     return env
 
 
-def _check(generation: int) -> None:
-    """One `claude auth status`; keeps whether it says `loggedIn` true. Runs on a thread of its own."""
-    global _signed, _checking
-    signed = False
+def auth_signed_in(cmd: list[str], limit: float = CHECK_LIMIT) -> bool:
+    """Whether Claude Code itself says it is signed in: `claude auth status` (a command that asks no model; it prints
+    JSON with `loggedIn` and exits 0 when signed in, 1 when not). Anything else (a program that is missing, an older
+    Claude Code without the command, an answer that is not that JSON, no answer within `limit` seconds) is False."""
+    folder = tempfile.mkdtemp(prefix="relate-claude-")   # `auth status` takes no `--restricted`: a fresh empty folder
     try:
-        cmd = command()
-        if cmd is not None:
-            folder = tempfile.mkdtemp(prefix="relate-claude-")   # `auth status` takes no `--restricted`: a fresh empty folder
-            try:
-                out = subprocess.run([*cmd, "auth", "status"], capture_output=True, text=True, timeout=CHECK_LIMIT,
-                                     env=_environment(cmd), stdin=subprocess.DEVNULL, cwd=folder)
-            finally:
-                shutil.rmtree(folder, ignore_errors=True)
-            status = json.loads(out.stdout)
-            signed = isinstance(status, dict) and status.get("loggedIn") is True
+        out = subprocess.run([*cmd, "auth", "status"], capture_output=True, text=True, timeout=limit,
+                             env=_environment(cmd), stdin=subprocess.DEVNULL, cwd=folder)
+        status = json.loads(out.stdout)
+        return isinstance(status, dict) and status.get("loggedIn") is True
     except (OSError, subprocess.SubprocessError, ValueError):
-        signed = False
+        return False
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _check(generation: int) -> None:
+    """One sign-in check; keeps its answer. Runs on a thread of its own."""
+    global _signed, _checking
+    cmd = command()
+    signed = cmd is not None and auth_signed_in(cmd)
     with _lock:
         if generation == _generation:
             _signed, _checking = signed, False
@@ -156,8 +187,14 @@ def signed_in() -> bool:
     started in the background, and the answer before the first check ends is False."""
     if not _enabled:
         return False
-    if _checked_at is None or time.monotonic() - _checked_at > CHECK_EVERY:
+    age = None if _checked_at is None else time.monotonic() - _checked_at
+    if age is None or age > CHECK_EVERY:
         _refresh()
+    elif not _signed and age > RECHECK_AFTER:
+        # a "no" is only trusted a moment: someone who has just signed in must not be told to sign in
+        thread = _refresh()
+        if thread is not None:
+            thread.join(RECHECK_WAIT)
     return _signed
 
 
