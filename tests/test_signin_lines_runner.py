@@ -4,11 +4,14 @@ a sign-in with no reading is said once; with the switch off nothing new happens.
 helper records only: no real model and no real sign-in is read."""
 import os
 import subprocess
+import types
 from datetime import timedelta
 
 import pytest
 
-from gatekeeper import client, giveback, signins
+from gatekeeper import client, giveback, partreport, signins
+from gatekeeper.overnight import layout, summary
+from gatekeeper.overnight import workspace
 from gatekeeper.overnight import runner as runner_mod
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
 from test_handout_records import world  # noqa: F401  (the `world` fixture)
@@ -180,3 +183,42 @@ def test_with_the_switch_off_nothing_new_happens_and_no_file_is_read(work_on, ki
     assert night.keep_signin_lines([running(1, ids, "work")], NOW + timedelta(hours=1)) is False
     assert spy == [] and "give_back_since" not in night.data
     assert not [n for n in night.data["notes"] if "no room reading" in n or "give-back line" in n]
+
+
+def test_a_helper_that_ended_near_has_words_in_the_summary_and_the_part_report(world, tmp_path, monkeypatch):  # noqa: F811
+    for table in (summary.HELPER_ENDS, summary.NO_MERGE_WHY):
+        assert "give-back line" in table["near"] and "(near)" not in table["near"]
+    assert "near" in layout.__doc__ and "near" not in summary.HELPER_ENDS["near"].split()
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def program_report(title, pid, end, why, *rest):
+        seen.update(end=end, why=why)
+        raise Stop
+
+    monkeypatch.setattr(workspace, "git", lambda *a, **k: "abc")
+    monkeypatch.setattr(partreport, "program_report", program_report)
+    night = types.SimpleNamespace(kit=types.SimpleNamespace(copy=world.laptop, project=tmp_path), blob_at=lambda *a: None,
+                                  run=types.SimpleNamespace(helper=lambda n: types.SimpleNamespace(root=tmp_path)))
+    record = {"n": 1, "part": {"id": "choice-x", "title": "x"}, "branch": "b", "end_reason": "near", "started_at": "2000-01-01T00:00:00Z"}
+    with pytest.raises(Stop):
+        runner_mod.Night.part_report(night, record, None, 1, record["part"], "b")
+    assert seen["end"] == "failed" and "give-back line" in seen["why"] and "ended as" not in seen["why"]
+
+
+def test_the_lines_could_not_be_kept_note_is_said_once_for_each_message(work_on, lines_on, kitchen, tmp_path, monkeypatch):  # noqa: F811
+    night, ids = night_with(kitchen, tmp_path, "work")
+    said = []
+    monkeypatch.setattr(night, "say", said.append)
+
+    def boom(*a, **k):
+        raise OSError("the file is unreadable")
+    monkeypatch.setattr(signins, "load", boom)
+    for minutes in (0, 5, 10):
+        assert night.keep_signin_lines([running(1, ids, "work")], NOW + timedelta(seconds=minutes)) is False
+    assert said == ["the sign-in lines could not be kept: the file is unreadable"]
+    monkeypatch.setattr(signins, "load", lambda *a, **k: (_ for _ in ()).throw(OSError("another problem")))
+    night.keep_signin_lines([running(1, ids, "work")], NOW + timedelta(seconds=20))
+    assert said[-1] == "the sign-in lines could not be kept: another problem" and len(said) == 2

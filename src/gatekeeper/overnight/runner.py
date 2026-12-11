@@ -1208,7 +1208,10 @@ class Night:
                     ended = True
             return ended
         except Exception as problem:   # the lines never stop the night
-            self.say(f"the sign-in lines could not be kept: {problem}")   # stand-in words (picks page)
+            line = f"the sign-in lines could not be kept: {problem}"   # stand-in words (picks page)
+            if line not in self.handout_said:   # once for each message, not every round
+                self.handout_said.add(line)
+                self.say(line)
             return False
 
     def carried_from(self, taken: dict | None) -> dict | None:
@@ -1363,6 +1366,7 @@ class Night:
             "stopped": "the run stopped it before it finished",   # stand-in words (picks page)
             "cap": "the run stopped it at its usage cap",   # stand-in words (picks page)
             "usage-line": "the run stopped it at the usage line of its account",   # stand-in words (picks page)
+            "near": "it stopped when its sign-in passed its give-back line, and its part was given back",   # stand-in words (picks page)
             "error": "its process ended without finishing",   # stand-in words (picks page)
             "needs-person": "it stopped to ask a person",   # stand-in words (picks page)
             "checklist-failed": "it finished, but its “done when” list was not all met",   # stand-in words (picks page)
