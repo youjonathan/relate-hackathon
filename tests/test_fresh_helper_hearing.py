@@ -82,7 +82,7 @@ def gave_back(world, ids, n=0, agent=A_SCHOOL):
 def end(up, agent_id_, n):
     """The Agent's session has ended (an `Ended` record), as its hook writes it."""
     eid = f"ended-laptop-{n:016x}"
-    ok(up.submit({"action": "add_item", "kind": "Ended", "item_id": eid, "fields": {"at": "2026-12-05T11:00:00Z"}}))
+    ok(up.submit({"action": "add_item", "kind": "Ended", "item_id": eid, "fields": {}}))
     ok(up.submit({"action": "add_link", "link": "ENDED", "from_id": agent_id_, "to_id": eid}))
 
 
