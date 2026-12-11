@@ -3,7 +3,7 @@ first, what happened, who it is for, and a suggestion for it.
 
 The program, never the model, picks what comes first. `next_thing` reads the queue's items (`PageData.queue`) and the
 open questions with their notes (`questionstate.read`, through `PageData._questions_for_queue`), drops what this
-person dismissed, puts the rest in a fixed order (a helper's waiting ask, then an open question with options, then a judgment line, then a crew
+person dismissed, puts the rest in a fixed order (a helper's waiting ask, then an open question with options, then a crew
 suggestion, then drafted marks, then a kept note; the oldest waiting first in each kind) and returns the first with
 the count of the rest. It writes nothing. `read_state` and `write_state` keep the person's own shown and dismissed
 items, and when they last looked, in `DIR/talk/next/<person>.json`; the queue's own file is never touched.
@@ -41,7 +41,7 @@ CACHE_DIR = "suggestions"
 KEY_MAX = 300
 TIME_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 LIST_MAX = 500
-KIND_ORDER = {"ask": 0, "question": 1, "judgment": 2, "suggestion": 3, "marks": 4, "local-note": 5}   # an ask first: a helper is blocked on it
+KIND_ORDER = {"ask": 0, "question": 1, "suggestion": 3, "marks": 4, "local-note": 5}   # an ask first: a helper is blocked on it
 ASK_HIDDEN = timedelta(minutes=30)   # a tap or "Not yet" on an ask hides it this long (the helper stays blocked); a signed answer ends it sooner
 NO_OPTIONS_LAST = 6          # an open question with no option yet waits behind every kind
 STANCES = {"supports": "supports", "contradicts": "contradicts", "concerns": "is about", "is about": "is about"}
@@ -227,7 +227,7 @@ def next_thing(data, person: str | None, state: dict) -> dict:
     qread = data._questions_for_queue()
     questions = (qread or {}).get("questions") or []
     by_id = {q["id"]: q for q in questions if q.get("pick") is None}
-    keyed = [(i, item_key(i, by_id)) for i in queue["items"]]
+    keyed = [(i, item_key(i, by_id)) for i in queue["items"] if i.get("kind") != "judgment"]   # a scoring line is answered on the Event screen, never in Talk
     waiting = sorted((p for p in keyed if not _hidden(p[0], p[1], state)), key=lambda p: _rank(p[0], by_id))
     try:
         said = happened(data.changes()["changes"], questions)

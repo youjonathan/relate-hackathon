@@ -258,15 +258,15 @@ def event_run(lines, steps=(), on=True, extra=None, files=()):
     return run_app({"hash": "#/event", "person": "jonathan", "answers": answers, "steps": list(steps)}, *files, "screen-event.js")
 
 
-def test_before_the_write_up_is_one_line_that_says_where_the_waiting_questions_are_and_counts_them():
+def test_before_the_write_up_is_one_line_that_counts_the_lines_with_no_answer_and_points_nowhere():
     done = line("l-cre", "Creativity", "judgment", points=10, judgment=YES)
     s = event_run([USE, done, REL, FN])["screen"]
     t = text(s)
-    assert "Before the write-up 2 questions wait for you in Talk\u2019s waiting things." in t
+    assert "Before the write-up 2 lines have no answer from you yet." in t and "Talk" not in t and "data-go=\"#/talk" not in s
     assert "Research" not in t and 'data-go="#/research"' not in s and s.count('id="ev-write"') == 1   # no pointer to Research any more
     assert 'class="jc-card' not in s and "Evidence" not in t[t.index("Before the write-up"):]
     one = text(event_run([USE, done])["screen"])
-    assert "1 question waits for you in Talk\u2019s waiting things." in one
+    assert "1 line has no answer from you yet." in one
     every = text(event_run([done])["screen"])
     assert "Nothing is waiting for you. Every answer is above, beside its line." in every
 

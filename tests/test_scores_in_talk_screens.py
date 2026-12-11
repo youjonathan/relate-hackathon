@@ -1,44 +1,15 @@
-"""Scoring answers and the Event screen (docs/judgment.md, docs/app-screens.md "Event"): a scoring line that needs this person's view is
-answered on a judgment card (App.judgeCards; Talk's chat draws none), and the Event screen shows the crew's check and every
-person's answer beside each line. Run in node through tests/js/app_harness.cjs
-on made-up answers; the card's own behaviour (confirm, refusal, escaping) is in test_screen_judgment_cards.py."""
-
-import json
+"""Scoring lines on the Event screen (docs/judgment.md, docs/app-screens.md "Event"): the screen shows the crew's check and every
+person's answer beside each line, and one line counting the lines this person has not answered, with no link to Talk (Talk offers no
+scoring question). Run in node through tests/js/app_harness.cjs on made-up answers."""
 
 from test_pageserver import run_app
 from test_screen_event import answer as event_answer
-from test_screen_judgment_cards import SIGN_STUB, EVIDENCE, drafted, go, posts, research, statement
-from test_screen_scorecard import BAD, CHECK, YES, line, text
-
-import pytest
-
-
-@pytest.fixture
-def stub(tmp_path):
-    f = tmp_path / "screen-sign-stub.js"
-    f.write_text(SIGN_STUB, encoding="utf-8")
-    return f
+from test_screen_judgment_cards import EVIDENCE, research
+from test_screen_scorecard import CHECK, YES, line, text
 
 
 USE_LINE = line("l-use", "Usefulness", "judgment", waiting=True, evidence=EVIDENCE, question="Would people use this?",
                 card={"id": "card-1", "question": "Would people use this?", "at": "2026-12-05T11:00:00Z"}, answers=[], judgment=None)
-
-
-def test_a_view_is_confirmed_through_the_same_draft_route_and_signed_by_the_persons_own_path(stub):
-    steps = [{"click": {"attrs": {"data-jc": "pick", "data-line": "l-use", "data-answer": "yes"}}},
-             {"input": {"attrs": {"data-jf": "l-use"}, "value": "Yes, they would."}},
-             {"click": {"attrs": {"data-jc": "confirm", "data-line": "l-use"}}}, {"eval": "window.signCalls"}]
-    out = go(research([USE_LINE]), steps, extra=drafted(), files=[stub])
-    assert [p for p in posts(out) if p[0] == "/api/judgments/drafts"] == [("/api/judgments/drafts", {"line": "l-use", "answer": "yes", "words": "Yes, they would.",
-                                                     "evidence": ["n1", "n2", "n3", "n4"], "card": "card-1"})]
-    assert out["values"][-1] == [["judgment-laptop-abc", statement()]]
-
-
-def test_words_from_the_server_are_text_in_the_waiting_item():
-    mine = dict(YES, id="judgment-old", answer="no")
-    own = dict(USE_LINE, judgment=mine, answers=[mine], name=BAD)
-    s = go(research([own]))["screen"]
-    assert BAD not in s and "&lt;img" in s
 
 
 # ---- the Event screen ----
@@ -78,13 +49,13 @@ def test_no_beside_part_without_the_research_switch():
     assert "ev-beside" not in s and "The crew" not in text(s)
 
 
-def test_the_pointer_names_talks_waiting_things_and_links_to_that_line_in_talk_and_not_to_research():
+def test_the_pointer_counts_the_lines_with_no_answer_and_links_nowhere_in_talk_or_research():
     s = event_run([USE_LINE])["screen"]
-    assert "1 question waits for you in Talk’s waiting things." in text(s)
-    assert 'data-go="#/talk/ask/l-use"' in s and "Research" not in text(s) and "#/research" not in s and "#/event/ask" not in s
+    assert "1 line has no answer from you yet." in text(s)
+    assert "Talk" not in text(s) and "#/talk" not in s and "Research" not in text(s) and "#/research" not in s and "#/event/ask" not in s
 
 
-def test_the_pointer_counts_this_persons_own_waiting_things_from_the_queue_and_links_to_the_first():
+def test_the_pointer_counts_this_persons_own_waiting_things_from_the_queue():
     q = {"items": [{"id": "judgment:l-cre:", "kind": "judgment", "line": dict(USE_LINE, id="l-cre", name="Creativity")}]}
     s = event_run([USE_LINE, dict(USE_LINE, id="l-cre")], extra={"/api/queue": q})["screen"]
-    assert "1 question waits for you in Talk’s waiting things." in text(s) and 'data-go="#/talk/ask/l-cre"' in s
+    assert "1 line has no answer from you yet." in text(s) and "#/talk" not in s
