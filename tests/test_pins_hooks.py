@@ -19,7 +19,7 @@ from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_changes import JONATHAN
 from test_codex_hooks import CS, bash, chook, printed
 from test_codex_hooks import begin as codex_begin
-from test_codex_wake import begun, calls_after, fake, wake_on  # noqa: F401  (the `fake` fixture)
+from test_codex_wake import begun, calls_after, fake, wake_on, woken_file  # noqa: F401  (the `fake` fixture)
 from test_hooks import (CHOICE_DRAG, CHOICE_MATCH, SESSION, agent_id, claim, context, folder_of, hook, rows,  # noqa: F401
                         started, world)
 
@@ -214,7 +214,8 @@ def test_done_then_open_in_one_second_reads_open_by_the_order_written(world, ups
     assert text is not None and "reopened at once" in text
 
 
-def test_a_mistyped_pin_reply_is_refused_naming_pin_reply_and_ask_team_only_with_talk_on(world, monkeypatch):
+def test_a_mistyped_pin_reply_is_refused_naming_pin_reply_and_ask_team_only_with_talk_on(world, monkeypatch, off):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "pins")   # `off` clears the names and takes `talk` out of the shipped file
     cmd = hooks.pin_reply_command(world.laptop, "pin-laptop-abc", SESSION) + " | cat"
     why = hooks.near_miss_why(cmd, world.laptop)   # the pins switch is on here, the talk switch is not
     assert "pin-reply" in why and "ask-team" not in why
@@ -357,7 +358,8 @@ def test_the_codex_wake_candidates_and_keys_include_a_pin_until_the_hook_has_tol
     pid = a_pin(world, pic, to=[codex_agent])
     queued = calls_after(fake, 1, "a queue call")
     assert queued[0][:4] == ["-c", "check_for_update_on_startup=false", "queue", "--thread"]
-    assert f"pin:{pid}" in json.dumps(json.loads((world.laptop / codexwake.FILE).read_text())["woken"])
+    woken = wait_for(lambda: json.dumps(woken_file(world)) != "{}" and woken_file(world), "the wake file written")  # saved just after the call
+    assert f"pin:{pid}" in json.dumps(woken)
     c = {"agent": codex_agent, "versions": [], "overturns": [], "handouts": [], "pins": [pid]}
     assert codexwake.keys_of(c, None) == []  # the session's state is unknown: nothing is known to be unheard
     assert codexwake.keys_of(c, {"agents": {"main": {"told_pins": []}}}) == [f"pin:{pid}"]

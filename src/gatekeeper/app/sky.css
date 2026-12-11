@@ -44,3 +44,7 @@
 .sky-on .moonlit{color:var(--text)}
 .sky-on .near-moon{background-image:radial-gradient(circle at var(--moon-ex,var(--moon-x)) var(--moon-ey,var(--moon-y)),rgba(10,18,46,var(--plate,.9)) 0,rgba(10,18,46,var(--plate,.9)) 22px,rgba(10,18,46,0) 56px);background-attachment:var(--moon-attach,fixed)}
 .sky-on .near-moon-i{padding-block:1px;margin-block:-1px}   /* the plate reaches the font's box above and below a short line (no layout change: inline-level boxes) */
+
+/* the new-pin card floats over the picture, so it is solid glass: the picture under it never shows through its labels */
+.sky-on .pn-card{background:#0C1222;border-color:rgba(190,210,255,.22)}
+.sky-on .pn-card .pn-fl{color:var(--text)}
