@@ -97,7 +97,6 @@ def test_product_screen_becomes_a_column_with_right_now_under_the_lists():
     ("screen-helpers.css", "body.td-open .split>.hp-table", "body.td-open .split>.hpanel"),
     ("screen-notes.css", "body.td-open .split>.nt", "body.td-open .split>.asst"),
     ("screen-event.css", "body.td-open .ev-row2>.ev-wrap", "body.td-open .ev-side"),
-    ("screen-research.css", "body.td-open .rs-main", "body.td-open .rs-side"),
     ("screen-question.css", "body.td-open .qu-main", "body.td-open .qu-side"),
     ("screen-new.css", "body.td-open .nw-wrap .np:is(:has(>.nw-side),:has(>.nw-l))>:is(.nw-main,.nw-r)", "body.td-open .nw-side"),
 ])
@@ -120,7 +119,6 @@ def test_every_new_rule_needs_the_class_and_the_base_layout_is_as_before():
     assert base_rule("screen-product.css", ".pr-side") == {"overflow-y": "auto"}
     assert base_rule("screen-product.css", ".pr-col") == {"flex": "1", "min-height": "0"}
     assert base_rule("screen-event.css", ".ev-side")["width"] == "340px"
-    assert base_rule("screen-research.css", ".rs-side")["border-left"] == "1px solid var(--line)"
     assert base_rule("screen-question.css", ".qu-side")["width"] == "340px"
     assert base_rule("screen-new.css", ".nw-side")["width"] == "340px"
     assert base_rule("screen-helpers.css", ".hpanel")["width"] == "340px"

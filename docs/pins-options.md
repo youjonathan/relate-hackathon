@@ -21,7 +21,7 @@ deliver, and emma-claude builds it on its real branch. The other versions' branc
 
 ## The switch
 
-`"pins_options": false` is the third key from the end of `src/gatekeeper/app/switches.json`. Tests and tools turn it on with
+`"pins_options": false` is the fourth key from the end of `src/gatekeeper/app/switches.json` (`product_live`, the sign-in lines' `signin_lines` and `tabs_seven` follow it). Tests and tools turn it on with
 `RELATE_SWITCHES_ON=pins,pins_options` and never edit the file; a test of the off case sets only this switch false. With it
 off nothing a person sees or a helper hears changes: no "Show me options" on the pin card, no design lines in Talk, no compare
 strip on the Pins screen, `#/compare/...` is an unknown address, every `/api/design` route answers what an unknown address

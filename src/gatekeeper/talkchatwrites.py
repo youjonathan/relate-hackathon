@@ -15,6 +15,7 @@ import threading
 import types
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 from . import assistant, client, decided, design, handout, handoutauto, invites, invitetalk, noteswrites, notesrecords, questiondraft, queuestate, switches, talkacts, talknext, talkchat, talkrecords
 from .appwrites import WriteError
@@ -161,11 +162,56 @@ class TalkChatWrites:
             except Exception:   # a copy whose notes cannot be read says nothing about them
                 notes = None
         return talkchat.Inputs(
-            notes=notes, design_tab=switches.is_on("tabs_seven", self.root), pins=talknext.pin_events(pins), design=rounds, rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
+            notes=notes, design_tab=switches.is_on("tabs_seven", self.root), research=self._research(data, turns), pins=talknext.pin_events(pins), design=rounds,
+            rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
             auto=handoutauto.enabled(self.root), pull=self._pull_offered(),
             person=self.person, turns=turns, state=cstate, found=found, news=news,
             take=talkchat.take_part(helpers, event, held, versions, cstate["held"], **unowned), handed=talkchat.handed_of(held, titles),
             people=self._team_people(), decided=self._decided(data), asks=asks, invites=listed), helpers, held, nstate
+
+    def _research(self, data, turns: list):
+        """What Talk shows of the shelf (`talkrecords.read_research`): the runs asked in a turn with each researcher's job and how
+        far along it is, and the reports that came back. None when there is nothing, or the copy cannot say."""
+        try:
+            found = talkrecords.read_research(self.data)
+        except Exception:
+            return None
+        ids = {t["id"] for t in turns}
+        found["runs"] = [r for r in found["runs"] if r["turn"] in ids]
+        found["reports"] = [r for r in found["reports"] if r["turn"] in ids]
+        found["refused"] = self._refused(turns, found["runs"])
+        if not found["runs"] and not found["reports"] and not found["refused"]:
+            return None
+        live = {}
+        if found["runs"]:
+            try:
+                live = {r["id"]: r for r in data.research(self.person)["runs"]}
+            except Exception:   # the rows then say only that the researchers are looking
+                live = {}
+        for run in found["runs"]:
+            seen = live.get(run["id"]) or {}
+            run["running"] = bool(seen.get("running"))
+            run["rules"] = seen.get("rules") or {}
+            run["jobs"] = [{"name": j.get("name") or "", "topic": j.get("topic") or "", "status": j.get("status"),
+                            "items": [c.get("item") for c in j.get("checklist") or []],
+                            "done": sum(1 for c in j.get("checklist") or [] if c.get("done")), "total": len(j.get("checklist") or [])}
+                           for j in seen.get("jobs") or []]
+        return found
+
+    def _refused(self, turns: list, runs: list) -> dict:
+        """`{turn id: why}` for the newest turn that asked for research and has no run: the runner's own refusal, read from
+        its log (`crewwrites.last_error`); empty when the runner is still starting or left no refusal."""
+        from . import crewwrites
+        asked = [t for t in turns if isinstance(t.get("research"), dict) and t["research"].get("kind") == "ask"]
+        have = {r["turn"] for r in runs}
+        waiting = [t for t in asked if t["id"] not in have]
+        if not waiting:
+            return {}
+        try:
+            why = crewwrites.last_error(Path(self.root))
+        except Exception:
+            why = None
+        return {waiting[-1]["id"]: why} if why else {}
 
     def _the_server(self):
         """The page server `agentroutes` reads the project, its kit and the started runs from, and whose cache it clears: the
@@ -347,6 +393,9 @@ class TalkChatWrites:
         """Do the tap's action (raising WriteError with the plain reason when it cannot be done); returns the agent's
         own line to add (`{"text", "note", "buttons"}`) or None."""
         edited = found["edit"]["text"] if text is None and found["edit"] else text
+        if mid.endswith(":compare") and bid == "writeup":
+            self.talk.write_up(mid[:-len(":compare")])
+            return None
         if mid == "pull:q" and bid == "pull":
             return self._pull(state)
         if mid.endswith(":handout") and bid == "hand":
@@ -493,7 +542,10 @@ class TalkChatWrites:
         if item is None or item["key"] != key:
             raise WriteError(409, GONE)
         said = None
-        if item["kind"] == "ask" and bid.startswith("opt:"):
+        if item["kind"] == "local-note" and bid in ("share", "keep"):
+            if bid == "share":   # the note is recorded in this person's name, through the research route's own function
+                self.talk._crew().share({"note": item["note"]})
+        elif item["kind"] == "ask" and bid.startswith("opt:"):
             said = self._ask_answered(item, bid[4:])
         elif bid.startswith("opt:"):
             q = found["question"]

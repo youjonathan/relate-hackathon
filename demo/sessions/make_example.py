@@ -31,7 +31,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from gatekeeper import actions, changes, crew, decided, demo, demotests, event, eventtext, hooks, gatekeeper as gk_module, keys, notesrecords, passkeys, productdrawing, research, saidback, session, slips, sorting, team_example as ex
+from gatekeeper import actions, changes, crew, decided, demo, demotests, event, eventtext, hooks, gatekeeper as gk_module, keys, notesrecords, passkeys, productdrawing, research, saidback, session, slips, sorting, talkrecords, team_example as ex
 from gatekeeper.copy import Copy, init_copy, install_slip, store_helper_key
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.kinds import load as load_kinds
@@ -55,6 +55,7 @@ HELPER_ALLOW = [
     "link Agent WORKS_FOR Person",
     "add Decided (chose, why, over, type, at)", "link Agent DECIDED Decided", "link Decided ABOUT Work",
     *research.SLIP_LINES,
+    *talkrecords.SLIP_LINES[:2],  # add TalkTurn, link Person ASKED TalkTurn: the shelf's Talk turns
     *demotests.SLIP_LINES,
     *notesrecords.SLIP_LINES,
     *productdrawing.SLIP_LINES,
@@ -515,6 +516,78 @@ JUDGMENT_WORDS = ("Yes. People who move to iPhone miss clipboard history, and th
                   "Passwords and codes can simply be skipped.")
 JUDGMENT_EVIDENCE = ["c-problem", "c-passwords", "c-field"]
 
+# The research shelf in the example (docs/research-shelf.md, docs/example.md "The research shelf in the example"). The first
+# report's facts come from the 11:17 to 11:18 crew notes; the words below are the design mock's (the report's prose, the
+# Talk turns, the follow-up report). Everything marked stand-in is made up for the example and not from the mock's facts.
+# A section's text holds `[^<key>]` marks, where the key is a note key of `notes`, worked out to the note's id when written.
+SHELF_TURN_AT = "11:17:00"
+SHELF_QUESTION = ("Can you send researchers out on Clipboard? I want to know if people actually want it, who already does it, "
+                  "and what could go wrong.")  # the final mock's words
+SHELF_TITLE = "Clipboard: what the research found"  # the final mock's words
+SHELF_SHORT = ("People who move to iPhone miss clipboard history, so the idea is wanted. It isn't new: PastePal already sells a "
+               "clipboard keyboard. A copied password in the row, and switching keyboards to paste, could sink it.")  # the final mock's words
+SHELF_PASTEPAL = "PastePal already has a keyboard that reaches your saved copies."
+SHELF_SWITCHING = "every paste means switching keyboards and back"
+SHELF_PITCH = "no account, and what you copy on your laptop showing up on your phone"
+SHELF_SECTIONS = [  # the final mock's words
+    ("What we found",
+     "The need is real: someone new to iPhone listed \"no clipboard history\" among the things that shocked them.[^c-problem] "
+     f"{SHELF_PASTEPAL}[^c-field]\n\nTwo worries came up in review. A password you copy would sit in the history and show up "
+     f"in the row.[^c-passwords] And {SHELF_SWITCHING}.[^c-switching]"),
+    ("What it means for the product", f"To beat PastePal, Clipboard wins on {SHELF_PITCH}."),
+]
+# (who, time, the quote's passage or None, the person's words); emma's and jonathan's reactions to the first report
+SHELF_EMMA_WORDS = "The keyboard row feels overhyped next to PastePal."  # the final mock's words
+SHELF_JONATHAN_PITCH_WORDS = "Keeping this one for the pitch."  # stand-in words (picks page)
+SHELF_FOLLOW_AT = "11:19:20"
+SHELF_FOLLOW_WORDS = "Switching sounds like it could kill it. How much does it really cost people?"  # the final mock's words
+SHELF2_TITLE = "Switching keyboards: what it really costs"  # the final mock's words
+SHELF2_SHORT = ("Two taps a paste: the globe key to reach Clipboard, and again to get back. People who paste many times in a row "
+                "stop noticing. People who paste once in a while find it a chore.")  # the final mock's words
+SHELF2_ONE = "For one quick paste, the iPhone's own paste button wins."
+SHELF2_SECTIONS = [  # the final mock's words
+    ("What we found",
+     "A custom keyboard stays chosen until you switch back, so pasting several copies in a row costs the two taps only once."
+     "[^s-guide] Reviews of clipboard keyboards complain most about getting back to the normal keyboard afterwards.[^s-reviews]"),
+    ("What it means for the product",
+     "The Keyboard row is worth the switch for people who paste a lot at once, like filling in a form or moving notes between "
+     f"apps. {SHELF2_ONE}"),
+]
+SHELF2_TEXT = ("The crew measured what switching keyboards costs: two taps a paste, and a chore only for people who paste once "
+               "in a while.")  # stand-in words (picks page)
+SHELF2_EMMA_WORDS = "Agreed. One paste is quicker with the normal paste button."  # the final mock's words
+SHELF2_JONATHAN_WORDS = "Good. So we pitch it for pasting a lot at once."  # the final mock's words
+# the compare exchange (the final mock's section 3): Jonathan picks the two reports on the shelf and asks; Talk answers from the
+# reports' own lines. The pick, the "Read both reports; no new research needed" line and the offer to write it up are kept in
+# Talk's own folder, not in the graph, so what the graph holds is the turn: his words, the answer, RESTS_ON each report.
+SHELF_COMPARE_WORDS = "Research the difference between these two reports. What changed?"  # stand-in words (picks page)
+SHELF_COMPARE_ANSWER = [  # stand-in words (picks page): the mock's two paragraphs, cut into the answer's sentences
+    "The first report named switching keyboards as a risk that could sink Clipboard.",
+    "The second measured it: two taps a paste, and a chore only for people who paste once in a while.",
+    "So the risk shrinks to one group, and the pitch moves: the first said win on no account and laptop copies; the second "
+    "adds pasting a lot at once.",
+    "Nothing in the second contradicts the first.",
+]
+# the follow-up's two notes: (key, job, time, title, summary, page, stance target); made up pages, so no address
+SHELF2_NOTES = [
+    ("s-guide", "review-2", "11:19:30", "Apple's keyboard guide",
+     "A custom keyboard stays the chosen keyboard until the person switches back, so pasting several copies in a row costs "
+     "the two taps only once.", "keyboard-switching-guide.txt", "keyboard-row"),  # stand-in words (picks page)
+    ("s-reviews", "field", "11:19:40", "App Store reviews, clipboard keyboards",
+     "Most complaints are about getting back to the normal keyboard afterwards, not about the paste itself.",
+     "clipboard-keyboard-reviews.txt", "keyboard-row"),  # stand-in words (picks page)
+]
+# the two older reports on the shelf, written on the example's own day (the example's clock is 28 Nov 2026, so they cannot
+# carry the mock's Dec 2 and Dec 4): (copy, time of the turn, title, the question, short, what we found, note key)
+SHELF_OLDER = [
+    ("matthew", "11:15:20", "Gallery check", "Can you check what is new in the contest's project gallery?",
+     "The gallery held 194 entries on 4 Dec, 42 of them new since 2 Dec. None is about a hackathon team.",
+     "The contest's project gallery held 194 entries, 152 on 2 Dec. No new entry is about a hackathon team.", "gallery"),
+    ("emma", "11:15:40", "The organizers' idea list", "What is on the organizers' list of project ideas?",
+     "The organizers' public list has about 200 example ideas in 17 groups.",
+     "The list runs from Learn & Teach to Meta: Graphs about Graphs; the Agent Infrastructure group has 15.", "ideas"),
+]  # stand-in words (picks page)
+
 # who runs which agent's work, and the id each laptop gives the ids it makes
 OWNER_OF_AGENT = {"emma-claude-1": "emma", "emma-claude-2": "emma", "matthew-codex-1": "matthew",
                   "matthew-codex-2": "matthew", "jonathan-opencode": "jonathan", **{key: "jonathan" for key in CREW_KEYS.values()}}
@@ -776,21 +849,197 @@ def _proof(name: str, first: str, last: str, sha: str, text: str) -> str:
     return f"demo/research/{name}, lines {start} to {stop}; its sha256 is {sha}"
 
 
+def _eid(kind: str, copy: str, label: str) -> str:
+    """A fixed id for a shelf record of one laptop: `<kind>-<copy>-<16 hex>`, as the helper makes them."""
+    return f"{actions.id_prefix(kind, copy)}{hooks.sha16('example-shelf', copy, label)}"
+
+
+def _turn(s: "Script", copy: str, label: str, words: str, about: str = "", line: str = "") -> str:
+    """A Talk turn `copy`'s person asked at the clock (a helper's record, as `talkrecords.record_turn` writes it): `words`, who
+    asked, and RESTS_ON the report `about` when one is named. Returns the turn's id."""
+    turn_id = _eid("TalkTurn", copy, label)
+    rests = [{"kind": "ResearchReport", "item": about, "line": line}] if about else []
+    fields = talkrecords.fields_of({"at": s.clock, "by": copy, "asked": words, "answered": False, "rests_on": rests,
+                                    "sentences": []})
+    s.do(copy, {"action": "add_item", "kind": "TalkTurn", "item_id": turn_id,
+                "fields": {k: v for k, v in fields.items() if k != "at"}})
+    if copy == "jonathan":  # the example holds one Person item (Jonathan's); the others' turns carry their name in `by`
+        s.do(copy, {"action": "add_link", "link": "ASKED", "from_id": _person_id(s), "to_id": turn_id})
+    if about:
+        s.do(copy, {"action": "add_link", "link": "RESTS_ON", "from_id": turn_id, "to_id": about})
+    return turn_id
+
+
+def _prose(s: "Script", copy: str, notes: dict, report: str, title: str, short: str, sections) -> dict:
+    """What `research.write_report_prose` records, written with the same checks: the ReportWriting, one ReportSection each (a
+    `[^key]` mark worked out to the note's id) and a CITES for each marked note. Returns {section heading: (id, text)}."""
+    title = research._plain(title, "title", research.HEADING_MAX)
+    short = research._plain(short, "short version", research.SHORT_MAX, paragraphs=True)
+    writing = _eid("ReportWriting", copy, report)
+    s.do(copy, {"action": "add_item", "kind": "ReportWriting", "item_id": writing, "fields": {"title": title, "short": short}})
+    s.do(copy, {"action": "add_link", "link": "WRITES_UP", "from_id": writing, "to_id": report})
+    out = {}
+    for order, (heading, raw) in enumerate(sections, 1):
+        text = raw
+        for key in research.note_marks(raw):
+            text = text.replace(f"[^{key}]", f"[^{notes[key]}]")
+        text = research._plain(text, f"text of section {order}", research.SECTION_MAX, paragraphs=True)
+        section = _eid("ReportSection", copy, f"{report}-{order}")
+        s.do(copy, {"action": "add_item", "kind": "ReportSection", "item_id": section,
+                    "fields": {"order": str(order), "heading": heading, "text": text}})
+        s.do(copy, {"action": "add_link", "link": "PART_OF", "from_id": section, "to_id": writing})
+        for note_id in research.note_marks(text):
+            s.do(copy, {"action": "add_link", "link": "CITES", "from_id": section, "to_id": note_id})
+        out[heading] = (section, text)
+    return out
+
+
+def _quote(s: "Script", copy: str, label: str, section: tuple, passage: str, words: str, turn: str) -> str:
+    """A Quote of `passage` (found in the section's text, as `research.record_quote` checks) by `copy`'s person, in `turn`."""
+    section_id, text = section
+    start = text.index(passage)
+    quote = _eid("Quote", copy, label)
+    s.do(copy, {"action": "add_item", "kind": "Quote", "item_id": quote,
+                "fields": {"by": copy, "text": passage, "start": str(start), "end": str(start + len(passage)), "words": words}})
+    s.do(copy, {"action": "add_link", "link": "QUOTES", "from_id": quote, "to_id": section_id})
+    s.do(copy, {"action": "add_link", "link": "QUOTED_IN", "from_id": quote, "to_id": turn})
+    return quote
+
+
+def _reading(s: "Script", copy: str, report: str, seconds: int = 60) -> None:
+    """`copy`'s person has the report open for the next minute (`research.record_reading`)."""
+    hh, mm, ss = (int(x) for x in s.clock[11:19].split(":"))
+    total = hh * 3600 + mm * 60 + ss + seconds
+    until = f"{s.clock[:11]}{total // 3600:02d}:{total % 3600 // 60:02d}:{total % 60:02d}Z"
+    reading = _eid("Reading", copy, f"{report}-{s.clock}")
+    s.do(copy, {"action": "add_item", "kind": "Reading", "item_id": reading, "fields": {"by": copy, "until": until}})
+    s.do(copy, {"action": "add_link", "link": "READS", "from_id": reading, "to_id": report})
+
+
+def _report_item(s: "Script", copy: str, report: str, text: str, ctx: dict) -> None:
+    """The ResearchReport item of a pass with no suggestions and no marks (the runner's own `build_report` writes its fields)."""
+    built = crew.build_report({"text": text, "suggestions": [], "marks": []}, ctx, {}, [], crew.CHECKLISTS_DONE)
+    assert built["dropped"] == 0, built
+    s.do(copy, {"action": "add_item", "kind": "ResearchReport", "item_id": report,
+                "fields": {"stopped_by": crew.CHECKLISTS_DONE, "text": built["text"], "suggestions": built["suggestions"],
+                           "marks": built["marks"]}})
+
+
+def record_older_reports(s: "Script", ids: dict, notes: dict) -> None:
+    """11:15:20 on: the two older reports on the shelf, each asked in a Talk turn by Matthew or Emma and citing one of the
+    contest notes above. (The mock dates them Dec 4 and Dec 2; the example's day is 28 Nov, so they sit on its own day.)"""
+    for copy, hms, title, question, short, found, key in SHELF_OLDER:
+        record_ai_decisions(s, ids, hms, only=copy)
+        s.at(hms)
+        report = _eid("ResearchReport", copy, title)
+        turn = _turn(s, copy, title, question)
+        s.tick(int(hms[-2:]) + 5)
+        _report_item(s, copy, report, short, {"top_parts": []})
+        s.do(copy, {"action": "add_link", "link": "ASKED_IN", "from_id": report, "to_id": turn})
+        _prose(s, copy, notes, report, title, short, [("What we found", f"{found}[^{key}]")])
+
+
+def record_shelf_reactions(s: "Script", sections: dict) -> None:
+    """11:19:00 on: Jonathan and Emma have the first report open (a Reading each); Emma quotes the PastePal line with her
+    reaction, in a Talk turn on her laptop; Jonathan quotes the pitch line, in a turn of his."""
+    section_found, section_means = sections["What we found"], sections["What it means for the product"]
+    s.at("11:19:00")
+    _reading(s, "jonathan", CREW_REPORT)
+    s.at("11:19:05")
+    _reading(s, "emma", CREW_REPORT)
+    s.at("11:19:10")
+    turn = _turn(s, "emma", "overhyped", SHELF_EMMA_WORDS, CREW_REPORT, SHELF_TITLE)
+    _quote(s, "emma", "pastepal", section_found, SHELF_PASTEPAL, SHELF_EMMA_WORDS, turn)
+    s.at("11:19:15")
+    turn = _turn(s, "jonathan", "pitch", SHELF_JONATHAN_PITCH_WORDS, CREW_REPORT, SHELF_TITLE)
+    _quote(s, "jonathan", "pitch", section_means, SHELF_PITCH, "", turn)
+
+
+def record_followup(s: "Script", ids: dict, notes: dict, idea: str, version: str, first: dict) -> None:
+    """11:19:20 on: Jonathan quotes the switching line and asks what it costs; a second crew run of two jobs writes the
+    follow-up report (FOLLOWS_UP the first, ASKED_IN his turn); Emma quotes its last line, and Jonathan answers."""
+    person = _person_id(s)
+    section_found = first["What we found"]
+    s.at(SHELF_FOLLOW_AT)
+    turn = _turn(s, "jonathan", "switching", SHELF_FOLLOW_WORDS, CREW_REPORT, SHELF_TITLE)
+    _quote(s, "jonathan", "switching", section_found, SHELF_SWITCHING, SHELF_FOLLOW_WORDS, turn)
+    ctx = _crew_ctx(s)
+    jobs = ("review-2", "field")
+    rules = crew.rules_of({"minutes": crew.DEFAULT_MINUTES, "cap_usd": crew.DEFAULT_CAP_USD, "rounds": crew.DEFAULT_ROUNDS,
+                           "model": crew.DEFAULT_MODEL})
+    rules_json = json.dumps({**rules, "stop_rules": crew.rules_words(rules)}, ensure_ascii=False, separators=(",", ":"))
+    jobs_json, lost = crew.fit_json([{"job": j, "checklist": [c["item"] for c in crew.checklist_of(j, ctx)]} for j in jobs])
+    assert not lost and len(rules_json) <= 2000
+    s.at("11:19:25")
+    run = "researchrun-jonathan-7e2c41b9"
+    s.do("jonathan", {"action": "add_item", "kind": "ResearchRun", "item_id": run, "fields": {"rules": rules_json, "jobs": jobs_json}})
+    for target in (idea, version):
+        s.do("jonathan", {"action": "add_link", "link": "RUN_OF", "from_id": run, "to_id": target})
+    s.do("jonathan", {"action": "add_link", "link": "STARTED_BY", "from_id": run, "to_id": person})
+    s.do("jonathan", {"action": "add_link", "link": "ASKED_IN", "from_id": run, "to_id": turn})
+    for key, job, hms, title, summary, page, target in SHELF2_NOTES:
+        text, sha = _page(page)
+        record_note(s, ids, notes, key, CREW_KEYS[job], hms, title, summary, "", sha, DAY, [("CONCERNS", target)], run=run)
+    s.at("11:19:45")
+    report = "researchreport-jonathan-b4a81c37"
+    _report_item(s, "jonathan", report, SHELF2_TEXT, {**ctx, "top_parts": []})
+    s.do("jonathan", {"action": "add_link", "link": "REPORTS_ON", "from_id": report, "to_id": run})
+    s.do("jonathan", {"action": "add_link", "link": "FOLLOWS_UP", "from_id": report, "to_id": CREW_REPORT})
+    s.do("jonathan", {"action": "add_link", "link": "ASKED_IN", "from_id": report, "to_id": turn})
+    s.at("11:19:50")
+    sections = _prose(s, "jonathan", notes, report, SHELF2_TITLE, SHELF2_SHORT, SHELF2_SECTIONS)
+    s.swap()
+    s.at("11:19:53")
+    turn = _turn(s, "emma", "one-paste", SHELF2_EMMA_WORDS, report, SHELF2_TITLE)
+    _quote(s, "emma", "one-paste", sections["What it means for the product"], SHELF2_ONE, SHELF2_EMMA_WORDS, turn)
+    s.at("11:19:56")
+    _turn(s, "jonathan", "pitch-lot", SHELF2_JONATHAN_WORDS, report, SHELF2_TITLE)
+    s.at("11:19:58")
+    record_compare(s, report)
+
+
+def record_compare(s: "Script", follow_up: str) -> None:
+    """11:19:58: Jonathan picks the first report and the follow-up on the shelf and asks Talk what changed. As the Talk side
+    writes a compare answer (`talkrecords.record_turn`): one answered turn by Jonathan, RESTS_ON each report, its sentences
+    each resting on both. No new research, so no run and no report."""
+    pair = [(CREW_REPORT, SHELF_TITLE), (follow_up, SHELF2_TITLE)]
+    turn_id = _eid("TalkTurn", "jonathan", "compare")
+    fields = talkrecords.fields_of({"at": s.clock, "by": "jonathan", "asked": SHELF_COMPARE_WORDS, "answered": True,
+                                    "rests_on": [{"kind": "ResearchReport", "item": i, "line": t} for i, t in pair],
+                                    "sentences": [{"text": t, "rests": [0, 1]} for t in SHELF_COMPARE_ANSWER]})
+    s.do("jonathan", {"action": "add_item", "kind": "TalkTurn", "item_id": turn_id,
+                      "fields": {k: v for k, v in fields.items() if k != "at"}})
+    s.do("jonathan", {"action": "add_link", "link": "ASKED", "from_id": _person_id(s), "to_id": turn_id})
+    for item, _ in pair:
+        s.do("jonathan", {"action": "add_link", "link": "RESTS_ON", "from_id": turn_id, "to_id": item})
+
+
+def _crew_ctx(s: "Script") -> dict:
+    """What the runner's checklists and report are built from: the event's lines and the plan's top parts."""
+    lines_of = {name: _line_id(name) for name, _ in EVENT_LINES}
+    parts = [{"id": _cid(c), "title": dict(ex.CHOICES)[c]} for c in ("keyboard-row", "history", "pins", "laptop-link", "groundwork")]
+    return {"event": {"lines": [{"id": lines_of[name], "name": name} for name, _ in EVENT_LINES]}, "parts": parts}
+
+
 def record_crew_run(s: "Script", ids: dict, notes: dict, idea: str, version: str) -> dict:
     """11:17:00 on: one crew run on Jonathan's laptop, written the way `crew.py` writes it: the run (`write_run`), each job's
     Agent (`register_agents`), the jobs' notes FOUND_IN the run, a Check on each checkable line, a Card on each judgment
-    or mixed line (the questions) and the report, which the runner's own `build_report` checks. Returns the card ids."""
+    or mixed line (the questions) and the report, which the runner's own `build_report` checks. Also the Talk turn that asked
+    for it and the report's prose (the research shelf). Returns the card ids and the prose's sections (heading: id, text)."""
     person = _person_id(s)
     lines_of = {name: _line_id(name) for name, _ in EVENT_LINES}
-    parts = [{"id": _cid(c), "title": dict(ex.CHOICES)[c]} for c in ("keyboard-row", "history", "pins", "laptop-link", "groundwork")]
-    ctx = {"event": {"lines": [{"id": lines_of[name], "name": name} for name, _ in EVENT_LINES]}, "parts": parts}
+    ctx = _crew_ctx(s)
+    parts = ctx["parts"]
     rules = crew.rules_of({"minutes": crew.DEFAULT_MINUTES, "cap_usd": crew.DEFAULT_CAP_USD, "rounds": crew.DEFAULT_ROUNDS,
                            "model": crew.DEFAULT_MODEL})
     rules_json = json.dumps({**rules, "stop_rules": crew.rules_words(rules)}, ensure_ascii=False, separators=(",", ":"))
     jobs_json, lost = crew.fit_json([{"job": j, "checklist": [c["item"] for c in crew.checklist_of(j, ctx)]} for j in crew.JOBS])
     assert not lost and len(rules_json) <= 2000
+    s.at(SHELF_TURN_AT)
+    turn = _turn(s, "jonathan", "research", SHELF_QUESTION)
     s.at(CREW_AT)
     s.do("jonathan", {"action": "add_item", "kind": "ResearchRun", "item_id": CREW_RUN, "fields": {"rules": rules_json, "jobs": jobs_json}})
+    s.do("jonathan", {"action": "add_link", "link": "ASKED_IN", "from_id": CREW_RUN, "to_id": turn})
     for target in (idea, version):
         s.do("jonathan", {"action": "add_link", "link": "RUN_OF", "from_id": CREW_RUN, "to_id": target})
     s.do("jonathan", {"action": "add_link", "link": "STARTED_BY", "from_id": CREW_RUN, "to_id": person})
@@ -833,7 +1082,9 @@ def record_crew_run(s: "Script", ids: dict, notes: dict, idea: str, version: str
                   "fields": {"stopped_by": crew.CHECKLISTS_DONE, "text": report["text"], "suggestions": report["suggestions"],
                              "marks": report["marks"]}})
     s.do("jonathan", {"action": "add_link", "link": "REPORTS_ON", "from_id": CREW_REPORT, "to_id": CREW_RUN})
-    return cards
+    s.do("jonathan", {"action": "add_link", "link": "ASKED_IN", "from_id": CREW_REPORT, "to_id": turn})
+    s.at("11:18:55")
+    return cards, _prose(s, "jonathan", notes, CREW_REPORT, SHELF_TITLE, SHELF_SHORT, SHELF_SECTIONS)
 
 
 def build(work: Path, target: Path) -> Path:
@@ -972,11 +1223,21 @@ def build(work: Path, target: Path) -> Path:
                     text, sha = _page(page)
                     record_note(s, ids, notes, key, adder, hms, title, summary, address, sha, read, links, replaces)
             s.swap()
+            # 11:15:20 and 11:15:40 the two older reports on the shelf, asked in Talk by Matthew and Emma
+            record_older_reports(s, ids, notes)
+            s.swap()
             # 11:16:00 on, the notes about this repository's own entry (real research, labelled as such)
             record_entry_notes(s, ids, notes)
             s.swap()
             # 11:17:00 on, one scripted crew run on Jonathan's laptop, with its notes, checks, cards and report
-            cards = record_crew_run(s, ids, notes, idea, v2)
+            cards, first = record_crew_run(s, ids, notes, idea, v2)
+            s.swap()
+            # 11:19:00 on, the first report is read, Emma and Jonathan quote lines of it in Talk, and Jonathan's question about
+            # switching keyboards starts a second crew run, whose follow-up report is quoted in turn (the research shelf; the
+            # mock's 11:52 is a stand-in time: every record stays before 11:29:00 so the later steps still follow)
+            record_shelf_reactions(s, first)
+            s.swap()
+            record_followup(s, ids, notes, idea, v2, first)
             s.swap()
             # 11:20:00 Jonathan signs the demo steps, with a deadline; 11:22:30 and 11:24:10 he runs steps 1
             # and 2 and signs "it worked" for each (the example's own software passkey, as for a version)

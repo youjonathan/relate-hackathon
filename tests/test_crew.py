@@ -91,7 +91,7 @@ def render(job, round_no=1, ctx=None):
 
 def test_the_prompts_are_generic_for_any_event():
     files = sorted(crew.PROMPTS.glob("*.md"))
-    assert {f.stem for f in files} == {"rules", "field", "problem", "review", "judge", "editor"}
+    assert {f.stem for f in files} == {"rules", "field", "problem", "review", "judge", "editor", "compare"}
     for f in files:
         text = f.read_text(encoding="utf-8")
         for word in FORBIDDEN:

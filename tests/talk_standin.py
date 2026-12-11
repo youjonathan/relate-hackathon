@@ -43,6 +43,16 @@ its own sentence in an extra field) and by default points at nothing: `{"plan_li
 When the request's schema has `team_call` or `decided`, every answer carries them with `is` and `wants` false and
 empty fields, unless the test's `reply` holds its own.
 
+When the request's schema has `research` (the shelf's reports are offered), every answer carries one (`kind` "", empty
+question and reports unless a rule offers one). The facts `Report <id> "<title>", written at ...` are the reports. A rule reads the
+person's own last line of the question, after the lines that quote a passage ("The person quotes this passage from the
+report "<title>": ...") or pick reports ("The person picked these reports: "<a>", "<b>""):
+- "research <words>" or "look into <words>": a sentence citing the first fact and `kind` "ask", `question` the words,
+  `follows_up` the report the person's line names by title, else the quoted report, else "";
+- a quoted passage and a line with "overhyped" or "feels": `kind` "view", one sentence citing the quoted report's fact;
+- "compare" with two or more reports named by title in the line or picked: `kind` "compare", `reports` their ids, one
+  sentence citing their facts.
+
 When the request's schema has `handout`, every answer carries one (`wants` false, empty part and laptop unless
 a rule above offers one); when it has `message`, every answer carries one (`wants` false, empty agent and words
 unless a rule above offers one).
@@ -135,6 +145,39 @@ def message_offer(facts: dict, schema, asked: str):
             {"wants": True, "agent": agent, "words": words})
 
 
+def research_rule(facts: dict, schema, asked: str):
+    """(sentence, research) for the research rules in the docstring, else None."""
+    props = (((schema or {}).get("properties") or {}).get("research") or {}).get("properties")
+    if props is None:
+        return None
+    ids = props["follows_up"]["enum"]
+    titles = {}   # report id -> (title, fact id)
+    for fid, line in facts.items():
+        m = re.match(r'Report (\S+) "(.*?)", written at', line)
+        if m:
+            titles[m.group(1)] = (m.group(2), fid)
+    lines = asked.splitlines()
+    own = lines[-1]
+    quoted = re.search(r'quotes this passage from the report "(.*?)": ', asked)
+    picked = re.findall(r'"(.*?)"', asked.split("picked these reports: ")[1].splitlines()[0]) if "picked these reports: " in asked else []
+    named = lambda text: [i for i, (t, _) in titles.items() if i and t.lower() in text.lower()]   # noqa: E731
+    first = next(iter(facts), None)
+    want = re.match(r"\s*(?:research|look into)\s+(.+?)\s*$", own, re.I)
+    if want:
+        follows = (named(own) or named(quoted.group(1) if quoted else ""))[:1]
+        return ({"text": "Researchers will look into that. They are sent now.", "facts": [first]},
+                {"kind": "ask", "question": want.group(1), "follows_up": follows[0] if follows else "", "reports": []})
+    if quoted and re.search(r"overhyped|feels", own, re.I):
+        got = named(quoted.group(1))
+        return ({"text": "That is kept as your view of the passage.", "facts": [titles[got[0]][1] if got else first]},
+                {"kind": "view", "question": "", "follows_up": "", "reports": []})
+    pair = [i for i, (t, _) in titles.items() if i and (t in picked or t.lower() in own.lower())]
+    if re.search(r"compar", own, re.I) and len(pair) >= 2:
+        return ({"text": "Both reports were read side by side.", "facts": [titles[i][1] for i in pair]},
+                {"kind": "compare", "question": "", "follows_up": "", "reports": pair})
+    return None
+
+
 NOTES_WHO = ["People who copy several things on an iPhone and paste them later, in another app.",
              "People who type fast and will not stop to open an app."]
 NOTES_UNDECIDED = ["How long a copy is kept without a pin: the helpers chose 8 hours; the team has not.",
@@ -201,6 +244,11 @@ def rules(content: str, schema=None) -> dict:
         out["answered"], out["sentences"], said = True, [tell[0]], tell[1]
     if "message" in ((schema or {}).get("properties") or {}):
         out["message"] = said
+    if "research" in ((schema or {}).get("properties") or {}):
+        out["research"] = {"kind": "", "question": "", "follows_up": "", "reports": []}
+        found = research_rule(facts, schema, asked)
+        if found and found[0]["facts"][0]:
+            out["answered"], out["sentences"], out["research"] = True, [found[0]], found[1]
     return out
 
 

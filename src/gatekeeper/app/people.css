@@ -1,0 +1,16 @@
+/* A person's colour, one of eight (docs/research-shelf.md, "People's colours"; people.js picks the index from the name).
+   Built on the Okabe-Ito set, which stays apart for colour-blind readers; the fifth is a violet (a second blue sat too near the sky blue), the eighth a neutral grey. tests/test_people_colours.py runs a colour-blindness simulation over each look. `--person-N` is the
+   colour (a dot, an avatar, a margin note's rule); `--person-N-tint` the soft wash behind a quoted passage. The dark look is
+   the app's own; the light look is `[data-look="light"]` or `.look-light` on an ancestor. */
+:root{
+  --person-0:#E69F00; --person-1:#56B4E9; --person-2:#00B386; --person-3:#F0E442;
+  --person-4:#8A7CF0; --person-5:#F0743C; --person-6:#D98BB8; --person-7:#C9CCD3;
+  --person-0-tint:rgba(230,159,0,.22); --person-1-tint:rgba(86,180,233,.22); --person-2-tint:rgba(0,179,134,.22); --person-3-tint:rgba(240,228,66,.20);
+  --person-4-tint:rgba(138,124,240,.26); --person-5-tint:rgba(240,116,60,.24); --person-6-tint:rgba(217,139,184,.24); --person-7-tint:rgba(201,204,211,.22);
+}
+[data-look="light"],.look-light{
+  --person-0:#B87800; --person-1:#1F86C4; --person-2:#007A5A; --person-3:#B5A800;
+  --person-4:#5B3FC4; --person-5:#C4500A; --person-6:#B4538A; --person-7:#6B6F78;
+  --person-0-tint:rgba(230,159,0,.28); --person-1-tint:rgba(86,180,233,.30); --person-2-tint:rgba(0,158,115,.24); --person-3-tint:rgba(240,228,66,.45);
+  --person-4-tint:rgba(91,63,196,.20); --person-5-tint:rgba(213,94,0,.22); --person-6-tint:rgba(204,121,167,.30); --person-7-tint:rgba(107,111,120,.22);
+}

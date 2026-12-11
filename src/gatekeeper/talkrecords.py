@@ -20,6 +20,7 @@ This module imports nothing heavy at load: a hook run imports `hooks`, which rea
 import json
 import re
 import secrets
+from datetime import datetime
 from pathlib import Path
 
 from . import actions, client, handout, hooks
@@ -35,8 +36,10 @@ KINDS = ("asked", "says", "reply", "helper")
 MESSAGE = "Message"
 MESSAGE_FIELDS = ("at", "by", "words")
 WORDS_MAX = 500
-# what a turn's answer may rest on, in the order the slip lines follow
-TARGETS = ("Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem", "TalkTurn")
+# what a turn's answer may rest on, in the order the slip lines follow; a report (docs/research-shelf.md) comes last and has its
+# own slip line in `research.SHELF_SLIP_LINES`, so a copy made before the shelf still records turns
+BASE_TARGETS = ("Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem", "TalkTurn")
+TARGETS = (*BASE_TARGETS, "ResearchReport")
 
 ASKED_MAX = 1000
 SENTENCES_MAX = 4
@@ -69,7 +72,7 @@ NO_LINK_SLIP = "This laptop's helper slip does not allow those links yet; ./star
 SLIP_LINES = (
     f"add {KIND} ({', '.join(FIELDS)})",
     f"link Person ASKED {KIND}",
-    *(f"link {KIND} RESTS_ON {target}" for target in TARGETS),
+    *(f"link {KIND} RESTS_ON {target}" for target in BASE_TARGETS),
     *handout.SLIP_LINES,
     *MESSAGE_LINES,
     f"link {KIND} FOR Person",
@@ -259,7 +262,7 @@ def _kinds_allow(kinds) -> bool:
             and (("Person", KIND) in kinds.links.get("ASKED", ()))
             and ((KIND, "Person") in kinds.links.get("FOR", ()))
             and ((KIND, "Choice") in kinds.links.get("MENTIONS", ()))
-            and all((KIND, t) in kinds.links.get("RESTS_ON", ()) for t in TARGETS))
+            and all((KIND, t) in kinds.links.get("RESTS_ON", ()) for t in BASE_TARGETS))
 
 
 def _message_kinds_allow(kinds) -> bool:
@@ -281,6 +284,28 @@ def _slip_allows(slip, kinds, lines=None) -> bool:
     try:
         return all(slips.parse_grant(line, kinds).line() in held for line in (SLIP_LINES[:-len(NEWER_LINES)] if lines is None else lines))
     except (slips.SlipError, ValueError):
+        return False
+
+
+REPORT_REST_LINE = f"link {KIND} RESTS_ON ResearchReport"
+
+
+def rests_on_reports(copy_dir) -> bool:
+    """Whether a turn may rest on a report here: the copy's kinds have that link and the helper slip in force holds its line
+    (`research.SHELF_SLIP_LINES`). A copy with the shelf's kinds but an older helper slip says no, so a turn is never half
+    recorded on it. False, never an error, when the copy cannot be read."""
+    from . import research, slips
+    from .copy import Copy, load_slipbook
+    copy = Path(copy_dir)
+    try:
+        kinds = research._kinds_in_force(copy)
+        if (KIND, "ResearchReport") not in kinds.links.get("RESTS_ON", ()):
+            return False
+        helper = _helper_name(copy)
+        book, _ = load_slipbook(Copy.open(copy))
+        slip = book.current(helper) if helper else None
+        return slip is not None and slips.parse_grant(REPORT_REST_LINE, kinds).line() in {g.line() for g in slip.grants}
+    except Exception:
         return False
 
 
@@ -400,11 +425,12 @@ def record_turn(copy_dir, turn_id: str, turn: dict, person: str, kind: str = "as
             raise TalkRecordError(f"{n} is not a person in the plan, so the turn was not recorded")
     asked_by = bool(person_id) and found.get(person_id, ("",))[0] == "Person"
     parts = _live_parts(copy, mentions or [])
+    rests_on_ok = TARGETS if rests_on_reports(copy) else BASE_TARGETS   # a report only when the helper slip has the line
     targets, seen = [], set()
     for i in parsed["rests_on"]:
         item = i["item"]
         in_graph = found.get(item, ("",))[0]
-        if item and item != turn_id and item not in seen and in_graph == i["kind"] and in_graph in TARGETS:
+        if item and item != turn_id and item not in seen and in_graph == i["kind"] and in_graph in rests_on_ok:
             seen.add(item)
             targets.append((item, i["kind"]))
     # `at` is set by the gatekeeper from the time the record is signed (docs/kinds.md), so it is never sent
@@ -826,3 +852,75 @@ def record_helper_question(copy_dir, agent_id: str, words: str, session: str | N
     except research.ResearchError as e:
         raise TalkRecordError(str(e)) from None
     return tid
+
+
+# ---- the shelf's reports, as Talk reads them (docs/research-shelf.md, docs/talk.md "Research in Talk") ------------
+
+_SHELF_LINKS = (("ASKED_IN", "ResearchReport", KIND), ("ASKED_IN", "ResearchRun", KIND),
+                ("FOLLOWS_UP", "ResearchReport", "ResearchReport"), ("WRITES_UP", "ReportWriting", "ResearchReport"),
+                ("REPORTS_ON", "ResearchReport", "ResearchRun"))
+_REPORTS = ("MATCH (r:ResearchReport) OPTIONAL MATCH (w:ReportWriting)-[:WRITES_UP]->(r) "
+            "RETURN r.id AS id, r.at AS at, r.text AS text, w.title AS title, w.short AS short ORDER BY r.at, r.id")
+_REPORT_UNWRITTEN = ("MATCH (s:ReportSection {heading: $h})-[:PART_OF]->(:ReportWriting)-[:WRITES_UP]->(r:ResearchReport) "
+                     "RETURN DISTINCT r.id AS report")
+_REPORT_TURN = "MATCH (r:ResearchReport)-[:ASKED_IN]->(t:TalkTurn) RETURN r.id AS report, t.id AS turn ORDER BY r.id"
+_REPORT_FOLLOWS = "MATCH (r:ResearchReport)-[:FOLLOWS_UP]->(p:ResearchReport) RETURN r.id AS report, p.id AS parent ORDER BY r.id"
+_REPORT_RUN = "MATCH (r:ResearchReport)-[:REPORTS_ON]->(u:ResearchRun) RETURN r.id AS report, u.id AS run ORDER BY r.id"
+_RUN_TURN = "MATCH (u:ResearchRun)-[:ASKED_IN]->(t:TalkTurn) RETURN u.id AS run, u.at AS at, t.id AS turn ORDER BY u.at, u.id"
+_QUOTES = ("MATCH (q:Quote)-[:QUOTED_IN]->(t:TalkTurn) RETURN q.id AS id, q.by AS by, q.text AS text, q.words AS words, "
+           "t.id AS turn ORDER BY q.id")
+
+
+def shelf_kinds_allow(kinds) -> bool:
+    """Whether this copy's kinds hold the shelf's reports and their links to a talk turn."""
+    return (all(k in kinds.fields for k in ("ResearchReport", "ReportWriting", "ResearchRun", "Quote"))
+            and all((a, b) in kinds.links.get(link, ()) for link, a, b in _SHELF_LINKS))
+
+
+def _day_title(at: str) -> str:
+    """`Research of 9 December`, the title of a report written before the shelf (docs/research-shelf.md)."""
+    try:
+        d = datetime.strptime(at or "", "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return "Research"
+    return f"Research of {d.day} {d.strftime('%B')}"
+
+
+def read_research(data) -> dict:
+    """What Talk reads of the shelf: `{"reports": [{"id", "at", "title", "short", "turn", "follows_up", "run", "unwritten"}], "runs":
+    [{"id", "at", "turn", "report"}]}`, oldest first. `turn` is the talk turn the report or run was `ASKED_IN` ("" when it
+    was started from the crew button), `follows_up` the report it `FOLLOWS_UP` ("" when none), `report` the run's report
+    ("" while it runs). Only runs asked in a turn are listed. A copy whose kinds lack the shelf gives the same shape, empty."""
+    from . import research
+    empty = {"reports": [], "runs": []}
+    if not shelf_kinds_allow(research._kinds_in_force(Path(data.root))):
+        return empty
+    rows = lambda q: data._read(lambda: data._rows(q))   # noqa: E731
+    turn_of = {r["report"]: _str(r["turn"]) for r in rows(_REPORT_TURN)}
+    parent_of = {r["report"]: _str(r["parent"]) for r in rows(_REPORT_FOLLOWS)}
+    report_of = {}
+    for r in rows(_REPORT_RUN):
+        report_of.setdefault(r["run"], r["report"])
+    unwritten = {r["report"] for r in data._read(lambda: data._rows(_REPORT_UNWRITTEN, {"h": research.UNWRITTEN_HEADING}))}
+    reports = []
+    for r in rows(_REPORTS):
+        reports.append({"id": r["id"], "at": _str(r["at"]), "title": _str(r["title"]) or _day_title(_str(r["at"])),
+                        "short": _str(r["short"]) or _str(r["text"]), "turn": turn_of.get(r["id"], ""),
+                        "follows_up": parent_of.get(r["id"], ""), "run": next((u for u, rep in report_of.items() if rep == r["id"]), ""),
+                        "unwritten": r["id"] in unwritten})
+    runs = [{"id": r["run"], "at": _str(r["at"]), "turn": _str(r["turn"]), "report": report_of.get(r["run"], "")}
+            for r in rows(_RUN_TURN)]
+    return {"reports": reports, "runs": runs}
+
+
+def read_quotes(data) -> dict:
+    """`{turn id: {"id", "by", "text", "words"}}`: the passage a person quoted into each talk turn (the first, when
+    several); empty for a copy whose kinds lack `Quote`."""
+    from . import research
+    kinds = research._kinds_in_force(Path(data.root))
+    if "Quote" not in kinds.fields or ("Quote", KIND) not in kinds.links.get("QUOTED_IN", ()):
+        return {}
+    out = {}
+    for r in data._read(lambda: data._rows(_QUOTES)):
+        out.setdefault(r["turn"], {"id": r["id"], "by": _str(r["by"]), "text": _str(r["text"]), "words": _str(r["words"])})
+    return out

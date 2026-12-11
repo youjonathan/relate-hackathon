@@ -74,8 +74,8 @@ def test_the_slip_lines_are_slip_lines_and_the_hooks_list_ends_with_them():
 def test_the_newer_team_file_only_adds_to_the_one_before_pins():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == {"RunChange", "Picture", "Pin", "PinReply", "PinState", "ProductDrawing", "PartReport", "DesignRound", "DesignVersion", "DesignAdvice", "DesignPick"}   # the fixture is main's team file before pins, which has no run changes either
-    assert set(new.links) - set(old.links) == {"CHANGES_RUN", "PINNED_ON", "REPLIED", "DRAWS", "DRAWN_ON", "REPORTED", "REPORT_OF", "ROUND_ON", "ROUND_FOR", "ROUND_AFTER", "VERSION_OF", "SHOWN_AS", "MADE_VERSION", "ADVICE_OF", "ADVISED", "PICK_IN"}
+    assert set(new.fields) - set(old.fields) == {"ReportWriting", "ReportSection", "Quote", "Reading", "RunChange", "Picture", "Pin", "PinReply", "PinState", "ProductDrawing", "PartReport", "DesignRound", "DesignVersion", "DesignAdvice", "DesignPick"}   # the fixture is main's team file before pins, which has no run changes either
+    assert set(new.links) - set(old.links) == {"WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS", "CHANGES_RUN", "PINNED_ON", "REPLIED", "DRAWS", "DRAWN_ON", "REPORTED", "REPORT_OF", "ROUND_ON", "ROUND_FOR", "ROUND_AFTER", "VERSION_OF", "SHOWN_AS", "MADE_VERSION", "ADVICE_OF", "ADVISED", "PICK_IN"}
     assert new.signed_kinds == old.signed_kinds and new.signed_links == old.signed_links
 
 
@@ -230,8 +230,8 @@ def old_world(tmp_path, monkeypatch):
     """A laptop copy on the team's kinds before pins, with the helper slip of the lines it then listed."""
     monkeypatch.setattr(test_changes, "TEAM_FILE", OLD_FILE)
     w = World(tmp_path)
-    from gatekeeper import runchange   # this file has no run changes either, so its copy lists none of their lines
-    lines = [x for x in hooks.SLIP_LINES[:-len(pins.SLIP_LINES) - len(productdrawing.SLIP_LINES) - len(partreport.SLIP_LINES) - len(design.SLIP_LINES)] if x not in runchange.SLIP_LINES]
+    from gatekeeper import research, runchange   # this file has no run changes or shelf either, so its copy lists none of their lines
+    lines = [x for x in hooks.SLIP_LINES[:-len(pins.SLIP_LINES) - len(productdrawing.SLIP_LINES) - len(partreport.SLIP_LINES) - len(design.SLIP_LINES)] if x not in runchange.SLIP_LINES and x not in research.SHELF_SLIP_LINES]
     data = helper_slip_text(L, "laptop", w.helper_keys[L][1], lines, 2)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
     yield w
