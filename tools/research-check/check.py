@@ -364,6 +364,9 @@ def run(args):
             S.wait_until(lambda: len(js(page, PROBE)["chips"]) >= 2 or "2 picked" in js(page, PROBE)["pickline"], "the two picked reports to reach Talk", 20, 0.2)
             p = js(page, PROBE)
             check("2 picked" in p["pickline"] and len(p["chips"]) >= 2, "compare: two reports picked, the shelf says '%s' and Talk holds %s" % (p["pickline"], p["chips"]))
+            S.wait_until(lambda: not any("researchreport-" in c for c in js(page, PROBE)["chips"]), "Talk's chips to show titles, not ids", 10, 0.2)
+            p = js(page, PROBE)
+            check(not any("researchreport-" in c for c in p["chips"]), "compare: every chip shows a title and time, not an id %s" % (p["chips"],))
             page.fill("#td-in", "Compare these two reports")
             page.click('[data-td="ask"]')
             try:

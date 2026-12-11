@@ -65,6 +65,13 @@ def test_a_pick_event_shows_one_chip_for_each_report_and_changes_the_placeholder
     assert 'placeholder="Ask the team, or ask for research…"' in foot(plain) and "td-chip" not in foot(plain)
 
 
+def test_a_pick_event_that_carries_the_titles_names_the_chips_before_the_shelf_is_read(tmp_path):
+    named = {"report-1": {"title": "Clipboard", "at": "2026-12-10T11:18:00Z"}, "report-2": {"title": "Switching keyboards: what it really costs", "at": "2026-12-10T11:52:00Z"}}
+    out = go(tmp_path, feed(), held=CATCH, steps=[send("relate:talk-pick", {"reports": ["report-1", "report-2"], "named": named})])   # no /api/research: the words come with the event
+    chips = re.findall(r'<span class="td-chip">(.*?)<button', foot(out))
+    assert len(chips) == 2 and re.fullmatch(r"Clipboard, \d\d:\d\d", chips[0]) and re.fullmatch(r"Switching keyboards: what it really costs, \d\d:\d\d", chips[1])
+
+
 def test_sending_with_chips_names_the_reports_and_a_chip_can_be_left_out(tmp_path):
     steps = [send("relate:talk-pick", {"reports": ["report-1", "report-2"]}), click("unpick", id="report-2"), type_("compare these"), click("ask")]
     out = go(tmp_path, feed(), held=CATCH, extra={"/api/research": SHELF}, steps=steps)

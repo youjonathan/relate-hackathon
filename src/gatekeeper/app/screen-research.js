@@ -296,7 +296,11 @@
       if (typeof CustomEvent === 'function' && window.dispatchEvent) window.dispatchEvent(new CustomEvent(type, { detail: detail }));
     } catch (e) { /* the page has no events: nothing to tell */ }
   }
-  function pickedNow() { send('relate:talk-pick', { reports: S.picks.slice() }); }
+  function pickedNow() {   // the reports' titles and times go along, so Talk's chips never show an id while it fetches the shelf
+    var named = {};
+    S.picks.forEach(function (id) { var r = byId(shelf().reports, id); if (r) named[id] = { title: r.title, at: r.at }; });
+    send('relate:talk-pick', { reports: S.picks.slice(), named: named });
+  }
 
   function locate(node, off) {   // {sec, pos}: the section a selection edge is in and its raw offset there, or null
     if (!node) return null;

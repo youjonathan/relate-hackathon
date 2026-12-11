@@ -210,11 +210,12 @@
         esc(CHIP_GONE) + '">×</button></span>';
     }).join('') + '</div>';
   }
+  function chipWords(x) { return x.title + (x.at && U.clockTime ? ', ' + U.clockTime(x.at) : ''); }
   function nameThe(ids) {   // the chips' words come from the shelf (GET /api/research `shelf.reports`): title, time
     return App.get('/api/research').then(function (r) {
       var list = (r && r.shelf && r.shelf.reports) || [];
       list.forEach(function (x) {
-        if (ids.indexOf(x.id) >= 0) ui.titles[x.id] = x.title + (x.at && U.clockTime ? ', ' + U.clockTime(x.at) : '');
+        if (ids.indexOf(x.id) >= 0) ui.titles[x.id] = chipWords(x);
       });
     }, function () { /* a chip then says the report's id */ }).then(function () { App.redraw(); });
   }
@@ -238,6 +239,11 @@
   function takePicks(d) {
     var ids = d && Array.isArray(d.reports) ? d.reports.filter(function (i) { return typeof i === 'string' && i; }) : [];
     setPicked(ids.slice(0, 6));   // an empty list clears the chips
+    var named = d && d.named && typeof d.named === 'object' ? d.named : {};   // the shelf's own words for them, so a chip is named at once
+    ui.picked.forEach(function (id) {
+      var x = named[id];
+      if (x && typeof x.title === 'string' && x.title) ui.titles[id] = chipWords(x);
+    });
     if (ui.picked.length && !isOpen()) setOpen(true);
     App.redraw();
     if (ui.picked.length) nameThe(ui.picked);
