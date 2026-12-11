@@ -9,9 +9,22 @@
   button { font: inherit; padding: 0.55em 1.1em; margin: 0.3em 0.5em 0.3em 0; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
   button.main { background: #0b5fd9; border-color: #0b5fd9; color: #fff; }
   #notice { color: #a05a00; }
+  #judge { border: 1px solid #0b5fd9; border-radius: 8px; padding: 0.2em 1em 0.6em; margin: 1em 0; }
+  #judge li { margin: 0.3em 0; }
+  .small { font-size: 13px; color: #666; }
+  .warn { color: #a05a00; }
   [hidden] { display: none !important; }
-  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } code { background: #333; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } #notice { color: #ffb347; } }
+  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } code { background: #333; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } #notice { color: #ffb347; } .small { color: #aaa; } .warn { color: #ffb347; } }
 </style>
+<!-- The judge's path: shown only when the switch judge_path is on. stand-in words (picks page) for every line in this block. -->
+<div id="judge" hidden>
+  <p><button id="judgego" class="main">Try this out if you&rsquo;re a Relate judge</button></p>
+  <p class="small">A judge needs no GitHub sign-in.</p>
+  <p id="judgebusy" class="small" hidden>Making your Clipboard project&hellip;</p>
+  <p id="judgemsg" class="warn" hidden></p>
+  <ul id="judgefix" hidden></ul>
+</div>
+<div id="github">
 <h1>Sign in with GitHub</h1>
 <p id="line">One moment&hellip;</p>
 <p id="notice" hidden></p>
@@ -29,6 +42,7 @@
   <button id="skip" hidden>Continue without GitHub</button>
 </p>
 <p id="why" hidden>This happens once on this Mac. The app makes a signing key, adds it to your GitHub account (you can remove it there any time) and keeps it encrypted here.</p>
+</div>
 <script>
   const $ = (id) => document.getElementById(id);
   const api = window.relateSetup;
@@ -59,5 +73,47 @@
   $('open').onclick = () => api.openGitHub();
   $('again').onclick = () => { started = true; api.start(); };
   $('skip').onclick = () => api.continueWithout();
+  // The judge's path (switch judge_path): the same button and messages as pages/none.html; main runs it (relate:judge-start).
+  // stand-in words (picks page): each entry, until the owner picks the wording.
+  const JUDGE = {
+    // stand-in words (picks page)
+    stopped: 'The Clipboard project was not made:',
+    // stand-in words (picks page)
+    fix: 'To fix it: ',
+    // stand-in words (picks page)
+    failed: { line: 'The app could not make the Clipboard project.', fix: 'Press the button again.' },
+  };
+  const say = (id, text) => { $(id).textContent = text || ''; $(id).hidden = !text; };
+  function judgeShow(problems) {
+    const list = $('judgefix');
+    list.replaceChildren();
+    for (const p of problems) {
+      const li = document.createElement('li');
+      const b = document.createElement('strong'); b.textContent = String(p.line);
+      const f = document.createElement('span'); f.textContent = ' ' + JUDGE.fix + String(p.fix);
+      li.append(b, f); list.append(li);
+    }
+    list.hidden = problems.length === 0;
+    say('judgemsg', problems.length ? JUDGE.stopped : '');
+  }
+  async function startJudge() {
+    let on = null;
+    try { on = await api.joinSwitches(); } catch (e) { on = null; }
+    if (!on || on.judge_path !== true) return;     // with the switch off the page is exactly as it was
+    show('judge', true);
+    $('judgego').onclick = async () => {
+      $('judgego').disabled = true; show('judgebusy', true); judgeShow([]);
+      show('github', false);                       // pressing it counts as "Continue without GitHub": main stops the sign-in and remembers that
+      try { await api.continueWithout(true); } catch (e) {}
+      let r = null;
+      try { r = await api.judgeStart(); } catch (e) { r = null; }
+      $('judgego').disabled = false; show('judgebusy', false);
+      if (r && r.ok === true) return;               // main opens the project's page
+      show('github', true); started = true; api.start();   // the picker was closed or it failed: the GitHub steps come back with a fresh code
+      if (r && r.cancelled === true) return;        // nothing to say
+      judgeShow(r && Array.isArray(r.problems) && r.problems.length ? r.problems : [JUDGE.failed]);
+    };
+  }
+  startJudge();
   tick();
 </script>

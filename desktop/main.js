@@ -117,11 +117,11 @@ if (selfTestPath) {
 }
 let identity = store.identity();   // who the app is signed in as, or null
 let appPerson = null;              // the team person whose GitHub key is the app's own, once admitted
-let skipped = Boolean(selfTestPath && !selfTestUntil); // "continue without GitHub", for this run only
+let skipped = Boolean(selfTestPath && !selfTestUntil); // "continue without GitHub": a self-test always, a person's choice until they sign in (SKIP_FILE)
 // a packaged self-test never signs in: it gets no client id, so no run ever starts
 const signIn = createSignIn({ fetch, base: GH.base, api: GH.api, clientId: selfTestPath && app.isPackaged ? '' : oauth, productName: PRODUCT, store,
   keep: kept, existingIdentity: () => store.identity(),
-  onSignedIn: async (id) => { identity = id; if (kept) keptHas = true; await show(); } });
+  onSignedIn: async (id) => { identity = id; setSkipped(false); if (kept) keptHas = true; await show(); } });
 const setup = signIn.state;
 // The self-test is hidden: no dock icon, no visible window, nothing takes focus from the person at the screen.
 // Info.plist says LSUIElement, so macOS starts the app without a Dock icon; a person's launch turns it on here.
@@ -136,6 +136,16 @@ const startedAt = Date.now();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 const writeJson = (file, data) => { fs.writeFileSync(file + '.tmp', JSON.stringify(data) + '\n'); fs.renameSync(file + '.tmp', file); };
+// "Continue without GitHub" is remembered in the data folder (`{"skipped": true}`, no secret) until a sign-in finishes or the person
+// chooses Sign in with GitHub (File menu, or a sign-in button). A self-test never reads or writes it.
+const SKIP_FILE = path.join(DATA, 'signin-skip.json');
+function setSkipped(on) {
+  skipped = on;
+  if (selfTestPath) return;
+  try { if (on) writeJson(SKIP_FILE, { skipped: true }); else fs.rmSync(SKIP_FILE, { force: true }); } catch {}
+  if (win) buildMenu();
+}
+if (!selfTestPath && (readJson(SKIP_FILE) || {}).skipped === true) skipped = true;
 
 function python(args, input, timeout = 60000) {
   return new Promise((resolve, reject) => {
@@ -353,7 +363,7 @@ async function setupComesFirst() {
 }
 let signInWanted = false;   // setup's 'signin' step asked for the sign-in page: show it even though setup comes first
 let homeWanted = null;      // {copy, hash}: the page showTeamHome asked for on that copy (one of lib.HOME_HASHES), used once by doShow
-function showSignInFromSetup() { skipped = false; signInWanted = true; return show(); }
+function showSignInFromSetup() { setSkipped(false); signInWanted = true; return show(); }
 
 // ---- GitHub sign-in (once per Mac) ---------------------------------------------------------------------
 async function showSignIn() {
@@ -393,13 +403,13 @@ ipcMain.handle('relate:setup-open', (e) => {
   if (selfTestPath) process.stderr.write(`selftest: would open ${setup.verification}\n`);
   else shell.openExternal(setup.verification);
 });
-ipcMain.handle('relate:setup-skip', (e) => { if (!fromBundledPage(e)) return; signIn.cancel(); skipped = true; show(); });
+ipcMain.handle('relate:setup-skip', (e, stay) => { if (!fromBundledPage(e)) return; signIn.cancel(); setSkipped(true); if (stay !== true) show(); });   // stay: the judge's button on the sign-in page runs there
 ipcMain.handle('relate:setup-recheck', (e) => { if (fromBundledPage(e)) show(); });
 // Sign out of GitHub (only with a kept permission): the page gets {ok, message} and nothing else.
 ipcMain.handle('relate:setup-signout', async (e) => {
   if (!fromBundledPage(e) || !kept) return null;
   const result = await signIn.signOut();
-  if (result.ok) { identity = null; keptHas = false; skipped = false; show(); }
+  if (result.ok) { identity = null; keptHas = false; setSkipped(false); show(); }
   else keptHas = await kept.has();   // signOut removes the Keychain item first: memory must match it
   return { ok: result.ok === true, message: result.ok ? '' : String(result.message || '') };
 });
@@ -543,7 +553,7 @@ ipcMain.handle('relate:join-choose-folder', async (e) => {
   return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
 });
 ipcMain.handle('relate:join-test-line', (e) => (fromBundledPage(e) && selfTestPath ? lib.selfTestJoinLine(process.env, app.isPackaged) : null));
-ipcMain.handle('relate:join-signin', (e) => { if (fromBundledPage(e)) { skipped = false; show(); } });
+ipcMain.handle('relate:join-signin', (e) => { if (fromBundledPage(e)) { setSkipped(false); show(); } });
 ipcMain.handle('relate:join-line', async (e, line, project) => {
   if (!fromBundledPage(e) || !lib.joinCheck.line(line) || !lib.joinCheck.folder(project === undefined ? null : project)) return refuseJoin();
   if (!joinIdle() || !(await joinPathsOn())) return refuseJoin();
@@ -758,6 +768,8 @@ function buildMenu() {
       // stand-in words (picks page)
       ...(setupOn ? [{ label: 'Start a project…', click: () => showSetup('choose') }, { label: 'Join with a code…', click: () => showSetup('join') }] : []),
       ...(kept ? [{ label: 'Sign out of GitHub…', click: () => showSignOutQueued() }] : []),
+      // stand-in words (picks page)
+      ...(skipped && !selfTestPath ? [{ label: 'Sign in with GitHub…', click: () => showSignInFromSetup() }] : []),
       { role: 'close' }] },
     { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
   ]));

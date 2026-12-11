@@ -45,7 +45,7 @@ if (location.protocol === 'file:') {
     state: () => ipcRenderer.invoke('relate:setup-state'),
     start: () => ipcRenderer.invoke('relate:setup-start'),
     openGitHub: () => ipcRenderer.invoke('relate:setup-open'),
-    continueWithout: () => ipcRenderer.invoke('relate:setup-skip'),
+    continueWithout: (stay) => ipcRenderer.invoke('relate:setup-skip', stay === true),   // stay: remember it and keep this page (the judge's button runs on it)
     recheck: () => ipcRenderer.invoke('relate:setup-recheck'),
     signOut: () => ipcRenderer.invoke('relate:setup-signout'),
     commands: () => ipcRenderer.invoke('relate:setup-commands'),

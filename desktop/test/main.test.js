@@ -241,7 +241,7 @@ test('main.js: relate:setup-state adds only keep; the sign-out handler answers o
   const out = /ipcMain\.handle\('relate:setup-signout'[\s\S]*?\n\}\);/.exec(MAIN)[0];
   assert.match(out, /if \(!fromBundledPage\(e\) \|\| !kept\) return null;/);
   assert.match(out, /await signIn\.signOut\(\)/);
-  assert.match(out, /identity = null; keptHas = false; skipped = false; show\(\)/);
+  assert.match(out, /identity = null; keptHas = false; setSkipped\(false\); show\(\)/);
   assert.match(out, /return \{ ok: result\.ok === true, message: result\.ok \? '' : String\(result\.message \|\| ''\) \};/);
   assert.match(out, /else keptHas = await kept\.has\(\);/);
   const preload = fs.readFileSync(path.join(DESKTOP, 'preload.js'), 'utf8');
@@ -391,7 +391,7 @@ test('main: with app_setup on and no team copy, setup comes before the GitHub si
   assert.match(first, /\(await switchesNow\(\)\)\.app_setup !== true\) return false;/);   // switch off: the order is as before
   assert.match(first, /return !lib\.copyAppeared\(JSON\.parse\(await python\(\['-m', 'gatekeeper\.desktop', 'homes'\]\)\)\);/);
   assert.match(first, /\} catch \{ return false; \}/);   // a failed look falls back to the old order
-  assert.match(MAIN, /function showSignInFromSetup\(\) \{ skipped = false; signInWanted = true; return show\(\); \}/);
+  assert.match(MAIN, /function showSignInFromSetup\(\) \{ setSkipped\(false\); signInWanted = true; return show\(\); \}/);
 });
 
 test('main: showTeamHome takes the page to open on; only the two known ones, and only for that copy, once', () => {
