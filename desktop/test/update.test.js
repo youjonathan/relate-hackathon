@@ -20,8 +20,17 @@ mode=$(cat "$RELATE_DIR/.git/stub-mode" 2>/dev/null || echo ok)
 echo "Step 1 of 2 (3 s so far): Getting the pinned packages"
 git -C "$RELATE_DIR" rev-parse HEAD > "$RELATE_DIR/.git/ran"
 if [ "$mode" = fail ]; then echo "the packages could not be installed" >&2; exit 1; fi
-echo "Step 2 of 2: Building the app"
+echo "Step 2 of 3: Running ./setup"
+if [ "$mode" = fail-late ]; then echo "Step 3 of 3: Building the app"; echo "the build stopped" >&2; exit 1; fi
+echo "Step 3 of 3: Building the app"
 echo "UPDATE DONE $(git -C "$RELATE_DIR" describe --tags --always) $RELATE_DIR/out/All-Nighter.app"
+`;
+
+// The stub ./setup: records the commit it ran at in <kit>/.git/setup-ran; fails when <kit>/.git/setup-mode says 'fail'.
+const STUB_SETUP = `#!/bin/sh
+git -C "$RELATE_DIR" rev-parse HEAD >> "$RELATE_DIR/.git/setup-ran"
+[ "$(cat "$RELATE_DIR/.git/setup-mode" 2>/dev/null)" = fail ] && { echo "setup stopped: no network" >&2; exit 1; }
+exit 0
 `;
 
 function makeKit() {
@@ -32,6 +41,7 @@ function makeKit() {
   fs.mkdirSync(seed);
   git(seed, 'init', '-q', '-b', 'main');
   fs.writeFileSync(path.join(seed, 'install.sh'), STUB, { mode: 0o755 });
+  fs.writeFileSync(path.join(seed, 'setup'), STUB_SETUP, { mode: 0o755 });
   fs.writeFileSync(path.join(seed, 'version.txt'), 'one\n');
   git(seed, 'add', '.'); git(seed, 'commit', '-q', '-m', 'one'); git(seed, 'tag', 'v1.0.0');
   fs.writeFileSync(path.join(seed, 'version.txt'), 'two\n');
@@ -41,7 +51,9 @@ function makeKit() {
   const at = (ref) => git(kit, 'rev-parse', `${ref}^{commit}`);
   const head = () => git(kit, 'rev-parse', 'HEAD');
   const mode = (m) => fs.writeFileSync(path.join(kit, '.git', 'stub-mode'), m);
-  return { root, kit, origin, at, head, mode, lines: [] };
+  const setupMode = (m) => fs.writeFileSync(path.join(kit, '.git', 'setup-mode'), m);
+  const setupRuns = () => { try { return fs.readFileSync(path.join(kit, '.git', 'setup-ran'), 'utf8').trim().split('\n'); } catch { return []; } };
+  return { root, kit, origin, at, head, mode, setupMode, setupRuns, lines: [] };
 }
 const updaterFor = (k, extra = {}) => createUpdater({ kitDir: k.kit, onLine: (l) => k.lines.push(l), ...extra });
 
@@ -51,7 +63,7 @@ test('update to the newer release: says what it does, passes the steps on, relau
   assert.equal(r.ok, true); assert.equal(r.relaunch, true);
   assert.match(r.app, /All-Nighter\.app$/);
   assert.equal(k.head(), k.at('v2.0.0'));
-  assert.deepEqual(k.lines, ['Getting All-Nighter v2.0.0, the version your team uses', 'Step 1 of 2: Getting the pinned packages', 'Step 2 of 2: Building the app']);
+  assert.deepEqual(k.lines, ['Getting All-Nighter v2.0.0, the version your team uses', 'Step 1 of 2: Getting the pinned packages', 'Step 2 of 3: Running ./setup', 'Step 3 of 3: Building the app']);
 });
 
 test('update to an older release works the same', async () => {
@@ -99,6 +111,31 @@ test('install failure: one plain line, the kit is back on the version it had (a 
   assert.equal(fs.readFileSync(path.join(k.kit, '.git', 'ran'), 'utf8').trim(), k.at('v1.0.0')); // it did run at the new version
 });
 
+test('install failure before the packages step: no second ./setup', async () => {
+  const k = makeKit(); k.mode('fail'); git(k.kit, 'checkout', '-q', '--detach', 'v2.0.0');
+  const r = await updaterFor(k).update('v1.0.0');
+  assert.equal(r.ok, false); assert.match(r.words, /Your earlier version is still in place/);
+  assert.deepEqual(k.setupRuns(), []);
+});
+
+test('failure after ./setup: the old checkout is back and ./setup runs again on it, then "still in place" is said', async () => {
+  const k = makeKit(); k.mode('fail-late'); git(k.kit, 'checkout', '-q', '--detach', 'v2.0.0');
+  const r = await updaterFor(k).update('v1.0.0');
+  assert.equal(r.ok, false); assert.equal(r.relaunch, undefined);
+  assert.match(r.words, /the build stopped/); assert.match(r.words, /Your earlier version is still in place\.$/);
+  assert.equal(k.head(), k.at('v2.0.0'));
+  assert.deepEqual(k.setupRuns(), [k.at('v2.0.0')]);   // ./setup ran once, on the restored old checkout (the stub installer does not run it itself)
+});
+
+test('failure after ./setup, and ./setup fails again: it does not say the earlier version is in place; it says to use the install line', async () => {
+  const k = makeKit(); k.mode('fail-late'); k.setupMode('fail'); git(k.kit, 'checkout', '-q', '--detach', 'v2.0.0');
+  const r = await updaterFor(k).update('v1.0.0');
+  assert.equal(r.ok, false);
+  assert.doesNotMatch(r.words, /still in place/);
+  assert.match(r.words, /paste the install line again/);
+  assert.equal(k.head(), k.at('v2.0.0'));   // the checkout itself is back
+});
+
 test('an installer that ends without UPDATE DONE is a failure too', async () => {
   const k = makeKit(); git(k.kit, 'checkout', '-q', '--detach', 'v1.0.0');
   const run = async (file, args, o) => (file === 'bash' ? { code: 0, out: 'Step 1 of 1: x\n', err: '' } : realRun(file, args, o));
@@ -128,6 +165,22 @@ test('offline: the words, nothing changed; updateWhenOnline retries until GitHub
   assert.equal(sleeps, 2);
   assert.equal(k.lines.filter((l) => l.startsWith('Getting All-Nighter')).length, 1); // announced once, not on every retry
   assert.equal(k.head(), k.at('v2.0.0'));
+});
+
+test('a later update has its own offline words, never "Joining"; reachable says whether GitHub answers; a stopped person changes nothing', async () => {
+  const k = makeKit(); git(k.kit, 'checkout', '-q', '--detach', 'v1.0.0');
+  assert.equal(await updaterFor(k).reachable('v2.0.0'), true);
+  const gone = k.origin + '.away'; fs.renameSync(k.origin, gone);
+  assert.equal(await updaterFor(k).reachable('v2.0.0'), false);
+  const r = await updaterFor(k).update('v2.0.0', { later: true });
+  assert.equal(r.offline, true);
+  assert.equal(r.words, "Can't reach GitHub to get v2.0.0. All-Nighter tries again when you're online.");
+  assert.doesNotMatch(r.words, /Joining/);
+  fs.renameSync(gone, k.origin);
+  const ac = new AbortController(); ac.abort();
+  const stopped = await updaterFor(k).update('v2.0.0', { signal: ac.signal });
+  assert.deepEqual([stopped.ok, stopped.aborted], [false, true]);
+  assert.equal(k.head(), k.at('v1.0.0'));
 });
 
 test('updateWhenOnline stops when aborted', async () => {
