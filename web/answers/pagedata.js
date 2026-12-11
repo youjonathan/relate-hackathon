@@ -23,8 +23,8 @@
   var NOT_DRAWN_KINDS = ['SaidBack'];
   var NOT_DRAWN_LINKS = ['SAID'];
   // the room readings are not drawn either (pagedata.ROOM_KINDS, ROOM_LINKS)
-  var ROOM_KINDS = ['Room'];
-  var ROOM_LINKS = ['READ_ROOM'];
+  var ROOM_KINDS = ['Room', 'Taking', 'RunChange'];
+  var ROOM_LINKS = ['READ_ROOM', 'TAKES', 'CHANGES_RUN'];
   // nor are the pins or the product drawings (pagedata.PIN_KINDS, PIN_LINKS)
   var PIN_KINDS = ['Picture', 'Pin', 'PinReply', 'PinState', 'ProductDrawing'];
   var PIN_LINKS = ['PINNED_ON', 'REPLIED', 'DRAWS', 'DRAWN_ON'];

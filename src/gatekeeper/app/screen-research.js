@@ -339,8 +339,22 @@
     if (!c.can_start) {
       return h + '<div class="note rs-cwarn">' + esc(c.why_not || 'The crew cannot start on this laptop.') + '</div></div>';
     }
-    var d = c.defaults || {}, eff = effective(d), k = S.crew;
+    var d = c.defaults || {}, k = S.crew, ch = c.choice;
     h += '<div class="rs-jobs rs-jobnames">' + (c.jobs || []).map(function (j) { return '<span class="tag">' + esc(jobLabel(j)) + '</span>'; }).join(' ') + '</div>';
+    if (ch) {   // the orchestrator decides: no fields, one line that says what it chose and why (a person changes it in Talk)
+      var chosen = String(ch.line || '');
+      if (k.confirm) {
+        h += '<div class="rs-ask"><b>Start the crew?</b> It runs on your own Claude Code login, on this laptop, and uses your Claude Code usage. ' + esc(chosen) +   // stand-in words (picks page)
+          ' The cost is the figure Claude Code reports; on a subscription it is a measure of use, not money charged.</div>' +   // stand-in words (picks page)
+          '<div class="acts rs-cb"><span class="btn pri' + (k.busy ? ' off' : '') + '" data-rs="crew-go">Start the run</span>' +
+          '<span class="btn ghost' + (k.busy ? ' off' : '') + '" data-rs="crew-cancel">Cancel</span></div>';
+      } else {
+        h += '<div class="acts rs-cb"><span class="btn pri" data-rs="crew-ask">' + (runs.length ? 'Research and challenge it again' : 'Research and challenge this idea') + '</span></div>' +   // stand-in words (picks page)
+          '<div class="rs-cs s12 t2 rs-chosen">' + esc(chosen) + '</div>';
+      }
+      return h + '</div>';
+    }
+    var eff = effective(d);
     h += '<div class="rs-rules">';
     RULE_FIELDS.forEach(function (f) {
       var v = f[0] in k.edit ? k.edit[f[0]] : (d[f[0]] != null ? d[f[0]] : '');
@@ -348,12 +362,12 @@
     });
     h += '</div><div class="rs-cs s12 t2">' + esc(rulesLine(eff)) + '</div>';
     if (k.confirm) {
-      h += '<div class="rs-ask"><b>Start the crew?</b> It runs on your own Claude Code login, on this laptop, and uses your Claude Code usage. ' +
+      h += '<div class="rs-ask"><b>Start the crew?</b> It runs on your own Claude Code login, on this laptop, and uses your Claude Code usage. ' +   // stand-in words (picks page)
         esc(rulesLine(eff)) + ' The cost is the figure Claude Code reports; on a subscription it is a measure of use, not money charged.</div>' +
         '<div class="acts rs-cb"><span class="btn pri' + (k.busy ? ' off' : '') + '" data-rs="crew-go">Start the run</span>' +
         '<span class="btn ghost' + (k.busy ? ' off' : '') + '" data-rs="crew-cancel">Cancel</span></div>';
     } else {
-      h += '<div class="acts rs-cb"><span class="btn pri" data-rs="crew-ask">' + (runs.length ? 'Research and challenge it again' : 'Research and challenge this idea') + '</span></div>';
+      h += '<div class="acts rs-cb"><span class="btn pri" data-rs="crew-ask">' + (runs.length ? 'Research and challenge it again' : 'Research and challenge this idea') + '</span></div>';   // stand-in words (picks page)
     }
     return h + '</div>';
   }
@@ -383,7 +397,8 @@
   function startRun() {
     var c = S && S.crew, a = S && S.ans;
     if (!c || c.busy || !a || !a.crew) return;
-    var body = overrides(a.crew.defaults);
+    // with a choice from the server the body is empty: the route starts the run with that same choice
+    var body = a.crew.choice ? {} : overrides(a.crew.defaults);
     if (typeof body === 'string') { c.foot = { text: body, bad: true }; c.confirm = false; return App.redraw(); }
     c.busy = true; c.foot = null;
     App.redraw();

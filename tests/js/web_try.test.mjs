@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { loadRelateNode, openReplay } from '../../web/replay.js';
-import { pairOf, answersAfter, cleanBody, fingerprintOf, hits, isDecision, rowsFor, shortSignature, statementsOf } from '../../web/try.js';
+import { pairOf, answersAfter, cleanBody, choiceFor, fingerprintOf, hits, isDecision, rowsFor, saidOf, shortSignature, statementsOf, stepState } from '../../web/try.js';
 
 const story = JSON.parse(readFileSync(process.argv[2] || new URL('../fixtures/web_story_sample.json', import.meta.url), 'utf8'));
 const ask = story.beats[0], tap = story.beats[2];
@@ -61,6 +61,21 @@ out.answers = {
   afterConfirm: answersAfter(story, 2, null)['GET /api/talk/chat'].body.team.messages.length,
   afterTap: answersAfter(story, 3, tap.choices[0])['GET /api/talk/chat'].body.team.messages.length,
   startMessages: answersAfter(story, 0, null)['GET /api/talk/chat'].body.team.messages.length,
+};
+// the overrule: the sample's helper choices get the sentence a person sends in the talk box
+const overrule = { choices: tap.choices.map((c) => (c.heard ? Object.assign({}, c, { said: 'give Keyboard row to ' + c.label }) : c)) };
+const first = overrule.choices[0], second = overrule.choices[1];
+const place = (beat) => ({ beat, playing: false, queriesOpened: false });
+const panel = (beat) => ['ask', 'confirm', 'watch', 'tap', 'queries'].map((id) => stepState(id, place(beat)));
+out.overrule = {
+  said: saidOf(overrule),
+  firstButton: (choiceFor(overrule, 'give Keyboard row to ' + first.label) || {}).button === first.button,
+  secondTyped: (choiceFor(overrule, '  Give keyboard row to ' + second.label.toUpperCase() + '. ') || {}).button === second.button,
+  other: ['', 'give Groundwork to ' + first.label, 'Who takes Keyboard row?', ask.pick, 'give Keyboard row to'].map((t) => choiceFor(overrule, t) === undefined),
+  noSaid: choiceFor(tap, 'give Keyboard row to ' + first.label) === undefined,
+  panelAtOverrule: panel(2),
+  panelAfterOverrule: panel(3),
+  panelAfterQueries: stepState('queries', { beat: 3, playing: false, queriesOpened: true }),
 };
 out.signature = shortSignature(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
 out.fingerprint = fingerprintOf(new Uint8Array([0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6, 0x07, 0x08]));
