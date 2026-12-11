@@ -261,6 +261,7 @@ def research_messages(inp) -> list:
         m = talkchat.msg(f"research:{turn_id}:refused", "agent", line, t.get("at") or "", act=make("did", line, phrase=line))
         m["conv"], m["turn"] = conv, t["id"]
         out.append(m)
+    asked_of, out = out, []
     for rep in found.get("reports") or []:
         t = turns.get(rep.get("turn"))
         conv = conv_of(t) if t else None
@@ -277,7 +278,12 @@ def research_messages(inp) -> list:
                      "href": talkchat.href_of("ResearchReport", rep["id"])}
         m["conv"], m["turn"] = conv, t["id"]
         out.append(m)
-    return sorted(out, key=lambda m: (not m["at"], m["at"]))   # by time (`talkchat.merge_by_time` sets a source's lines in by their own order), the undated last
+    merged = []   # the rows and the cards by time, each kept in its own order: `talkchat.merge_by_time` sets a source's lines in by their order
+    for m in out:
+        while asked_of and m["at"] and (not asked_of[0]["at"] or asked_of[0]["at"] <= m["at"]):
+            merged.append(asked_of.pop(0))
+        merged.append(m)
+    return merged + asked_of
 
 
 SOURCES.append(research_messages)

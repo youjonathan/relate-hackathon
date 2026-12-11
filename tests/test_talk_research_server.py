@@ -381,7 +381,7 @@ def test_two_research_questions_group_each_runs_rows_under_their_own_question():
     assert ids.index(groups[0]["id"]) < ids.index("research:report-1:back") < ids.index(groups[1]["id"])   # the first report sits above the second question's rows
     assert ids[ids.index(groups[0]["id"]) + 1] == "talkturn-jonathan-1:s0" and ids[ids.index(groups[1]["id"]) + 1] == "talkturn-jonathan-2:s0"   # each group is above its own question's answer
     assert not any("turn" in m for m in msgs) and not any("turn" in a for g in groups for a in g["acts"])
-    assert sum(1 for g in groups for a in g["acts"] if a.get("stop")) == 3   # only the second run is still running
+    assert sum(1 for g in groups for a in g["acts"] if a["act"].get("stop")) == 3   # only the second run is still running
 
 
 def test_a_kept_turns_research_is_in_you_not_in_team():
