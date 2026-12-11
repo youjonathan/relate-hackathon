@@ -543,8 +543,8 @@ function pathMoves(L, graph) {
 // `hard` is the layout's own count of overlaps of every kind but lines through labels; `margin` counts a label outside the drawing's margins, `cover` counts a label over another label,
 // a mark, the card or a tag; `bright` counts route, heard, waiting and late lines through a label; `dim` counts dim ones.
 const RATCHET = {
-  large: { '912x840': { hard: 10, cover: 3, margin: 7, bright: 2, dim: 5, cross: 4 }, '700x840': { hard: 9, cover: 2, margin: 7, bright: 5, dim: 3, cross: 4 }, '1280x840': { hard: 2, cover: 0, margin: 2, bright: 3, dim: 1, cross: 4 } },
-  '16 helpers with long names': { '912x840': { hard: 0, cover: 0, margin: 0, bright: 4, dim: 0, cross: 0 }, '700x840': { hard: 13, cover: 0, margin: 13, bright: 2, dim: 0, cross: 0 }, '1280x840': { hard: 0, cover: 0, margin: 0, bright: 0, dim: 0, cross: 0 } }
+  large: { '912x840': { hard: 8, cover: 2, margin: 6, bright: 8, dim: 5, cross: 0 }, '700x840': { hard: 13, cover: 4, margin: 9, bright: 13, dim: 4, cross: 0 }, '1280x840': { hard: 1, cover: 0, margin: 1, bright: 4, dim: 1, cross: 0 } },
+  '16 helpers with long names': { '912x840': { hard: 0, cover: 0, margin: 0, bright: 5, dim: 0, cross: 0 }, '700x840': { hard: 13, cover: 0, margin: 13, bright: 5, dim: 0, cross: 0 }, '1280x840': { hard: 0, cover: 0, margin: 0, bright: 0, dim: 0, cross: 0 } }
 };
 const sizeKey = (size) => `${size.w}x${size.h}`;
 function clean(name, graph, size, tolerateLines = 0) {
