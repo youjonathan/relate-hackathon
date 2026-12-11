@@ -32,6 +32,9 @@ def _research(text, person, ctx):
 EXTRA: list = [_research]
 
 MAX_CHARS = 200
+# characters no message may hold when it is to act: C0 controls (a newline and a tab too: a command is one line), DEL, C1,
+# the line and paragraph separators and the bidi marks; checked on the text as typed, before any strip
+CONTROLS = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 SHORTEST = timedelta(minutes=15)
 LONGEST = timedelta(hours=24)
 FIT = 60                   # the longest part title kept in a reason
@@ -114,8 +117,10 @@ def grammar(text) -> tuple | None:
     line or more than 200 characters is never a command."""
     if not isinstance(text, str):
         return None
+    if CONTROLS.search(text):   # not stripped first: a control character at an end would go unseen
+        return None
     raw = text.strip()
-    if not raw or "\n" in raw or "\r" in raw or len(raw) > MAX_CHARS:
+    if not raw or len(raw) > MAX_CHARS:
         return None
     t = _clean(raw)
     for pattern in TESTS:   # a test command is only ever taken from inside backticks, and keeps its own case

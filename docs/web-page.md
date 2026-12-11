@@ -24,7 +24,7 @@ The visitor plays Jonathan. In `http://localhost:8000/web/?try` (the `?try` in t
 1. He tells the shared agent, the talk box (All-Nighter), the decision "You paste earlier copies from the keyboard, not from an app." He types it or picks it from the one offered.
 2. The agent drafts the change and shows what it does. He confirms it.
 3. The helpers hear it, and their lines on the Graph light.
-4. The agent has already handed Keyboard row to a helper and says so in the talk box. He changes who takes it in words: the box is filled with "give Keyboard row to matthew-codex-1" (the recorded `said` of a choice), and one tap on send, or Enter, plays that recorded turn and the agent's "Done: …" answer. The panel's "Fill it in" button fills the box again. Any other sentence gets one plain line naming the sentence or sentences the story can play.
+4. The agent has already handed Keyboard row to a helper; its line in the talk box is a held stand-in, so the Try page hides it. He changes who takes it in words: the box is filled with "give Keyboard row to matthew-codex-1" (the recorded `said` of a choice), and one tap on send, or Enter, plays that recorded turn and the agent's "Done: …" answer. The panel's "Fill it in" button fills the box again. Any other sentence gets one plain line naming the sentence or sentences the story can play.
 5. That helper hears the hand-off at its next step, and the Graph shows it.
 6. He can open the Queries drawer and read the hand-off and who heard it.
 
