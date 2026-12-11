@@ -22,7 +22,7 @@ const COUNT = Number(process.env.BLOOM_SHAPES || 30);   // the baseline covers t
 const [SHARD, OF] = (process.env.BLOOM_SHARD || '0/1').split('/').map(Number);
 const SIZES = process.env.BLOOM_SIZES ? process.env.BLOOM_SIZES.split(',').map((s) => { const [w, h] = s.split('x').map(Number); return { w, h }; }) : S.SIZES;
 const CASES = S.shapes(COUNT, 1).concat(S.awkward(), S.fixtures()).filter((_, i) => i % OF === SHARD);
-const SLOWEST_MS = 2000;   // 1500 before the 59 min labels; measured 1589 ms (laptop) and 1700 ms (Modal), a known fault in docs/bloom.md
+const SLOWEST_MS = 2000;   // on the reference machine of S.referenceMs; 1500 before the 59 min labels, a known fault in docs/bloom.md
 const BASELINE_FILE = path.join(__dirname, 'bloom_shapes_baseline.json');
 const BASELINE_DOC = JSON.parse(fs.readFileSync(BASELINE_FILE, 'utf8')), BASELINE = BASELINE_DOC.counts;
 const SEEN = new Map();   // key -> problems found, for every key the run checked
@@ -191,11 +191,11 @@ test('f: no layout uses more search steps than its budget (L.work)', (t) => {
   expectClean('f work', r);
 });
 
-test(`f: the slowest layouts take under ${SLOWEST_MS} ms of processor time (best of 3 after a warm-up)`, () => {
-  // the cold run picks the slowest cases (a quarter of the limit or more); each is then timed warm, three times
+test(`f: the slowest layouts take under ${SLOWEST_MS} ms of processor time on the reference machine (median of 5 after a warm-up)`, () => {
+  // the cold run picks the slowest cases (a quarter of the limit or more); each is then timed warm, five times, scaled to the reference machine
   const slow = [];
   for (const c of CASES) for (const size of SIZES) if (laid(c, size).ms >= SLOWEST_MS / 4) slow.push([c, size]);
-  const timed = slow.map(([c, size]) => ({ c, size, ms: S.bestMs(() => S.layoutOf(Bloom, c, size)) }));
+  const timed = slow.map(([c, size]) => ({ c, size, ms: S.referenceMs(() => S.layoutOf(Bloom, c, size)) }));
   console.log(`f: layouts ${memo.size}, timed warm ${timed.length}, slowest ${timed.reduce((m, x) => Math.max(m, x.ms), 0)} ms`);
   const over = timed.filter((x) => x.ms > SLOWEST_MS).map((x) => `${label(x.c)} at ${x.size.w}x${x.size.h}: ${x.ms} ms`);
   assert.deepEqual(over, []);
