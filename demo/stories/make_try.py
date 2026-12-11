@@ -399,6 +399,8 @@ class World:
                     "RELATE_NO_BROWSER": "1"}
         self._old = {k: os.environ.get(k) for k in self.env}
         os.environ.update(self.env)
+        self._every = handoutauto.EVERY_SECONDS
+        handoutauto.EVERY_SECONDS = 10 ** 9   # `up`'s 30-second hand-out timer is the story's to run (`hand_out`), never a timer's: it would tick between the story's own rounds
         pageserver.log = lambda *a, **k: None
         self.server = self.thread = None
         try:
@@ -464,6 +466,7 @@ class World:
             with contextlib.suppress(Exception):
                 gk.close()
         self.standin.close()
+        handoutauto.EVERY_SECONDS = self._every
         for k, v in self._old.items():
             if v is None:
                 os.environ.pop(k, None)
@@ -704,11 +707,16 @@ def play_pass(me, start: dict, base: Path, work: Path, to: str | None) -> dict:
         w.swap()
         CLOCK.at(HANDOUT_AT)   # All-Nighter hands Keyboard row, which no helper builds, to a free helper itself
         w.hand_out()
-        confirm_answers.update(answers_of(w, ["/api/talk/chat", "/api/talk"]))
-        handed = next((m for m in feed_of(confirm_answers)["team"]["messages"]
-                       if m["from"] == "agent" and m["text"].startswith("Handed Keyboard row to ")), None)
+        handed = None
+        for _ in range(100):   # the page server reads the record a moment after the round that made it: wait for the line, at most ten seconds
+            confirm_answers.update(answers_of(w, ["/api/talk/chat", "/api/talk"]))
+            handed = next((m for m in feed_of(confirm_answers)["team"]["messages"]
+                           if m["from"] == "agent" and m["text"].startswith("Handed Keyboard row to ")), None)
+            if handed is not None:
+                break
+            time.sleep(0.1)
         if handed is None:
-            raise StoryError('All-Nighter\'s "Handed Keyboard row to <helper>" line is not in the feed')
+            raise StoryError('All-Nighter\'s "Handed Keyboard row to <helper>" line is not in the feed after ten seconds')
         auto = next((a for a, n in CAST.names.items() if handed["text"].startswith(f"Handed Keyboard row to {n}:")), None)
         if auto is None:
             raise StoryError(f"the hand-off line names no helper of the story: {handed['text'][:80]!r}")
