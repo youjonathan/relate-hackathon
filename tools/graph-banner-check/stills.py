@@ -6,7 +6,7 @@ Plays the saved example (demo/sessions/example) as tools/screen-stills/stills.py
 signing at 11:02:00, so not at 11:02:48 where screen-stills takes `graph.png`), and takes two pictures there: Talk's docked chat closed (`graph-dock-closed.png`) and open
 (`graph-dock-open.png`). In each, the page measures the canvas, the banner and every mark and label inside `#gwrap`
 (`[data-node]`, `.bl`, `.bn`, `.bh`, `.gcard`, the link tags) and prints one line per state:
-`PASS graph-dock-closed canvas=WxH banner=x,y,w,h` or `FAIL graph-dock-closed banner overlaps <name> label`.
+`PASS graph-dock-closed canvas=WxH banner=x,y,w,h` or `FAIL graph-dock-closed banner overlaps <name> label` (a banner wider than the canvas is a FAIL too).
 Writes `stills.json` and `stills.log`. Exit 1 on a FAIL, a page console error or any failure. Uses screen-stills' own setup
 (imported, not copied); run it from the repo root with a Python that has Playwright (`modal_check.py` runs it on Modal).
 """
@@ -30,6 +30,7 @@ STATES = (("graph-dock-closed", False), ("graph-dock-open", True))
 MEASURE = """() => {
   const box = (r) => ({x: r.left, y: r.top, w: r.width, h: r.height});
   const canvas = document.querySelector('#canvas');
+  const cr = canvas ? canvas.getBoundingClientRect() : null;
   const toast = document.querySelector('#toastbox .toast');
   const marks = [];
   const seen = new Set();
@@ -42,7 +43,7 @@ MEASURE = """() => {
     marks.push(Object.assign({name: String(name), cls: String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className),
                               text: (el.innerText || el.textContent || '').trim().slice(0, 60)}, box(r)));
   });
-  return {canvas: canvas ? {w: canvas.clientWidth, h: canvas.clientHeight} : null, toast: toast ? box(toast.getBoundingClientRect()) : null, marks};
+  return {canvas: canvas ? {w: canvas.clientWidth, h: canvas.clientHeight} : null, canvasBox: cr ? box(cr) : null, toast: toast ? box(toast.getBoundingClientRect()) : null, marks};
 }"""
 
 
@@ -52,6 +53,15 @@ def overlaps(toast, marks):
         if toast["x"] < m["x"] + m["w"] and m["x"] < toast["x"] + toast["w"] and toast["y"] < m["y"] + m["h"] and m["y"] < toast["y"] + toast["h"]:
             out.append(m)
     return out
+
+
+def outside(r):
+    """(px past the canvas's left edge, px past its right edge) when the banner is wider than the canvas shows, else None."""
+    b, c = r["banner"], r["canvas_box"]
+    if not b or not c:
+        return None
+    left, right = max(0, round(c["x"] - b["x"])), max(0, round(b["x"] + b["w"] - c["x"] - c["w"]))
+    return (left, right) if left or right else None
 
 
 def run(args):
@@ -100,7 +110,7 @@ def run(args):
                 ss.say("Took %s (#/graph, chat %s) at session time %s UTC." % (path, "open" if dock_open else "closed", clock.strftime("%H:%M:%S") if clock else "unknown"))
                 canvas, toast = got["canvas"], got["toast"]
                 hits = overlaps(toast, got["marks"]) if toast else []
-                results.append({"state": name, "still": name + ".png", "chat": "open" if dock_open else "closed", "canvas": canvas, "banner": toast,
+                results.append({"state": name, "still": name + ".png", "chat": "open" if dock_open else "closed", "canvas": canvas, "canvas_box": got["canvasBox"], "banner": toast,
                                 "overlaps": [{k: m[k] for k in ("name", "cls", "text", "x", "y", "w", "h")} for m in hits],
                                 "marks": len(got["marks"]), "commit": sha})
             context.close()
@@ -112,12 +122,15 @@ def run(args):
     for r in results:
         if not r["canvas"] or not r["banner"]:
             ss.say("FAIL %s no %s on the screen" % (r["state"], "canvas" if not r["canvas"] else "banner"))
-        elif r["overlaps"]:
-            ss.say("FAIL %s banner overlaps %s" % (r["state"], ", ".join("%s label (%s)" % (m["name"], m["text"] or m["cls"]) for m in r["overlaps"])))
+        elif r["overlaps"] or outside(r):
+            why = ["banner overlaps %s" % ", ".join("%s label (%s)" % (m["name"], m["text"] or m["cls"]) for m in r["overlaps"])] if r["overlaps"] else []
+            if outside(r):
+                why.append("banner runs outside the canvas by %d px left, %d px right" % outside(r))
+            ss.say("FAIL %s %s" % (r["state"], "; ".join(why)))
         else:
             b = r["banner"]
             ss.say("PASS %s canvas=%dx%d banner=%d,%d,%d,%d" % (r["state"], r["canvas"]["w"], r["canvas"]["h"], b["x"], b["y"], b["w"], b["h"]))
-    bad = [r for r in results if not r["canvas"] or not r["banner"] or r["overlaps"]]
+    bad = [r for r in results if not r["canvas"] or not r["banner"] or r["overlaps"] or outside(r)]
     return errors, bad
 
 
