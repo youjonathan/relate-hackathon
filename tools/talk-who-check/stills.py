@@ -7,8 +7,8 @@ RELATE_ASSISTANT_CLAUDE set to the test stand-in (tests/claude_standin.py: `auth
 `--claude-code` and no key. In each, the dock open on `#/product` (`<state>-panel.png`) and wide on `#/talk`
 (`<state>-wide.png`) are taken, with the dock's foot text read from the page.
 
-`--expect answer` (a build with the line): FAIL unless the claude state says "Answering: your Claude Code" and the none state says
-"None connected. Settings shows how to connect.". `--expect none-yet` (origin/main, before the line): FAIL if either appears.
+`--expect answer` (a build with the line): FAIL unless the claude state says "Answering: your Claude Code" and the none state (where Talk
+cannot ask, so the feed's own cannot_ask line stands) draws that line and no second none line. `--expect none-yet` (origin/main, before the line): FAIL if either appears.
 Prints PASS or FAIL per picture, writes `stills.json` and `stills.log`. Exit 1 on a FAIL, a page console error or any failure.
 No real model, no real `claude`, no key. Run it from the repo root with a Python that has Playwright and a `.venv` from `./setup`
 (`modal_check.py` runs it on Modal).
@@ -38,7 +38,7 @@ FOOT = """() => {
   const f = document.querySelector('#td-foot') || document.querySelector('.td-foot');
   const who = f ? [...f.querySelectorAll('.td-who')].map(e => e.innerText.trim()) : [];
   const r = f ? f.getBoundingClientRect() : null;
-  return {who, text: f ? f.innerText : '', box: r ? {x: r.left, y: r.top, w: r.width, h: r.height} : null};
+  return {who, cant: f ? [...f.querySelectorAll('.td-cant')].map(e => e.innerText.trim()) : [], text: f ? f.innerText : '', box: r ? {x: r.left, y: r.top, w: r.width, h: r.height} : null};
 }"""
 
 
@@ -70,7 +70,9 @@ def run(args):
                 for kind, hash_ in (("panel", "#/product"), ("wide", "#/talk")):
                     page.goto("http://localhost:%d/%s" % (port, hash_))
                     ss.wait_until(lambda: page.evaluate("() => !!document.querySelector('.td-who')"), "the dock's who line (%s %s)" % (state, kind), 60, 0.3)
-                    ss.nap(1.5)   # the answer read arrives after the first feed
+                    if args.expect == "answer" and state == "claude":
+                        ss.wait_until(lambda: page.evaluate("() => !!document.querySelector('.td-answer')"), "the answer line (%s %s)" % (state, kind), 30, 0.3)
+                    ss.nap(1.5)   # a line that should not come has time to
                     got = page.evaluate(FOOT)
                     name = "%s-%s" % (state, kind)
                     path = os.path.join(out, name + ".png")
@@ -80,7 +82,7 @@ def run(args):
                         page.screenshot(path=os.path.join(out, name + "-foot.png"),
                                         clip={"x": max(0, box["x"] - 10), "y": max(0, box["y"] - 10), "width": min(box["w"] + 20, ss.WIDTH), "height": box["h"] + 20})
                     ss.say("Took %s (%s, state %s). Foot says: %s" % (path, hash_, state, " | ".join(got["who"])))
-                    results.append({"state": name, "still": name + ".png", "who": got["who"], "commit": sha})
+                    results.append({"state": name, "still": name + ".png", "who": got["who"], "cant": got["cant"], "commit": sha})
                 context.close()
                 for n, p in list(ss.children):
                     if p.poll() is None:
@@ -93,9 +95,13 @@ def run(args):
         fh.write("\n")
     bad = []
     for r in results:
-        said = " | ".join(r["who"])
-        want = (CLAUDE_WORDS if r["state"].startswith("claude") else NONE_WORDS) if args.expect == "answer" else None
-        ok = (want in said) if want else (CLAUDE_WORDS not in said and NONE_WORDS not in said)
+        said = " | ".join(r["who"] + r["cant"])
+        if args.expect == "none-yet":
+            ok = CLAUDE_WORDS not in said and NONE_WORDS not in said
+        elif r["state"].startswith("claude"):
+            ok = CLAUDE_WORDS in said
+        else:   # nothing connected: Talk cannot ask, so the feed's own cannot_ask line stands and no second none line is drawn
+            ok = bool(r["cant"]) and CLAUDE_WORDS not in said and NONE_WORDS not in said
         ss.say("%s %s foot: %s" % ("PASS" if ok else "FAIL", r["state"], said))
         if not ok:
             bad.append(r)

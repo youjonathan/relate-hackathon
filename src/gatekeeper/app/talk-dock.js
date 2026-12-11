@@ -96,7 +96,7 @@
   var ANSWER_NONE = 'None connected. Settings shows how to connect.';   // stand-in words (picks page)
   function readAnswer() {
     return App.get('/api/assistant').then(function (a) { return a && typeof a.source === 'string' ? a.source : ''; }, function () { return ''; }).then(function (src) {
-      if (src !== answer.src) { answer.src = src; ui.rev++; App.redraw(); }
+      if (src !== answer.src) { answer.src = src; App.redraw(); }
     });
   }
   function answerHtml() {   // nothing until the first read is in; nothing under the feed's own cannot_ask line
