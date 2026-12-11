@@ -115,15 +115,19 @@ def test_the_step_numbers_keep_the_order_rule(story):
         assert last <= c["run"] <= c["play"] <= end
 
 
-def test_one_choice_for_each_button_of_who_takes_keyboard_row(story, cast):
+def test_each_choice_is_the_person_giving_keyboard_row_to_a_helper_other_than_the_one_all_nighter_chose(story, cast):
     tap = _tap(story)
     feed = _in_force(story, 3)["GET /api/talk/chat"]["body"]["team"]["messages"]
     [message] = [m for m in feed if m["id"] == tap["message"]]
-    assert message["text"].endswith("Who takes Keyboard row?")
-    assert sorted(c["button"] for c in tap["choices"]) == sorted(b["id"] for b in message["buttons"])
-    assert sorted(c["label"] for c in tap["choices"]) == sorted(["Not yet", cast.names[cast.said_aid], cast.late_name])
+    assert message["from"] == "agent" and message["text"].startswith("Handed Keyboard row to ") and not message.get("buttons")
+    assert "Who takes" not in json.dumps(_in_force(story, 3))
+    chosen = message["text"].split(" to ", 1)[1].split(":")[0]
+    other = sorted(n for n in (cast.names[cast.said_aid], cast.late_name) if n != chosen)
+    assert chosen in (cast.names[cast.said_aid], cast.late_name)
+    assert sorted(c["label"] for c in tap["choices"]) == other
     for c in tap["choices"]:
-        assert ("heard" in c) == c["button"].startswith("helper:")
+        assert c["said"] == f"give Keyboard row to {c['label']}" and c["button"].startswith("say:") and c["heard"]["helper"] == c["label"]
+        assert c["answers"]["POST /api/talk"]["status"] == 202
 
 
 def test_every_says_id_is_in_its_feed_and_every_held_text_in_an_answer(story):
@@ -189,35 +193,27 @@ def test_after_the_confirm_beat_the_decision_is_current_and_the_helpers_heard(st
         conn.close()
 
 
-@pytest.mark.parametrize("which", ["said_aid", "late_aid"])
-def test_a_helper_choice_hands_keyboard_row_to_its_laptop_and_the_helper_hears_it(story, cast, which):
-    label = cast.names[getattr(cast, which)]
-    [c] = [c for c in _tap(story)["choices"] if c["label"] == label]
-    steps = story["steps"] + c["steps"]
-    conn = _store(steps)
+def test_all_nighters_hand_out_is_in_the_trunk_and_each_overrule_gives_the_part_to_the_other_helper_who_hears_it(story, cast):
+    conn = _store(story["steps"])
     try:
-        laptop = cast.owner[getattr(cast, which)]
-        rows = _rows(conn, "MATCH (h:Handout)-[:HANDS]->(p:Choice {title: 'Keyboard row'}) RETURN h.id AS id, h.laptop AS laptop")
-        assert [r["laptop"] for r in rows] == [laptop]
-        heard = _rows(conn, "MATCH (a:Agent {name: $n})-[:HEARD]->(:Heard)-[:OF]->(h:Handout {id: $h}) RETURN a.name AS name", n=label, h=rows[0]["id"])
-        assert heard == [{"name": label}]
-        others = _rows(conn, "MATCH (a:Agent)-[:HEARD]->(:Heard)-[:OF]->(:Handout) RETURN a.name AS name")
-        assert others == [{"name": label}]   # nobody else hears it
-        assert steps[c["heard"]["step"]]["entry"]["record"]["action"]["link"] == "HEARD" and c["heard"]["helper"] == label
-        for q in story["queries"]:
-            assert sorting.run(conn, q["text"])
+        rows = _rows(conn, "MATCH (h:Handout)-[:HANDS]->(p:Choice {title: 'Keyboard row'}) RETURN h.by AS by, h.laptop AS laptop")
+        assert len(rows) == 1 and rows[0]["by"] == ""
     finally:
         conn.close()
-
-
-def test_not_yet_hands_nothing_over(story):
-    [c] = [c for c in _tap(story)["choices"] if c["label"] == "Not yet"]
-    conn = _store(story["steps"] + c["steps"])
-    try:
-        assert _rows(conn, "MATCH (h:Handout) RETURN h.id") == []
-        assert c["answers"]["POST /api/talk/reply"]["status"] == 200
-    finally:
-        conn.close()
+    assert _tap(story)["choices"]
+    for c in _tap(story)["choices"]:
+        label = c["label"]
+        steps = story["steps"] + c["steps"]
+        conn = _store(steps)
+        try:
+            rows = _rows(conn, "MATCH (h:Handout)-[:HANDS]->(p:Choice {title: 'Keyboard row'}) "
+                               "OPTIONAL MATCH (a:Agent {name: $n})-[:HEARD]->(:Heard)-[:OF]->(h) RETURN h.laptop AS laptop, h.by AS by, a.name AS heard ORDER BY h.at", n=label)
+            assert len(rows) == 2 and rows[0]["by"] == "" and rows[1]["by"] != "" and rows[1]["laptop"] == label.split("-")[0] and rows[1]["heard"] == label
+            assert steps[c["heard"]["step"]]["entry"]["record"]["action"]["link"] == "HEARD" and c["heard"]["helper"] == label
+            for q in story["queries"]:
+                assert sorting.run(conn, q["text"])
+        finally:
+            conn.close()
 
 
 # ---- the store the page builds is the store the gatekeeper wrote ---------------------------------------------
@@ -274,8 +270,8 @@ def test_the_recorder_calls_only_127_0_0_1():
 
 # ---- 3. what a fresh run makes ------------------------------------------------------------------------
 
-def test_the_committed_file_is_what_a_fresh_run_makes(orchestrator_decides_off):
-    from test_always_on import ENV   # the story is the one with the switch off: its feed holds "Who takes <part>?"
+def test_the_committed_file_is_what_a_fresh_run_makes():
+    from test_always_on import ENV   # the story is made with the switches as shipped: `orchestrator_decides` on
     env = {**os.environ, "PYTHONPATH": ENV["PYTHONPATH"] + os.pathsep + str(ROOT / "src"), "RELATE_SWITCHES_ON": "", "DO_NOT_TRACK": "1"}
     done = subprocess.run([sys.executable, str(RECORDER), "--check"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=900)
     assert done.returncode == 0, done.stdout + done.stderr
