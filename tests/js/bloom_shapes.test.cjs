@@ -1,7 +1,7 @@
 // How cleanly Bloom lays out the Graph, on 60 generated plan graphs, a few awkward ones and the three saved fixtures, at three sizes
 // (node's own test runner: node --test tests/js/bloom_shapes.test.cjs). Each failing check names the seed, the size and the first
 // offenders; `node tests/js/bloom_shapes.cjs <seed or awkward name>` prints a graph to look at, tools/bloom-stills draws it.
-// BLOOM_SHAPES=N makes N generated graphs instead of 60 (the default keeps the run short on a busy laptop; 200 is a full sweep);
+// BLOOM_SHAPES=N makes N generated graphs instead of 30 (the number the baseline covers, as the pytest wrapper runs; 200 is a full sweep);
 // BLOOM_SHARD=i/n takes every n-th case starting at i, so the cases can be split over several processes; BLOOM_SIZES=912x840,700x840
 // picks the sizes.
 // A ratchet of counts: tests/js/bloom_shapes_baseline.json stores, for each check, shape and size that fails today (the first 30 generated
@@ -18,7 +18,7 @@ const path = require('node:path');
 const Bloom = require('../../src/gatekeeper/app/bloom.js');
 const S = require('./bloom_shapes.cjs');
 
-const COUNT = Number(process.env.BLOOM_SHAPES || 60);
+const COUNT = Number(process.env.BLOOM_SHAPES || 30);   // the baseline covers the first 30; a larger N is a sweep that reports beyond it
 const [SHARD, OF] = (process.env.BLOOM_SHARD || '0/1').split('/').map(Number);
 const SIZES = process.env.BLOOM_SIZES ? process.env.BLOOM_SIZES.split(',').map((s) => { const [w, h] = s.split('x').map(Number); return { w, h }; }) : S.SIZES;
 const CASES = S.shapes(COUNT, 1).concat(S.awkward(), S.fixtures()).filter((_, i) => i % OF === SHARD);
