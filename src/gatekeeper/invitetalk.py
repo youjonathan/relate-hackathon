@@ -78,7 +78,7 @@ def _sig(one: dict) -> str:
 
 
 def item(inp):
-    """Called by `talkchat.invite_item` as the last of the item builders before the queue's. Answers the key-id check of
+    """Called by `talkchat.invite_item` right after the take and queue builders, before the Notes question. Answers the key-id check of
     an invite that is "asked" and not set aside, or None. It confirms nothing: the yes and the passphrase stay in
     Terminal."""
     waiting = [i for i in inp.invites

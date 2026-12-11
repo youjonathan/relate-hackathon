@@ -841,7 +841,7 @@ def invite_item(inp: Inputs) -> Item | None:
     return invitetalk.item(inp)
 
 
-ITEM_BUILDERS = (take_item, queue_item, notes_item, invite_item)
+ITEM_BUILDERS = (take_item, queue_item, invite_item, notes_item)
 
 
 def the_item(inp: Inputs) -> Item | None:
