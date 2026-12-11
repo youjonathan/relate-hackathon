@@ -87,6 +87,23 @@
     if (s) { try { s.setItem(TAB_KEY + (ui.route || ui.at || ''), tab); } catch (e) { /* the choice just is not kept */ } }
   }
 
+  // ---- which one answers (GET /api/assistant `source`, read once when the dock mounts and again when can_ask changes) ----
+  var answer = { src: null, ask: undefined };   // src: what the server said, '' when the call failed; null until the first read
+  var ANSWER_WORDS = {
+    key: 'Answering: your Anthropic key',   // stand-in words (picks page)
+    claude: 'Answering: your Claude Code'   // stand-in words (picks page)
+  };
+  var ANSWER_NONE = 'None connected. Settings shows how to connect.';   // stand-in words (picks page)
+  function readAnswer() {
+    return App.get('/api/assistant').then(function (a) { return a && typeof a.source === 'string' ? a.source : ''; }, function () { return ''; }).then(function (src) {
+      if (src !== answer.src) { answer.src = src; ui.rev++; App.redraw(); }
+    });
+  }
+  function answerHtml() {   // nothing until the first read is in; nothing under the feed's own cannot_ask line
+    if (answer.src === null || !ui.feed || ui.feed.can_ask === false) return '';
+    return '<div class="td-who td-answer">' + esc(ANSWER_WORDS[answer.src] || ANSWER_NONE) + '</div>';
+  }
+
   // ---- reading ----
   function fresh(f, began) {
     // an answer the server worked out before a read of a conversation finished may still count it as unread: keep it read
@@ -103,6 +120,7 @@
         f = fresh(f, began);
         var was = JSON.stringify(ui.feed);
         if (was !== JSON.stringify(f)) { ui.feed = f; ui.rev++; App.redraw(); }
+        if (f.can_ask !== answer.ask) { answer.ask = f.can_ask; readAnswer(); }   // a change of can_ask (Claude Code connected) reads who answers again
       }
     }, function () { /* keep the last good answer */ }).then(readStep).then(function () { setTimeout(load, EVERY_MS); });
   }
@@ -279,7 +297,7 @@
     var hint = ui.picked.length ? HINT_PICKED : App.switchOn('research') ? HINT_RESEARCH : HINT;
     return '<div class="td-box">' + quoteHtml() + chipsHtml() + '<div class="td-line"><textarea id="td-in" class="td-in" rows="1" data-td="in" placeholder="' + esc(hint) +
       '" aria-label="' + esc(hint) + '">' + esc(ui.text) + '</textarea><button class="td-ask' + (ui.busy ? ' off' : '') +
-      '" data-td="ask" aria-label="' + (ui.busy ? 'Asking…' : 'Ask') + '">' + SEND + '</button></div></div>' + who +
+      '" data-td="ask" aria-label="' + (ui.busy ? 'Asking…' : 'Ask') + '">' + SEND + '</button></div></div>' + who + answerHtml() +
       (ui.err ? '<div class="td-err">' + esc(ui.err) + '</div>' : '');
   }
 
