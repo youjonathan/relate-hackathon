@@ -576,6 +576,7 @@ for (const [name, graph] of [...cases, ...Object.entries(SHAPES)]) {
     for (const size of SIZES) {
       const L = clean(name, graph, size, 0), tag = `${name} at ${size.w}x${size.h}`;
       const view = viewFor(L), crossing = crossingPairs(L, view);
+      if (process.env.BLOOM_PRINT) console.log(JSON.stringify({ tag, cross: crossing.length }));
       if (!shapeless) assert.deepEqual(crossing, [], `${tag}: lines cross`);
       else assert.ok(crossing.length <= RATCHET[name][sizeKey(size)].cross, `${tag}: ${crossing.length} crossings\n${crossing.join('\n')}`);
       // the lines never cross whatever state the helpers are in
