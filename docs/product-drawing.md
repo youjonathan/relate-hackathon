@@ -2,8 +2,10 @@
 
 The one contract the product drawn works to. With the switch on, the Product screen is a 50/50 split:
 the text on the left (name, the product sentence, the parts in the current signed version with what each does and who builds
-it, and what was dropped and why), a drawing of the product on the right. Every live top-level part has one spot on the
-drawing. Pointing at a spot selects its part; selecting a part lights its spot and opens its pop-up. Parts nested inside a
+it, and what was dropped and why), a drawing of the product on the right. Every IN IT part has one spot on the
+drawing: the live top-level parts that are not underneath parts. An underneath part (`productdrawing.is_underneath`: a part
+titled "Groundwork", the project's setup, the same rule the screen uses for its quiet "Underneath:" line) is listed in that
+line, not in "IN IT", and has no spot: it is never tagged, drawn, boxed or placed. Pointing at a spot selects its part; selecting a part lights its spot and opens its pop-up. Parts nested inside a
 part sit inside their parent's spot.
 
 Where the drawing comes from, in order:
@@ -60,19 +62,20 @@ nav_bar, sidebar, prompt_line, and `group` (the container). Caps: `TEXT_MAX = 12
 its `items`), `ITEMS_MAX = 12`, `DEPTH_MAX = 4` levels, `BLOCKS_MAX = 60` blocks, `TREE_BYTES_MAX = 20_000` bytes of compact
 JSON. `FRAME_BLOCKS` says which types each frame allows (for example `keyboard` only in phone, android and tablet;
 `prompt_line` only in terminal; `sidebar` not in phone). A tree is valid when it holds only kit blocks and keys the frame
-allows, keeps the caps, every live top-level part is on exactly one block's `part` and no block names a part outside the
+allows, keeps the caps, every IN IT part is on exactly one block's `part` and no block names a part outside the
 version. There is no markup and no SVG anywhere.
 
-How the check treats parts: `validate_tree` takes the version's live **top-level** parts (a part whose parent is the version
-itself). Each must be on exactly one block, anywhere in the tree (a card inside a group counts). A block that names any other
-id is refused, a nested part's id included: **nested parts are never tagged**; they sit as untagged children inside their
+How the check treats parts: `validate_tree(tree, part_ids, frame, underneath=())` takes the version's IN IT parts (its live
+**top-level** parts, a part whose parent is the version itself, that are not underneath parts). Each must be on exactly
+one block, anywhere in the tree (a card inside a group counts). A block that names an id in `underneath` is refused with its
+own line; a block that names any other id is refused, a nested part's id included: **nested parts are never tagged**; they sit as untagged children inside their
 parent's block and share its spot. `validate_tree` also refuses a text with a control character (a newline is fine), a
 non-text `text` or `items`, a `part` that is not a part id, and a frame that is not one of `ALL_FRAMES`. Text stays text: a
 script-looking line is kept as written and the screen draws it as text. The cleaned copy holds only the keys a block had.
 `productdrawing.check_structure(tree)` is the same check with no frame and no parts (kit blocks, keys and caps only), used where
 a file arrives. `fallback_tree`'s root is a `group` holding the frame's top block (`nav_bar` with the name; `text` in a diagram,
-which has no bar; `prompt_line` in a terminal) and then one `card` per top-level part (a `text` in a terminal) carrying its
-`part` and title. Nested parts are untagged `text` children inside their parent's block, kept to `DEPTH_MAX` levels (deeper ones
+which has no bar; `prompt_line` in a terminal) and then one `card` per IN IT part (a `text` in a terminal) carrying its
+`part` and title; an underneath part, and the parts inside it, get no block. Nested parts are untagged `text` children inside their parent's block, kept to `DEPTH_MAX` levels (deeper ones
 become siblings at the deepest level); over `BLOCKS_MAX` blocks the nested titles go into the parent's `items` instead; a
 product with more than 58 top-level parts has no fallback (`ProductDrawingError`, and the read answers `tree` null).
 Titles longer than `TEXT_MAX` are cut with an ellipsis. Parts are in plan order: by title (numbers in their numeric order),
@@ -88,8 +91,9 @@ then id.
 | `productdrawing.may_record(copy_dir) -> (bool, str)` | whether the kinds and the helper slip allow recording |
 | `productdrawing.drawing_id(copy_name) -> str` | a new drawing id |
 | `productdrawing.record_drawing(copy, *, version, source, frame, hash, ext, regions, by, picture=None) -> str` | writes a ProductDrawing and its links; returns its id |
-| `productdrawing.validate_tree(tree, part_ids: list[str], frame: str) -> dict` | returns the cleaned tree; raises `ProductDrawingError` on any failure; the whole answer is refused, never partly kept |
-| `productdrawing.fallback_tree(frame: str, name: str, parts: list[dict]) -> dict` | deterministic labelled boxes, one per top-level part in plan order (`parts` are `{"id","title","parent"}`), nested parts as children inside their parent, no model call |
+| `productdrawing.is_underneath(title) -> bool` | whether a part with this title is an underneath part (`UNDERNEATH_TITLE`) |
+| `productdrawing.validate_tree(tree, part_ids: list[str], frame: str, underneath=()) -> dict` | returns the cleaned tree; raises `ProductDrawingError` on any failure; the whole answer is refused, never partly kept |
+| `productdrawing.fallback_tree(frame: str, name: str, parts: list[dict]) -> dict` | deterministic labelled boxes, one per IN IT part in plan order (`parts` are `{"id","title","parent"}`), nested parts as children inside their parent, no model call |
 | `productdrawing.store_tree(copy, tree) -> str` | keeps a validated tree at `<copy>/drawings/<hash>.json` and returns the hash |
 | `productdrawing.read_file(copy, name) -> (bytes, content_type) \| None` | the stored file `<hash>.json`, or None |
 | `productdrawing.read(copy, data, person, version_id) -> dict` | the GET answer (below) |
@@ -144,12 +148,12 @@ The page server also calls `productsketch.maybe_start` every 20 seconds through 
 - `from_version` is set when the drawing shown belongs to an earlier version because the asked one has none yet.
 - `parts` lists every live part of the asked version in plan order, nested ones included, then (for a plan change) the parts of
   the earlier version that are gone, each `dropped`. `parent` is the id of the part it is nested in, or null for a top-level
-  part (the ones with a spot on the drawing). A nested part has the state of the top-level part it sits in. `builder` is the
+  part (the ones with a spot on the drawing). A nested part has the state of the top-level part it sits in; an underneath part (and what is inside it) is always `live`, since it has no spot. `builder` is the
   name of the first helper (in the Product screen's helper order) whose work serves the part or a part nested in it, or null
   ("no one yet": the screen's amber state); a dropped part and a replaced version have none.
 - `frames` is `FRAMES`, plus the current frame when it is one of `FRAMES_EXTRA`. A picture's `frame` is `diagram`.
 - `from_version` is the nearest earlier version (following `REPLACES`) that has a drawing; the shown tree is checked against
-  that version's own live top-level parts, since it was drawn for them. A stored tree that fails its check (the kit, the frame,
+  that version's own IN IT parts, since it was drawn for them. A stored tree that fails its check (the kit, the frame,
   the caps, a part left off or doubled), a damaged file, a picture file not stored here, or a frame outside `ALL_FRAMES` makes
   the answer the plain fallback for the asked version: never a broken drawing.
 - An id that is not a version is a 404 `{"ok": false, "reason": ...}`.
@@ -193,7 +197,7 @@ statement is read first, the parts' titles and descriptions only when it says no
 
 The request is the `product_drawing` entry of `assistant_contract.json` (the model is named only at the top of that file): the
 system prompt explains the kit, its caps and `FRAME_BLOCKS` and asks for a clean, real-looking interface of the product, one
-block for each live main part tagged with its id; the user message holds the version's statement, its live parts as JSON and
+block for each live main part tagged with its id (the underneath parts and what is inside them are left out of the parts it is sent); the user message holds the version's statement, its live parts as JSON and
 the suggested frame. The answer's shape is `{"frame", "tree"}`, the frame one of `ALL_FRAMES` and the tree four levels of
 blocks with every key present (an empty `part`, `text`, `items` or `children` is left out when read). It goes through the same
 `assistant._anthropic_answer` as Notes and Talk (a key, else Claude Code).
@@ -203,7 +207,7 @@ changed, are new or were dropped (compared by title and description, with those 
 redraw only those. In code, when the answer's frame is the earlier one's, the block of each main part that did not change is
 put back from the earlier tree wherever the new tree carries it.
 
-The tree is checked (`validate_tree`, against the version's live main parts and the frame), stored (`store_tree`) and recorded
+The tree is checked (`validate_tree`, against the version's IN IT parts and the frame), stored (`store_tree`) and recorded
 (`record_drawing`, `source` `drawn`, `ext` `json`, `regions` the sorted part ids the tree tagged, `by` the signer). An answer
 that is not exactly `{"frame", "tree"}`, names a frame outside `ALL_FRAMES` or fails any check is refused whole, nothing is
 stored or recorded, `sketch.state` reads `refused` and the screen shows the plain fallback.
@@ -212,7 +216,7 @@ stored or recorded, `sketch.state` reads `refused` and the screen shows the plai
 
 `record_picture_route` refuses with `WriteError`: 404 for a version that does not exist; 422 for a body that is not exactly
 `{version, picture, regions}`, a picture that is not a pins `Picture` or whose file is not stored on this laptop, a region that is not exactly `{part, x, y, w, h}`, a part
-that is not a live top-level part of the version, a part boxed twice, a fraction that is not a number from 0 to 1, or a box
+that is not an IN IT part of the version (an underneath part has no box), a part boxed twice, a fraction that is not a number from 0 to 1, or a box
 that runs past the edge (`x + w` or `y + h` over 1); 409 when the kinds, the helper slip or the gatekeeper do not allow
 recording. It records `source` `picture`, `frame` `diagram`, `hash` and `ext` of the Picture's file. Boxing no part at all is allowed
 (every part reads `not-placed`).

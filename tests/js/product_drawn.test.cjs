@@ -95,7 +95,8 @@ function ctxOf(over) {
     graph: { version: 'v2', items: Object.keys(titles).map((id) => ({ id, kind: 'Choice', name: titles[id] })), links: [], parts }
   };
 }
-const PARTS = [['keyboard-row', 'live'], ['pins', 'live'], ['laptop-link', 'live'], ['history', 'live'], ['groundwork', 'live']].map(([id, state]) => ({ id, title: TITLES[id], state }));
+const PARTS = [['keyboard-row', 'live'], ['pins', 'live'], ['laptop-link', 'live'], ['history', 'live'], ['groundwork', 'live']]   // groundwork is underneath: always live, no spot
+  .map(([id, state]) => ({ id, title: TITLES[id], state }));
 function drawnAnswer(over) {
   return Object.assign({ version: 'v2', shows: 'drawn', shows_line: 'Drawn from the plan', from_version: null, frame: 'phone', frames: ['phone', 'browser', 'terminal'],
     tree: clipboard(), picture: null, regions: [], parts: PARTS.map((p) => Object.assign({}, p)), sketch: { state: 'done' }, can_record: true, can_record_why: '' }, over || {});
@@ -194,7 +195,8 @@ test('the plan change: a dropped part is struck in both halves; being-drawn and 
   const parts = PARTS.map((p) => Object.assign({}, p));
   parts.push({ id: 'saver', title: 'Background saver', state: 'dropped' });
   parts[0].state = 'being-drawn';          // keyboard-row
-  parts[4].state = 'not-placed';           // groundwork
+  parts[1].state = 'not-placed';           // pins, which the answer says has no block yet
+  tree.children = tree.children.filter((b) => b.part !== 'pins');
   parts.push({ id: 'laptop-link', title: 'x', state: 'live' });
   const ans = drawnAnswer({ tree, parts: parts.filter((p, i) => i < 6), from_version: 'v1' });
   const el = await show(ctxOf(), ans);
@@ -204,7 +206,7 @@ test('the plan change: a dropped part is struck in both halves; being-drawn and 
   assert.match(rowOf(el, 'keyboard-row').textContent, /being drawn/);
   assert.ok(rowOf(el, 'keyboard-row').className.includes('pd-wait'));
   const pend = el.all((e) => e.getAttribute('data-word') === 'not placed yet');
-  assert.ok(pend.length === 1 && pend[0].getAttribute('data-part') === 'groundwork', 'the drawing shows the part not placed yet');
+  assert.ok(pend.length === 1 && pend[0].getAttribute('data-part') === 'pins', 'the drawing shows the part not placed yet, never an underneath part');
 });
 
 test('a picture draws with a box over it for each placed part and the other parts listed as not placed yet', async () => {
@@ -254,12 +256,32 @@ test('a hostile title, name and sentence stay text: nothing is made into markup'
   assert.ok(!created.includes('IMG') && !created.includes('SCRIPT'), 'no element was made from text');
 });
 
-test('with no right to record, the reason shows in place of the actions', async () => {
+test('with no right to record, the frame menu and "Use a picture" stay; the reason shows only after a person tries one, then goes', async () => {
   reset();
-  const el = await show(ctxOf(), drawnAnswer({ can_record: false, can_record_why: 'The helper slip is not on yet.' }));
+  const why = 'The helper slip is not on yet.';
+  const el = await show(ctxOf(), drawnAnswer({ can_record: false, can_record_why: why }));
   const foot = byClass(el, 'pd-foot')[0];
-  assert.match(foot.textContent, /The helper slip is not on yet\./);
-  assert.strictEqual(foot.all((e) => e.tagName === 'BUTTON' || e.tagName === 'SELECT').length, 0);
+  assert.ok(!/helper slip/.test(foot.textContent), 'nothing is said before a person tries');
+  assert.strictEqual(foot.all((e) => e.tagName === 'SELECT').length, 1, 'the frame menu is there');
+  const use = foot.all((e) => e.tagName === 'BUTTON' && e.textContent === 'Use a picture');
+  assert.strictEqual(use.length, 1, '"Use a picture" is there');
+  use[0].click();
+  await tick();
+  const e2 = await show(ctxOf(), undefined, el);
+  assert.match(byClass(e2, 'pd-foot')[0].textContent, /The helper slip is not on yet\./, 'the reason shows after the try');
+  assert.strictEqual(posts.length, 0, 'nothing was posted');
+  assert.strictEqual(byClass(e2, 'pd-boxing').length + byClass(e2, 'pd-shows-t').filter((x) => /picture/i.test(x.textContent) && /Paste|drop/i.test(x.textContent)).length, 0, 'no picture flow started');
+  const sel = e2.all((e) => e.tagName === 'SELECT')[0];
+  sel.value = 'browser';
+  (sel.listeners.change || []).forEach((f) => f({ target: sel }));
+  await tick();
+  assert.strictEqual(posts.length, 0, 'the frame switch posted nothing');
+  assert.strictEqual(sel.value, 'phone', 'the menu returns to the frame shown');
+  const gone = timers.filter((t) => t.ms === 5000).pop();   // NOTICE_MS
+  assert.ok(gone, 'the notice has a timer of a few seconds');
+  gone.f();
+  const e3 = await show(ctxOf(), undefined, el);
+  assert.ok(!/helper slip/.test(byClass(e3, 'pd-foot')[0].textContent), 'the reason goes away after a few seconds');
 });
 
 test('the frame menu posts the new frame', async () => {
@@ -281,25 +303,25 @@ test('the picture flow: paste, save, box each part one at a time (skip allowed),
   await tick(); await tick();
   assert.deepStrictEqual(posts[0], { path: '/api/pictures/record', body: { hash: 'a'.repeat(64), ext: 'png', source: 'pasted' } });
   let e2 = await show(ctxOf(), undefined, el);
-  assert.match(byClass(e2, 'pd-boxing')[0].textContent, /^Box Keyboard row 1 of 5$/);
+  assert.match(byClass(e2, 'pd-boxing')[0].textContent, /^Box Keyboard row 1 of 4$/);
   const lay = layers[layers.length - 1];
   assert.strictEqual(lay.o.mode, 'add');
   lay.o.onAdd({ x: 0.1, y: 0.7, w: 0.8, h: 0.1 });           // Keyboard row
   e2 = await show(ctxOf(), undefined, el);
-  assert.match(byClass(e2, 'pd-boxing')[0].textContent, /^Box \S.* 2 of 5$/);
+  assert.match(byClass(e2, 'pd-boxing')[0].textContent, /^Box \S.* 2 of 4$/);
   layers[layers.length - 1].o.onAdd({ x: 0.2, y: 0.2, w: 0, h: 0 });   // a click is not a box
   e2 = await show(ctxOf(), undefined, el);
   assert.match(byClass(e2, 'pd-shows-t').map((x) => x.textContent).join(' '), /single click is not a box/);
   const skip = e2.all((e) => e.tagName === 'BUTTON' && e.textContent === 'Skip')[0];
   skip.click();                                              // the second part is skipped
   await tick();
-  for (let i = 2; i < 5; i++) { e2 = await show(ctxOf(), undefined, el); layers[layers.length - 1].o.onAdd({ x: 0.1 * i, y: 0.1, w: 0.1, h: 0.1 }); }
+  for (let i = 2; i < 4; i++) { e2 = await show(ctxOf(), undefined, el); layers[layers.length - 1].o.onAdd({ x: 0.1 * i, y: 0.1, w: 0.1, h: 0.1 }); }
   await tick(); await tick();
   const sent = posts.find((p) => p.path === '/api/product/drawing/picture');
   assert.ok(sent, 'the boxes were posted');
   assert.strictEqual(sent.body.version, 'v2');
   assert.strictEqual(sent.body.picture, 'picture-jonathan-1');
-  assert.strictEqual(sent.body.regions.length, 4, 'four boxed, one skipped');
+  assert.strictEqual(sent.body.regions.length, 3, 'three boxed, one skipped; the underneath part has no box');
   sent.body.regions.forEach((r) => { assert.ok(r.part && r.w > 0 && r.h > 0); });
 });
 

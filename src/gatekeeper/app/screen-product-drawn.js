@@ -10,6 +10,7 @@
 
   var U = window.App.util;
   var NS_MARK = '\u0000product-drawn';   // what the container's html cache holds, so no other screen's html ever matches it
+  var NOTICE_MS = 5000;        // the reason nothing could be recorded shows this long after a person tried (stand-in time, picks page)
   var POLL_MS = 3000;          // the drawing is read again this often while the assistant is drawing
   var POLL_SLOW_MS = 8000;     // and this often otherwise
   var ALIVE_MS = 2500;         // the frame draws once a second while the screen is shown; no draw for this long means it was left
@@ -42,7 +43,7 @@
     pictureFrom: 'Picture from ',
     handed: 'Handed to '
   };
-  var GROUNDWORK = /^groundwork$/i;   // the part that holds the project's setup sits under the rest, not among them (its title is the only mark the plan gives it)
+  var GROUNDWORK = /^groundwork$/i;   // the part that holds the project's setup sits under the rest, not among them, and has no spot on the drawing (its title is the only mark the plan gives it; the same rule as productdrawing.is_underneath)
 
   var S = null;   // the one screen's state, made on the first draw and kept while the screen is shown
 
@@ -177,10 +178,13 @@
     model.ground.concat(model.rows).forEach(function (r) { by[r.id] = r; });
     return by;
   }
-  // the kit's parts: the answer's, with the plan's titles and builders; a live part nobody builds is `unowned`
+  // the kit's parts: the answer's IN IT parts, with the plan's titles and builders; a live part nobody builds is `unowned`
   function kitParts(model, ans) {
-    var by = modelIndex(model);
-    return answerParts(ans).map(function (p) {
+    var by = modelIndex(model), under = {};
+    model.ground.forEach(function (g) { under[g.id] = true; });
+    return answerParts(ans).filter(function (p) {   // an underneath part has no spot, and a part nested in another waits with it (one placeholder)
+      return !under[p.id] && !(p.parent && (p.state === 'being-drawn' || p.state === 'not-placed'));
+    }).map(function (p) {
       var r = by[p.id], state = p.state || 'live';
       if (state === 'live' && r && !r.owned) state = 'unowned';
       return { id: p.id, title: String((r && r.title) || p.title || p.id), state: state, builder: r && r.builder ? r.builder : undefined };
@@ -205,6 +209,7 @@
     var focus = null;   // the focused row keeps its focus through the redraw
     if (typeof document !== 'undefined' && document.activeElement && document.activeElement.getAttribute && S.left.contains &&
         S.left.contains(document.activeElement)) focus = document.activeElement.getAttribute('data-part');
+    var scrolled = left.scrollTop;   // the left column scrolls; a redraw keeps it where it was
     clear(left);
     var top = el('div', 'pd-top', '', left);
     el('div', 'pd-name ov-name', model.name, top);
@@ -259,6 +264,10 @@
     if (focus != null && left.querySelectorAll) {
       var all = left.querySelectorAll('[data-part]');
       for (var i = 0; i < all.length; i++) if (all[i].getAttribute('data-part') === focus && all[i].focus) { all[i].focus(); break; }
+    }
+    if (scrolled) {
+      left.scrollTop = scrolled;
+      if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(function () { if (S && S.left === left && left.scrollTop !== scrolled) left.scrollTop = scrolled; });
     }
   }
 
@@ -339,7 +348,7 @@
     S.fit = function () { fitPicture(frame, holder, pic); };
     var placed = {};
     regions.forEach(function (r) { placed[r.part] = true; });
-    var waiting = model.rows.concat(model.ground).filter(function (r) { return !placed[r.id] && stateOfPart(ans, r.id) !== 'dropped'; });
+    var waiting = model.rows.filter(function (r) { return !placed[r.id] && stateOfPart(ans, r.id) !== 'dropped'; });
     if (waiting.length) {
       var side = el('div', 'pd-np', '', wrap);
       el('div', 'pd-nph', W.notPlacedHead, side);
@@ -375,7 +384,7 @@
     }
     var parts = kitParts(model, ans);
     var key = JSON.stringify([ans.shows, ans.frame, ans.tree || null, ans.picture || null, ans.regions || [], parts, selected,
-      boxing ? ['box', pick.index, pick.boxes] : 0, ans.can_record, ans.can_record_why, showsLine(ans), ans.frames, pick ? [pick.stage, pick.error, pick.hint] : 0, model.rows.length, S.frameError || '',
+      boxing ? ['box', pick.index, pick.boxes] : 0, ans.can_record, ans.can_record_why, showsLine(ans), ans.frames, pick ? [pick.stage, pick.error, pick.hint] : 0, model.rows.length, S.frameError || '', S.notice || '',
       S.liveOn ? window.App.productLive.key() : 0]);
     if (S.rightKey === key) return;
     S.rightKey = key;
@@ -439,10 +448,7 @@
     var lv = !pick && S.liveOn ? window.App.productLive.foot(line, acts, { base: showsLine(ans) }) : null;   // the live frame's words and buttons, when it has any
     if (!pick && !lv) el('span', 'pd-shows-t', showsLine(ans), line);
     if (!pick && S.frameError) el('div', 'pd-err', S.frameError, line);
-    if (ans.can_record === false) {
-      el('span', 'pd-why-not', String(ans.can_record_why || ''), acts);
-      return;
-    }
+    if (!pick && S.notice) el('div', 'pd-why-not', S.notice, line);   // why nothing was recorded: only after a person tried, and only for a moment
     if (pick) { pickFoot(line, acts, model); return; }
     if (ans.shows !== 'picture' && (!lv || lv.menu)) {
       var names = frameNames(ans);
@@ -457,10 +463,10 @@
           if (n === ans.frame) attr(o, 'selected', 'selected');
         });
         sel.value = ans.frame;
-        sel.addEventListener('change', function () { postFrame(sel.value); });
+        sel.addEventListener('change', function () { if (cannotRecord(ans)) { sel.value = ans.frame; return; } postFrame(sel.value); });
       }
     }
-    if (!lv || lv.picture) button(W.usePicture, '', function () { startPick('ask'); }, acts);
+    if (!lv || lv.picture) button(W.usePicture, '', function () { if (!cannotRecord(ans)) startPick('ask'); }, acts);
   }
 
   function pickFoot(line, acts, model) {
@@ -524,8 +530,25 @@
     var b = r && r.body;
     return b && (b.reason || b.headline) ? String(b.reason || b.headline) : 'The server answered ' + (r ? r.status : 'nothing') + '.';   // stand-in words (picks page)
   }
+  // The frame menu and "Use a picture" are always there. When a person tries one and nothing can be recorded, the answer's reason
+  // shows as a short line under the drawing, until the next try or NOTICE_MS.
+  function cannotRecord(ans) {
+    if (!ans || ans.can_record !== false) return false;
+    showNotice(String(ans.can_record_why || ''));
+    return true;
+  }
+  function showNotice(text) {
+    var st = S;
+    if (!st) return;
+    if (st.noticeTimer) clearTimeout(st.noticeTimer);
+    st.notice = text;
+    st.noticeTimer = setTimeout(function () { st.noticeTimer = null; st.notice = ''; st.rightKey = null; if (S === st) window.App.redraw(); }, NOTICE_MS);
+    st.rightKey = null;
+    window.App.redraw();
+  }
   function postFrame(frame) {
     var st = S;
+    if (st.notice) { st.notice = ''; if (st.noticeTimer) { clearTimeout(st.noticeTimer); st.noticeTimer = null; } }
     window.App.post('/api/product/drawing/frame', { version: st.verId, frame: frame }).then(function (r) {
       if (S !== st) return;
       st.frameError = r.status >= 400 ? reasonOf(r) : '';
@@ -560,7 +583,7 @@
         if (S !== st || !st.pick) return;
         if (r.status === 200 && r.body && r.body.picture) {
           var model = st.model;
-          var rows = model ? model.rows.concat(model.ground) : [];
+          var rows = model ? model.rows : [];   // the IN IT parts: an underneath part has no spot to box
           st.pick = { stage: rows.length ? 'boxing' : 'ask', parts: rows.map(function (x) { return { id: x.id, title: x.title }; }), index: 0, boxes: [],
             info: { hash: info.hash, ext: info.ext, width: info.width, height: info.height }, picture: r.body.picture, error: '', hint: '' };
           if (!rows.length) st.pick.error = 'There are no parts to box.';   // stand-in words (picks page)
@@ -668,10 +691,11 @@
     root.addEventListener('click', onClickRoot);
     right.addEventListener('dragover', function (e) { if (e.preventDefault) e.preventDefault(); });
     right.addEventListener('drop', function (e) {
-      if (!window.App.pins || !S.answer || S.answer.can_record === false) return;
+      if (!window.App.pins || !S.answer) return;
       var blob = window.App.pins.imageFrom(e);
       if (!blob) return;
       if (e.preventDefault) e.preventDefault();
+      if (cannotRecord(S.answer)) return;
       takePicture(blob);
     });
     clear(el_);
@@ -703,7 +727,7 @@
     if (S.verId !== ctx.ver.id) {
       S.verId = ctx.ver.id;
       if (S.timer) { clearTimeout(S.timer); S.timer = null; }
-      S.pick = null;
+      S.pick = null; S.notice = '';
     }
     if (!S.timer && !S.reading) poll(S.verId);
     var model = modelOf(ctx);

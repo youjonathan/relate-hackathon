@@ -25,6 +25,7 @@ BY_MAX = 100
 HASH = re.compile(r"[0-9a-f]{64}")
 FILE_NAME = re.compile(r"([0-9a-f]{64})\.json")
 _BAD_CHAR = re.compile(r"[\x00-\x09\x0b-\x1f\x7f]")
+UNDERNEATH_TITLE = re.compile(r"groundwork", re.IGNORECASE)   # the title of the part that holds the project's setup (screen-product-drawn.js GROUNDWORK)
 _EPS = 1e-9
 
 # the frames a drawing sits in (hand-made templates in the app); a person may switch among them from a short menu
@@ -257,6 +258,8 @@ def _clean_block(block, level: int, state: dict, allowed, wanted) -> dict:
         part = block["part"]
         if not isinstance(part, str) or not ITEM_ID.fullmatch(part):
             raise _bad("a block's part is not a part id")
+        if part in state.get("under", ()):
+            raise _bad(f"a block names {part}, which is underneath the product (its setup) and has no spot")
         if wanted is not None and part not in wanted:
             raise _bad(f"a block names {part}, which is not a live top-level part of the version")
         state["parts"][part] = state["parts"].get(part, 0) + 1
@@ -288,14 +291,14 @@ def check_structure(tree) -> dict:
     return _checked(tree, None, None)
 
 
-def _checked(tree, frame, part_ids) -> dict:
+def _checked(tree, frame, part_ids, underneath=()) -> dict:
     allowed = None
     if frame is not None:
         if frame not in FRAME_BLOCKS:
             raise _bad(f"the frame is not one of {', '.join(ALL_FRAMES)}")
         allowed = set(FRAME_BLOCKS[frame])
     wanted = None if part_ids is None else set(part_ids)
-    state = {"blocks": 0, "parts": {}}
+    state = {"blocks": 0, "parts": {}, "under": set(underneath)}
     out = _clean_block(tree, 1, state, allowed, wanted)
     if wanted is not None:
         for part in sorted(wanted):
@@ -309,15 +312,16 @@ def _checked(tree, frame, part_ids) -> dict:
     return out
 
 
-def validate_tree(tree, part_ids: list[str], frame: str) -> dict:
+def validate_tree(tree, part_ids: list[str], frame: str, underneath=()) -> dict:
     """The cleaned deep copy of `tree` (a block, see `BLOCKS`), or ProductDrawingError, one plain line: only kit blocks and
     `BLOCK_KEYS`, only the types `FRAME_BLOCKS[frame]` allows, the caps (`TEXT_MAX`, `ITEMS_MAX`, `DEPTH_MAX`, `BLOCKS_MAX`,
-    `TREE_BYTES_MAX`), no control character in a text, every id in `part_ids` (the version's live top-level parts) on exactly
-    one block's `part` and no block naming another id (a nested part's id included: nested parts sit inside their parent's
-    block and are not tagged); the whole answer is refused, never partly kept."""
+    `TREE_BYTES_MAX`), no control character in a text, every id in `part_ids` (the version's IN IT parts: its live top-level
+    parts that are not underneath parts, `is_underneath`) on exactly one block's `part` and no block naming another id (a
+    nested part's id included: nested parts sit inside their parent's block and are not tagged; an id in `underneath` is
+    refused with its own line); the whole answer is refused, never partly kept."""
     if not isinstance(part_ids, (list, tuple, set)):
         raise _bad("the version's parts are not a list")
-    return _checked(tree, frame, list(part_ids))
+    return _checked(tree, frame, list(part_ids), underneath)
 
 
 def tagged_parts(tree) -> list[str]:
@@ -342,8 +346,8 @@ def _label(text, limit: int = TEXT_MAX) -> str:
 def fallback_tree(frame: str, name: str, parts: list[dict]) -> dict:
     """The deterministic labelled-box tree for the product called `name` in `frame`. `parts` are `{"id","title","parent"}` in
     plan order. The root is a `group` holding the frame's natural top block (a `nav_bar` with the name; a `text` in a diagram,
-    which has no bar; a `prompt_line` in a terminal) and then one block per top-level part (a part whose parent is none or
-    not in `parts`) carrying its `part` and its title: a `card`, in a terminal a `text`. Nested parts are `text` children
+    which has no bar; a `prompt_line` in a terminal) and then one block per IN IT part (a top-level part, whose parent is none or
+    not in `parts`, that is not an underneath part, `is_underneath`) carrying its `part` and its title: a `card`, in a terminal a `text`. Nested parts are `text` children
     inside their parent's block, without a `part`; below `DEPTH_MAX` levels the rest are siblings at the deepest level. With
     more than `BLOCKS_MAX` blocks the nested parts' titles go into the parent's `items` instead. No model call."""
     if frame not in FRAME_BLOCKS:
@@ -354,7 +358,7 @@ def fallback_tree(frame: str, name: str, parts: list[dict]) -> dict:
     for p in parts:
         if p.get("parent") in ids and p["parent"] != p["id"]:
             kids.setdefault(p["parent"], []).append(p)
-        else:
+        elif not is_underneath(p.get("title")):   # an underneath part (and what is inside it) has no spot
             tops.append(p)
     box = "text" if frame == "terminal" else "card"
     name_text = _label(name)
@@ -546,8 +550,20 @@ def _tied_seqs(data, rows) -> dict[str, int]:
     return out
 
 
+def is_underneath(title) -> bool:
+    """Whether a part with this title sits underneath the product: the part that holds the project's setup, which the Product
+    screen lists in its quiet "Underneath:" line and not in "IN IT" (`UNDERNEATH_TITLE`: the title is the only mark the plan
+    gives it, the screen's rule in `screen-product-drawn.js`). An underneath part has no spot on the drawing."""
+    return UNDERNEATH_TITLE.fullmatch(str(title if title is not None else "")) is not None
+
+
 def _top_ids(live: dict, version_id: str) -> list[str]:
-    return [p for p, f in live.items() if f["parent"] == version_id]
+    """The IN IT parts: the live top-level parts that are not underneath parts; each has exactly one block."""
+    return [p for p, f in live.items() if f["parent"] == version_id and not is_underneath(f["title"])]
+
+
+def _underneath_ids(live: dict, version_id: str) -> list[str]:
+    return [p for p, f in live.items() if f["parent"] == version_id and is_underneath(f["title"])]
 
 
 def _plan_order(live: dict, version_id: str) -> list[dict]:
@@ -651,6 +667,7 @@ def read(copy, data, person, version_id) -> dict:
     version, live = ctx["version"], ctx["live"]
     rows = _plan_order(live, version_id)
     top = set(_top_ids(live, version_id))
+    under = _underneath_ids(live, version_id)
     sketch = _sketch_state(copy, version_id)
     ok, why = may_record(copy)
     shown_version, found = None, None
@@ -660,6 +677,7 @@ def read(copy, data, person, version_id) -> dict:
             break
     shown_live = live if shown_version == version_id else ctx["older"].get(shown_version, {})
     shown_top = set(_top_ids(shown_live, shown_version)) if shown_version else set()
+    shown_under = _underneath_ids(shown_live, shown_version) if shown_version else []
     answer = {"version": version_id, "shows": "plain", "shows_line": SHOWS_LINE_DRAWN, "from_version": None, "frame": "diagram",
               "frames": [], "tree": None, "picture": None, "regions": [], "parts": [], "sketch": sketch,
               "can_record": ok, "can_record_why": why}
@@ -669,7 +687,7 @@ def read(copy, data, person, version_id) -> dict:
         if found["source"] == "drawn":
             try:
                 stored = _stored_tree(copy, found["hash"])
-                tree = validate_tree(stored, sorted(shown_top), found["frame"]) if stored is not None else None
+                tree = validate_tree(stored, sorted(shown_top), found["frame"], shown_under) if stored is not None else None
             except ProductDrawingError:
                 tree = None
             if tree is not None:
@@ -695,7 +713,7 @@ def read(copy, data, person, version_id) -> dict:
     if answer["shows"] == "plain":
         frame = _plain_frame(version, rows)
         try:
-            tree = validate_tree(fallback_tree(frame, version.get("idea") or "Product", rows), sorted(top), frame)
+            tree = validate_tree(fallback_tree(frame, version.get("idea") or "Product", rows), sorted(top), frame, under)
         except ProductDrawingError:
             tree = None
         answer.update(frame=frame, tree=tree)
@@ -797,6 +815,7 @@ def record_frame_route(copy, data, person, body) -> dict:
         raise WriteError(422, NOT_A_FRAME)
     ctx = _context(data, version_id)
     top = sorted(_top_ids(ctx["live"], version_id))
+    under = _underneath_ids(ctx["live"], version_id)
     own = ctx["drawings"].get(version_id)
     if own is not None and own["source"] == "picture":
         raise WriteError(422, NO_FRAME_FOR_PICTURE)
@@ -805,13 +824,13 @@ def record_frame_route(copy, data, person, body) -> dict:
         if own is not None and own["frame"] in ALL_FRAMES:
             stored = _stored_tree(copy, own["hash"])
             if stored is not None:
-                validate_tree(stored, top, own["frame"])   # the tree must be sound where it is now
-                tree = validate_tree(stored, top, frame)
+                validate_tree(stored, top, own["frame"], under)   # the tree must be sound where it is now
+                tree = validate_tree(stored, top, frame, under)
     except ProductDrawingError:
         tree = None
     try:
         if tree is None:
-            tree = validate_tree(fallback_tree(frame, ctx["version"].get("idea") or "Product", _plan_order(ctx["live"], version_id)), top, frame)
+            tree = validate_tree(fallback_tree(frame, ctx["version"].get("idea") or "Product", _plan_order(ctx["live"], version_id)), top, frame, under)
         digest = store_tree(copy, tree)
         did = record_drawing(copy, version=version_id, source="drawn", frame=frame, hash=digest, ext="json", regions=tagged_parts(tree), by=person)
     except ProductDrawingError as e:

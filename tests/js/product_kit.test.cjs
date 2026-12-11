@@ -207,6 +207,65 @@ test('placeTags: no placed tag ever covers an atom, another tag, or leaves the b
   }
 });
 
+test('placeTags: a tag never covers another block\'s box, as in the plain fallback where the text is a small atom inside a big card', () => {
+  // the fallback stacks cards 58 high with 14 between; the region has no free gap above it, only the card above's lower edge
+  const screen = R(0, 54, 402, 800), above = R(16, 240, 370, 58), region = R(16, 312, 370, 46), below = R(16, 372, 370, 58);
+  const atoms = [R(30, 252, 120, 22), R(30, 326, 100, 22), R(30, 386, 90, 22)];   // only the titles
+  const lone = { id: 'g', region, w: 134, h: 20 };
+  const blind = kit.placeTags([lone], atoms, screen, 6)[0];
+  assert.ok(!blind.gap && hit(blind, above), 'with the atoms alone the tag would sit over the card above (the fault)');
+  const out = kit.placeTags([Object.assign({ avoid: [above, below] }, lone)], atoms, screen, 6)[0];
+  assert.ok(out.gap, 'with the cards avoided there is no free place: the caller opens a strip');
+  const wide = kit.placeTags([{ id: 'g', region: R(16, 330, 370, 46), avoid: [R(16, 240, 370, 58)], w: 134, h: 20 }], [], screen, 6)[0];
+  assert.ok(!wide.gap && !hit(wide, R(16, 240, 370, 58)) && wide.side === 'above', 'a gap of its own is used, clear of the card');
+});
+
+test('placeTags: with blocks to avoid, no placed tag covers an atom, a block, another tag or leaves the bounds (many random layouts)', () => {
+  let seed = 11; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const bounds = R(0, 0, 400, 500);
+  for (let n = 0; n < 300; n++) {
+    const atoms = [], blocks = [];
+    for (let i = 0; i < 5; i++) atoms.push(R(Math.floor(rnd() * 340), Math.floor(rnd() * 460), 20 + Math.floor(rnd() * 100), 14 + Math.floor(rnd() * 40)));
+    for (let i = 0; i < 6; i++) blocks.push(R(Math.floor(rnd() * 300), Math.floor(rnd() * 440), 40 + Math.floor(rnd() * 160), 30 + Math.floor(rnd() * 80)));
+    const items = []; for (let i = 0; i < 3; i++) { const r = R(Math.floor(rnd() * 300), 30 + Math.floor(rnd() * 400), 40 + Math.floor(rnd() * 80), 20 + Math.floor(rnd() * 40)); items.push({ id: 't' + i, region: r, avoid: blocks, w: 50 + Math.floor(rnd() * 90), h: 20 }); }
+    const out = kit.placeTags(items, atoms, bounds, 4), placed = out.filter((o) => !o.gap);
+    placed.forEach((o, i) => {
+      assert.ok(inside(o, bounds), 'inside');
+      atoms.forEach((a) => assert.ok(!hit(o, a), 'clear of content'));
+      blocks.forEach((b) => assert.ok(!hit(o, b), 'clear of the other blocks'));
+      placed.slice(0, i).forEach((p) => assert.ok(!hit(o, p), 'clear of the other tags'));
+    });
+    const near = kit.nearestFree(Object.assign({}, items[0]), atoms, bounds, placed, 8);
+    if (near) { assert.ok(blocks.every((b) => !hit(near, b)) && atoms.every((a) => !hit(near, a))); }
+  }
+});
+
+test('fitThread: a thread that must give up room drops whole oldest rows from the top and never clips one', () => {
+  const rows = [{ h: 26, before: 0 }, { h: 40, before: 8 }, { h: 62, before: 8 }, { h: 40, before: 8 }, { h: 62, before: 8 }, { h: 16, before: 8 }];   // stamp, 4 bubbles, delivered
+  const total = (from) => 14 + rows.slice(from).reduce((n, r) => n + r.h + r.before, 0);   // 14 of padding
+  assert.strictEqual(kit.fitThread(rows, total(0), 14), 0, 'room enough: nothing is dropped');
+  assert.strictEqual(kit.fitThread(rows, total(0) - 1, 14), 1, 'one pixel short: the oldest row goes, whole');
+  for (let room = 0; room <= total(0) + 20; room += 3) {
+    const drop = kit.fitThread(rows, room, 14);
+    assert.ok(Number.isInteger(drop) && drop >= 0 && drop <= rows.length - 1, 'the newest row is always kept');
+    if (drop < rows.length - 1) assert.ok(total(drop) <= room, 'what stays fits: no row is cut off');
+    if (drop > 0) assert.ok(total(drop - 1) > room, 'only as many as needed are dropped');
+  }
+  assert.strictEqual(kit.fitThread([], 100, 14), 0);
+});
+
+test('a placeholder sits in the flow before the phone\'s keyboard (clear of the home bar), or at the end with its own clearance when nothing is below', () => {
+  const h = holder();
+  kit.render(h, { frame: 'phone', tree: example('clipboard'), parts: parts.concat([{ id: 'new', title: 'New part', state: 'being-drawn' }]) });
+  const screen = h.all((e) => e.classList.contains('pk-screen'))[0], kids = screen.children;
+  const pi = kids.findIndex((c) => c.classList.contains('pk-pending')), ki = kids.findIndex((c) => c.classList.contains('pk-kb'));
+  assert.ok(pi >= 0 && ki === pi + 1, 'the placeholder is right before the keyboard');
+  const h2 = holder();
+  kit.render(h2, { frame: 'phone', tree: { type: 'group', children: [{ type: 'text', text: 'Hello' }] }, parts: [{ id: 'x', title: 'X', state: 'not-placed' }] });
+  const pend = h2.all((e) => e.classList.contains('pk-pending'))[0];
+  assert.ok(pend.classList.contains('pk-pending-end') && pend.parentNode.children[pend.parentNode.children.length - 1] === pend);
+});
+
 test('outsideSpot: with no free spot on the screen a tag goes outside it, never over content, and never on another tag', () => {
   const screen = R(40, 40, 200, 400), stage = { w: 400, h: 480 };
   const it = { id: 'a', region: R(60, 100, 100, 30), w: 70, h: 20 };

@@ -25,7 +25,7 @@ from gatekeeper.productdrawing import ProductDrawingError
 ROOT = Path(__file__).resolve().parent.parent
 FAKE_KEY = "sk-ant-test-0123456789-not-a-real-key"
 V1, V2 = "version-1", "version-2"
-MAINS_V2 = ["groundwork", "history", "keyboard-row", "laptop-link", "pins"]
+MAINS_V2 = ["history", "keyboard-row", "laptop-link", "pins"]   # the IN IT parts: Groundwork is underneath, never sent or drawn
 H1 = "ab" * 32   # the hash the earlier drawing is kept under
 
 
@@ -252,6 +252,7 @@ def test_the_request_names_the_kit_the_parts_and_the_frame(copy_dir, data, key, 
     text = body["messages"][0]["content"]
     for part in MAINS_V2:
         assert f'"id": "{part}"' in text
+    assert '"id": "groundwork"' not in text
     assert "<statement>" in text and "The frame suggested by the program: diagram" in text
     assert "<earlier>" not in text
     for needle in ("keyboard", "chip_row", "prompt_line", "120 characters", "60 blocks", "Never a sketch"):
@@ -371,7 +372,7 @@ def test_claude_code_answers_when_there_is_no_key(copy_dir, data, no_key, core, 
 
 def earlier_tree():
     """Version 1's drawing: one block for each of its main parts, in a group."""
-    mains = ["account-sign-in", "background-saver", "groundwork", "history", "laptop-link", "pins"]
+    mains = ["account-sign-in", "background-saver", "history", "laptop-link", "pins"]
     return {"type": "group", "children": [{"type": "card", "part": p, "text": f"Earlier {p}", "items": ["kept"]} for p in mains]}
 
 
@@ -384,12 +385,18 @@ def follow(tmp_path):
     d.close()
 
 
+def test_the_assistant_is_never_sent_an_underneath_part(copy_dir, data):
+    versions = {v["id"]: v for v in data._versions()}
+    parts = productsketch._parts_of(versions, data.conn, V2)
+    assert "groundwork" not in [p["id"] for p in parts] and [p["id"] for p in parts if p["parent"] is None] == MAINS_V2
+
+
 def test_the_redraw_sends_the_earlier_tree_and_what_changed(follow, key, core):
     root, d = follow
     start(root, d)
     assert wait(root) == "done"
     text = key.seen[0][2]["messages"][0]["content"]
-    assert "<earlier>" in text and "Earlier groundwork" in text and "in the frame diagram" in text
+    assert "<earlier>" in text and "Earlier history" in text and "in the frame diagram" in text
     assert "Parts new since then (draw them): keyboard-row" in text
     assert "Parts dropped since then (remove their blocks): account-sign-in, background-saver" in text
     assert "Parts changed since then (redraw their blocks): none" in text
@@ -401,7 +408,7 @@ def test_the_redraw_keeps_the_subtrees_of_parts_that_did_not_change(follow, key,
     def reply(body):
         a = good(body)
         a["frame"] = "diagram"
-        a["tree"]["children"][0]["text"] = "The model touched this"    # groundwork, which was not to change
+        a["tree"]["children"][0]["text"] = "The model touched this"    # history, which was not to change
         a["tree"]["children"][-1]["text"] = "Pins, touched"            # pins, also unchanged
         return a
     key.reply = reply
@@ -410,7 +417,7 @@ def test_the_redraw_keeps_the_subtrees_of_parts_that_did_not_change(follow, key,
     (one,) = core
     stored = json.loads((root / "drawings" / f"{one['hash']}.json").read_text(encoding="utf-8"))
     by_part = {b["part"]: b for b in stored["children"]}
-    assert by_part["groundwork"] == {"type": "card", "part": "groundwork", "text": "Earlier groundwork", "items": ["kept"]}
+    assert by_part["history"] == {"type": "card", "part": "history", "text": "Earlier history", "items": ["kept"]}
     assert by_part["pins"]["text"] == "Earlier pins"
     assert by_part["keyboard-row"]["text"] == "Keyboard Row" or by_part["keyboard-row"]["text"]   # the new part is the model's own
     assert "account-sign-in" not in by_part
@@ -423,7 +430,7 @@ def test_the_redraw_does_not_keep_blocks_when_the_frame_changes(follow, key, cor
     assert wait(root) == "done"
     (one,) = core
     stored = json.loads((root / "drawings" / f"{one['hash']}.json").read_text(encoding="utf-8"))
-    assert stored["children"][0]["text"] != "Earlier groundwork"
+    assert stored["children"][0]["text"] != "Earlier history"
 
 
 def test_keep_unchanged_puts_the_earlier_block_back_wherever_it_sits():

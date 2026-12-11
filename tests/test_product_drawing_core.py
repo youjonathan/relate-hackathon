@@ -25,6 +25,8 @@ from test_talk_records import V1
 
 V1_TOP = ["account-sign-in", "background-saver", "groundwork", "history", "laptop-link", "pins"]   # the example's version-1
 V2_TOP = ["groundwork", "history", "keyboard-row", "laptop-link", "pins"]                         # and version-2
+V1_INIT = [p for p in V1_TOP if p != "groundwork"]   # IN IT: Groundwork is an underneath part (the project's setup), with no spot
+V2_INIT = [p for p in V2_TOP if p != "groundwork"]
 
 
 @pytest.fixture(autouse=True)
@@ -116,6 +118,16 @@ def test_a_tree_may_tag_a_part_deeper_down_and_a_nested_parts_id_is_refused():
             text="not a live top-level part")
 
 
+def test_an_underneath_part_may_not_be_tagged_and_needs_no_block():
+    tree = {"type": "group", "children": [{"type": "card", "part": "a"}, {"type": "card", "part": "setup"}]}
+    with pytest.raises(ProductDrawingError, match="underneath"):
+        validate_tree(tree, ["a"], "browser", underneath=["setup"])
+    assert productdrawing.tagged_parts(validate_tree({"type": "group", "children": [{"type": "card", "part": "a"}]}, ["a"], "browser",
+                                                     underneath=["setup"])) == ["a"]
+    assert productdrawing.is_underneath("Groundwork") and productdrawing.is_underneath("groundwork")
+    assert not productdrawing.is_underneath("Groundwork notes") and not productdrawing.is_underneath(None)
+
+
 # ---- fallback_tree ------------------------------------------------------------------------------
 
 NESTED = [{"id": "a", "title": "Alpha", "parent": None}, {"id": "a1", "title": "Under alpha", "parent": "a"},
@@ -134,6 +146,14 @@ def test_the_fallback_is_valid_and_the_same_every_time_for_every_frame():
         assert {b["type"] for b in boxes} == {"text" if frame == "terminal" else "card"}
         assert boxes[0]["children"][0]["text"] == "Under alpha" and "part" not in boxes[0]["children"][0]
         assert boxes[0]["children"][0]["children"][0]["text"] == "Under that"
+
+
+def test_the_fallback_gives_an_underneath_part_and_what_is_inside_it_no_block():
+    parts = NESTED + [{"id": "g", "title": "Groundwork", "parent": None}, {"id": "g1", "title": "Inside setup", "parent": "g"}]
+    for frame in productdrawing.ALL_FRAMES:
+        tree = productdrawing.fallback_tree(frame, "Clipboard", parts)
+        assert productdrawing.tagged_parts(tree) == ["a", "b"] and "Inside setup" not in json.dumps(tree)
+        assert validate_tree(tree, ["a", "b"], frame, underneath=["g"]) == tree
 
 
 def test_the_fallback_with_no_parts_and_with_odd_titles_is_still_valid():
@@ -286,8 +306,8 @@ def test_a_version_with_no_drawing_shows_the_plain_fallback(copy):
     assert (got["shows"], got["shows_line"], got["from_version"], got["picture"], got["regions"]) == ("plain", "Drawn from the plan", None, None, [])
     assert got["frame"] == "diagram" and got["frames"] == list(productdrawing.FRAMES) and got["sketch"] == {"state": "none"}
     assert [p["id"] for p in got["parts"]] == sorted(V2_TOP, key=str.casefold) and set(states(got).values()) == {"live"}
-    assert validate_tree(got["tree"], V2_TOP, "diagram") == got["tree"]
-    assert [b["text"] for b in got["tree"]["children"][1:]] == [p["title"] for p in got["parts"]]
+    assert validate_tree(got["tree"], V2_INIT, "diagram") == got["tree"]
+    assert [b["text"] for b in got["tree"]["children"][1:]] == [p["title"] for p in got["parts"] if p["id"] != "groundwork"]
     assert got["can_record"] is False and got["can_record_why"]   # this copy has no running gatekeeper or helper slip
     json.dumps(got)
 
@@ -346,7 +366,7 @@ def test_a_picture_is_shown_with_its_boxes_and_the_unboxed_parts_are_not_placed(
     assert got["picture"] == {"hash": pic["hash"], "ext": "png", "url": f"/api/pictures/{pic['hash']}.png", "width": 30, "height": 20,
                               "at": got["picture"]["at"]}
     assert got["shows_line"] == "" and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", got["picture"]["at"])
-    assert states(got) == {"history": "live", "pins": "live", "groundwork": "not-placed", "keyboard-row": "not-placed", "laptop-link": "not-placed"}
+    assert states(got) == {"history": "live", "pins": "live", "groundwork": "live", "keyboard-row": "not-placed", "laptop-link": "not-placed"}
     (copy / "pictures" / f"{pic['hash']}.png").unlink()   # a picture that is not here is never a broken image
     assert read(copy, "version-2")["shows"] == "plain"
 

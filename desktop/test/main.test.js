@@ -273,7 +273,7 @@ test('signin.html: the static line claims nothing about the token; keep on shows
   return Promise.all([run(false), run(true), run(undefined)]).then(([off, on, none]) => {
     assert.equal(off, 'This happens once on this Mac. The app makes a signing key, adds it to your GitHub account (you can remove it there any time) and keeps it encrypted here. It does not save GitHub\u2019s access token.');
     assert.equal(none, 'OLD');
-    assert.ok(on.includes('read and change every repository, public and private') && on.includes('Keychain') && on.includes('Sign out of GitHub') && on.includes('Settings, then Applications'));
+    assert.ok(on.includes('add a signing key to your GitHub account') && on.includes('cannot read or change your repositories') && on.includes('Keychain') && on.includes('Sign out of GitHub') && on.includes('Settings, then Applications'));
   });
 });
 
