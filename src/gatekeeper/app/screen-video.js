@@ -486,7 +486,7 @@
       if (mine) body.check = ans.check.id;   // the note belongs to this cut's check
       send('note', '/api/video/note', body, function () { S.noteText = ''; S.noteAt = ''; });
     } else if (a === 'note-part') {
-      send('note:' + note, '/api/video/notes/' + encodeURIComponent(note) + '/part', {}, function (b) { if (b.draft) App.go('#/new/suggested/' + encodeURIComponent(b.draft)); });
+      send('note:' + note, '/api/video/notes/' + encodeURIComponent(note) + '/part', {}, function (b) { if (b.draft) App.go((App.switchOn('talk') ? '#/talk/change/suggested/' : '#/new/suggested/') + encodeURIComponent(b.draft)); });
     } else if (a === 'keep-yes') send('note:' + note, '/api/video/keep', { note: note, yes: true });
     else if (a === 'keep-no') send('note:' + note, '/api/video/keep', { note: note, no: true });
     else if (a === 'rule-toggle') send('rules', '/api/video/rules', { action: n.getAttribute('data-on') === '1' ? 'off' : 'on', id: id });

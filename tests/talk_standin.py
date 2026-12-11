@@ -268,7 +268,7 @@ def earlier_line(body: dict, out: dict) -> dict:
     _, state, _ = read_request(body["messages"][0]["content"])
     said = f"{who} said at {at}: \u201c{words}\u201d."   # only what the cited line says, never a cause
     if state is not None:
-        said += " A change is drafted that adds it to the plan. Nothing changes until a person confirms it in New change."
+        said += " A change is drafted that adds it to the plan. Nothing changes until a person confirms it in Talk."
     out.update(answered=True, sentences=[{"text": said, "facts": [fid]}], wants_change=state is not None)
     if state is not None:
         mains = [p for p in state["parts"] if p["under"] is None]
