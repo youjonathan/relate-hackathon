@@ -26,6 +26,7 @@ printf '%s\\t' "$@" >> "$FAKE_CODEX_LOG"
 printf '\\n' >> "$FAKE_CODEX_LOG"
 if [ -f "$FAKE_CODEX_LOG.fail" ]; then echo "boom" >&2; exit 3; fi
 if [ -f "$FAKE_CODEX_LOG.sleep" ]; then exec sleep 4; fi
+if [ -f "$FAKE_CODEX_LOG.slow" ]; then sleep 25; fi
 echo "Queued message m1 for thread t"
 """
 
@@ -55,6 +56,10 @@ def fake(tmp_path, monkeypatch):
 
         def hang(self):
             log.with_name(log.name + ".sleep").write_text("x")
+
+        def slow(self):
+            """Each call takes 25 s, then succeeds: longer than the stop's own limit."""
+            log.with_name(log.name + ".slow").write_text("x")
     return Calls()
 
 
@@ -595,3 +600,22 @@ def test_an_overturn_of_an_idle_codex_sessions_line_wakes_it_once_and_the_hook_t
     again = woken_prompt(world)["hookSpecificOutput"]["additionalContext"]
     assert "overturned" not in again and again == hooks.WAKE_QUIET
     up.stop()
+
+
+def test_a_stop_during_a_call_waits_for_the_call_so_the_next_up_does_not_nudge_the_session_again(world, ups, fake, monkeypatch):
+    """The call (25 s) outlasts the stop's 20 s limit; the stop waits for it to its own limit anyway, so the record is
+    marked woken before `up` exits, and a restart finds nothing to nudge."""
+    wake_on(monkeypatch, LIMIT=40.0)
+    fake.slow()
+    up = begun(world, ups)
+    sign(world, up, second())
+    calls_after(fake, 1, "the call, which takes 25 s")
+    assert up.stop() == 0
+    woken = woken_file(world)
+    assert woken and not any(v.startswith("given up") for v in woken.values()), woken
+    assert len(fake.all()) == 1
+    again = start(world, ups)
+    quiet(again)
+    quiet(again)
+    assert len(fake.all()) == 1, fake.all()  # not nudged a second time
+    again.stop()

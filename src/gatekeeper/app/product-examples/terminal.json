@@ -1,0 +1,39 @@
+{
+  "type": "group",
+  "children": [
+    {
+      "type": "nav_bar",
+      "text": "trail — zsh — 84×24"
+    },
+    {
+      "type": "prompt_line",
+      "text": "trail plan sierra --days 2",
+      "items": [
+        "Route: lake trailhead to ridge camp, 9.4 miles, 2,100 ft up"
+      ]
+    },
+    {
+      "type": "list",
+      "part": "gear",
+      "text": "Packing list",
+      "items": [
+        "tent and ground sheet",
+        "water filter",
+        "stove and fuel",
+        "headlamps"
+      ]
+    },
+    {
+      "type": "text",
+      "part": "forecast",
+      "text": "Saturday: clear, high 61, low 38, wind 8 mph west"
+    },
+    {
+      "type": "prompt_line",
+      "text": "trail invite sam@example.test",
+      "items": [
+        "Invite sent. 2 of 4 have joined."
+      ]
+    }
+  ]
+}

@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 606,
-  "next_rel_id": 1272,
-  "checkpoint_lsn": 376,
-  "commit_ts": 376,
+  "next_node_id": 652,
+  "next_rel_id": 1349,
+  "checkpoint_lsn": 383,
+  "commit_ts": 383,
   "node_parts": [
     {
-      "path": "nodes/0-262144-ca0deed4d10ebd1297f35b3e0ebe49ba.parquet",
+      "path": "nodes/0-262144-9301fb5b789829596b9385cb1e3c7c93.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 606,
-      "bytes": 38513
+      "rows": 652,
+      "bytes": 39881
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-5dba986e5edac76a91a2ecf1a094200f.parquet",
+      "path": "relationships/0-262144-6d4f6c1f7b1a28d04dd5c3254cbf32d3.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 1272,
-      "bytes": 15967
+      "rows": 1349,
+      "bytes": 16825
     }
   ],
-  "bytes_per_node": 63.552805280528055,
-  "bytes_per_rel": 12.552672955974844,
+  "bytes_per_node": 61.16717791411043,
+  "bytes_per_rel": 12.472201630837658,
   "codec": "parquet",
   "indexes": [
     {
@@ -184,6 +184,31 @@
     {
       "name": "item_id_Pick",
       "label": "Pick",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Picture",
+      "label": "Picture",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Pin",
+      "label": "Pin",
+      "property": "id"
+    },
+    {
+      "name": "item_id_PinReply",
+      "label": "PinReply",
+      "property": "id"
+    },
+    {
+      "name": "item_id_PinState",
+      "label": "PinState",
+      "property": "id"
+    },
+    {
+      "name": "item_id_ProductDrawing",
+      "label": "ProductDrawing",
       "property": "id"
     },
     {
@@ -691,6 +716,61 @@
         ],
         "with_properties": []
       },
+      "item_id_Picture": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Picture"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Pin": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Pin"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_PinReply": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "PinReply"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_PinState": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "PinState"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_ProductDrawing": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "ProductDrawing"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Question": {
         "kind": "Range",
         "relationship": false,
@@ -1022,6 +1102,11 @@
       "item_id_Overturn": {},
       "item_id_Person": {},
       "item_id_Pick": {},
+      "item_id_Picture": {},
+      "item_id_Pin": {},
+      "item_id_PinReply": {},
+      "item_id_PinState": {},
+      "item_id_ProductDrawing": {},
       "item_id_Question": {},
       "item_id_Quote": {},
       "item_id_Raised": {},

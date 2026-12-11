@@ -46,9 +46,12 @@ helpers/<nn>/record.json:
     {"n", "part": {"id","title"}, "program": "claude"|"codex", "session", "branch", "worktree",
      "pid", "started_at", "ended_at",
      "end_reason" (null|"finished"|"needs-person"|"error"|"max-turns"|"stopped"|"cap"|"stop-time"
-                   |"dropped"|"claim-missing"|"checklist-failed"|"given-back"),
+                   |"dropped"|"claim-missing"|"checklist-failed"|"checks-failed"|"given-back"),
      "signin" (the work list: {"id","label"} of the sign-in a Handout gave the part to), "carried_from" ({"giveback",
-     "branch","tip"}: the branch a carried part's worktree started from), "gave_back" ({"id","reason","by","note"}),
+     "branch","tip"}: the branch a carried part's worktree started from), "gave_back" ({"id","reason","by","note"}: a helper that
+     could not finish, its part back on the open list), "given_back" ({"note","commit","line"}: the run's own check
+     failed, the part is given back with a note file; `note` is null when no note was written and `commit` is null
+     when none was made, so a note with a null `commit` is only in the helper's folder),
      "exit_code", "argv", "wip_commit", "merge": null|{"commit","at","tests_passed"},
      "hooks_json_sha256" (a Codex helper: the hash of its worktree's `.codex/hooks.json` at start; a change stops it),
      "hooks_check_failed" (true on a Codex helper the hooks check refused: Codex is off for the night, the part is not skipped),
@@ -58,6 +61,10 @@ helpers/<nn>/record.json:
      "drafted_done_when" (true when the helper's draft list was saved)}
     "checklist-failed": the helper finished but an item of its part's 'done when' list failed or had no
     line; the branch is not merged and the part is not tried again that night.
+    "checks-failed": the run's own check of the part (`checks.py`, the switch `done_checks`) failed twice, or failed
+    once and the helper could not be sent back (the round's `not_sent_back` says why), so the part was given back:
+    the branch is not merged and the part is not tried again that night. The rounds are in `checks`; `resumed_at`
+    is when the helper was sent back once.
     `argv` never holds a token.
 
 helpers/<nn>/stream.txt: one line per stdout line of the helper: `<UTC with milliseconds>\\t<the raw line>`.

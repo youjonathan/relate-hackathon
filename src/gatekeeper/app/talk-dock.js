@@ -10,7 +10,8 @@
 // box's place. It reads GET /api/talk/chat when the frame first draws it and every 4 s while the switch is on, and
 // writes POST /api/talk and POST /api/talk/chat/read. The frame (app.js) mounts it in one place, talkHost(), and puts
 // `td-open` on body while the panel is docked and open, `td-wide` on #/talk. Every text from the server is set as text,
-// never as markup. A classic script.
+// never as markup. With the switch `pins` on, a screenshot pasted or dropped on the dock is uploaded and recorded
+// (App.pins, pin-layer.js) and opens #/pins/<picture id>, where the person pins it. A classic script.
 (function () {
   'use strict';
 
@@ -33,8 +34,13 @@
     503: 'Talk needs Claude Code on this laptop. Open Terminal, run claude once and sign in, then ask again.'
   };
 
+  // stand-in words (picks page)
+  var W = {
+    noPicture: 'The picture could not be saved.'
+  };
+
   var ui = { open: null, tab: 'team', feed: null, rev: 0, text: '', busy: false, err: '', started: false,
-    reading: {}, readDone: {}, seq: 0, newest: {}, scrolled: 0, route: '', at: null, seen: {}, quote: null, picked: [], titles: {}, focus: false, pin: false };
+    reading: {}, readDone: {}, seq: 0, newest: {}, scrolled: 0, route: '', at: null, seen: {}, quote: null, picked: [], titles: {}, focus: false, pin: false, saving: false };
 
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; } }
   function isOpen() {
@@ -148,6 +154,31 @@
       App.redraw();
     }, function () { ui.busy = false; ui.err = 'The server could not be reached.'; App.redraw(); });
     App.redraw();
+  }
+
+  // ---- a picture pasted or dropped (the switch `pins`) ----
+  function inDock(e) { return !!(e && e.target && e.target.closest && e.target.closest('.td-in-wrap')); }
+  function picturesOn() { return App.switchOn('pins') && !!App.pins && typeof App.pins.imageFrom === 'function' && typeof App.pins.upload === 'function'; }
+  function fail(why) { ui.saving = false; ui.err = why || W.noPicture; App.redraw(); }
+  function takePicture(e) {
+    if (!picturesOn() || !inDock(e)) return;
+    var blob = App.pins.imageFrom(e);
+    if (!blob) return;   // not a picture: the text goes into the box as it always did
+    e.preventDefault();
+    if (ui.saving) return;
+    ui.saving = true; ui.err = '';
+    App.pins.upload(blob).then(function (up) {
+      return App.post('/api/pictures/record', { hash: up.hash, ext: up.ext, source: 'pasted' });
+    }).then(function (r) {
+      var id = r && r.body && r.body.picture;
+      if (r && r.status === 200 && typeof id === 'string' && id) { ui.saving = false; App.go('#/pins/' + encodeURIComponent(id)); App.redraw(); }
+      else fail(r && r.body && r.body.reason);
+    }, function (err) { fail(err && err.message); });
+    App.redraw();
+  }
+  function overPicture(e) {   // a file dragged over the dock may be dropped on it
+    var t = e && e.dataTransfer && e.dataTransfer.types;
+    if (picturesOn() && inDock(e) && t && Array.prototype.indexOf.call(t, 'Files') >= 0) e.preventDefault();
   }
 
   // ---- drawing ----
@@ -342,6 +373,9 @@
     document.addEventListener('click', onClick);
     document.addEventListener('input', onInput);
     document.addEventListener('keydown', onKey);
+    document.addEventListener('paste', takePicture);
+    document.addEventListener('drop', takePicture);
+    document.addEventListener('dragover', overPicture);
   }
   if (typeof window !== 'undefined' && window.addEventListener) {   // the Research screen's two events (docs/research-shelf.md)
     window.addEventListener('relate:talk-quote', function (e) { takeQuote(e && e.detail); });

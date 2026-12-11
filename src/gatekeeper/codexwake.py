@@ -103,7 +103,19 @@ def told_handouts(data) -> set[str] | None:
         return None
 
 
-def candidates(conn, copy_name: str, kinds, only: str | None = None, handouts: bool = False, copy_dir=None) -> list[dict]:
+def told_pins(data) -> set[str] | None:
+    """The pins the session's hook has told, or None when its state file is unknown (then nothing is known to be
+    unheard)."""
+    if data is None:
+        return None
+    try:
+        return {i for a in data.get("agents", {}).values() for i in a.get("told_pins", [])}
+    except (AttributeError, TypeError):
+        return None
+
+
+def candidates(conn, copy_name: str, kinds, only: str | None = None, handouts: bool = False, copy_dir=None,
+               pins: bool = False) -> list[dict]:
     """For each running Codex session made on this copy with a thread to reach (only `only`'s when given): its
     Agent, folder, session, thread id and the graph's side of what it may not have heard: the versions it has
     not heard (a current version the sorting gives it), the ids of the overturns of its own lines and, with `handouts`
@@ -115,23 +127,26 @@ def candidates(conn, copy_name: str, kinds, only: str | None = None, handouts: b
     out = []
     for r in rows:
         view = hooks.view_on(conn, r["agent"], None, False, with_live=False, kinds=kinds, messages=False, copy_dir=copy_dir,
-                             handouts=handouts)
+                             handouts=handouts, pins=pins)
         versions = [v["id"] for v in view["versions"].values() if not v["heard"] and v["answer"] is not None]
         overturns = [o["id"] for o in view.get("overturns") or []] if view.get("overturns") else []
         handed = [h["id"] for h in view.get("handouts") or []]
-        if versions or overturns or handed:
+        pinned = [p["id"] for p in view.get("pins") or []]
+        if versions or overturns or handed or pinned:
             out.append({"agent": r["agent"], "thread": r["reach"][len(PREFIX):], "folder": r["folder"],
-                        "session": r["session"], "versions": versions, "overturns": overturns, "handouts": handed})
+                        "session": r["session"], "versions": versions, "overturns": overturns, "handouts": handed,
+                        "pins": pinned})
     return out
 
 
 def keys_of(c: dict, data) -> list[str]:
     """The keys of what the session has not heard: its unheard versions and the overturns its hook has not told
     (none when its state file is unknown)."""
-    told, handed = told_overturns(data), told_handouts(data)
+    told, handed, pinned = told_overturns(data), told_handouts(data), told_pins(data)
     return ([f"version:{v}" for v in c["versions"]]
             + [f"overturn:{o}" for o in c["overturns"] if told is not None and o not in told]
-            + [f"handout:{h}" for h in c.get("handouts", []) if handed is not None and h not in handed])
+            + [f"handout:{h}" for h in c.get("handouts", []) if handed is not None and h not in handed]
+            + [f"pin:{p}" for p in c.get("pins", []) if pinned is not None and p not in pinned])
 
 
 class Waker:
@@ -142,11 +157,14 @@ class Waker:
         self.failed: dict[str, tuple[int, float]] = {}  # "agent|key" -> (failed calls, time of the last)
         self.first_seen: dict[str, float] = {}  # "agent|key" -> when this program first saw it unheard
         self.handouts = False  # whether this laptop's helper slip can record a hand-off heard (read at each round)
+        self.pins = False  # whether this laptop's helper slip can record a pin heard and the `pins` switch is on (read at each round)
         self.deferred = False  # a record waits for its session to be idle, for a retry or for `codex`
         self.calls = 0
         self.last: dict | None = None
         self.last_error: str | None = None
         self._said: str | None = None
+        self.call_until: float | None = None  # while a call may be made or running: the time (monotonic) its own limit ends; `up`'s stop waits for it
+        self.quiet = lambda: False  # `up` sets this true once its store is closed, so an abandoned round says nothing more
         try:
             text = self.path.read_text(encoding="utf-8")
         except OSError:
@@ -174,7 +192,9 @@ class Waker:
         self.deferred = False
         try:
             self.handouts = hooks.talk_on(self.path.parent) and handoutheard.may_hear_here(self.path.parent)
-            for c in read(lambda conn, last: candidates(conn, copy_name, kinds, handouts=self.handouts, copy_dir=self.path.parent)):
+            self.pins = hooks.may_hear_pins_here(self.path.parent)
+            for c in read(lambda conn, last: candidates(conn, copy_name, kinds, handouts=self.handouts, copy_dir=self.path.parent,
+                                                        pins=self.pins)):
                 if stop():
                     return
                 try:
@@ -186,7 +206,7 @@ class Waker:
 
     def _fail(self, text: str) -> None:
         self.last_error = f"{_now()} {text}"
-        if text != self._said:  # the same trouble is said once, not at every round
+        if text != self._said and not self.quiet():  # the same trouble is said once, not at every round
             print(f"warning: wake: {text}", file=sys.stderr, flush=True)
         self._said = text
 
@@ -233,14 +253,21 @@ class Waker:
             return
         # right before queueing: is it still unheard, and is its session still idle?
         again = read(lambda conn, last: candidates(conn, copy_name, kinds, only=c["agent"], handouts=self.handouts,
-                                                   copy_dir=self.path.parent))
+                                                   copy_dir=self.path.parent, pins=self.pins))
         if not again:
             return
         how, new = self._look(again[0], session_state(c["folder"], c["session"]))
         if how == "defer":
             self.deferred = True
-        if how != "ready" or stop():
-            return
+        self.call_until = time.monotonic() + LIMIT + 1.0  # set before the stop check, so a stop that comes after it waits for the call
+        try:
+            if how != "ready" or stop():
+                return
+            self._call(c, new, codex)
+        finally:
+            self.call_until = None
+
+    def _call(self, c: dict, new: list[str], codex: str) -> None:
         self.calls += 1
         try:
             done = subprocess.run([codex, "-c", "check_for_update_on_startup=false", "queue", "--thread", c["thread"], "--message", TEXT],

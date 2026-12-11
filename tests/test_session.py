@@ -150,7 +150,7 @@ def test_a_played_copy_can_be_opened_by_a_gatekeeper_again(tmp_path):
     s, _ = play_lines(EXAMPLE, tmp_path / "a")
     gk = Gatekeeper.open(s.path)
     try:
-        assert gk.positions() == {"jonathan": 147, "emma": 99, "matthew": 73}
+        assert gk.positions() == {"jonathan": 149, "emma": 99, "matthew": 73}
     finally:
         gk.close()
 

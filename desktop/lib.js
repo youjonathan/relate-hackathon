@@ -149,6 +149,8 @@ const JOIN_WORDS = {
   badFolder: 'That project folder is not a folder on this Mac.',
   // stand-in words (picks page)
   cannotRun: 'The app could not run that step. Try again.',
+  // stand-in words (picks page)
+  pickWhere: 'Pick your project folder or type your team\u2019s repo (OWNER/NAME) first.',
 };
 
 const JOIN_LINE_MAX = 4096;
@@ -269,9 +271,13 @@ function pickInvite(found, refused) {
 const joinCheck = {
   line: (v) => typeof v === 'string' && v.length > 0 && v.length <= JOIN_LINE_MAX && !v.includes('\0'),
   folder: (v) => v === null || (typeof v === 'string' && v.length > 0 && v.length <= 4096 && path.isAbsolute(v) && !v.includes('\0')),
+  repo: (v) => v === null || (typeof v === 'string' && v.length > 0 && v.length <= 300 && !v.startsWith('-') && !/[\s\x00-\x1f\x7f]/.test(v)),
   answers: (v) => checkedAnswers(v),
   fileName: (v) => typeof v === 'string' && /^[A-Za-z0-9._-]{1,300}$/.test(v) && v !== '.' && v !== '..',
 };
+
+// The address the lookup gets for a checked repo text: OWNER/NAME becomes its GitHub address, anything else stays as typed.
+const repoAddress = (text) => (/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(text) ? `https://github.com/${text}` : text);
 
 // `RELATE_DESKTOP_TEST_JOIN=/abs/script.js` (unpackaged only): the runner's program becomes `node` running that script.
 // Answers {script} or null (not set, packaged, or not an absolute .js path).
@@ -287,6 +293,17 @@ function findOnPath(name, pathVar, isFile) {
 // `RELATE_DESKTOP_SELFTEST_JOIN_LINE=<text>`: the line a hidden self-test submits on the no-copy page by itself.
 function selfTestJoinLine(env, isPackaged) {
   return env.RELATE_DESKTOP_SELFTEST && !isPackaged && joinCheck.line(env.RELATE_DESKTOP_SELFTEST_JOIN_LINE || '') ? env.RELATE_DESKTOP_SELFTEST_JOIN_LINE : null;
+}
+
+// A release name: a tag `vMAJOR.MINOR.PATCH` or a 40-character commit id; the app passes nothing else to the updater.
+const isRelease = (v) => typeof v === 'string' && /^(v\d{1,6}\.\d{1,6}\.\d{1,6}|[0-9a-f]{40})$/.test(v);
+
+// Whether this run may update itself, and with what: a packaged app that is not a self-test updates for real ({kind: 'real'});
+// an unpackaged run only with `RELATE_DESKTOP_TEST_UPDATER=/abs/script.js` ({kind: 'test', script}); anything else never (null).
+function updaterMode(env, isPackaged) {
+  if (isPackaged) return env.RELATE_DESKTOP_SELFTEST ? null : { kind: 'real' };
+  const v = env.RELATE_DESKTOP_TEST_UPDATER;
+  return typeof v === 'string' && path.isAbsolute(v) && v.endsWith('.js') && !v.includes('\0') ? { kind: 'test', script: v } : null;
 }
 
 
@@ -344,5 +361,5 @@ function judgeServerServes(server, home, windowUrl, alive) {
     && String(windowUrl).startsWith(`http://localhost:${server.port}/`));
 }
 
-module.exports = { judgeServerServes, JUDGE_WORDS, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
+module.exports = { isRelease, updaterMode, judgeServerServes, JUDGE_WORDS, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, productNameFrom, displayNameFrom };

@@ -115,7 +115,7 @@ def say_back(up, copy_name, agent, message, line):
 def test_the_message_kind_and_links_are_in_the_team_file_and_signed_by_no_person():
     kinds = kinds_mod.load(TEAM_FILE)
     assert kinds.fields["Message"] == {"at", "by", "words"} and "kind" in kinds.fields["TalkTurn"]
-    assert kinds.links["SENT_TO"] == {("Message", "Agent")} and kinds.links["ASKED_IN"] == {("Message", "TalkTurn"), ("ResearchReport", "TalkTurn"), ("ResearchRun", "TalkTurn")}
+    assert kinds.links["SENT_TO"] == {("Message", "Agent"), ("Pin", "Agent")} and kinds.links["ASKED_IN"] == {("Message", "TalkTurn"), ("ResearchReport", "TalkTurn"), ("ResearchRun", "TalkTurn")}
     assert kinds.links["FOR"] == {("TalkTurn", "Person")} and kinds.links["MENTIONS"] == {("TalkTurn", "Choice")}
     assert {("Heard", "Message"), ("SaidBack", "Message")} <= kinds.links["OF"]
     assert "Message" not in kinds.signed_kinds
@@ -134,9 +134,11 @@ def test_the_slip_lines_end_with_the_message_lines_for_and_mentions():
     kinds = kinds_mod.load(TEAM_FILE)
     for line in talkrecords.SLIP_LINES:
         slips.parse_grant(line, kinds)
-    from gatekeeper import alreadybuilt, demotests, giveback, notesrecords, room, signins, taking   # (the work list's lines last) the talk lines, then the demo tests' lines, then the already-built lines, then room's lines, then taking's last
-    tail = len(demotests.SLIP_LINES) + len(alreadybuilt.SLIP_LINES) + len(room.SLIP_LINES) + len(taking.SLIP_LINES) + len(signins.SLIP_LINES) + len(giveback.SLIP_LINES) + len(notesrecords.SLIP_LINES)
-    assert hooks.SLIP_LINES[-tail:] == demotests.SLIP_LINES + alreadybuilt.SLIP_LINES + room.SLIP_LINES + taking.SLIP_LINES + signins.SLIP_LINES + giveback.SLIP_LINES + notesrecords.SLIP_LINES
+    from gatekeeper import alreadybuilt, demotests, giveback, notesrecords, pins, productdrawing, room, signins, taking   # (pins' and the product drawing's lines last) the talk lines, then the demo tests' lines, then the already-built lines, then room's lines, then taking's, then the work list's
+    tail = (len(demotests.SLIP_LINES) + len(alreadybuilt.SLIP_LINES) + len(room.SLIP_LINES) + len(taking.SLIP_LINES) + len(signins.SLIP_LINES)
+            + len(giveback.SLIP_LINES) + len(notesrecords.SLIP_LINES) + len(pins.SLIP_LINES) + len(productdrawing.SLIP_LINES))
+    assert hooks.SLIP_LINES[-tail:] == (demotests.SLIP_LINES + alreadybuilt.SLIP_LINES + room.SLIP_LINES + taking.SLIP_LINES + signins.SLIP_LINES
+                                        + giveback.SLIP_LINES + notesrecords.SLIP_LINES + pins.SLIP_LINES + productdrawing.SLIP_LINES)
     assert hooks.SLIP_LINES[:-tail][-len(talkrecords.SLIP_LINES):] == talkrecords.SLIP_LINES
 
 
@@ -335,7 +337,7 @@ def test_the_slip_check_refuses_instead_of_raising_when_the_kinds_lack_a_kind_or
     cut = {"Handout": ('HANDS         = [["Handout", "Choice"]]\n', ""),
            "FOR": ('FOR           = [["TalkTurn", "Person"]]\n', ""),
            "MENTIONS": ('MENTIONS      = [["TalkTurn", "Choice"]]\n', ""),
-           "Message": ('SENT_TO       = [["Message", "Agent"]]\n', "")}
+           "Message": ('SENT_TO       = [["Message", "Agent"], ["Pin", "Agent"]]\n', "")}
     for name, (line, to) in cut.items():
         assert line in text, name
         less = kinds_mod.loads(text.replace(line, to).encode())

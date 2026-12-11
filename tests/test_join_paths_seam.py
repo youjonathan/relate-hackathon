@@ -128,7 +128,7 @@ def test_request_problem_refuses_a_v1_request_with_the_older_version_line(github
     with pytest.raises(JoinError) as e:
         check(data)
     assert str(e.value) == (f"the join request for {COPY} was made by an older version of join; the other machine "
-                            "must run the same commit as this one. It is ignored")
+                            "must be on the same release as this one. It is ignored")
 
 
 def test_request_problem_refuses_a_mismatched_id_with_todays_message():
@@ -529,7 +529,7 @@ def test_projectless_home_follows_home(tmp_path, monkeypatch):
 def test_the_switch_is_shipped_on_and_near_last():
     shipped = json.loads(switches.FILE.read_text(encoding="utf-8"))
     assert shipped["join_paths"] is True
-    assert list(shipped)[-4:] == ["work_list", "no_double_take", "judge_path", "notes_writer"]   # these four (on) are the last
+    assert list(shipped)[-6:] == ["work_list", "no_double_take", "judge_path", "notes_writer", "pins", "product_drawn"]   # these six are the last (all on)
     assert len((switches.FILE.read_text(encoding="utf-8")).strip().splitlines()) == 1   # the one-line form
 
 

@@ -17,11 +17,12 @@ import json
 import os
 import signal
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import agentroutes, assistant, claudecode, judgepath, queuestate, slips
+from . import agentroutes, assistant, claudecode, drawingroutes, judgepath, pinroutes, pins, productsketch, queuestate, slips
 from . import switches as switch_file
 from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
@@ -43,7 +44,7 @@ MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
              "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/questions", "/api/listings",
-             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/notes", "/api/invite", "/api/room", "/api/rights", "/api/work", "/api/judge",
+             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/notes", "/api/invite", "/api/room", "/api/rights", "/api/connection", "/api/work", "/api/judge",
              "/api/agents", "/api/agents/weekly/<id>", "/api/agents/<run>/<n>/diff"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
@@ -54,10 +55,14 @@ WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview"
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs/app-screens.md)
 SWITCHES_ENV = switch_file.ENV          # comma-separated names switched on for this run, over the file
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "rights", "work", "research", "question", "video")
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "review", "rights", "work", "research", "question", "video", "pins")
 FRAME_FILES = {"talk-record.js": "text/javascript", "talk-record.css": "text/css",
                "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css",
+               "pin-layer.js": "text/javascript", "pin-layer.css": "text/css",
+               "screen-product-drawn.js": "text/javascript", "screen-product-drawn.css": "text/css",
+               "product-kit.js": "text/javascript", "product-kit.css": "text/css",
                "people.js": "text/javascript", "people.css": "text/css", "judge-cards.css": "text/css"}   # the talk box, the people's colours and the judgment cards' lines (docs/research-shelf.md) (docs/app-screens.md)
+CONNECTION_FILES = {"connection.js": "text/javascript", "connection.css": "text/css"}   # how the laptops are connected (docs/app-screens.md)
 SKY_FILES = {"sky.js": "text/javascript", "sky.css": "text/css"}   # the night sky behind the app (docs/app-screens.md)
 FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-screens.md, "The type")
     "fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-var.woff2": "font/woff2",
@@ -68,7 +73,7 @@ FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-scre
     "fonts/doto/Doto-var.woff2": "font/woff2", "fonts/doto/OFL.txt": "text/plain"}
 APP_FILES = {"index.html": "text/html", "look.css": "text/css", "invite.js": "text/javascript", "invite.css": "text/css",
              "tour.js": "text/javascript",   # the judge's path: the example's mark and the tour (docs/judge-path.md)
-             "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES, **SKY_FILES, **FONT_FILES,
+             "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES, **CONNECTION_FILES, **SKY_FILES, **FONT_FILES,
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
              **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}  # the only names under /app/
 PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -144,6 +149,18 @@ def video_on(copy_dir=None) -> bool:
     return switches(copy_dir).get("video") is True
 
 
+def pins_on(copy_dir=None) -> bool:
+    """Whether pins are switched on (`pins`), read at each request as `video_on` reads its switch: while it is off every
+    pins address answers exactly as an address the server does not know."""
+    return switches(copy_dir).get("pins") is True
+
+
+def product_drawn_on(copy_dir=None) -> bool:
+    """Whether the product drawn is switched on (`product_drawn`), read at each request as `pins_on` reads its switch: while it
+    is off every product drawing address answers exactly as an address the server does not know."""
+    return switches(copy_dir).get("product_drawn") is True
+
+
 def log(text: str) -> None:
     print(text, flush=True)
 
@@ -199,10 +216,16 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", ""))
         except ValueError:
             return
-        if length > MAX_BODY:
+        limit = pins.MAX_PICTURE_BYTES if self._is_upload() else MAX_BODY   # the one raw body a picture's file may be
+        if length > limit:
             self.close_connection = True
         elif length > 0:
             self._raw = self.rfile.read(length)
+
+    def _is_upload(self) -> bool:
+        """Whether this is the raw picture upload (a POST to `/api/pictures`, with the pins switch on)."""
+        return (self.command == "POST" and urlsplit(self.path).path.rstrip("/") == "/api/pictures"
+                and pins_on(self.server.data.root))
 
     def _gate(self) -> bool:
         """True when the request may go on; otherwise the refusal has been sent."""
@@ -262,6 +285,10 @@ class Handler(BaseHTTPRequestHandler):
             return ("talk_ask", None)
         if (path == "/api/video" or path.startswith("/api/video/")) and video_on(self.server.data.root):
             return ("video", path)
+        if pins_on(self.server.data.root) and pinroutes.match_post(path):
+            return ("pins", path)
+        if product_drawn_on(self.server.data.root) and drawingroutes.match_post(path):
+            return ("drawing", path)
         parts = path.split("/")
         if len(parts) == 5 and parts[:3] == ["", "api", "talk"] and parts[4] == "handout" and talk_on(self.server.data.root):
             return ("talk_handout", parts[3])
@@ -323,6 +350,34 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return body
 
+    def _picture_body(self):
+        """`(bytes, content type)` of the raw picture a pins upload carries, or None after the refusal has been sent. It needs
+        the page's own Origin, a PNG or JPEG content type and a Content-Length of at most `pins.MAX_PICTURE_BYTES`."""
+        port = self.server.server_address[1]
+        if self.headers.get("Origin") != f"http://localhost:{port}":
+            self._json(403, {"ok": False, "reason": "a write needs the page's own Origin"})
+            return None
+        kind = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if kind not in pins.PICTURE_EXTS.values():
+            self._json(415, {"ok": False, "reason": "the body must be a PNG or a JPEG picture (Content-Type: image/png or image/jpeg)"})  # stand-in words (picks page)
+            return None
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            self._json(411, {"ok": False, "reason": "a write needs a Content-Length"})
+            return None
+        if length <= 0:
+            self._json(400, {"ok": False, "reason": "the picture is empty"})  # stand-in words (picks page)
+            return None
+        if length > pins.MAX_PICTURE_BYTES:
+            self._json(413, {"ok": False, "reason": f"the picture is over the {pins.MAX_PICTURE_BYTES} byte limit"}, extra={"Connection": "close"})  # stand-in words (picks page)
+            return None
+        return self._raw, kind
+
+    def _not_built(self) -> None:
+        log(f"{self.command} {self.path} -> not built yet")
+        self._json(501, {"error": "not built yet"})
+
     def _answer(self, ask) -> None:
         """Run a write or draft read and send its answer; plain errors only, never a trace."""
         try:
@@ -330,6 +385,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(code, answer)
         except WriteError as e:
             self._json(e.status, {"ok": False, "reason": e.reason})
+        except NotImplementedError:   # a piece of pins or the product drawn not built yet
+            self._not_built()
         except Exception as e:  # never leave a request without an answer
             log(f"{self.command} {self.path} failed: {type(e).__name__}: {e}")
             self._json(500, {"ok": False, "reason": "the server hit an unexpected error; see its output"})
@@ -350,6 +407,12 @@ class Handler(BaseHTTPRequestHandler):
         if not self._gate():
             return
         name, draft_id = self._write_route()
+        if name == "pins":
+            self._pins_post(draft_id)
+            return
+        if name == "drawing":
+            self._drawing_post(draft_id)
+            return
         body = self._body()
         if body is None:
             return
@@ -395,6 +458,85 @@ class Handler(BaseHTTPRequestHandler):
         if turn:
             ask = lambda ask=ask: self._noting(turn, ask())
         self._answer(ask)
+
+    def _pins_post(self, path: str) -> None:
+        """A pins POST: the raw picture upload, or one of the JSON writes."""
+        route, argument = pinroutes.match_post(path)
+        routes: pinroutes.PinRoutes = self.server.pins
+        if route == "upload":
+            picture = self._picture_body()
+            if picture is not None:
+                self._answer(lambda: routes.upload(*picture))
+            return
+        body = self._body()
+        if body is not None:
+            self._answer(lambda: routes.post(route, argument, body, self.server.data))
+
+    def _drawing_post(self, path: str) -> None:
+        """A product drawing POST (the person's picture with each part boxed)."""
+        route, argument = drawingroutes.match_post(path)
+        routes: drawingroutes.DrawingRoutes = self.server.drawing
+        body = self._body()
+        if body is not None:
+            self._answer(lambda: routes.post(route, argument, body, self.server.data))
+
+    def _drawing_get(self, url) -> bool:
+        """Answer a product drawing GET address; False when it is not one."""
+        found = drawingroutes.match_get(url.path.rstrip("/"))
+        if found is None:
+            return False
+        name, argument = found
+        routes: drawingroutes.DrawingRoutes = self.server.drawing
+        if name == "read":
+            version = parse_qs(url.query).get("version")
+            self._answer(lambda: routes.get(name, version[0] if version else None, self.server.data))
+            return True
+        try:
+            drawing = routes.file(argument)
+        except NotImplementedError:
+            self._not_built()
+            return True
+        if drawing is None:
+            self._json(404, {"ok": False, "reason": "there is no such drawing"})  # stand-in words (picks page)
+            return True
+        body = drawing[0]
+        log(f"{self.command} {self.path} -> 200")
+        self.send_response(200)
+        for k, v in (("Content-Length", str(len(body))), *drawingroutes.FILE_HEADERS):
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+        return True
+
+    def _pins_get(self, path: str) -> bool:
+        """Answer a pins GET address; False when it is not one."""
+        found = pinroutes.match_get(path)
+        if found is None:
+            return False
+        name, argument = found
+        routes: pinroutes.PinRoutes = self.server.pins
+        if name != "file":
+            self._answer(lambda: routes.get(name, argument, self.server.data))
+            return True
+        try:
+            picture = routes.file(argument)
+        except NotImplementedError:
+            self._not_built()
+            return True
+        if picture is None:
+            self._json(404, {"ok": False, "reason": "there is no such picture"})  # stand-in words (picks page)
+            return True
+        body, kind = picture
+        log(f"{self.command} {self.path} -> 200")
+        self.send_response(200)
+        for k, v in (("Content-Type", kind), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"),
+                     ("X-Content-Type-Options", "nosniff")):
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+        return True
 
     @staticmethod
     def _talk_turn(copy_dir, name, body) -> str:
@@ -474,8 +616,15 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(self.server.writes.get_rights)
             elif (path == "/api/video" or path.startswith("/api/video/")) and video_on(self.server.data.root):
                 self.server.video.read(self, path)
+            elif pins_on(data.root) and self._pins_get(path):
+                pass
+            elif product_drawn_on(data.root) and self._drawing_get(url):
+                pass
             elif path == "/api/room" and room_on(self.server.data.root):
                 self._json(200, {"rooms": data.rooms()})
+            elif path == "/api/connection":
+                from . import share   # how this copy's home shares its records (an address and names, no secrets)
+                self._json(200, share.connection(data.root.parent))
             elif path == "/api/work" and work_on(data.root):
                 from . import workstate
                 self._json(200, workstate.work_list(data, data.root))
@@ -519,6 +668,46 @@ class Handler(BaseHTTPRequestHandler):
         raise AttributeError(name)
 
 
+class DrawingWatch:
+    """While the product drawn switch is on and the page has a person, looks every `EVERY` seconds for a version that person
+    signed and has no drawing, and asks `productsketch.maybe_start` to draw it. It reads through a `PageData` of its own, as the
+    talk box's heads-up does; `stop` ends the thread and closes it."""
+
+    EVERY = 20
+
+    def __init__(self, copy_dir, person):
+        self.copy = copy_dir
+        self.person = person
+        self._stop = threading.Event()
+        self._data = None
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="product drawing watch")
+
+    def start(self) -> None:
+        if self.person is not None:
+            self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join(timeout=30)
+        if self._thread.is_alive():   # still drawing: its connection is not closed under it
+            return
+        data, self._data = self._data, None
+        if data is not None:
+            data.close()
+
+    def _loop(self) -> None:
+        while not self._stop.wait(self.EVERY):
+            if not product_drawn_on(self.copy):
+                continue
+            try:
+                if self._data is None:
+                    self._data = PageData(self.copy)
+                productsketch.maybe_start(self.copy, self._data, self.person, claudecode.enabled())
+            except Exception as e:   # the next look tries again
+                log(f"product drawing watch: {type(e).__name__}")
+
+
 class PageServer(HTTPServer):
     """The page server; closing it also stops the talk box's background heads-up check and the Notes writer."""
 
@@ -532,6 +721,9 @@ class PageServer(HTTPServer):
         answers = getattr(self, "answers", None)
         if answers is not None:
             answers.stop()
+        watch = getattr(self, "drawing_watch", None)
+        if watch is not None:
+            watch.stop()
         super().server_close()
 
 
@@ -561,11 +753,15 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
     server.talk_chat = TalkChatWrites(copy_dir, person, data, server.talk, server.talk_next, server.writes, project)
     server.invite = InviteWrites(copy_dir, person)
     server.video = VideoRoutes(copy_dir, person, project, server.writes, data)
+    server.pins = pinroutes.PinRoutes(copy_dir, person, project)
+    server.drawing = drawingroutes.DrawingRoutes(copy_dir, person, project)
     server.person = person
     server.headsup = TalkHeadsUp(copy_dir, person, lambda: talk_on(copy_dir), log)   # checks every 30 seconds while the talk switch is on
     server.headsup.start()
     server.answers = TalkAnswers(copy_dir, person, lambda: answers_on(copy_dir), log)   # answers a helper's question from the plan, in a thread of its own
     server.answers.start()
+    server.drawing_watch = DrawingWatch(copy_dir, person)   # draws each version this person signs, while the switch is on
+    server.drawing_watch.start()
     return server
 
 

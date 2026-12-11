@@ -653,6 +653,8 @@ section{margin-bottom:40px} h2{font:600 18px/1.2 Georgia,serif;margin:0 0 12px} 
 .row{display:flex;gap:20px;flex-wrap:wrap} .opt{width:400px;background:#16171B;border:1px solid #23252A;border-radius:10px;padding:12px}
 .opt.picked{border-color:#8C9EFF} video{width:100%;display:block;border-radius:6px;background:#08090A;cursor:pointer}
 .name{margin:10px 0 8px;font-weight:600} button{background:#5B6CF0;color:#fff;border:0;border-radius:6px;height:32px;padding:0 14px;font:600 13px system-ui;cursor:pointer}
+.stillbox{position:relative}.dot{position:absolute;transform:translate(-50%,-50%);min-width:20px;height:20px;border-radius:10px;background:#8C9EFF;color:#08090A;font:600 12px/20px system-ui;text-align:center;pointer-events:none}
+.pinbtn{background:#23252A;margin-left:8px}.pinlist{margin-top:8px;color:#A0A3AC;font-size:13px}.pinlist a{color:#8C9EFF}
 .cmd{margin-top:10px;font:12px/1.5 ui-monospace,monospace;color:#A0A3AC;word-break:break-all;user-select:all} .line{color:#A0A3AC;margin:12px 0 0;max-width:840px}
 </style>
 <h1>Pick how each moment looks</h1>
@@ -685,6 +687,64 @@ document.querySelectorAll(".opt").forEach((o) => {
     }
   });
 });
+// pins (switch `pins`): the page server answers `pinned` only with pins on; a page opened as a file or with pins off shows nothing new
+// stand-in words (picks page)
+const PW = {pin: "Pin this still", open: "Open it to pin", none: "No pins yet.", failed: "This still could not be pinned."};
+async function pinsOn() {
+  if (!here) return;
+  const r = await fetch("pinned").catch(() => null);
+  if (!r || !r.ok) return;
+  const known = await r.json();
+  document.querySelectorAll(".opt").forEach((o) => {
+    const box = document.createElement("div");
+    box.className = "stillbox";
+    const v = o.querySelector("video");
+    v.parentNode.insertBefore(box, v);
+    box.appendChild(v);
+    const b = document.createElement("button");
+    b.className = "pinbtn";
+    b.textContent = PW.pin;
+    o.querySelector("button.pick").after(b);
+    const list = document.createElement("div");
+    list.className = "pinlist";
+    o.appendChild(list);
+    o.dataset.picture = known[o.dataset.moment + ":" + o.dataset.option] || "";
+    b.addEventListener("click", async () => {
+      const a = await fetch("frame", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({moment: o.dataset.moment, option: o.dataset.option})});
+      if (a.ok) { o.dataset.picture = (await a.json()).picture; drawPins(); } else { list.textContent = PW.failed; }
+    });
+  });
+  async function drawPins() {
+    const got = await fetch("/api/pins").then((x) => (x.ok ? x.json() : null)).catch(() => null);
+    document.querySelectorAll(".opt").forEach((o) => {
+      const id = o.dataset.picture, list = o.querySelector(".pinlist"), box = o.querySelector(".stillbox");
+      if (!list || !id) return;
+      box.querySelectorAll(".dot").forEach((d) => d.remove());
+      list.textContent = "";
+      const link = document.createElement("a");
+      link.href = "/#/pins/" + encodeURIComponent(id);
+      link.target = "_blank";
+      link.textContent = PW.open;
+      list.appendChild(link);
+      const mine = ((got && got.pins) || []).filter((p) => p.picture === id && p.state !== "done" && p.state !== "wont");
+      if (!mine.length) list.appendChild(document.createTextNode(" · " + PW.none));
+      mine.forEach((p) => {
+        const d = document.createElement("span");
+        d.className = "dot";
+        d.style.left = (Number(p.x) + Number(p.w) / 2) * 100 + "%";
+        d.style.top = (Number(p.y) + Number(p.h) / 2) * 100 + "%";
+        d.textContent = p.n;
+        box.appendChild(d);
+        const line = document.createElement("div");
+        line.textContent = p.n + ". " + p.words;
+        list.appendChild(line);
+      });
+    });
+  }
+  drawPins();
+}
+pinsOn();
 </script>
 """
 

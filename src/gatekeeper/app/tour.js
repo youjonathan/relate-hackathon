@@ -16,7 +16,7 @@
   };
   // stand-in words (picks page): one sentence per screen
   var CARDS = [
-    { go: 'product', title: 'Product', text: 'What the team is building right now, as the latest confirmed change says it.' },
+    { go: 'product', title: 'Product', text: 'What the team is building right now: the app drawn on the right, and on the left the IN IT list of parts with who builds each.' },
     { go: 'graph', title: 'Graph', text: 'Every part, helper, file and change, and how one change reached each helper.' },
     { go: 'notes', title: 'Notes', text: 'The team’s notes, and the changes of plan that came out of them.' },
     { go: 'research', title: 'Research', text: 'The shelf of reports the helpers wrote from what they read for the project, each one open to read.', only: 'research' },   // stand-in words (picks page)
