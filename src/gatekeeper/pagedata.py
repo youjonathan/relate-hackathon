@@ -133,7 +133,7 @@ class NotFound(Exception):
 def relate_program() -> str:
     """The `relate` program: RELATE_PROGRAM, else the repo's `.tools/relate`, else one on the PATH."""
     given = os.environ.get("RELATE_PROGRAM")
-    local = Path(__file__).resolve().parents[2] / ".tools" / "relate"
+    local = Path(__file__).resolve().parents[2] / ".tools" / ("relate.exe" if os.name == "nt" else "relate")
     found = given or (str(local) if local.exists() else shutil.which("relate"))
     if not found:
         raise PageDataError("the relate program is not installed (see CLAUDE.md, Install)")

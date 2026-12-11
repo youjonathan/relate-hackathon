@@ -26,6 +26,15 @@ from test_changes import World, first, second, L, C, JONATHAN
 
 REPO = Path(__file__).resolve().parent.parent
 ENV = {**os.environ, "PYTHONPATH": str(REPO / "src"), "DO_NOT_TRACK": "1"}
+WINDOWS = os.name == "nt"
+# a Unix socket, which a Windows copy does not have (its `up` listens on a named pipe: tests/test_win_files.py)
+unix_socket_only = pytest.mark.skipif(WINDOWS, reason="a Unix socket: a Windows copy listens on a named pipe")
+
+
+def ask_to_stop(proc):
+    """The polite stop. Windows has no SIGTERM (`send_signal` there ends the process at once, exit code 1): `up` is
+    started in its own process group and is sent Ctrl-Break, which it handles like SIGTERM."""
+    proc.send_signal(signal.CTRL_BREAK_EVENT if WINDOWS else signal.SIGTERM)
 
 
 def wait_for(check, what, timeout=40.0):
@@ -47,7 +56,8 @@ class Up:
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "gatekeeper", "up", str(root), "--shared", str(shared),
              "--helper", helper, "--every", every],
-            env=ENV, stdout=subprocess.DEVNULL, stderr=open(self.log, "w"))
+            env=ENV, stdout=subprocess.DEVNULL, stderr=open(self.log, "w"),
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0)
         self.pid = self.proc.pid
 
     def stderr(self) -> str:
@@ -71,13 +81,13 @@ class Up:
         return self.call({"op": "submit", "request": request})
 
     def stop(self):
-        """SIGTERM by process id; returns the exit code."""
+        """SIGTERM (Ctrl-Break on Windows) by process id; returns the exit code."""
         if self.proc.poll() is None:
-            self.proc.send_signal(signal.SIGTERM)
+            ask_to_stop(self.proc)
         return self.proc.wait(timeout=60)
 
     def kill(self):
-        self.proc.send_signal(signal.SIGKILL)
+        self.proc.kill()  # SIGKILL on POSIX, TerminateProcess on Windows
         self.proc.wait(timeout=30)
 
 
@@ -93,7 +103,7 @@ def ups():
     yield start
     for up in started:
         if up.proc.poll() is None:
-            up.proc.send_signal(signal.SIGTERM)
+            ask_to_stop(up.proc)
             try:
                 up.proc.wait(timeout=30)
             except subprocess.TimeoutExpired:
@@ -143,8 +153,9 @@ def test_two_copies_share_by_themselves(world, ups):
 
 def test_state_file_socket_mode_and_clean_exit(world, ups):
     up = ups(world.laptop, world.shared, L).ready()
-    mode = stat.S_IMODE((world.laptop / "gatekeeper.sock").lstat().st_mode)
-    assert mode == 0o600
+    if not WINDOWS:  # a Windows copy's socket path is an empty marker file; the pipe is closed to other users by its access list
+        mode = stat.S_IMODE((world.laptop / "gatekeeper.sock").lstat().st_mode)
+        assert mode == 0o600
     add_agent(up, 1)
     def synced():
         path = world.laptop / "state.json"
@@ -182,6 +193,7 @@ def test_a_second_up_on_one_copy_is_refused(world, ups):
 
 # ---- 4. malformed and unknown requests, many callers, the signer -------------------------
 
+@unix_socket_only
 def test_the_socket_refuses_bad_requests_and_carries_on(world, ups):
     up = ups(world.laptop, world.shared, L).ready()
     s = socket.socket(socket.AF_UNIX)
@@ -296,17 +308,18 @@ def test_a_helper_request_cannot_sign_a_change(world, ups):
 def test_client_says_down_when_there_is_no_socket_or_no_answer(world, tmp_path):
     with pytest.raises(GatekeeperDown):
         client.call(world.laptop, {"op": "ping"})
-    quiet = socket.socket(socket.AF_UNIX)
-    with client.socket_address(world.laptop / "gatekeeper.sock") as address:
-        quiet.bind(address)
-    quiet.listen(1)
-    try:
-        started = time.monotonic()
-        with pytest.raises(NoAnswer):  # it was sent, so it may have been applied
-            client.call(world.laptop, {"op": "ping"}, timeout=0.4)
-        assert time.monotonic() - started < 3
-    finally:
-        quiet.close()
+    if not WINDOWS:  # a listener that never answers is a Unix socket here; the pipe's busy and silent cases are in test_win_files
+        quiet = socket.socket(socket.AF_UNIX)
+        with client.socket_address(world.laptop / "gatekeeper.sock") as address:
+            quiet.bind(address)
+        quiet.listen(1)
+        try:
+            started = time.monotonic()
+            with pytest.raises(NoAnswer):  # it was sent, so it may have been applied
+                client.call(world.laptop, {"op": "ping"}, timeout=0.4)
+            assert time.monotonic() - started < 3
+        finally:
+            quiet.close()
     with pytest.raises(GatekeeperDown):  # a socket file with nothing behind it
         client.call(world.laptop, {"op": "ping"})
 
@@ -421,14 +434,17 @@ def test_heard_survives_a_kill_five_times(world, ups):
         stop_at = 4 + 3 * rnd  # kill after this many answers, with a request in the air
         for i, (request, heard_agent) in enumerate(steps):
             if i == stop_at:
-                raw = socket.socket(socket.AF_UNIX)
-                with client.socket_address(world.laptop / "gatekeeper.sock") as address:
-                    raw.connect(address)
-                raw.sendall(json.dumps({"op": "submit", "request": request}).encode() + b"\n")
+                raw = None
+                if not WINDOWS:  # the request in the air is a raw Unix-socket line; on Windows `up` is killed between requests
+                    raw = socket.socket(socket.AF_UNIX)
+                    with client.socket_address(world.laptop / "gatekeeper.sock") as address:
+                        raw.connect(address)
+                    raw.sendall(json.dumps({"op": "submit", "request": request}).encode() + b"\n")
                 if heard_agent:
                     sent_heard.add(heard_agent)  # sent, answer unknown
                 up.kill()
-                raw.close()
+                if raw:
+                    raw.close()
                 break
             if heard_agent:
                 sent_heard.add(heard_agent)

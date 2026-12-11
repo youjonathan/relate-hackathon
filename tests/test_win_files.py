@@ -164,7 +164,7 @@ def test_relative_is_the_project_relative_text(tmp_path):
     assert alreadybuilt._relative(run, str(tmp_path / "other.txt")) == "../other.txt"
     for raw in (str(root / "sub" / "f.txt"), "sub/g.txt", str(tmp_path / "x")):
         assert alreadybuilt._relative(run, raw) == os.path.relpath(os.path.realpath(root / raw if not os.path.isabs(raw) else raw),
-                                                                  os.path.realpath(root))
+                                                                  os.path.realpath(root)).replace(os.sep, "/")  # the record has forward slashes
 
 
 def test_the_refuse_link_check_runs_before_a_read_on_windows(tmp_path, monkeypatch):
@@ -246,7 +246,7 @@ def test_note_then_up_takes_the_file_under_the_lock(tmp_path):
     client.note(tmp_path, {"op": "submit", "request": {"action": "x"}})
     lines = (tmp_path / client.PENDING_NAME).read_bytes().split(b"\n")
     assert len(lines) == 2 and lines[1] == b"" and b"\r" not in lines[0]
-    assert json.loads(lines[0])["request"] == {"action": "x"}
+    assert json.loads(lines[0])["request"] == {"op": "submit", "request": {"action": "x"}}  # the line holds the whole request
 
 
 def test_in_use_sees_a_held_copy_lock(tmp_path):
