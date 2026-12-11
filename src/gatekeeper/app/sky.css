@@ -1,7 +1,7 @@
 /* The night sky behind the app (sky.js sets --sky-* on the page; docs/app-screens.md, "The night sky").
    With the switch off the sky layers are hidden and every panel is solid navy (look.css). */
 :root{--label-back:#0C1222}
-.bl,.gtxt,.gtag{border-radius:6px;background-color:var(--label-back);box-shadow:0 0 0 6px var(--label-back)}   /* Graph labels sit on near-solid navy, so the Graph's lines never cross their words */
+.bl,.gtag{border-radius:6px;background-color:var(--label-back);box-shadow:0 0 0 6px var(--label-back)}   /* Graph labels sit on near-solid navy, so the Graph's lines never cross their words */
 .sky-stars,.sky-fun{display:none;position:absolute;inset:0;z-index:-1;pointer-events:none}
 .sky-stars{background:center/100% 100% no-repeat;opacity:var(--sky-star-opacity,1)}
 .sky-fun svg{display:block}
