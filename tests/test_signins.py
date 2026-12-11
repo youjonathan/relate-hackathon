@@ -84,9 +84,11 @@ def test_no_file_means_no_sign_ins(tmp_path):
 def test_add_writes_the_file_private_and_load_reads_it_back(tmp_path):
     home = tmp_path / "kit"
     got = signins.add(home, "claude", "school", folder(tmp_path, "c1"), helpers=7)
-    assert got == {"tool": "claude", "label": "school", "folder": str(tmp_path / "c1"), "helpers": 7}
+    assert got == {"tool": "claude", "label": "school", "folder": str(tmp_path / "c1"), "helpers": 7,
+                   "stop_new_at": 85, "give_back_at": 95, "starts": 2}
     signins.add(home, "codex", " personal ", folder(tmp_path, "x1"))
-    assert signins.load(home) == [got, {"tool": "codex", "label": "personal", "folder": str(tmp_path / "x1"), "helpers": 1}]
+    assert signins.load(home) == [got, {"tool": "codex", "label": "personal", "folder": str(tmp_path / "x1"), "helpers": 1,
+                                       "stop_new_at": 85, "give_back_at": 95, "starts": 2}]
     path = home / signins.FILE_NAME
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert sorted(p.name for p in home.iterdir()) == [signins.FILE_NAME]   # no temporary file is left

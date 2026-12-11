@@ -46,6 +46,20 @@ def merged_parts(copy_dir) -> set[str]:
     return found
 
 
+def own_lines(copy_dir, signin_rows: list) -> dict:
+    """`{SignIn id: lines}` for the rows that are this laptop's own sign-ins (their copy is this copy's name and
+    `signins.json` in the copy folder's parent has an entry with the row's tool and label). The lines stay on the laptop.
+    A file that cannot be read, or a copy with no name, gives {}: no row then carries lines."""
+    from . import client, signins
+    try:
+        mine = client.copy_name(Path(copy_dir))
+        entries = {(e["tool"], e["label"]): e for e in signins.load(Path(copy_dir).parent)}
+    except Exception:
+        return {}
+    return {r["id"]: {k: entries[(r["tool"], r["label"])][k] for k in ("stop_new_at", "give_back_at", "starts")}
+            for r in signin_rows if r["copy"] == mine and (r["tool"], r["label"]) in entries}
+
+
 def tasks_of(helpers: list) -> list[dict]:
     """Each helper's current task (its newest claim; never the talk box's or the crew's, never an ended listing):
     `{"helper", "name", "laptop", "tool", "parts": [ids], "at"}`. Pure, from `PageData.helpers()["helpers"]`."""
@@ -103,10 +117,12 @@ def _taken_again(given: dict, handout: dict | None, serving: list) -> bool:
 
 
 def build(parts: list, needs: dict, done: set, handouts: dict, opens: dict, tasks: list, agent_signin: dict,
-          signin_rows: list) -> dict:
+          signin_rows: list, lines: dict | None = None) -> dict:
     """The answer from rows read already. `parts` is `[{"id", "title"}]` in the plan's order; `needs` `{part: [ids]}`;
     `done` ids; `handouts` as `handout.current` gives; `opens` as `giveback.open_givebacks`; `tasks` as `tasks_of`;
-    `agent_signin` as `signins.agents`; `signin_rows` as `signins.rows`."""
+    `agent_signin` as `signins.agents`; `signin_rows` as `signins.rows`.
+    `lines` None (switch `signin_lines` off) adds nothing; else `{SignIn id: {"stop_new_at", "give_back_at", "starts"}}`
+    for this laptop's own sign-ins, and every row carries `lines` (None for any id not in it)."""
     by_id = {r["id"]: r for r in signin_rows}
     live = {p["id"]: p for p in parts}
     rows, holds = [], {}
@@ -135,7 +151,8 @@ def build(parts: list, needs: dict, done: set, handouts: dict, opens: dict, task
         rows.append(row)
     counts = {s: sum(1 for r in rows if r["state"] == s) for s in STATES}
     return {"ok": True, "parts": rows, "counts": counts,
-            "signins": [{**r, "holds": holds.get(r["id"], [])} for r in signin_rows]}
+            "signins": [{**r, "holds": holds.get(r["id"], []),
+                         **({} if lines is None else {"lines": lines.get(r["id"])})} for r in signin_rows]}
 
 
 def work_list(data, copy_dir) -> dict:
@@ -153,5 +170,7 @@ def work_list(data, copy_dir) -> dict:
         return list(seen.values()), needs
     parts, needs = data._read(ask)
     helpers = data.helpers().get("helpers", [])
+    rows = signins.rows(data)
     return build(parts, needs, merged_parts(copy_dir), handout.current(data), giveback.open_givebacks(data),
-                 tasks_of(helpers), signins.agents(data), signins.rows(data))
+                 tasks_of(helpers), signins.agents(data), rows,
+                 own_lines(copy_dir, rows) if signins.lines_on(copy_dir) else None)

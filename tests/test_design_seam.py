@@ -18,8 +18,8 @@ LINKS = {"ROUND_ON", "ROUND_FOR", "ROUND_AFTER", "VERSION_OF", "SHOWN_AS", "MADE
 
 def test_the_switch_is_the_last_line_of_the_file_and_off():
     shipped = json.loads(switches.FILE.read_text(encoding="utf-8"))
-    assert list(shipped)[-5:-2] == ["product_drawn", "fresh_helper", "part_reports"]
-    assert list(shipped)[-2:] == ["pins_options", "product_live"] and shipped["pins_options"] is False
+    assert list(shipped)[-6:-3] == ["product_drawn", "fresh_helper", "part_reports"]
+    assert list(shipped)[-3:] == ["pins_options", "product_live", "signin_lines"] and shipped["pins_options"] is False
     assert len(switches.FILE.read_text(encoding="utf-8").strip().splitlines()) == 1
     assert design.SWITCH == "pins_options"
 

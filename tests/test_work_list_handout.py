@@ -308,7 +308,8 @@ def test_each_sign_in_is_a_taker_with_its_own_room_and_a_full_one_is_left_out(wo
     signins.record_room(world.laptop, personal, "near", 0)
     one = takenext.next_for(world.laptop, make_plan(world.laptop), tonight(), [], NOW, kit)
     assert one["part"]["id"] == ids[0] and one["carries"] is None
-    assert one["signin"] == {"id": school, "tool": "claude", "label": "school", "folder": str(kit / "folder-school"), "helpers": 1}
+    assert one["signin"] == {"id": school, "tool": "claude", "label": "school", "folder": str(kit / "folder-school"), "helpers": 1,
+                           "stop_new_at": 85, "give_back_at": 95, "starts": 2}
     assert current(world.laptop)[ids[0]]["signin"] == school and one["handout"].startswith("handout-laptop-")
     # the same call again hands back the Handout it made, with its sign-in (nothing new is recorded)
     again = takenext.next_for(world.laptop, make_plan(world.laptop), tonight(), [], NOW, kit)
