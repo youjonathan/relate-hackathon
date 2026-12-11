@@ -11,3 +11,8 @@ talkchatwrites.py _drafted (question/<id>), screen-event.js links, talk-chat.js 
 Talk tests (test_talk_chat*.py, test_ask_items.py, test_talk_*.py, test_screen_event.py:348, judgment cards), new tests for the hook.
 Outside my list, left alone: screen-product.js:603 (New change button in the empty state), screen-video.js:489 (App.go('#/new/suggested/..'), redirected),
 assistant_contract.json + relay/src/contract.json ("confirms it in New change", byte-equal copies).
+
+## piece C (finish, 12:35)
+Checked: talk-chat.js hook, talk-dock.js ctx, talkchat.py/_drafted, talkchatwrites.py question drafts, screen-event.js links are all done and match the engine (App.changeBlock.attach(host, key, ctx)).
+Done now: screen-product.js empty state (quiet link "Write a change yourself"), screen-video.js (#/talk/change/suggested/ with talk on), contract JSONs say "in Talk" (byte-equal), tests/talk_standin.py + two test pins follow, tools/change-check/ (stills.py, modal_check.py, README.md), CLAUDE.md line.
+Left: Modal gates, stills (after in scratchpad change-in-talk/stills/after, before with CHANGE_CHECK_COMMIT=origin/main --only bars), look at pictures, Windows run, merge origin/main if it moved (row talk-dock-decided).
