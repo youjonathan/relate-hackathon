@@ -16,6 +16,7 @@ _PICTURE_PARTS = "MATCH (p:Picture {id: $id})-[:ABOUT]->(c:Choice) RETURN c.id A
 _STEP_PARTS = "MATCH (s:DemoStep {id: $id})-[:SHOWS]->(c:Choice) RETURN c.id AS part ORDER BY c.id"
 _NUMBERS = "MATCH (n:Pin)-[:PINNED_ON]->(p:Picture {id: $id}) RETURN n.n AS n"
 _PIN = "MATCH (n:Pin {id: $id}) RETURN n.id AS id"
+_PINNED = "MATCH (n:Pin {id: $id})-[:PINNED_ON]->(p:Picture) RETURN n.id AS id"
 _AGENTS = "MATCH (a:Agent) RETURN a.id AS id"
 
 
@@ -48,9 +49,10 @@ def _need_pin(data, pin_id) -> None:
 
 
 def _seen(data, pin_id) -> None:
-    """Wait (at most two seconds) until the page's reader sees the pin just recorded, which `design.on_pin` looks up by id."""
+    """Wait (at most two seconds) until the page's reader sees the pin just recorded with its link to its picture (the reader can
+    see the pin before its links), which `design.on_pin` looks up by id."""
     for _ in range(20):
-        if _exists(data, _PIN, pin_id):
+        if _exists(data, _PINNED, pin_id):
             return
         time.sleep(0.1)
 
