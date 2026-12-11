@@ -50,7 +50,7 @@ ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers",
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/asks/drafts", "/api/rights/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/notes/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/<id>/answer", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
+                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/asks/drafts", "/api/rights/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/research/reading", "/api/queue/seen", "/api/notes/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/<id>/answer", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
                    "/api/questions/drafts", "/api/questions/<id>/build", "/api/invite", "/api/judge/tour-seen",
                    "/api/agents/start", "/api/agents/overnight", "/api/agents/weekly", "/api/agents/<run>/<n>/merge"]
 APP_DIR = Path(__file__).resolve().parent / "app"
@@ -63,6 +63,7 @@ FRAME_FILES = {"talk-record.js": "text/javascript", "talk-record.css": "text/css
                "compare-view.js": "text/javascript", "compare-view.css": "text/css",
                "screen-product-drawn.js": "text/javascript", "screen-product-drawn.css": "text/css",
                "product-kit.js": "text/javascript", "product-kit.css": "text/css",
+               "people.js": "text/javascript", "people.css": "text/css", "judge-cards.css": "text/css",   # the people's colours and the judgment cards' lines (docs/research-shelf.md)
                "product-live.js": "text/javascript", "product-live.css": "text/css",
                "vendor/xterm/xterm.js": "text/javascript", "vendor/xterm/xterm.css": "text/css",
                "vendor/xterm/LICENSE": "text/plain", "vendor/xterm/SOURCE.md": "text/plain"}   # the talk box (docs/app-screens.md)
@@ -303,6 +304,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("crew_stop", None)
         if path == "/api/research/share":
             return ("research_share", None)
+        if path == "/api/research/reading":
+            return ("research_reading", None)
         if path == "/api/queue/seen":
             return ("queue_seen", None)
         if path == "/api/notes/seen":
@@ -465,6 +468,7 @@ class Handler(BaseHTTPRequestHandler):
                  "rights_draft": lambda: w.make_rights_draft(body),
                  "crew_start": lambda: self.server.crew.start(body), "crew_stop": lambda: self.server.crew.stop(body),
                  "research_share": lambda: self.server.crew.share(body),
+                 "research_reading": lambda: self.server.crew.reading(body),
                  "queue_seen": lambda: self.server.queue.seen(body),
                  "notes_seen": lambda: self.server.notes.seen(body),
                  "talk_ask": lambda: self.server.talk.ask(body),
@@ -881,10 +885,11 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
     server.data = data
     server.crew = CrewWrites(copy_dir, person, project)
     server.queue = queuestate.QueueWrites(copy_dir, person, data.queue)
-    server.talk = TalkWrites(copy_dir, person, data, server.writes)
+    server.talk = TalkWrites(copy_dir, person, data, server.writes, crew=server.crew)
     server.notes = NotesWrites(copy_dir, person, data, log)
     server.talk.notes = server.notes
     server.notes.start()   # the thread that writes Notes from the Team's turns (while the switch `notes_writer` is on)
+
     server.talk_next = TalkNextWrites(copy_dir, person, data, project)
     server.talk_chat = TalkChatWrites(copy_dir, person, data, server.talk, server.talk_next, server.writes, project)
     server.talk_chat.server = server   # the tap on "Pull an all-nighter" starts its run through this server and clears its cache

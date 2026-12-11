@@ -22,6 +22,7 @@ from pathlib import Path
 
 from . import assistant, claudecheck, client, decided, handout, hooks, invitetalk, research, switches, talk, talklookback, talkrecords, talkrun
 from .appwrites import STOPPED, WriteError
+from .schema import ITEM_ID
 from .pagedata import PageDataError
 
 TURN_ID = re.compile(r"talkturn-[a-z0-9][a-z0-9-]{0,40}-[0-9a-f]{16}")
@@ -40,6 +41,13 @@ HELPER_ANSWERED = "that question has been answered already"
 NO_MESSAGE_OFFER = "this turn has no message offer that is still open"
 DECIDED_FAILED = "All-Nighter's choice could not be written down."
 BAD_WORDS = "the words must be 1 to {} characters, with no character that cannot be kept"
+QUOTE_TEXT_MAX = 2000
+PICKED_MAX = 6
+NO_RESEARCH_START = "Research didn't start: {why}"   # stand-in words (picks page)
+NO_WRITEUP_START = "The write-up could not be started: {why}"   # stand-in words (picks page)
+VIEW_WORDS_MAX = 500   # the characters of a person's message kept as their view of a quoted passage
+NO_QUOTE = "The quote could not be kept: {why}"   # stand-in words (picks page)
+NO_WRITEUP = "this turn has no comparison that can still be written up"
 
 
 def _now() -> str:
@@ -47,17 +55,25 @@ def _now() -> str:
 
 
 class TalkWrites:
-    def __init__(self, copy_dir, person: str | None, data, writes):
+    def __init__(self, copy_dir, person: str | None, data, writes, crew=None):
         self.root = Path(copy_dir)
         self.person = person
         self.data = data
         self.writes = writes   # AppWrites: the suggestion files are saved through it
+        self.crew = crew   # CrewWrites: research asked in Talk starts through it (`start_from_talk`); one is made when not given
         self._busy: set[str] = set()   # turn ids whose answer is being written in this process
         self._handing: set[str] = set()   # turn ids whose handout is being recorded in this process
         self._sending: set[str] = set()   # turn ids whose message is being recorded in this process
         self._given: dict[str, dict] = {}   # helper turn id -> the answer this server just recorded (the reader follows `up` a moment late)
         self.notes = None   # the page server's Notes writer (noteswrites.py), set by `make_server`
         self._lock = threading.Lock()
+
+    def _crew(self):
+        """The `CrewWrites` research asked in Talk goes through: the one given, else one for this copy, made once."""
+        if self.crew is None:
+            from .crewwrites import CrewWrites
+            self.crew = CrewWrites(self.root, self.person)
+        return self.crew
 
     # ---- this laptop's own turn files ---------------------------------------------------------
 
@@ -132,7 +148,9 @@ class TalkWrites:
                 "kind": rec.get("kind", "asked"), "for": rec.get("for", []),
                 "version": rec.get("version", ""), "shared": shared, "shared_reason": reason,
                 "mine": rec.get("by") == self.person,
-                "became": sorted(set(rec.get("became") or []))}
+                "became": sorted(set(rec.get("became") or [])),
+                "quote": rec.get("quote"), "research": rec.get("research"),
+                "research_problem": str(rec.get("research_problem") or ""), "writeup": bool(rec.get("writeup"))}
 
     def _graph_turn(self, t: dict, sent: dict | None = None) -> dict:
         rec = {"id": t["id"], "at": t["at"], "by": t["by"], "asked": t["asked"], "status": "ready",
@@ -171,6 +189,10 @@ class TalkWrites:
             if rec.get("status") == "ready" and not shared:
                 kept += 1
             out.append(self._shown(rec, shared, str(rec.get("shared_reason", "")), sent.get(rec["id"])))
+        quotes = talkrecords.read_quotes(self.data)   # what the graph holds of each turn's quoted passage, for every laptop's turns
+        for t in out:
+            if quotes.get(t["id"]) and not (t.get("quote") or {}).get("words"):
+                t["quote"] = {**(t.get("quote") or {}), **quotes[t["id"]]}
         out.sort(key=lambda t: (t["at"], mine[t["id"]].get("ns", 0) if t["id"] in mine else 0, t["id"]))   # turns asked in one second keep their order
         if kept:
             coverage += f", {kept} kept on this laptop only"
@@ -246,15 +268,16 @@ class TalkWrites:
         """`POST /api/talk`: save the turn as writing, answer 202, and answer on a background thread."""
         if self.person is None:
             raise WriteError(503, "this page server was started without --person, so it asks for nobody")
-        unknown = sorted(set(body) - {"asked", "everyone"})
+        unknown = sorted(set(body) - {"asked", "everyone", "quote", "picked"})
         if unknown:
-            raise WriteError(400, f"unknown field {unknown[0]!r}; the fields are asked and everyone")
+            raise WriteError(400, f"unknown field {unknown[0]!r}; the fields are asked, everyone, quote and picked")
         asked = body.get("asked")
         if not isinstance(asked, str):
             raise WriteError(400, "give asked, as text")
         everyone = body.get("everyone", False)
         if not isinstance(everyone, bool):
             raise WriteError(400, "everyone is true or false")
+        quote, picked = self._check_quote(body.get("quote")), self._check_picked(body.get("picked"))
         if switches.is_on("invite", self.root) and switches.is_on("invite_talk", self.root) and invitetalk.parse(asked) is not None:
             self._check_asked(asked)   # an invite turn gets the refusals any turn gets, before the program answers it
             kept = self._invite_turn(asked)
@@ -284,6 +307,7 @@ class TalkWrites:
             lookback = talklookback.Lookback(talkrecords.read_turns(self.data, 10 ** 6)[0],
                                              ctx["parts"] if ctx else {},
                                              skip={f["item"] for f in facts if f["kind"] == "TalkTurn"})
+            shelf = self._shelf(quote, picked)
         except talk.SortingBusy as e:
             raise WriteError(503, str(e)) from None
         except PageDataError as e:
@@ -292,6 +316,10 @@ class TalkWrites:
         at = _now()
         rec = {"id": talkrecords.turn_id(name), "at": at, "by": self.person, "asked": asked, "status": "writing",
                "ns": time.time_ns(), "everyone": everyone}
+        if quote:
+            rec["quote"] = {**quote, "by": self.person, "words": ""}
+        if picked:
+            rec["picked"] = picked
         with self._lock:
             if len(self._busy) >= TURNS_AT_ONCE:
                 raise WriteError(429, "questions are already being answered; wait for one to finish and "
@@ -301,8 +329,59 @@ class TalkWrites:
             except OSError:
                 raise WriteError(500, "the turn could not be written to the talk folder") from None
             self._busy.add(rec["id"])
-        threading.Thread(target=self._answer, args=(rec, facts, state, version, ctx, lookback), daemon=True).start()
+        threading.Thread(target=self._answer, args=(rec, facts, state, version, ctx, lookback, shelf), daemon=True).start()
         return 202, {"ok": True, "id": rec["id"]}
+
+    @staticmethod
+    def _check_quote(q) -> dict | None:
+        """The passage a person quoted into their message (`{"report", "section", "start", "end", "text"}`, docs/research-shelf.md
+        `relate:talk-quote`), or None when there is none; WriteError for one that is not well formed."""
+        if q is None:
+            return None
+        bad = WriteError(400, "quote is {report, section, start, end, text}: two ids, two whole numbers and the passage")
+        if not isinstance(q, dict) or set(q) != {"report", "section", "start", "end", "text"}:
+            raise bad
+        ok = (all(isinstance(q[k], str) and ITEM_ID.fullmatch(q[k]) for k in ("report", "section"))
+              and all(isinstance(q[k], int) and not isinstance(q[k], bool) and q[k] >= 0 for k in ("start", "end"))
+              and q["start"] <= q["end"] and isinstance(q["text"], str))
+        if not ok:
+            raise bad
+        text = q["text"].strip()
+        if not text or len(text) > QUOTE_TEXT_MAX or assistant._broken(text) or talkrecords._BAD_CHAR.search(text):
+            raise WriteError(422, f"the quoted passage must be 1 to {QUOTE_TEXT_MAX} characters, with no character that cannot be kept")
+        return {**q, "text": text}
+
+    @staticmethod
+    def _check_picked(ids) -> list[str]:
+        """The reports a person picked on the shelf (`relate:talk-pick`), at most `PICKED_MAX`, each once."""
+        if ids is None:
+            return []
+        if (not isinstance(ids, list) or not all(isinstance(i, str) and ITEM_ID.fullmatch(i) for i in ids)
+                or len(set(ids)) > PICKED_MAX):
+            raise WriteError(400, f"picked is a list of at most {PICKED_MAX} report ids")
+        return list(dict.fromkeys(ids))
+
+    def _shelf(self, quote, picked) -> dict | None:
+        """The research the answer may ask for (`{"reports": [...]}`, `talk.shelf_reports`), or None when the switch
+        `research` is off or this copy's kinds have no shelf. The reports a person quoted or picked are always in it."""
+        try:
+            if not switches.is_on("research", self.root) or not talkrecords.shelf_kinds_allow(research._kinds_in_force(self.root)):
+                return None
+        except Exception:
+            return None
+        return {"reports": talk.shelf_reports(self.data, [*picked, *([quote["report"]] if quote else [])])}
+
+    @staticmethod
+    def _asked_with(asked: str, rec: dict, shelf: dict | None) -> str:
+        """The words the model reads: the person's own, after the passage they quoted and the reports they picked."""
+        titles = {r["id"]: r["title"] for r in (shelf or {}).get("reports", [])}
+        lines = []
+        q = rec.get("quote")
+        if q:
+            lines.append(f'The person quotes this passage from the report "{titles.get(q["report"], "a report")}": “{q["text"]}”')
+        if rec.get("picked"):
+            lines.append("The person picked these reports: " + ", ".join(f'"{titles.get(i, i)}"' for i in rec["picked"]))
+        return "\n".join([*lines, asked])
 
     @staticmethod
     def _check_asked(asked: str) -> str:
@@ -337,11 +416,11 @@ class TalkWrites:
             raise WriteError(500, "the turn could not be written to the talk folder") from None
         return 202, {"ok": True, "id": rec["id"]}
 
-    def _answer(self, rec: dict, facts: list, state, version: str, ctx=None, lookback=None) -> None:
+    def _answer(self, rec: dict, facts: list, state, version: str, ctx=None, lookback=None, shelf=None) -> None:
         """The background work: ask, check, save a drafted change, record, save the end state."""
         try:
             try:
-                done = self._finish(rec, facts, state, version, ctx, lookback)
+                done = self._finish(rec, facts, state, version, ctx, lookback, shelf)
             except (talk.TalkError, talkrecords.TalkRecordError) as e:
                 done = {**rec, "status": "failed", "reason": str(e)}
             except Exception as e:  # never leave a turn "writing"; the message may not be safe
@@ -360,8 +439,9 @@ class TalkWrites:
             with self._lock:
                 self._busy.discard(rec["id"])
 
-    def _finish(self, rec: dict, facts: list, state, version: str, ctx=None, lookback=None) -> dict:
+    def _finish(self, rec: dict, facts: list, state, version: str, ctx=None, lookback=None, shelf=None) -> dict:
         asked = rec["asked"]
+        said = self._asked_with(asked, rec, shelf)   # what the model reads; the turn keeps the person's own words
         first = version == ""   # no plan at all: the box may draft a first one
         offers = {}
         if ctx and ctx["kinds"] and not first:
@@ -373,9 +453,11 @@ class TalkWrites:
                           idea=self._idea_id(), calls=talk.team_calls(self.data))
         if not first and switches.is_on("video", self.root):
             offers.update(video=True)   # the answer may offer a check of the team's video (docs/talk.md)
+        if not first and shelf is not None:
+            offers.update(research=shelf)   # the answer may ask for research, name reports and compare them (docs/talk.md)
         offers = offers or None
-        raw, facts, looked = talk.ask_looking_back(asked, facts, state, first, offers, lookback)
-        checked = talk.validate_answer(raw, facts, state, asked, first, offers, looked)
+        raw, facts, looked = talk.ask_looking_back(said, facts, state, first, offers, lookback)
+        checked = talk.validate_answer(raw, facts, state, said, first, offers, looked)
         checked = talk.offers_asked_for(checked, asked, ctx)
         turn = talk.to_turn(checked, facts, asked, rec["by"], version, rec["at"])
         by_id, order = {f["id"]: f for f in facts}, []
@@ -412,12 +494,74 @@ class TalkWrites:
                                     mentions=mentioned)
             done["shared"] = True
             self._link_decided(rec["id"], done["decided"])
+            self._research(done, checked.get("research"))
         except talkrecords.TalkRecordError as e:
             done["shared_reason"] = str(e)
         except Exception as e:
             print(f"talk turn {rec['id']} could not be recorded: {type(e).__name__}", flush=True)
             done["shared_reason"] = "The turn could not be recorded."
         return done
+
+    def _research(self, done: dict, asked_for: dict | None) -> None:
+        """After the turn is recorded: keep the quote the person sent (a `Quote` for the turn; their words when the answer
+        takes the message as a judgment, kept as their view) and do what the answer asked of the research crew: start
+        research (`CrewWrites.start_from_talk`, a follow-up when the message quotes a report passage or names a report) or
+        keep the reports to compare. A refusal is kept as `research_problem`, one plain line shown under the answer."""
+        kind = (asked_for or {}).get("kind")
+        quote = done.get("quote")
+        quote_id = None
+        if quote:
+            words = self._view_words(done["asked"]) if kind == "view" else ""
+            try:
+                quote_id = research.record_quote(self.root, done["by"], quote["section"], quote["start"], quote["end"],
+                                                 quote["text"], words, done["id"])
+                done["quote"] = {**quote, "id": quote_id, "words": words}
+            except (NotImplementedError, research.ResearchError) as e:
+                done["research_problem"] = NO_QUOTE.format(why=str(e))
+        if kind == "ask":
+            follows = asked_for["follows_up"] or (quote["report"] if quote else None)
+            try:
+                status, body = self._crew().start_from_talk(done["by"], asked_for["question"], done["id"], quote_id, follows or None)
+                if isinstance(body, dict) and body.get("started") is False:   # the crew says why it did not start
+                    done["research_problem"] = NO_RESEARCH_START.format(why=str(body.get("why") or "no reason was given"))
+                else:
+                    done["research"] = {"kind": "ask", "question": asked_for["question"], "follows_up": follows or ""}
+            except WriteError as e:
+                done["research_problem"] = NO_RESEARCH_START.format(why=str(e))
+            except NotImplementedError as e:
+                done["research_problem"] = NO_RESEARCH_START.format(why=str(e))
+        elif kind == "compare":
+            done["research"] = {"kind": "compare", "reports": asked_for["reports"]}
+
+    @staticmethod
+    def _view_words(asked: str) -> str:
+        """The message a person sent with a quoted passage, kept as their view: on one line, cut at a word with "…" so that
+        it is at most `VIEW_WORDS_MAX` characters."""
+        one = " ".join(str(asked).split())
+        if len(one) <= VIEW_WORDS_MAX:
+            return one
+        cut = one[:VIEW_WORDS_MAX - 1]
+        if one[VIEW_WORDS_MAX - 1] != " " and " " in cut:   # not in the middle of a word
+            cut = cut.rsplit(" ", 1)[0]
+        return cut.rstrip() + "…"
+
+    def write_up(self, turn_id: str) -> tuple[int, dict]:
+        """The tap on "Write this up as a report on the shelf": `CrewWrites.compare_writeup` for the reports this turn
+        compared. Once only; 409 when the turn compared nothing or was written up already; 422 with the crew's own reason."""
+        if self.person is None:
+            raise WriteError(503, "this page server was started without --person, so it asks for nobody")
+        with self._lock:
+            rec = self._read(self._path(turn_id), False) if self._path(turn_id).is_file() else None
+            r = (rec or {}).get("research")
+            if (rec is None or rec.get("by") != self.person or not isinstance(r, dict) or r.get("kind") != "compare"
+                    or rec.get("writeup")):
+                raise WriteError(409, NO_WRITEUP)
+            try:
+                status, body = self._crew().compare_writeup(self.person, list(r["reports"]), turn_id)
+            except NotImplementedError as e:
+                raise WriteError(422, NO_WRITEUP_START.format(why=str(e))) from None
+            self._save({**rec, "writeup": True})
+        return status, body
 
     def _link_decided(self, turn_id: str, decided_: dict | None) -> None:
         """`DECIDED_IN` from the line the talk box just decided to this turn. The line's id is worked out from the

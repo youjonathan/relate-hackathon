@@ -66,6 +66,27 @@ REPORTS = (
     "RETURN x.id AS id, x.at AS at, x.stopped_by AS stopped_by, x.text AS text, x.suggestions AS suggestions, "
     "x.marks AS marks, r.id AS run ORDER BY run, at, id")
 
+# the shelf's reads (private, as the scorecard's are, so `web/queries.json` is unchanged): the reports with the talk turn each was asked in, their
+# prose, who follows up and compares what, the quotes and the readings
+_SHELF_REPORTS = (
+    "MATCH (x:ResearchReport) OPTIONAL MATCH (x)-[:ASKED_IN]->(t:TalkTurn) "
+    "RETURN x.id AS id, x.at AS at, x.text AS text, t.id AS turn, t.by AS asked_by, t.asked AS asked_words ORDER BY at DESC, id")
+_SHELF_WRITINGS = (
+    "MATCH (w:ReportWriting)-[:WRITES_UP]->(x:ResearchReport) "
+    "RETURN x.id AS report, w.id AS id, w.at AS at, w.title AS title, w.short AS short ORDER BY report, at, id")
+_SHELF_SECTIONS = (
+    "MATCH (s:ReportSection)-[:PART_OF]->(w:ReportWriting) "
+    "RETURN w.id AS writing, s.id AS id, s.order AS ord, s.heading AS heading, s.text AS text ORDER BY writing, id")
+_SHELF_FOLLOWS = "MATCH (x:ResearchReport)-[:FOLLOWS_UP]->(p:ResearchReport) RETURN x.id AS id, p.id AS parent ORDER BY id, parent"
+_SHELF_COMPARES = "MATCH (x:ResearchReport)-[:COMPARES]->(p:ResearchReport) RETURN x.id AS id, p.id AS target ORDER BY id, target"
+_SHELF_QUOTES = (
+    "MATCH (q:Quote)-[:QUOTES]->(s:ReportSection) OPTIONAL MATCH (q)-[:QUOTED_IN]->(t:TalkTurn) "
+    "RETURN q.id AS id, q.by AS by, q.text AS text, q.start AS start, q.end AS end, q.words AS words, q.at AS at, "
+    "s.id AS section, t.id AS turn ORDER BY at, id")
+_SHELF_READINGS = (
+    "MATCH (r:Reading)-[:READS]->(x:ResearchReport) "
+    "RETURN r.id AS id, r.by AS by, r.at AS at, r.until AS until, x.id AS report ORDER BY at, id")
+
 # the names of what a report points at: parts, demo steps, scoring lines and required items
 PARTS = "MATCH (c:Choice) WHERE c.id IN $ids RETURN c.id AS id, labels(c)[0] AS kind, c.title AS name"
 STEPS = "MATCH (s:DemoStep) WHERE s.id IN $ids RETURN s.id AS id, labels(s)[0] AS kind, s.title AS name"
@@ -108,6 +129,13 @@ QUERIES = [
     {"name": "the crew's runs", "cypher": RUNS},
     {"name": "the notes each run found", "cypher": RUN_NOTES},
     {"name": "the crew's reports", "cypher": REPORTS},
+    {"name": "the shelf's reports, with the talk turn each was asked in", "cypher": _SHELF_REPORTS},
+    {"name": "the prose of each report", "cypher": _SHELF_WRITINGS},
+    {"name": "the sections of each report's prose", "cypher": _SHELF_SECTIONS},
+    {"name": "which report follows up which", "cypher": _SHELF_FOLLOWS},
+    {"name": "which report compares which", "cypher": _SHELF_COMPARES},
+    {"name": "the passages people quoted", "cypher": _SHELF_QUOTES},
+    {"name": "who has had a report open", "cypher": _SHELF_READINGS},
     {"name": "the current versions of every idea", "cypher": sorting.CURRENT_VERSIONS},
     {"name": "the parts live under a version, one link at a time", "cypher": sorting.LIVE_STEP},
     {"name": "how the event's scoring lines are tagged", "cypher": _LINE_TAGS},
@@ -253,6 +281,21 @@ def _ids(value) -> list[str]:
     return [x for x in value if isinstance(x, str)] if isinstance(value, list) else []
 
 
+JOB_TOPICS = {   # what each crew job looks into, in the words a person reads (stand-in words (picks page))
+    "rules": "the event's rules and its judges",  # stand-in words (picks page)
+    "field": "the other entries and the ideas nobody took",  # stand-in words (picks page)
+    "problem": "what people say about the problem",  # stand-in words (picks page)
+    "review-1": "the strongest case against the idea",  # stand-in words (picks page)
+    "review-2": "a second, separate case against the idea",  # stand-in words (picks page)
+    "judge": "how the scoring lines would go",  # stand-in words (picks page)
+}
+
+
+def job_topic(name) -> str:
+    """What the crew job `name` looks into, never its internal name."""
+    return JOB_TOPICS.get(name, "the idea")  # stand-in words (picks page)
+
+
 def read_runs(conn, kinds, notes: list[dict]) -> list[dict]:
     """The crew's runs newest first, as the stored record gives them, without what only this laptop knows
     (`running`, `here`, `cost_usd`, `round` and the jobs' live states: `pagedata` adds those from the
@@ -287,7 +330,7 @@ def read_runs(conn, kinds, notes: list[dict]) -> list[dict]:
     out = []
     for r in reader(RUNS):
         rules = _json_dict(r["rules"])
-        jobs = [{"name": j["job"], "status": None, "checklist": [{"item": str(i), "done": False} for i in _ids(j.get("checklist"))]}
+        jobs = [{"name": j["job"], "topic": job_topic(j["job"]), "status": None, "checklist": [{"item": str(i), "done": False} for i in _ids(j.get("checklist"))]}
                 for j in _json_list(r["jobs"]) if isinstance(j, dict) and isinstance(j.get("job"), str)]
         report = reports.get(r["id"])
         if report is not None:
@@ -468,6 +511,7 @@ def read_scorecard(conn, kinds, notes: list[dict]) -> dict:
             if r["line"] in ids:
                 cards.setdefault(r["line"], r)
     current: dict[str, dict] = {}
+    each: dict[str, dict[str, dict]] = {}   # line -> person -> that person's newest Judgment that no newer one replaces
     if kinds_have_judgments(kinds):
         replaced = {r["id"] for r in reader(_SUPERSEDED)}
         weighed: dict[str, list[dict]] = {}
@@ -477,6 +521,8 @@ def read_scorecard(conn, kinds, notes: list[dict]) -> dict:
             if r["line"] in ids and r["id"] not in replaced:
                 current.setdefault(r["line"], {"id": r["id"], "answer": r["answer"], "words": r["words"], "by": r["by"],
                                                "at": r["at"], "evidence": weighed.get(r["id"], [])})
+                each.setdefault(r["line"], {}).setdefault(r["by"] or "", {"id": r["id"], "answer": r["answer"], "words": r["words"],
+                                                                         "by": r["by"], "at": r["at"]})
     on_line: dict[str, list[dict]] = {}   # the notes in the graph that link to each line, newest first
     for n in notes:
         for link in n["links"]:
@@ -496,7 +542,7 @@ def read_scorecard(conn, kinds, notes: list[dict]) -> dict:
         name = str(ln["name"] or "").lower()
         line = {"id": ln["id"], "name": ln["name"], "points": ln["points"], "words": ln["words"], "kind": kind,
                 "tagged": tag is not None, "check": None, "facts": None, "card": None, "judgment": None,
-                "waiting": False, "question": card["question"] if card and card["question"] else f"Is this actually {name}?",
+                "answers": [], "waiting": False, "question": card["question"] if card and card["question"] else f"Is this actually {name}?",
                 "evidence": evidence}
         if kind == "checkable":
             c = checks.get(ln["id"])
@@ -509,6 +555,7 @@ def read_scorecard(conn, kinds, notes: list[dict]) -> dict:
                 line["card"] = {"id": card["id"], "question": card["question"], "at": card["at"]}
             j = current.get(ln["id"])
             line["judgment"] = j
+            line["answers"] = sorted(each.get(ln["id"], {}).values(), key=lambda a: (a["at"] or "", a["id"]))   # each person's own, oldest first
             newest = max([n["at"] or "" for n, _ in mine], default="")   # a newer Card alone does not reopen a line
             line["waiting"] = j is None or not ((j["at"] or "") > newest)
             if kind == "mixed":
@@ -557,3 +604,143 @@ def scorecard_lines(card: dict) -> list[str]:
     if card["total"]:
         out.append(f"Total: {card['total']['given']} of {card['total']['points']}")
     return out
+
+
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+
+
+def old_title(at) -> str:
+    """The title of a report with no `ReportWriting`: `Research of 9 December`, the day and month of its `at` (UTC)."""
+    try:
+        day, month = int(str(at)[8:10]), int(str(at)[5:7])
+        if not 1 <= month <= 12 or not 1 <= day <= 31:
+            raise ValueError
+    except (ValueError, TypeError):
+        return "Research"
+    return f"Research of {day} {MONTHS[month - 1]}"  # stand-in words (picks page)
+
+
+def kinds_have_shelf(kinds) -> bool:
+    """True when the kinds file has the shelf's records and links (docs/research-shelf.md)."""
+    links = kinds.links
+    return (all(k in kinds.fields for k in ("ResearchReport", "ReportWriting", "ReportSection", "Quote", "Reading", "TalkTurn"))
+            and all(pair in links.get(link, ()) for link, pair in (
+                ("WRITES_UP", ("ReportWriting", "ResearchReport")), ("PART_OF", ("ReportSection", "ReportWriting")),
+                ("QUOTES", ("Quote", "ReportSection")), ("QUOTED_IN", ("Quote", "TalkTurn")), ("READS", ("Reading", "ResearchReport")),
+                ("FOLLOWS_UP", ("ResearchReport", "ResearchReport")), ("COMPARES", ("ResearchReport", "ResearchReport")),
+                ("ASKED_IN", ("ResearchReport", "TalkTurn")))))
+
+
+def person_colour(name) -> int:
+    """The index 0 to 7 of a person's colour: FNV-1a over the lowercased, trimmed name's UTF-8 bytes, mod 8; the same
+    number `App.personColour(name)` (`app/people.js`) works out in the browser."""
+    h = 0x811c9dc5
+    for b in str(name if name is not None else "").strip().lower().encode("utf-8"):
+        h = ((h ^ b) * 0x01000193) & 0xffffffff
+    return h % 8
+
+
+def _digits_int(value) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def read_shelf(conn, kinds, notes: list[dict], runs: list[dict], now: str | None = None) -> dict:
+    """The research shelf (docs/research-shelf.md): `{"reports": [...], "people": [...], "notes_uncited": [note ids]}`, each report as the contract's
+    `{id, title, at, asked_by, asked_words, follows_up, compares, short, sections, sources, quotes, readers}`.
+    Reports are newest first, each follow-up right after its parent (the follow-ups of one report newest first).
+    `notes` is `read_notes`'s list and `runs` is `read_runs`'s. A report with no `ReportWriting` shows its
+    `text` as the short version, no sections, and a title made from its date. A copy whose kinds have no
+    `ReportWriting` answers `{"reports": [], "people": []}`. `readers` has one entry for each person who has read the
+    report: their newest `Reading`'s time `at`, and `open` while its `until` is later than `now` (UTC text, default the
+    clock). `sources` number the notes the footnote marks of the short version and then the sections name, in order of first
+    mark. `notes_uncited` lists the notes no report's prose cites (the screen shows such a note itself)."""
+    if not kinds_have_shelf(kinds):
+        return {"reports": [], "people": [], "notes_uncited": []}
+    from datetime import datetime, timezone
+    now = now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    reader = conn if isinstance(conn, Reader) else Reader(conn)
+    heads = reader(_SHELF_REPORTS)
+    writing_of: dict[str, dict] = {}
+    for r in reader(_SHELF_WRITINGS):   # a report's newest writing
+        writing_of[r["report"]] = r
+    by_writing: dict[str, list[dict]] = {}
+    for r in reader(_SHELF_SECTIONS):
+        by_writing.setdefault(r["writing"], []).append(r)
+    follows = {r["id"]: r["parent"] for r in reader(_SHELF_FOLLOWS)}
+    compares: dict[str, list[str]] = {}
+    for r in reader(_SHELF_COMPARES):
+        compares.setdefault(r["id"], []).append(r["target"])
+    section_report = {s["id"]: rep for rep, w in writing_of.items() for s in by_writing.get(w["id"], [])}
+    quotes_of: dict[str, list[dict]] = {}
+    for r in reader(_SHELF_QUOTES):
+        rep = section_report.get(r["section"])
+        if rep is not None:
+            quotes_of.setdefault(rep, []).append({
+                "id": r["id"], "by": r["by"] or "", "section": r["section"], "start": _digits_int(r["start"]),
+                "end": _digits_int(r["end"]), "text": r["text"] or "", "words": r["words"] or "", "at": r["at"] or "",
+                "turn": r["turn"] or ""})
+    newest_reading: dict[tuple[str, str], dict] = {}
+    for r in reader(_SHELF_READINGS):   # the rows come oldest first
+        newest_reading[(r["report"], r["by"])] = r
+    titles: dict[str, str] = {}
+    built: dict[str, dict] = {}
+    note_by_id = {n["id"]: n for n in notes}
+    for h in heads:
+        w = writing_of.get(h["id"])
+        titles[h["id"]] = (w["title"] if w and w["title"] else None) or old_title(h["at"])
+    for h in heads:
+        w = writing_of.get(h["id"])
+        secs = sorted(by_writing.get(w["id"], []) if w else [], key=lambda x: (_digits_int(x["ord"]), x["id"]))
+        sections = [{"id": x["id"], "heading": x["heading"] or "", "text": x["text"] or "", "order": _digits_int(x["ord"])} for x in secs]
+        sources: list[dict] = []
+        seen: dict[str, int] = {}
+        short = (w["short"] if w and w["short"] is not None else h["text"]) or ""
+        for text in [short] + [sec["text"] for sec in sections]:   # numbered in reading order: the short version first
+            for m in re.finditer(r"\[\^([^\]\s]+)\]", text):
+                if m.group(1) not in seen:
+                    seen[m.group(1)] = len(seen) + 1
+                    n = note_by_id.get(m.group(1)) or {}
+                    sources.append({"n": seen[m.group(1)], "note_id": m.group(1), "title": n.get("title") or m.group(1),
+                                    "address": n.get("address") or ""})
+        quotes = sorted(quotes_of.get(h["id"], []), key=lambda q: (q["at"], q["id"]))
+        readers = [{"by": by, "open": (r["until"] or "") > now, "at": r["at"] or ""}
+                   for (rep, by), r in sorted(newest_reading.items()) if rep == h["id"]]
+        parent = follows.get(h["id"])
+        follow = None
+        if parent is not None:
+            q = next((q for q in sorted(quotes_of.get(parent, []), key=lambda q: (q["at"], q["id"]), reverse=True)
+                      if h["turn"] and q["turn"] == h["turn"]), None)
+            follow = {"id": parent, "title": titles.get(parent) or parent, "quote": q["text"] if q else "", "words": q["words"] if q else ""}
+        built[h["id"]] = {"id": h["id"], "title": titles[h["id"]], "at": h["at"] or "", "asked_by": h["asked_by"] or "",
+                          "asked_words": h["asked_words"] or "", "follows_up": follow, "compares": sorted(compares.get(h["id"], [])),
+                          "short": short, "sections": sections,
+                          "sources": sources, "quotes": quotes, "readers": readers}
+    children: dict[str, list[str]] = {}
+    roots = []
+    for h in heads:   # newest first already
+        parent = follows.get(h["id"])
+        if parent in built and parent != h["id"]:
+            children.setdefault(parent, []).append(h["id"])
+        else:
+            roots.append(h["id"])
+    order: list[str] = []
+
+    def place(rid: str) -> None:
+        if rid in order:
+            return
+        order.append(rid)
+        for c in children.get(rid, []):
+            place(c)
+    for rid in roots:
+        place(rid)
+    for h in heads:   # a follow-up loop with no root still shows
+        place(h["id"])
+    reports = [built[i] for i in order]
+    names = sorted({r["asked_by"] for r in reports if r["asked_by"]} | {q["by"] for r in reports for q in r["quotes"] if q["by"]}
+                   | {x["by"] for r in reports for x in r["readers"] if x["by"]})
+    cited = {s["note_id"] for r in reports for s in r["sources"]}
+    return {"reports": reports, "people": [{"name": n, "colour": person_colour(n)} for n in names],
+            "notes_uncited": sorted(n["id"] for n in notes if n["id"] not in cited)}

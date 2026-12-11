@@ -27,6 +27,7 @@ HELPER_ENDS = {
     "stopped": "was stopped",
     "cap": "was stopped when a usage limit or cap was reached",
     "usage-line": "was stopped at the usage line of its account",  # stand-in words (picks page)
+    "near": "stopped when its sign-in passed its give-back line; its part was given back",  # stand-in words (picks page)
     "stop-time": "was stopped at the stop time",
     "dropped": "was stopped because its part left the plan",
     "claim-missing": "did not take its part, so it was stopped",
@@ -42,6 +43,7 @@ NO_MERGE_WHY = {
     "stopped": "the helper was stopped before it finished, so no merge was tried",
     "cap": "the helper was stopped when a usage limit or cap was reached, before it finished, so no merge was tried",
     "usage-line": "the helper was stopped at the usage line of its account, before it finished, so no merge was tried",  # stand-in words (picks page)
+    "near": "the helper stopped when its sign-in passed its give-back line and gave its part back, so no merge was tried",  # stand-in words (picks page)
     "stop-time": "the helper was stopped at the stop time before it finished, so no merge was tried",
     "dropped": "the helper was stopped because its part left the plan, so no merge was tried",
     "claim-missing": "the helper did not take its part and was stopped, so no merge was tried",

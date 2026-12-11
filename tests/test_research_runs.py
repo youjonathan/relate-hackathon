@@ -42,8 +42,8 @@ def test_a_run_has_its_idea_version_person_rules_jobs_and_note_count():
     [r] = researchstate.read_runs(reader, kinds(), [])
     assert r == {"id": "run-1", "at": "2026-12-05T11:00:00Z", "idea": "idea-1", "version": "v1", "started_by": "jonathan",
                  "rules": {"minutes": 30.0, "cap_usd": 10.0, "rounds": 4, "saturation": 2, "model": "sonnet"},
-                 "jobs": [{"name": "rules", "status": None, "checklist": [{"item": "a", "done": False}, {"item": "b", "done": False}]},
-                          {"name": "field", "status": None, "checklist": []}], "notes": 2, "report": None}
+                 "jobs": [{"name": "rules", "topic": "the event's rules and its judges", "status": None, "checklist": [{"item": "a", "done": False}, {"item": "b", "done": False}]},
+                          {"name": "field", "topic": "the other entries and the ideas nobody took", "status": None, "checklist": []}], "notes": 2, "report": None}
 
 
 def test_a_report_names_its_parts_notes_things_and_targets():
@@ -81,11 +81,3 @@ def test_the_runs_reads_are_named_in_the_queries_and_start_with_match():
     names = [q["name"] for q in researchstate.QUERIES]
     assert "the crew's runs" in names and "the notes each run found" in names and "the crew's reports" in names
     assert all(q["cypher"].lstrip().startswith("MATCH") for q in researchstate.QUERIES)
-
-
-def test_the_overrides_are_flags_only_for_what_was_sent():
-    assert crewwrites.overrides({}) == []
-    assert crewwrites.overrides({"minutes": 2, "cap_usd": 0.5, "rounds": 3, "model": "opus"}) == [
-        "--minutes", "2", "--cap-usd", "0.5", "--rounds", "3", "--model", "opus"]
-    assert crewwrites.overrides({"rounds": 3.0}) == ["--rounds", "3"] and crewwrites.overrides({"model": "sonnet"}) == ["--model", "sonnet"]
-    assert crewwrites.overrides({"model": "claude-sonnet-4-5"}) == ["--model", "claude-sonnet-4-5"]

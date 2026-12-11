@@ -211,3 +211,28 @@ def test_every_new_tour_line_is_marked_stand_in():
     from pathlib import Path
     source = (Path(__file__).resolve().parents[1] / "src" / "gatekeeper" / "app" / "tour.js").read_text(encoding="utf-8")
     assert source.count("stand-in words (picks page)") >= 16
+
+
+def test_the_last_card_opens_wide_talk_at_the_talk_address_and_rings_the_talk_row_of_the_side_bar(tmp_path):
+    # Talk is the dock, wide at #/talk (talk-dock.js); there is no second Talk screen to open, so the tour's last card
+    # must land on the dock's wide view and ring the side bar's Talk row (`.ni[data-go="#/talk"]`).
+    from test_screen_talk_dock import go, feed, CLS
+    rows = """
+window.__asked = []; window.__rows = {};
+document.querySelector = function (sel) {
+  window.__asked.push(sel);
+  var m = /^\\.ni\\[data-go="(#\\/[a-z]+)"\\]$/.exec(sel);
+  if (!m) return null;
+  return window.__rows[m[1]] || (window.__rows[m[1]] = { tt: false, classList: { add: function (n) { if (n === 'tt') window.__rows[m[1]].tt = true; }, remove: function () {} } });
+};
+"""
+    out = go(tmp_path, feed(), chat=True, held=rows, screens=("tour.js",),
+             extra={"/api/judge": JUDGE, "/api/switches": {"talk": True, "research": True, "judge_path": True}},
+             steps=[{"eval": "for (var i = 0; i < 6; i++) JudgeTour.act('next'); [JudgeTour.state().at, location.hash]"},
+                    {"hash": "#/talk"},
+                    {"eval": "[Object.keys(window.__cls).sort(), !!window.__rows['#/talk'] && window.__rows['#/talk'].tt, window.__asked.indexOf('.ni[data-go=\"#/talk\"]') >= 0]"}])
+    assert out["steps"][0]["value"] == [6, "#/talk"]
+    classes, ringed, asked = out["steps"][2]["value"]
+    assert classes == ["td-wide"] and ringed is True and asked is True   # wide Talk, and the Talk row rung
+    assert "td-wide-wrap" in out["screen"] and 'data-go="#/talk"' in out["sb"]
+    assert "Now build on it" in out["els"]["judge-tour"] and 'data-jt="done"' in out["els"]["judge-tour"]

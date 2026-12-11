@@ -1,0 +1,28 @@
+/* the judgment cards, shared by Research and New change */
+.jc-sec{margin-top:16px;padding:0;display:flex;flex-direction:column;gap:8px;min-width:0}
+.jc-card{border-top:1px solid var(--line);padding:20px 0 22px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.rs-turn>.rs-sub+.jc-card{margin-top:30px}   /* the first card sits clear of the intro (the kicker is the turn's first div) */
+.jc-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.jc-n{font:700 14px/20px var(--font-text);overflow-wrap:anywhere}
+.jc-words{color:var(--text2);overflow-wrap:anywhere;text-wrap:pretty;line-height:19px;font-size:13px}
+.jc-eg{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:12px;line-height:16px;min-width:0}
+.jc-egn{flex:none;width:92px;color:var(--text3);font-weight:600}
+.jc-egl{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.jc-ev{cursor:pointer;display:flex;flex-direction:column;min-width:0}
+.jc-et{color:var(--accent);overflow-wrap:anywhere}
+.jc-es{overflow-wrap:anywhere}
+.jc-q{font-weight:700;line-height:20px;overflow-wrap:anywhere}
+.rs-turn .jc-q{font:700 18px/25px var(--font-text);max-width:700px}
+.jc-picks{display:flex;gap:6px}
+.jc-pick{cursor:pointer}
+.jc-pick.on{border-color:var(--accent);background:var(--accentbg)}
+.jc-in{width:100%;min-width:0;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 13px/18px var(--font-text);outline:none;padding:6px 8px;resize:vertical;overflow-wrap:anywhere}
+.jc-in:focus{border-color:var(--accent)}
+.jc-in::placeholder{color:var(--text3)}
+.jc-act{gap:8px}
+.jc-foot{color:var(--attn)}
+.jc-ans{font-weight:700}
+.jc-w{overflow-wrap:anywhere;text-wrap:pretty}
+.jc-evw{display:flex;flex-direction:column;gap:2px;min-width:0}
+/* the card inside Talk's waiting item (talk-chat.js) */
+.tc-judge .jc-card{border-top:0;padding:4px 0 2px}

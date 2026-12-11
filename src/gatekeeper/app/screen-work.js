@@ -39,6 +39,7 @@
     part: 'part',   // stand-in words (picks page)
     parts: 'parts',   // stand-in words (picks page)
     leftOf: '% left',   // stand-in words (picks page)
+    linesText: function (l) { return 'takes nothing new at ' + l.stop_new_at + '%, gives back at ' + l.give_back_at + '%'; },   // stand-in words (picks page)
     reading: { room: 'Has room', near: 'Near its limit', unknown: 'Room not known' },   // stand-in words (picks page)
     tool: { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' }   // stand-in words (picks page)
   };
@@ -102,6 +103,7 @@
     return '<li class="wk-row wk-signin" data-signin="' + esc(s.id) + '">' +
       '<div class="wk-title">' + esc(s.copy) + ' · ' + esc(toolName(s.tool)) + ' · ' + esc(s.label) + '</div>' +
       '<span class="pill"><span class="dot ' + READING_DOT[r] + '"></span>' + esc(W.reading[r]) + esc(left) + '</span>' +
+      (s.lines ? '<div class="wk-lines s12 t2">' + esc(W.linesText(s.lines)) + '</div>' : '') +
       (n ? '<div class="wk-why s12 t2">' + esc(W.holds + U.plural(n, W.part, W.parts)) + '</div>' : '') + '</li>';
   }
   function html() {

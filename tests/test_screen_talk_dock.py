@@ -123,6 +123,7 @@ def test_the_panel_has_both_tabs_hide_the_box_with_its_send_arrow_and_the_who_li
     assert "see this" not in head and 'data-td="hide">Hide</button>' in head   # the head has only the tabs and Hide
     assert '<div class="td-who">Jonathan, Emma and Matthew see this</div>' in foot and foot.index("</div><div class=\"td-who\"") > foot.index("td-box")
     assert 'placeholder="Ask about the plan, or ask for a change"' in foot and 'data-td="ask" aria-label="Ask"><svg' in foot and ">Ask</button>" not in foot
+    assert 'placeholder="Ask the team, or ask for research…"' in go(tmp_path, feed(), extra={"/api/switches": {"talk": True, "research": True}})["els"]["td-foot"]
     assert out["steps"][-1]["value"] == ["td-open"]
     assert "/api/talk/chat" in out["fetched"]
     assert "/api/talk" not in out["fetched"] and "/api/talk/next" not in out["fetched"]
@@ -338,3 +339,8 @@ def test_in_wide_talk_every_translucent_bubble_and_pill_sits_on_the_glass_colour
         m = re.search(sel + r"\{background:linear-gradient\([^{}]*\),(rgb\(\d+,\d+,\d+\))\}", css)
         assert m, sel
         assert m.group(1) == glass
+
+
+def test_a_persons_asked_bubble_keeps_the_line_breaks_of_a_pasted_chat():
+    css = (APP / "talk-chat.css").read_text(encoding="utf-8")
+    assert ".tc-me .tc-b,.tc-other .tc-b{white-space:pre-wrap}" in css

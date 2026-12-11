@@ -5,9 +5,9 @@ design lines out of Talk and not the whole feed. Real `up`, real records."""
 
 import pytest
 
-from gatekeeper import design, designroutes, pictures, pinwrites, pins, talkacts
+from gatekeeper import design, designroutes, pictures, pinwrites, pins, talkacts, talkrecords
 from gatekeeper.pagedata import PageData
-from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
+from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_changes import JONATHAN
 from test_design_records import a_round, a_version, a_version_picture
 from test_design_routes import ready_round, refused
@@ -103,11 +103,13 @@ def test_a_failed_pick_record_is_tried_once_more_and_then_answers_502_without_a_
         assert status == 200 and body["pick"] and body["message"] and len(calls) == 2
         # a round that fails twice
         other = ready_round(world)
+        wait_for(lambda: (page.get(f"/api/design/{other}")[1].get("round") or {}).get("state") == "ready", "the page's reader to show the round ready")   # it follows the gatekeeper a moment behind
         monkeypatch.setattr(design, "record_pick", lambda *a, **k: (_ for _ in ()).throw(design.DesignError("down")))
         status, body = page.post(f"/api/design/{other}/pick", {"n": 1})[:2]
         assert status == 502 and body["ok"] is False and body["message"] and "the brief went to" in body["reason"]
         assert "nothing was recorded" not in body["reason"] and "try again" in body["reason"]
         sent = query(world.laptop, "MATCH (m:Message) RETURN count(m) AS n")[0]["n"]
+        wait_for(lambda: any(m["id"] == body["message"] for m in talkrecords.messages_sent(page.server.data)), "the page's reader to show the brief")   # the retry looks for it there
         monkeypatch.setattr(design, "record_pick", real)
         status, again = page.post(f"/api/design/{other}/pick", {"n": 1})[:2]
         assert status == 200 and again["message"] == body["message"]

@@ -1,6 +1,6 @@
 // Runs the app's frame and screens in node against a made-up page (no browser), then prints JSON.
 //
-//   node tests/js/app_harness.cjs '<spec as JSON>' [screen-x.js ...]
+//   node tests/js/app_harness.cjs '<spec as JSON>' [screen-x.js ...]   (or '-' for the spec, read from standard input)
 //
 // It loads app.js and screen-graph.js, then every file named after the spec (a path, or a bare name
 // that is in src/gatekeeper/app/), runs the first draw and prints one JSON line:
@@ -63,7 +63,8 @@
 const fs = require('fs'), vm = require('vm'), path = require('path');
 
 const APP_DIR = path.resolve(__dirname, '..', '..', 'src', 'gatekeeper', 'app');
-const spec = JSON.parse(process.argv[2] || '{}');
+// the spec is the argument, or '-' for standard input (a large spec would not fit on a command line)
+const spec = JSON.parse((process.argv[2] === '-' ? fs.readFileSync(0, 'utf8') : process.argv[2]) || '{}');
 const named = process.argv.slice(3);
 
 function resolveFile(name) {
