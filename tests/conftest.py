@@ -167,6 +167,12 @@ def runner_next_off(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture
+def done_checks_off(monkeypatch, tmp_path_factory):
+    """The `done_checks` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "done_checks")
+
+
+@pytest.fixture
 def notes_writer_off(monkeypatch, tmp_path_factory):
     """The `notes_writer` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
     _switches_off(monkeypatch, tmp_path_factory, "notes_writer")
