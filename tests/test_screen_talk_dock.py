@@ -244,11 +244,11 @@ def test_with_app_setup_on_the_box_says_the_servers_step_and_off_it_keeps_the_fe
     def foot(step, switches, line=claude):
         f = feed(can_ask=False)
         f["cannot_ask"] = line
-        out = go(tmp_path, f, extra={"/api/switches": switches, "/api/assistant": {"source": "none", "model": "m", "relay_host": None, "step": step}})
+        out = go(tmp_path, f, extra={"/api/switches": switches, "/api/assistant": {"source": "none", "model": "m", "relay_host": None, "step": step, **({"install_line": "paste-this-line --now"} if step == "install" else {})}})
         return out["els"]["td-foot"]
     on = {"talk": True, "app_setup": True}
     install = foot("install", on)
-    assert "it is not installed" in install and '<code style="white-space:nowrap;font-size:11px">curl -fsSL https://claude.ai/install.sh | bash</code>' in install
+    assert "it is not installed" in install and '<code style="white-space:nowrap;font-size:11px">paste-this-line --now</code>' in install
     assert "Open Terminal, run claude once" not in install and "Then run claude once and sign in." in install
     assert claude in foot("signin", on) and "curl" not in foot("signin", on)
     assert claude in foot("install", {"talk": True}) and "curl" not in foot("install", {"talk": True})   # app_setup off: exactly as today

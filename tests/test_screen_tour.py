@@ -150,14 +150,31 @@ def test_the_last_card_says_plainly_that_building_needs_claude_code_with_the_one
     last = out["values"][1]
     assert last["text"].startswith("Building on Clipboard needs your own Claude Code")
     assert last["text"] == "Building on Clipboard needs your own Claude Code."   # one short sentence
-    assert last["code"] == "curl -fsSL https://claude.ai/install.sh | bash" and last["after"] == "then run claude once to sign in"
+    assert last.get("code") is None and last["after"] == "then run claude once to sign in"   # no answer: no line to show, the server owns it
     assert "dark mode" not in last["text"]
     out = setup_tour(BAR_SEVEN, assistant={"source": "none"}, steps=[{"eval": "JudgeTour.current()[7].last"}])
     assert out["values"][1] is True
 
 
+def test_the_last_card_follows_the_servers_step():
+    def last(answer):
+        return setup_tour(BAR_SEVEN, assistant=answer, steps=[{"eval": "JudgeTour.current()[7]"}])["values"][1]
+    install = last({"source": "none", "step": "install", "install_line": "paste-this-line --now"})
+    assert install["text"] == "Building on Clipboard needs your own Claude Code."
+    assert install["code"] == "paste-this-line --now" and install["after"] == "then run claude once to sign in"
+    signin = last({"source": "none", "step": "signin"})
+    assert signin["text"] == "Claude Code is installed but not signed in: open Terminal, type claude and sign in once"
+    assert signin.get("code") is None and signin.get("after") is None   # no install line
+    key = last({"source": "key", "step": "signin"})   # an API key, no Claude Code: by step
+    assert key["text"] == signin["text"] and key.get("code") is None
+    key = last({"source": "key"})   # no step given: install
+    assert key["text"] == install["text"] and key["after"] == install["after"]
+    assert "dark mode" in last({"source": "claude"})["text"]
+
+
 def test_the_install_line_is_its_own_code_line_and_a_card_with_claude_code_has_none():
-    out = setup_tour(BAR_SEVEN, steps=[{"eval": "for (var i = 0; i < 9; i++) JudgeTour.act('next'); JudgeTour.state().at"}])
+    out = setup_tour(BAR_SEVEN, assistant={"source": "none", "step": "install", "install_line": "curl -fsSL https://claude.ai/install.sh | bash"},
+                     steps=[{"eval": "for (var i = 0; i < 9; i++) JudgeTour.act('next'); JudgeTour.state().at"}])
     assert out["values"][1] == 6   # the app draws its own side bar once a card moves on (no Design, no Agents): seven cards
     html = out["steps"][1]["els"]["judge-tour"]
     assert "7 of 7" in html and "Building on Clipboard needs your own Claude Code.</span>" in html

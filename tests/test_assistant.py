@@ -123,17 +123,19 @@ def test_the_relay_copy_of_the_contract_is_byte_identical_when_it_exists():
 
 
 def test_with_source_none_the_answer_says_which_step_is_left_install_or_signin(monkeypatch, tmp_path):
-    from gatekeeper import claudecode
+    from gatekeeper import claudecheck, claudecode
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("RELATE_RELAY_URL", raising=False)
     monkeypatch.setattr(claudecode, "command", lambda: None)
     assert assistant.info()["step"] == "install"
+    assert assistant.info()["install_line"] == claudecheck.INSTALL_LINE   # the one source of the line to paste
     monkeypatch.setattr(claudecode, "command", lambda: [str(tmp_path / "no-such-claude")])
     assert assistant.info()["step"] == "install"   # a path with no file is not installed
     there = tmp_path / "claude"
     there.write_text("#!/bin/sh\n")
     monkeypatch.setattr(claudecode, "command", lambda: [str(there)])
     assert assistant.info()["step"] == "signin"
+    assert "install_line" not in assistant.info()   # only with step install
     monkeypatch.setenv("RELATE_RELAY_URL", "https://relay.example.org/suggest")
     assert "step" not in assistant.info()   # only with source none
 
@@ -144,6 +146,7 @@ def test_the_source_is_the_key_then_the_relay_then_none(monkeypatch):
     assert assistant.RELAY_URL == ""
     none = assistant.info()
     assert none.pop("step") in ("install", "signin")   # which one depends on this laptop; the next test pins both
+    none.pop("install_line", None)   # present only with step install
     assert none == {"source": "none", "model": "claude-opus-5-5", "relay_host": None}
     monkeypatch.setenv("RELATE_RELAY_URL", "https://relay.example.org/suggest")
     assert assistant.info() == {"source": "relay", "model": "claude-opus-5-5", "relay_host": "relay.example.org"}

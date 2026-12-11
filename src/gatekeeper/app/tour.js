@@ -41,8 +41,8 @@
     title: 'Now build on it',
     withClaude: 'Talk is where you ask for the next thing. Try: add a dark mode. Talk hands that part to your own Claude Code helper.',
     withoutClaude: 'Building on Clipboard needs your own Claude Code.',
-    installLine: 'curl -fsSL https://claude.ai/install.sh | bash',
-    signIn: 'then run claude once to sign in'
+    signIn: 'then run claude once to sign in',
+    signInFirst: 'Claude Code is installed but not signed in: open Terminal, type claude and sign in once'
   };
   var RING_MS = 500;
 
@@ -86,19 +86,22 @@
 
   // The seven cards for the side bar's rows (first present route each, absent rows left out) and the last "Now build on it"
   // card, which opens Talk (Product when Talk has no row) and says what building needs. `rows` is a list of routes or null.
-  function setupCards(on, rows, claude) {
+  function setupCards(on, rows, assist) {
     var out = [];
     SETUP_CARDS.forEach(function (c) {
       var go = c.routes.filter(function (r) { return routeThere(r, rows, on); })[0];
       if (go) out.push({ go: go, title: c.title, text: c.text, last: false });
     });
-    out.push({ go: routeThere('talk', rows, on) ? 'talk' : 'product', title: BUILD.title, text: claude ? BUILD.withClaude : BUILD.withoutClaude, code: claude ? undefined : BUILD.installLine, after: claude ? undefined : BUILD.signIn, last: true });
+    var a = assist && typeof assist === 'object' ? assist : {}, claude = a.source === 'claude', signin = !claude && a.step === 'signin';   // the answer's `step`: "signin", else (install, or none given) install
+    var last = { go: routeThere('talk', rows, on) ? 'talk' : 'product', title: BUILD.title, text: claude ? BUILD.withClaude : signin ? BUILD.signInFirst : BUILD.withoutClaude, last: true };
+    if (!claude && !signin) { last.after = BUILD.signIn; if (typeof a.install_line === 'string' && a.install_line) last.code = a.install_line; }
+    out.push(last);
     return out;
   }
 
   // The cards now: the seven rows with `app_setup` on, else the old per-screen cards.
   function current() {
-    return swOn('app_setup') ? setupCards(swOn, barRoutes(), S.assist === true) : cards(switchOn);
+    return swOn('app_setup') ? setupCards(swOn, barRoutes(), S.assist) : cards(switchOn);
   }
 
   // The bar is a strip along the page's foot that takes its own space (look.css `#root.jt-on .screen` ends above it, by
@@ -123,7 +126,7 @@
       '<div class="th2">' + esc(String(i + 1) + WORDS.of + String(list.length)) +
       '<span class="skip" role="button" tabindex="0" data-jt="skip" style="cursor:pointer">' + esc(WORDS.skip) + '</span></div>' +
       '<b>' + esc(c.title) + '</b><span class="tx">' + esc(c.text) + '</span>' +
-      (c.code ? '<code class="tcode">' + esc(c.code) + '</code><span class="tx">' + esc(c.after) + '</span>' : '') +
+      (c.code ? '<code class="tcode">' + esc(c.code) + '</code>' : '') + (c.after ? '<span class="tx">' + esc(c.after) + '</span>' : '') +
       '<div style="display:flex;gap:6px;justify-content:flex-end;margin-top:4px">' +
       (i > 0 ? '<span class="btn sm" role="button" tabindex="0" data-jt="back">' + esc(WORDS.back) + '</span>' : '') +
       '<span class="btn sm pri" role="button" tabindex="0" data-jt="' + (c.last ? 'done' : 'next') + '">' +
@@ -243,7 +246,7 @@
         notes: Array.isArray(j.notes) ? j.notes.filter(function (n) { return n && typeof n.line === 'string' && typeof n.fix === 'string'; }) : [] };
       // with `app_setup` on, the last card says whether this laptop has Claude Code (what Talk answers with)
       return window.App.get('/api/switches').then(function (sw) { S.sw = sw && typeof sw === 'object' ? sw : null; }, function () { /* the page's own switches */ })
-        .then(function () { return swOn('app_setup') ? window.App.get('/api/assistant').then(function (a) { S.assist = !!a && a.source === 'claude'; }, function () { S.assist = false; }) : null; })
+        .then(function () { return swOn('app_setup') ? window.App.get('/api/assistant').then(function (a) { S.assist = a && typeof a === 'object' ? a : null; }, function () { S.assist = null; }) : null; })
         .then(function () { if (!S.judge.tour_seen) open(); else show(); });
     }).catch(function () { /* switched off (404) or not reached: nothing at all */ });
   }

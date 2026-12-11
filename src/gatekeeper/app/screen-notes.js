@@ -318,12 +318,13 @@
 
   // ---- the panel: read-only ----
   // The server's step when the assistant is not connected (`/api/assistant` `step`), read once the panel needs it (switch `app_setup`).
-  var asked = null, stepSaid = null;
+  var asked = null, stepSaid = null, lineSaid = '';
   function step() {
     if (asked === null) {
       asked = true;
       App.get('/api/assistant').then(function (a) {
-        stepSaid = a && (a.step === 'install' || a.step === 'signin') ? a.step : null;
+        stepSaid = a && (a.step === 'install' && typeof a.install_line === 'string' && a.install_line || a.step === 'signin') ? a.step : null;
+        lineSaid = stepSaid === 'install' ? a.install_line : '';
         if (stepSaid) App.redraw();
       }, function () { /* the usual words stay */ });
     }
@@ -340,7 +341,7 @@
       else if (!notes.source) {   // not connected
         if (App.switchOn('app_setup') && step() === 'install') {
           h += '<div class="note">The assistant needs Claude Code on this laptop, and it is not installed. Open Terminal and paste this line:<br>' +
-            '<code style="white-space:nowrap;font-size:11px">curl -fsSL ' + 'https:' + '//claude.ai/install.sh | bash</code><br>Then run claude once and sign in.</div>';   // stand-in words (picks page)
+            '<code style="white-space:nowrap;font-size:11px">' + esc(lineSaid) + '</code><br>Then run claude once and sign in.</div>';   // stand-in words (picks page)
         } else {
           h += '<div class="note">The assistant needs Claude Code on this laptop. Open Terminal, run claude once and sign in.</div>';
         }
