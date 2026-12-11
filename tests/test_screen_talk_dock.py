@@ -198,14 +198,14 @@ def test_hide_folds_the_panel_to_an_opener_and_show_brings_it_back_and_the_choic
     out = go(tmp_path, feed(), steps=[click("hide"), CLS, STORE, click("show"), CLS, STORE])
     s = out["steps"]
     assert 'data-td="show">Talk' in s[0]["els"]["td"] and "td-head" not in s[0]["els"].get("td", "")
-    assert s[1]["value"] == [] and s[2]["value"] == "0"
+    assert s[1]["value"] == ["td-closed-pill"] and s[2]["value"] == "0"   # closed: only td-closed-pill (the top bar keeps room for the opener)
     assert s[4]["value"] == ["td-open"] and s[5]["value"] == "1"
     assert 'data-td="hide"' in out["els"]["td-head"]
 
 
 def test_a_stored_choice_starts_the_panel_folded(tmp_path):
     out = go(tmp_path, feed(), stored=True, steps=[CLS])
-    assert out["steps"][-1]["value"] == [] and "td-opener" in out["els"]["td"]
+    assert out["steps"][-1]["value"] == ["td-closed-pill"] and "td-opener" in out["els"]["td"]
 
 
 # ---- the box ----

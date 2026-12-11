@@ -1,11 +1,12 @@
 /* The chat's turns (talk-chat.js): only tc- names, and look.css's own variables. No amber here: amber is the unread dot
-   the dock draws. The look is the V1 drawing's: the person's own words are a bubble on the right, All-Nighter's are plain text,
+   the dock draws. The look is the V1 drawing's: the person's own words are a bubble on the right, a teammate's a bubble on the left with their name above, All-Nighter's are plain text,
    what it did is one grey line that opens to rows. The indigo is the person's own colour (their bubble, the reply pills). */
 .tc{--tc-ind:#8C9EFF;--tc-ind-line:rgba(160,175,255,.4);display:flex;flex-direction:column;gap:12px;min-width:0;font-size:13.5px;line-height:21px}
 .tc-row{display:flex;align-items:flex-start;gap:8px;min-width:0}
-.tc-row.tc-me,.tc-row.tc-other{justify-content:flex-end}
+.tc-row.tc-me{justify-content:flex-end}
 .tc-col{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;width:100%}
-.tc-me .tc-col,.tc-other .tc-col{align-items:flex-end;width:auto;max-width:80%}
+.tc-me .tc-col{align-items:flex-end;width:auto;max-width:80%}
+.tc-other .tc-col{width:auto;max-width:80%}   /* a teammate's bubble: left, the column's default alignment */
 .tc-say{color:var(--text);overflow-wrap:anywhere;text-wrap:pretty}
 .tc-say.tc-wait{color:var(--text3)}
 .tc-say.tc-failed{color:var(--text2)}
@@ -17,7 +18,7 @@
 .tc-note{padding:0}   /* every line under a message starts (All-Nighter's left, the person's own right) at its own edge */
 .tc-err{font-size:12px;line-height:16px;color:var(--text2);padding:0;overflow-wrap:anywhere}
 .tc-rests{font-size:12px;line-height:16px;color:var(--text3);padding:0}
-.tc-me .tc-note,.tc-me .tc-err,.tc-other .tc-note,.tc-other .tc-err{text-align:right}
+.tc-me .tc-note,.tc-me .tc-err{text-align:right}
 .tc-rests summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:4px}
 .tc-rests summary::-webkit-details-marker{display:none}
 .tc-rests summary::before{content:"";width:5px;height:5px;border-right:1.3px solid currentColor;border-bottom:1.3px solid currentColor;transform:rotate(-45deg);transition:transform .12s}
@@ -40,6 +41,8 @@
 .tc-count{align-self:flex-end;font-size:11px;line-height:14px;color:var(--text3);font-variant-numeric:tabular-nums}
 .tc-decided{margin-top:0;padding:0 2px;font-size:12px;line-height:17px;color:var(--text3);text-wrap:pretty}
 .tc-edit-t.tc-edit-s{min-height:0}
+.tc-report{display:flex;flex-direction:column;gap:6px;min-width:0;margin-top:4px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.tc-rtext{margin:0;max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/17px var(--font-text);color:var(--text)}
 
 /* what All-Nighter did: the grey summary line, the box of rows, a row opened in place (the V1 drawing's own sizes) */
 .tc-sum,.tc-step,.tc-link,.tc-goto{margin:0;border:0;background:none;font:inherit;text-align:left;cursor:pointer}

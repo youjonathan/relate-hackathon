@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import handout, sorting, talkacts, talknext
+from . import handout, partreport, sorting, talkacts, talknext
 from .name import DISPLAY_NAME
 
 STATE_DIR = ("talk", "chat")
@@ -82,6 +82,8 @@ WORDS_BASIS = "{person} asked for this in Talk."  # stand-in words (picks page):
 NOT_YET = "Not yet"
 LATER = "Later"
 OPEN_DEMO = "Open the demo"
+MORE_REPORTS_ID = "news:reports_more"   # "and N more reports": never a news line to keep or read, like "news:more"
+REPORT_ID = "news:report:"   # the id of a part report's news line in You (switch `part_reports`): "news:report:<report id>"
 OPTIONS = "Options: "
 DRAFTED = "Drafted: {what}. It waits in New change until a person confirms it."
 MORE_WAIT = "{n} more thing{s} wait{es} after this one."
@@ -373,7 +375,7 @@ def turn_messages(t: dict, person: str | None) -> list:
     if t.get("answered"):
         for i, s in enumerate(t.get("sentences") or []):
             out.append(msg(f"{tid}:s{i}", "agent", s["text"], at, rests_on=_rests(t, s.get("rests") or []),
-                           act=talkacts.warned(s["text"]) if kind == "says" else None))   # the heads-up when two parts touch
+                           act=talkacts.warned(s["text"]) if kind == "says" and talkacts.SAYS.match(s["text"]) else None))   # only the heads-up when two parts touch is an action; the run's own start line is All-Nighter speaking
     else:
         out.append(msg(f"{tid}:s0", "agent", NOT_SAID, at))
     last = out[-1] if len(out) > first else None
@@ -841,11 +843,12 @@ def news_skip(state: dict, looked_at: str) -> set:
 
 def read_news(waiting: list, sent) -> tuple[list, str]:
     """What a read of You keeps of the news, `(ids to keep, the time looked_at moves to or "")`. `waiting` are the news
-    lines drawn now, oldest first (never "and N more"); `sent` the ids the page says it drew (None: all). The read keeps
-    the longest run from the oldest that the page drew, with no gap, so nothing older is left waiting behind a kept line,
+    lines drawn now (never "and N more"; the part reports come first in the feed, so they are put in time order here);
+    `sent` the ids the page says it drew (None: all). The read keeps the longest run from the oldest that the page drew,
+    with no gap, so nothing older is left waiting behind a kept line,
     and `looked_at` moves to the newest of them. A read that keeps none moves and marks nothing. No summary is made."""
     kept = []
-    for m in waiting:
+    for m in sorted(waiting, key=lambda m: (not m["at"], m["at"])):   # oldest first (stable: the feed's order within a second)
         if sent is not None and m["id"] not in sent:
             break
         kept.append(m)
@@ -883,7 +886,13 @@ def news_messages(news: dict | None, later: list, kept: list = (), notes: list =
     out += [m for m in _live_news(news, later) if m["id"] not in have]
     have |= {m["id"] for m in out}
     out += [m for m in notes if m["id"] not in have and m["id"][len("news:"):] not in later]   # the notes' lines, kept or set aside like any other
-    return sorted(out, key=lambda m: (not m["at"], m["at"], m["id"] == "news:more"))   # "and N more" after the lines it follows
+    out = sorted(out, key=lambda m: (not m["at"], m["at"], m["id"] == "news:more"))   # "and N more" after the lines it follows
+    reports = [m for m in out if m["id"].startswith(REPORT_ID)]
+    if reports:   # the part reports first, newest first, then the rest as they were
+        hidden = (news or {}).get("reports_more") or 0
+        note = [msg(MORE_REPORTS_ID, "agent", partreport.more_reports_line(hidden), reports[-1]["at"])] if hidden else []
+        return [*reversed(reports), *note, *[m for m in out if m not in reports]]
+    return out
 
 
 def _live_news(news: dict | None, later: list) -> list:
@@ -894,6 +903,8 @@ def _live_news(news: dict | None, later: list) -> list:
         if l["id"] in later:
             continue
         buttons = [button("demo", OPEN_DEMO, "open", "#/demo"), button("later", LATER)] if l.get("shown") else []
+        if l.get("report"):   # a part report's line opens the full report in the chat (talk-chat.js reads GET /api/reports/<id>)
+            buttons = [button("report", partreport.OPEN_REPORT, "report"), *buttons]
         out.append(msg(f"news:{l['id']}", "agent", plain_times(l["line"]), l.get("at") or "", note=plain_times(l.get("check") or ""),
                        buttons=buttons))
     if news.get("more"):
@@ -961,6 +972,11 @@ def decided_block(d: dict) -> dict:
     return {"count": n, "line": f"Agents decided {n} thing{'' if n == 1 else 's'} without a person.", "link": "#/product"}
 
 
+def _word_command(t: dict) -> bool:
+    """A turn that is the answer to a word command (`talkrun`): its one basis line says the person asked for it in Talk."""
+    return any((r.get("line") or "") == WORDS_BASIS.format(person=t.get("by")) for r in t.get("rests_on") or [])
+
+
 def build(inp: Inputs) -> dict:
     """The feed: `{"person", "team", "you", "decided"}` (the route adds `can_ask` and `cannot_ask`)."""
     person = inp.person
@@ -999,8 +1015,9 @@ def build(inp: Inputs) -> dict:
 
     for t in turns:
         conv = conversation_of(t.get("for") or [], person)
-        if conv == "team" and t.get("status") == "ready" and t.get("shared") is False and t.get("kind", "asked") == "asked":
+        if conv == "team" and t.get("status") == "ready" and t.get("shared") is False and t.get("kind", "asked") == "asked" and not _word_command(t):
             # an answer kept on this laptop only is not the team's: it is read in You; Team keeps the question and one line that goes there
+            # (the answer to a typed command, such as the start of a night, is All-Nighter telling the person what it chose: a plain reply in Team)
             made = turn_messages(t, person)
             convs["team"] += [{**m, "to": m["to"] or to_label(t.get("for") or [])} for m in made if m["id"].endswith(":asked")]
             go = msg(f"{t['id']}:routed", "agent", ANSWERED_IN_YOU, t.get("at") or "", to=to_label(t.get("for") or []))
@@ -1055,7 +1072,7 @@ def build(inp: Inputs) -> dict:
     own = [m["text"] for m in convs["team"] if not m["id"].startswith("said:pull-")]
     said_ids = {t["id"] for t in turns if t.get("kind") == "says"}
     typed = {f"{t['id']}:s0" for t in turns if t.get("kind", "asked") == "asked" and t.get("answered") and len(t.get("sentences") or []) == 1
-             and any((r.get("line") or "") == WORDS_BASIS.format(person=t.get("by")) for r in t.get("rests_on") or [])}
+             and _word_command(t)}
     says = [m["text"] for m in convs["team"] if m["id"].partition(":")[0] in said_ids]
     convs["team"] = [m for m in convs["team"] if not ((m["id"].startswith("said:pull-") and any(m["text"] in t for t in own))
                                                        or (m["id"] in typed and any(m["text"] in t for t in says)))]
@@ -1075,7 +1092,7 @@ def build(inp: Inputs) -> dict:
             if m["from"] not in ("agent", "person") or m["status"] == "waiting" or m.get("answered"):
                 return False
             if c == "you" and m["id"].startswith("news:"):   # a news line is unread until a read keeps it; "and N more" is never counted
-                return m["id"] != "news:more" and m["id"] not in kept_news_ids
+                return m["id"] not in ("news:more", MORE_REPORTS_ID) and m["id"] not in kept_news_ids
             return m["id"] not in read and not (upto and m["at"] and m["at"] <= upto)   # a kept question was read when it was asked
         # a group is unread while any action in it is
         unread = sum(1 for m in convs[c] if any(map(is_unread, m["acts"] if m.get("kind") == "acts" else [m])))

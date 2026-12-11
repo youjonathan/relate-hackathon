@@ -609,13 +609,32 @@ def stale_events(data, person: str | None, changes: list) -> list[dict]:
     return out
 
 
+REPORT_LINES_MAX = 20        # the part-report lines the news shows (switch `part_reports`); the rest are counted in `reports_more`
+
+
+def report_events(data) -> list[dict]:
+    """The news events of the part reports (switch `part_reports`, read by the caller), each as `build_events` makes
+    them, `kind` PartReport, `item` the report's id and `report` the same, `parts` the part it is about. Reads only."""
+    from . import partreport
+    return [{"id": f"report:{r['id']}", "kind": partreport.KIND, "item": r["id"], "line": _fit(partreport.line(r), SECTION["news_line_max"]),
+             "at": r["at"], "parts": [(r["part"], r["title"] or r["part"])] if r.get("part") else [], "report": r["id"]}
+            for r in partreport.every(data) if r["at"]]
+
+
 def news(data, person: str | None, looked_at: str, project=None, skip=None) -> dict:
     """`{"lines": [{"id", "kind", "item", "line", "at", "check"}], "total": n}`: the events since `looked_at` (all of
     them when it is empty), oldest first, the newest `news_lines_max` of them, each with the demo check of the parts
     it is about. With `skip` (the chat's own read: the ids the person has already met) the OLDEST lines come, an event at
     exactly `looked_at` is still news unless it is in `skip`, and `"again"` maps each skipped event's id to its line as it
-    reads now. No person, no news. Reads only; a read that cannot be made gives no news, never a wrong line."""
-    from . import talkrecords
+    reads now. No person, no news. Reads only; a read that cannot be made gives no news, never a wrong line.
+
+    With the switch `part_reports` on, the part reports after `looked_at` (the same rules, `skip` included) come FIRST in
+    `lines`, newest first, each `{"id": "report:<id>", "kind": "PartReport", "item": <id>, ..., "report": <id>}`, at most
+    `REPORT_LINES_MAX` of them (with `skip` the reports and the other lines are drawn from ONE oldest-first pool, up to the first
+    that would pass either cap, so every line drawn is older than every line left out; the drawn reports are then shown newest first); the answer then
+    also has `"reports_more"`, how many it left out. They are never part of `total` (which counts only the other lines, so
+    the summary of many and "and N more" are as they were) and the model is never given them. Off, the answer has no such key."""
+    from . import switches, talkrecords
     from .pagedata import PART_NAMES, PageDataError
     if person is None:
         return {"lines": [], "total": 0}
@@ -628,20 +647,41 @@ def news(data, person: str | None, looked_at: str, project=None, skip=None) -> d
         ids = _sorted_unique(held)
         names = {r["id"]: r["title"] for r in data._read(lambda: data._rows(PART_NAMES, {"ids": ids}))} if ids else {}
         stale = stale_events(data, person, changes)
+        reports_on = switches.is_on("part_reports", data.root)
+        reports = report_events(data) if reports_on else []
         pinned = pin_events(pins_read(data))
     except PageDataError:
         return {"lines": [], "total": 0}
     events = build_events(changes, questions, helpers, held, messages, names) + stale + pinned
     events.sort(key=lambda e: (e["at"], e["id"]))
-    again = {e["id"]: e["line"] for e in events if skip and e["id"] in skip}
+    reports.sort(key=lambda e: (e["at"], e["id"]))
+    again = {e["id"]: e["line"] for e in events + reports if skip and e["id"] in skip}
     if skip is None:
         events = [e for e in events if e["at"] > (looked_at or "")]
+        reports = [e for e in reports if e["at"] > (looked_at or "")]
     else:
         events = [e for e in events if e["at"] >= (looked_at or "") and e["id"] not in skip]
-    kept = events[:SECTION["news_lines_max"]] if skip is not None else events[-SECTION["news_lines_max"]:]
-    by_part = demo_steps_by_part(data, project) if any(e["parts"] for e in kept) else {}
-    return {"lines": [{"id": e["id"], "kind": e["kind"], "item": e["item"], "line": e["line"], "at": e["at"],
-                       "check": check_text(e["parts"], by_part), "shown": check_shown(e["parts"], by_part)} for e in kept], "total": len(events), "again": again}
+        reports = [e for e in reports if e["at"] >= (looked_at or "") and e["id"] not in skip]
+    if skip is None:
+        kept = events[-SECTION["news_lines_max"]:]
+        kept_reports = reports[-REPORT_LINES_MAX:]
+    else:   # ONE oldest-first pool, so everything drawn is older than everything left out and a read can never skip a line
+        kept, kept_reports = [], []
+        for e in sorted(events + reports, key=lambda e: (e["at"], e["id"])):
+            into, cap = (kept_reports, REPORT_LINES_MAX) if e.get("report") else (kept, SECTION["news_lines_max"])
+            if len(into) >= cap:
+                break
+            into.append(e)
+    kept_reports.reverse()   # newest first
+    shown = kept_reports + kept
+    by_part = demo_steps_by_part(data, project) if any(e["parts"] for e in shown) else {}
+    lines = [{"id": e["id"], "kind": e["kind"], "item": e["item"], "line": e["line"], "at": e["at"],
+              "check": check_text(e["parts"], by_part), "shown": check_shown(e["parts"], by_part),
+              **({"report": e["report"]} if e.get("report") else {})} for e in shown]
+    out = {"lines": lines, "total": len(events), "again": again}
+    if reports_on:
+        out["reports_more"] = len(reports) - len(kept_reports)
+    return out
 
 
 def news_facts(lines: list[dict]) -> list[dict]:
