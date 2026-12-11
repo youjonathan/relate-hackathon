@@ -336,7 +336,7 @@ def strict_command(world, session=SESSION, text='--chose "Used SQLite" --why "On
     return (f"PYTHONPATH={src} {sys.executable} -m gatekeeper.hooks decide --copy {world.laptop} --session {session} {text}")
 
 
-def test_the_stop_mode_guard_passes_the_strict_form_and_refuses_a_near_miss(world, ups):
+def test_the_stop_mode_guard_passes_the_strict_form_and_refuses_a_near_miss(world, ups, pins_off):
     started(world, ups, "stop")
     for text in ('--chose "Used SQLite" --why "One file" --over "Postgres"', "--chose x --why y",
                  '--chose "a; b (c)" --why "it costs 5" --left-out'):
