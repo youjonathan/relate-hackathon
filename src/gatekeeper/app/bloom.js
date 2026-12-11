@@ -62,6 +62,7 @@
     { grow: 0, turn: -8, relaxed: true, hw: 1.8 },
     { grow: -12, turn: -8, relaxed: true, hw: 1.8 }
   ];
+  var SMALL_ONLY = 3;   // the three arrangements after the first that were found for plans of WORK_MARKS marks or fewer (the example); a larger plan skips them
   var PIN_VARIANT = { grow: -30, turn: -8, relaxed: true, hw: 1.8 };
   var TAG_LINE = 13, TAG_CARD = 17;   // a link tag stands this far (px) from every other line and from the card
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
@@ -581,6 +582,7 @@
       if (!siblings) {
         siblings = m.siblings;
         if (m.list.some(function (n) { return n.label.pinText; })) vs = [VARIANTS[0], PIN_VARIANT].concat(VARIANTS.slice(1));   // wider labels: the arrangement that most often found room for them goes second
+        else if (m.list.length > WORK_MARKS) vs = [VARIANTS[0]].concat(VARIANTS.slice(SMALL_ONLY + 1));   // a plan too big for more than two arrangements: the three that suit the small plans are left out
       }
       if (better(m)) best = m;
       cap = m.list.length <= WORK_MARKS ? WORK_SMALL : Math.round(WORK_LIMIT * Math.pow(WORK_MARKS / m.list.length, 2));   // a step costs more the more marks there are
