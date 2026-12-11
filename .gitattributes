@@ -1,1 +1,7 @@
 *.cmd text eol=crlf
+*.sh text eol=lf
+# Bytes that are signed, hashed or compared stay exactly as committed on every checkout (Git for Windows defaults to
+# core.autocrlf=true, which would turn each LF into CRLF and break a slip's signature and the kinds' hash).
+demo/** -text
+kinds/** -text
+templates/** -text

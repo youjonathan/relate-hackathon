@@ -339,7 +339,7 @@ def save(copy_dirs, to, *, name: str | None = None, clap=None, note: str | None 
         lines.append(f"note = {_toml_str(note)}")
     if clap is not None:
         lines += ["", "[clock]", f"laptop = {_toml_str(clap[0])}", f"camera = {_toml_str(clap[1])}"]
-    (target / SESSION_FILE).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (target / SESSION_FILE).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     return target
 
 
