@@ -51,10 +51,16 @@ def _fit(text: str, size: int) -> str:
     return text if len(text) <= size else text[:max(size - 1, 0)].rstrip() + "…"
 
 
+def _inside(text: str) -> str:
+    """Words that sit inside the brief's own quotes: single curly quotes for double ones, no full stop before the closing quote."""
+    return str(text).replace("“", "‘").replace("”", "’").strip().rstrip(".").rstrip()
+
+
 def brief(round: dict, who: str, n, words: str) -> str:
     """The words the owner helper hears for a pick, at most `BRIEF_MAX` characters (the versions' titles are cut first)."""
     about = designtalk.about(round).replace("“", "‘").replace("”", "’")   # the brief sits inside the Talk line's own quotes
-    versions = {v["n"]: v for v in round["versions"]}
+    versions = {v["n"]: {**v, "title": _inside(v["title"])} for v in round["versions"]}
+    words = _inside(words)
     for size in (120, 40, 20, 0):
         if not words:
             v = versions[n]

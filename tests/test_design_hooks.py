@@ -128,6 +128,7 @@ def test_the_note_carries_the_job_only_for_the_owner_and_only_with_the_switch_on
     assert "real change to the team's own code, never a mock-up" in extra
     assert "design-start --copy" in extra and "--round designround-laptop-0123456789abcdef" in extra
     assert f"--session {SESSION}" in extra and "design-done" not in extra   # design-start prints the design-done command
+    assert "run it in each version's folder before committing" in extra and "npm run build:web" in extra
     assert "Your own branch stays as it is until a person picks" in extra
     # another helper, or no agent given: the note is the note it was
     assert hooks.pin_note(group, world.laptop, SESSION, hooks.agent_item_id("laptop", OTHER_SESSION)) == base

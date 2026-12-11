@@ -195,3 +195,14 @@ def test_the_brief_is_cut_to_fit_and_names_the_versions():
     assert len(mix) <= 500 and "design/ab12cd34-v1" in mix and "design/ab12cd34-v3" in mix and "v2" not in mix
     everything = designroutes.brief(rnd, "Emma", None, "make it calmer")
     assert len(everything) <= 500 and all(f"v{i}" in everything for i in (1, 2, 3, 4))
+
+
+def test_the_brief_has_no_double_quotes_inside_and_no_full_stop_before_a_closing_quote():
+    rnd = {"picture": {"step_title": "Paste"},
+           "versions": [{"n": 1, "title": "The “calm” one.", "branch": "design/ab12cd34-v1"},
+                        {"n": 2, "title": "Bigger.", "branch": "design/ab12cd34-v2"}]}
+    plain = designroutes.brief(rnd, "Emma", 1, "")
+    assert "‘The ‘calm’ one’" in plain and "“" not in plain and "”" not in plain and ".’" not in plain
+    mix = designroutes.brief(rnd, "Emma", None, "the “calm” header of 1, bigger text of 2.")
+    assert "‘the ‘calm’ header of 1, bigger text of 2’" in mix and "‘The ‘calm’ one’" in mix and "‘Bigger’" in mix
+    assert "“" not in mix and "”" not in mix and ".’" not in mix

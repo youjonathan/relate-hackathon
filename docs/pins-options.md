@@ -21,8 +21,8 @@ deliver, and emma-claude builds it on its real branch. The other versions' branc
 
 ## The switch
 
-`"pins_options": true` is the fifth key from the end of `src/gatekeeper/app/switches.json` (`product_live`, the sign-in lines' `signin_lines` and `tabs_seven` follow it). It ships on, and it works only with `pins` also on.
-Tests and tools may still name it in `RELATE_SWITCHES_ON=pins,pins_options`, which changes nothing now; the off case is set by
+`"pins_options": true` is the fifth key from the end of `src/gatekeeper/app/switches.json` (`product_live`, `signin_lines`, `app_setup` and `tabs_seven` follow it). It ships on, and it works only with `pins` also on.
+Tests and tools name it in `RELATE_SWITCHES_ON=pins,pins_options` (the environment can only turn a switch on); the off case is set by
 a file of the test's own with only this switch false (the `options_off` fixture in `tests/conftest.py`), never by editing the shipped file. With it
 off nothing a person sees or a helper hears changes: no "Show me options" on the pin card, no design lines in Talk, no compare
 strip on the Pins screen, `#/compare/...` is an unknown address, every `/api/design` route answers what an unknown address
