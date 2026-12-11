@@ -369,7 +369,7 @@ def turn_messages(t: dict, person: str | None) -> list:
     if t.get("answered"):
         for i, s in enumerate(t.get("sentences") or []):
             out.append(msg(f"{tid}:s{i}", "agent", s["text"], at, rests_on=_rests(t, s.get("rests") or []),
-                           act=talkacts.warned(s["text"]) if kind == "says" else None))   # the heads-up when two parts touch
+                           act=talkacts.warned(s["text"]) if kind == "says" and talkacts.SAYS.match(s["text"]) else None))   # only the heads-up when two parts touch is an action; the run's own start line is All-Nighter speaking
     else:
         out.append(msg(f"{tid}:s0", "agent", NOT_SAID, at))
     last = out[-1] if len(out) > first else None
@@ -883,6 +883,11 @@ def decided_block(d: dict) -> dict:
     return {"count": n, "line": f"AI helpers decided {n} thing{'' if n == 1 else 's'} without a person.", "link": "#/product"}
 
 
+def _word_command(t: dict) -> bool:
+    """A turn that is the answer to a word command (`talkrun`): its one basis line says the person asked for it in Talk."""
+    return any((r.get("line") or "") == WORDS_BASIS.format(person=t.get("by")) for r in t.get("rests_on") or [])
+
+
 def build(inp: Inputs) -> dict:
     """The feed: `{"person", "team", "you", "decided"}` (the route adds `can_ask` and `cannot_ask`)."""
     person = inp.person
@@ -921,8 +926,9 @@ def build(inp: Inputs) -> dict:
 
     for t in turns:
         conv = conversation_of(t.get("for") or [], person)
-        if conv == "team" and t.get("status") == "ready" and t.get("shared") is False and t.get("kind", "asked") == "asked":
+        if conv == "team" and t.get("status") == "ready" and t.get("shared") is False and t.get("kind", "asked") == "asked" and not _word_command(t):
             # an answer kept on this laptop only is not the team's: it is read in You; Team keeps the question and one line that goes there
+            # (the answer to a typed command, such as the start of a night, is All-Nighter telling the person what it chose: a plain reply in Team)
             made = turn_messages(t, person)
             convs["team"] += [{**m, "to": m["to"] or to_label(t.get("for") or [])} for m in made if m["id"].endswith(":asked")]
             go = msg(f"{t['id']}:routed", "agent", ANSWERED_IN_YOU, t.get("at") or "", to=to_label(t.get("for") or []))
@@ -977,7 +983,7 @@ def build(inp: Inputs) -> dict:
     own = [m["text"] for m in convs["team"] if not m["id"].startswith("said:pull-")]
     said_ids = {t["id"] for t in turns if t.get("kind") == "says"}
     typed = {f"{t['id']}:s0" for t in turns if t.get("kind", "asked") == "asked" and t.get("answered") and len(t.get("sentences") or []) == 1
-             and any((r.get("line") or "") == WORDS_BASIS.format(person=t.get("by")) for r in t.get("rests_on") or [])}
+             and _word_command(t)}
     says = [m["text"] for m in convs["team"] if m["id"].partition(":")[0] in said_ids]
     convs["team"] = [m for m in convs["team"] if not ((m["id"].startswith("said:pull-") and any(m["text"] in t for t in own))
                                                        or (m["id"] in typed and any(m["text"] in t for t in says)))]

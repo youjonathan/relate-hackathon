@@ -9,6 +9,11 @@ from test_talk_chat import by_id, feed, full, fullpage, reply, _hand_stub  # noq
 from test_talk_routes import standin  # noqa: F401
 
 
+@pytest.fixture(autouse=True)
+def _the_who_takes_question_as_it_was(orchestrator_decides_off):
+    """The tests on a tap of "Who takes <part>?" need the question, which the switch `orchestrator_decides` takes away: each starts with it off."""
+
+
 def act(id_, kind, at="2026-11-28T10:00:00Z", **k):
     return msg(id_, "agent", k.pop("text", id_), at, act=talkacts.make(kind, k.pop("line", id_)))
 
