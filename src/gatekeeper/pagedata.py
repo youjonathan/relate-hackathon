@@ -659,7 +659,8 @@ class PageData:
             o["newest_record_at"] = _newest(o["newest_record_at"], rec.get("at"))
             o["last_received_at"] = _newest(o["last_received_at"], e.get("at"))
         replay_of = self._replay_of(bool(own), set(others))
-        others.pop(self.name, None)   # this copy is never one of the other laptops
+        if replay_of:
+            others.pop(self.name, None)   # a viewer is never one of the other laptops
         listed = [others[k] for k in sorted(others)]
         skipped = f"; {_plural(bad, 'unreadable line')} skipped" if bad else ""
         return {

@@ -170,7 +170,7 @@
       o.last_received_at = newest(o.last_received_at, e.at);
     });
     var names = copyNames(ctx);
-    others.delete(names.name);   // this copy is never one of the other laptops
+    others.delete(names.name);   // the viewer is never one of the other laptops
     var listed = Sorting().sortedIds(others.keys()).map(function (k) { return others.get(k); });
     return {
       copy: names.name, replay_of: names.replayOf, kinds: ctx.kinds.name, served_at: ctx.now,
