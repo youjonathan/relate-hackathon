@@ -140,7 +140,7 @@ def answers_first():
 
 
 def run(answers, hash="#/product", steps=None):
-    spec = {"defaults": False, "answers": answers, "hash": hash}
+    spec = {"defaults": False, "answers": {"/api/switches": {"talk": True}, **answers}, "hash": hash, "talkScreen": True}   # Talk on: the link goes to Talk's change block
     if steps:
         spec["steps"] = steps
     out = run_app(spec, SCREEN)

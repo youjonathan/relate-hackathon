@@ -206,7 +206,7 @@
     var h = '<div class="dm-run">';
     if (r.passkey) {
       var w = App.signWords();
-      h += '<div class="s12 t2">' + esc(w.none) + (w.desktop || w.github ? ' This step stays as it is.' : ' Make one in Talk; this step stays as it is. <span class="lk dm-link" data-go="#/talk/change">Open Talk</span>') + '</div>' +   // stand-in words (picks page)
+      h += '<div class="s12 t2">' + esc(w.none) + (w.desktop || w.github ? ' This step stays as it is.' : ' Make one in ' + App.changeIn() + '; this step stays as it is. <span class="lk dm-link" data-go="' + App.changeHref('') + '">Open ' + App.changeIn() + '</span>') + '</div>' +   // stand-in words (picks page)
         '<div class="acts"><span class="btn sm ghost" data-dm="run-cancel" role="button" tabindex="0">Close</span></div>';
     } else if (r.done) {
       h += '<div class="acts"><span class="dot go"></span><span class="s12 t2">Confirmed. This step shows Worked after the next read, in a few seconds.</span>' +
@@ -406,7 +406,7 @@
     h += '<div class="dm-answer">' + answerHtml(steps) + '</div>';
     if (dl) h += '<div class="dm-dl">' + dl + '</div>';
     if (S.section) h += '<div class="acts dm-acts dm-secbar"><span class="btn sm" data-dm="edit" role="button" tabindex="0">' + ico(ICON.pencil) + 'Edit the steps</span></div>';   // on Event the top bar is Event's own
-    if (!signer() && !(S.section && S.hostNote)) h += '<div class="note dm-warn dm-nosigner">No one is set to confirm changes on this laptop, so nothing here can be confirmed. <span class="lk dm-link" data-go="#/talk/change">Open Talk</span></div>';   // stand-in words (picks page)
+    if (!signer() && !(S.section && S.hostNote)) h += '<div class="note dm-warn dm-nosigner">No one is set to confirm changes on this laptop, so nothing here can be confirmed. <span class="lk dm-link" data-go="' + App.changeHref('') + '">Open ' + App.changeIn() + '</span></div>';   // stand-in words (picks page)
     h += '<div class="dm-list' + (testsOn() ? ' dm-tx' : '') + '">' + steps.map(stepHtml).join('') + '</div>' + videoRow() + '</div></div>';
     // the check's own small print, in the right column
     h += '<aside class="dm-side"><div class="dm-sh">About this check</div>';
@@ -656,8 +656,8 @@
     var w = App.signWords();
     h += '<div class="s12 t2 dm-sum">' + esc(w.will) + ':</div><div class="dm-code">' + esc(st) + '</div>';
     if (ed.passkey) {
-      h += '<div class="note dm-warn">' + esc(w.none) + (w.desktop || w.github ? '' : ' Make one in Talk. ' +
-        '<span class="lk dm-link" data-go="#/talk/change">Open Talk</span>') + '</div>';   // stand-in words (picks page)
+      h += '<div class="note dm-warn">' + esc(w.none) + (w.desktop || w.github ? '' : ' Make one in ' + App.changeIn() + '. ' +
+        '<span class="lk dm-link" data-go="' + App.changeHref('') + '">Open ' + App.changeIn() + '</span>') + '</div>';   // stand-in words (picks page)
     }
     if (ed.foot) h += '<div class="note dm-warn dm-foot">' + esc(ed.foot) + '</div>';
     h += '<div class="acts dm-bar"><span class="btn pri' + (ed.busy || !p ? ' off' : '') + '" data-dm="ed-sign">' + (ed.busy ? SPIN : '') +

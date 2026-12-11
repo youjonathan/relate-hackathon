@@ -62,7 +62,8 @@ def answer(steps=None, deadline=DEADLINE, compared=False, person="jonathan", dem
 
 
 def spec(ans=None, steps=(), person="jonathan", **extra):
-    out = {"hash": "#/demo", "person": person, "answers": {"/api/demo": answer() if ans is None else ans}, "steps": list(steps)}
+    out = {"hash": "#/demo", "person": person, "answers": {"/api/demo": answer() if ans is None else ans, "/api/switches": {"talk": True}},
+           "steps": list(steps), "talkScreen": True}   # Talk on: the links go to Talk's change block
     out.update(extra)
     return out
 

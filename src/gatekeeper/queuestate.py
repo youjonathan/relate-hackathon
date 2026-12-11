@@ -179,7 +179,7 @@ def _suggestion_items(research: dict) -> list[dict]:
             goes = [g.get("id") for g in s.get("goes") or [] if g.get("id")]
             out.append(_item(f"suggestion:{report['id']}:{n}", "suggestion", s.get("sentence") or "A suggested change",
                              WHY_CUT if goes else WHY_SUGGESTION, report.get("at") or "",
-                             f"#/talk/change/crew/{quote(report['id'], safe='')}/{n}", goes))
+                             f"#/new/crew/{quote(report['id'], safe='')}/{n}", goes))
     return out
 
 
@@ -356,7 +356,7 @@ def _same_thing_items(entries) -> list[dict]:
                   else f"Both are about {row['person']}.")
         title = f"Is this the same thing? {_side_words(a)}, and {_side_words(b)}. {ending}"
         id_ = "same-thing:" + hashlib.sha256(str(e.get("key")).encode("utf-8")).hexdigest()[:16]
-        out.append(_item(id_, "same-thing", title, WHY_SAME_THING, e.get("at") or "", "#/talk/change",
+        out.append(_item(id_, "same-thing", title, WHY_SAME_THING, e.get("at") or "", "#/new",
                          [*(a.get("part_ids") or []), *(b.get("part_ids") or [])]))
     return out
 

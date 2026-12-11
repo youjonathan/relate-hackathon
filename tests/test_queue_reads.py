@@ -107,7 +107,7 @@ def test_a_reports_suggested_changes_are_items_and_a_cut_says_so(world):
     sug = by_kind(ask(world))["suggestion"]
     assert [s["title"] for s in sug] == ["Drop Account sign-in.", "Say the app texts first."]
     assert [s["id"] for s in sug] == [f"suggestion:{REPORT}:0", f"suggestion:{REPORT}:1"]
-    assert [s["opens"] for s in sug] == [f"#/talk/change/crew/{REPORT}/0", f"#/talk/change/crew/{REPORT}/1"]
+    assert [s["opens"] for s in sug] == [f"#/new/crew/{REPORT}/0", f"#/new/crew/{REPORT}/1"]
     assert sug[0]["parts"] == [PARTS[1]] and sug[1]["parts"] == []
     assert sug[0]["why"].startswith("A change of plan is the team's") and "cut" in sug[0]["why"]
     assert sug[1]["why"] == "A change of plan is the team's"

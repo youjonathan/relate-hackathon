@@ -41,7 +41,7 @@
     noPicture: 'The picture could not be saved.',
     installHead: 'Talk needs Claude Code on this laptop, and it is not installed. Open Terminal and paste this line:',
     installTail: 'Then run claude once and sign in. You can still read the chat.',
-    writeChange: 'Write a change yourself'
+    writeChange: 'Write a change yourself'   // stand-in words (picks page)
   };
 
   var ui = { open: null, tab: 'team', feed: null, rev: 0, text: '', busy: false, err: '', started: false,
@@ -264,7 +264,7 @@
     if (ui.picked.length) nameThe(ui.picked);
   }
 
-  function writeLink() { return '<a class="tc-lk" href="#/talk/change">' + esc(W.writeChange) + '</a>'; }   // a change is made in Talk without the assistant
+  function writeLink() { return '<a class="tc-lk" href="' + App.changeHref('') + '">' + esc(W.writeChange) + '</a>'; }   // a change is made in Talk without the assistant
 
   function footHtml() {
     var f = ui.feed;

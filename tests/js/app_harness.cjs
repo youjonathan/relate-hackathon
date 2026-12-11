@@ -22,6 +22,7 @@
 //   verAt     the signed time of the default change; noChange: true leaves it out
 //   replay    true: this copy is a played session's viewer; own: its own record count; person: the
 //             configured person on /api/copies
+//   talkScreen  true: a stand-in Talk screen is registered (App.changeHref goes to Talk only when it is loaded)
 //   bloom     { versionNumber: false } leaves Bloom's version count out
 //   steps     a list, run in order, each followed by a few turns for the answers to arrive:
 //               { hash: "#/x" }          set the hash (fires hashchange)
@@ -172,6 +173,7 @@ vm.createContext(context);
 const files = ['app.js', 'screen-graph.js'];
 named.forEach((n) => { if (!files.includes(path.basename(n))) files.push(n); });
 files.forEach((n) => { const p = resolveFile(n); vm.runInContext(fs.readFileSync(p, 'utf8'), context, { filename: p }); });
+if (spec.talkScreen) vm.runInContext("App.screen('talk', { built: false, nav: 'talk', topbar: function () { return ''; } });", context);   // the Talk screen's stand-in, so App.changeHref goes to Talk
 (docL.DOMContentLoaded || []).forEach((f) => f());
 
 const settle = () => new Promise((r) => setImmediate(r));

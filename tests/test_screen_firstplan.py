@@ -20,7 +20,7 @@ ON = {"app_setup": True, "talk": True}
 def spec(info=None, switches=None, steps=(), **answers):
     ans = {"/api/first-plan": INFO if info is None else info, "/api/switches": ON if switches is None else switches}
     ans.update(answers)
-    return {"hash": "#/first-plan", "noChange": True, "answers": ans, "steps": list(steps)}
+    return {"hash": "#/first-plan", "noChange": True, "talkScreen": True, "answers": ans, "steps": list(steps)}
 
 
 def run(*a, **kw):

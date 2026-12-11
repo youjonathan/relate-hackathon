@@ -305,8 +305,14 @@ def _clean_said(s) -> dict | None:
     out = _strs(s, "id", "at", "text")
     if out is None or s.get("conv") not in CONVERSATIONS:
         return None
-    out.update(conv=s["conv"], note=s["note"] if isinstance(s.get("note"), str) else "",
-               buttons=_clean_buttons(s.get("buttons"), "id", "label", "href"), change=s["change"] if isinstance(s.get("change"), str) else "")
+    buttons = _clean_buttons(s.get("buttons"), "id", "label", "href")
+    change = s["change"] if isinstance(s.get("change"), str) else ""
+    if not change:   # a message saved before the change block: its "Open in New change" button (href `#/new/<key>`) is the block now
+        old = next((b for b in buttons if b["label"] == "Open in New change" and re.match(r"#/(?:talk/change|new)/.", b.get("href") or "")), None)
+        if old is not None:
+            change = re.sub(r"^#/(?:talk/change|new)/", "", old["href"])
+            buttons = [b for b in buttons if b is not old]
+    out.update(conv=s["conv"], note=s["note"] if isinstance(s.get("note"), str) else "", buttons=buttons, change=change)
     return out
 
 
