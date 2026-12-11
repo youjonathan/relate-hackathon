@@ -290,11 +290,11 @@ test('pressing Update offline changes nothing but the menu line; pressing it onl
   assert.deepEqual(log.map((l) => l[0]), ['save', 'relaunch']);
 });
 
-test('a join update does not ask first (it is already on the updating page and waits offline there)', async () => {
+test('a join update never waits for the first question: it runs on the updating page', async () => {
   const calls = [];
   const { f } = follower({ makeUpdater: reachOf(() => false, calls) });
   assert.equal(await f.begin('v1.2.0', { kind: 'join', join: joinState() }), true);
-  assert.deepEqual(calls.map((c) => c[0]), ['reach', 'update']);   // the join also asks, but offline never stops a join: it only gates a team update
+  assert.deepEqual(calls.map((c) => c[0]), ['update']);
 });
 
 test('after a failure the update is not started again by itself; Update starts it, a new launch forgets it', async () => {
