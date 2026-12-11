@@ -71,6 +71,8 @@ HELPER_ALSO = "{who} also answered, later: “{words}”"
 NOT_YET = "Not yet"
 LATER = "Later"
 OPEN_DEMO = "Open the demo"
+OPEN_REPORT = "Open the report"   # stand-in words (picks page)
+REPORT_ID = "news:report:"   # the id of a part report's news line in You (switch `part_reports`): "news:report:<report id>"
 OPTIONS = "Options: "
 DRAFTED = "Drafted: {what}. It waits in New change until a person confirms it."
 MORE_WAIT = "{n} more thing{s} wait{es} after this one."
@@ -748,7 +750,11 @@ def news_messages(news: dict | None, later: list, kept: list = ()) -> list:
            for k in kept if k["id"][len("news:"):] not in later]
     have = {m["id"] for m in out}
     out += [m for m in _live_news(news, later) if m["id"] not in have]
-    return sorted(out, key=lambda m: (not m["at"], m["at"], m["id"] == "news:more"))   # "and N more" after the lines it follows
+    out = sorted(out, key=lambda m: (not m["at"], m["at"], m["id"] == "news:more"))   # "and N more" after the lines it follows
+    reports = [m for m in out if m["id"].startswith(REPORT_ID)]
+    if reports:   # the part reports first, newest first, then the rest as they were
+        return [*reversed(reports), *[m for m in out if m not in reports]]
+    return out
 
 
 def _live_news(news: dict | None, later: list) -> list:
@@ -759,6 +765,8 @@ def _live_news(news: dict | None, later: list) -> list:
         if l["id"] in later:
             continue
         buttons = [button("demo", OPEN_DEMO, "open", "#/demo"), button("later", LATER)] if l.get("shown") else []
+        if l.get("report"):   # a part report's line opens the full report in the chat (talk-chat.js reads GET /api/reports/<id>)
+            buttons = [button("report", OPEN_REPORT, "report"), *buttons]
         out.append(msg(f"news:{l['id']}", "agent", plain_times(l["line"]), l.get("at") or "", note=plain_times(l.get("check") or ""),
                        buttons=buttons))
     if news.get("more"):
