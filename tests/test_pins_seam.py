@@ -74,8 +74,8 @@ def test_the_slip_lines_are_slip_lines_and_the_hooks_list_ends_with_them():
 def test_the_newer_team_file_only_adds_to_the_one_before_pins():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == {"Picture", "Pin", "PinReply", "PinState", "ProductDrawing", "PartReport"}   # the fixture is main's team file before pins
-    assert set(new.links) - set(old.links) == {"PINNED_ON", "REPLIED", "DRAWS", "DRAWN_ON", "REPORTED", "REPORT_OF"}
+    assert set(new.fields) - set(old.fields) == {"RunChange", "Picture", "Pin", "PinReply", "PinState", "ProductDrawing", "PartReport"}   # the fixture is main's team file before pins, which has no run changes either
+    assert set(new.links) - set(old.links) == {"CHANGES_RUN", "PINNED_ON", "REPLIED", "DRAWS", "DRAWN_ON", "REPORTED", "REPORT_OF"}
     assert new.signed_kinds == old.signed_kinds and new.signed_links == old.signed_links
 
 
@@ -230,7 +230,9 @@ def old_world(tmp_path, monkeypatch):
     """A laptop copy on the team's kinds before pins, with the helper slip of the lines it then listed."""
     monkeypatch.setattr(test_changes, "TEAM_FILE", OLD_FILE)
     w = World(tmp_path)
-    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], hooks.SLIP_LINES[:-len(pins.SLIP_LINES) - len(productdrawing.SLIP_LINES) - len(partreport.SLIP_LINES)], 2)
+    from gatekeeper import runchange   # this file has no run changes either, so its copy lists none of their lines
+    lines = [x for x in hooks.SLIP_LINES[:-len(pins.SLIP_LINES) - len(productdrawing.SLIP_LINES) - len(partreport.SLIP_LINES)] if x not in runchange.SLIP_LINES]
+    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], lines, 2)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
     yield w
     w.close_all()

@@ -1,5 +1,13 @@
 # The Agents screen
 
+With the switch `orchestrator_decides` on there is no Agents screen: All-Nighter decides a night's settings itself (`docs/overnight.md`, "When All-Nighter decides"), so the side bar has no Agents row, and no settings panel, "Pull an all-nighter" button or Start button is drawn anywhere. `#/agents` opens AI helpers (`#/helpers`). The review of a part, `#/review/<run>/<n>` (`docs/review-screen.md`), is reached from the "Tonight's run" section of AI helpers (its "Review changes" link), and its crumbs start at "AI helpers" (`#/helpers`). The routes with the switch on:
+- `GET /api/agents` adds `choice` for the newest run: `{"line", "why"}` from the run's settings, or `null` when the run was not decided or there is none.
+- `POST /api/agents/overnight` takes `{}` or `{"parts": [ids]}` and starts a run with every setting decided (`agentroutes.decided_start(server, parts=None)`; no parts means the plan's next parts). It answers like the off case: 200 `{"ok", "run", "lines"}` with the decided line first, 409 while a run is going, 400 with the engine's reason. A body with `until`, `cap`, `test`, `codex`, `helpers` or `program` is a 400: "All-Nighter chooses this itself; say what you want changed in Talk."
+- `POST /api/agents/start` on a part while no run is going starts a decided run on that part (200 `{"ok", "started": true, "run", "lines"}`), with no `needs_settings` answer.
+- `GET /api/agents` also gives each agent a `name`, the name AI helpers gives its helper, when its session is known. The weekly-reading routes stay and no screen uses them.
+
+The rest of this page describes the screen with the switch off.
+
 The Agents screen is where a person starts, watches, reviews and merges AI coding agents (Claude Code, and Codex when it is installed) on the parts of the team's plan, and where they "pull an all-nighter" over chosen parts. It is the app's face for the All-Nighter engine (`docs/overnight.md`): every agent here is one of that engine's helpers, in a run, in its own git worktree and branch, and a merge is the engine's own merge (into the run's branch, only when the test command passes).
 
 ## Opening it

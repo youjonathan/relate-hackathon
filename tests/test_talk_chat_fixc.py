@@ -6,6 +6,7 @@ Page servers run in this process on a port the system gives (never 8770); the mo
 
 import json
 
+import pytest
 from gatekeeper import handout, talkchat
 from test_talk_chat import feed, full, fullpage, reply  # noqa: F401
 from test_talk_records import world  # noqa: F401
@@ -100,3 +101,9 @@ def test_a_malformed_kept_entry_is_dropped_when_the_file_is_read_and_the_next_wr
     assert healed["replies"] == [] or all(isinstance(r["at"], str) for r in healed["replies"])
     path.write_text("not json", encoding="utf-8")                                # a file that is not JSON still resets
     assert talkchat.read_state(fullpage.copy, "jonathan") == talkchat.empty_state() and feed(fullpage)["you"]["messages"] is not None
+
+
+@pytest.fixture(autouse=True)
+def _the_who_takes_question_as_it_was(orchestrator_decides_off):
+    """These tests check Talk's question "Who takes <part>?" and its buttons, which the switch `orchestrator_decides` (on in the
+    shipped file) takes away: each starts with it off. `tests/test_handout_auto.py` and `tests/test_talk_run.py` hold the on case."""
