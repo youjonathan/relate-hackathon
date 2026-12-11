@@ -4,7 +4,7 @@
 #   bash install.sh [--dry] [--stop-after N] [--release REF] [--join CODE [--github LOGIN --person NAME]]    (from a clone)
 #   bash install.sh --update [--dry]                                                                           (the app's updater: docs/releases.md)
 # With no --release and no RELATE_REF it installs the newest release tag (vMAJOR.MINOR.PATCH) on the remote, detached; --release REF installs exactly that tag or commit, older or newer than what is already there.
-# Run as a file from inside a git checkout of this project (and RELATE_DIR not set), it uses that checkout as it is: no download, no update.
+# Run as a file from inside a git checkout of this project (and RELATE_DIR not set), it uses that checkout as it is: no download, no update. With --release REF it brings that checkout to REF first (fetch, detach), and stops when the checkout has changes of the person's own.
 # --join CODE (from the owner of a team) installs, then joins that team: in the project folder you ran this from if it is one (an rj2 code: if it is a clone of the code's repo), else with no project.
 # --update: the app's updater has already checked out the release in the kit folder; this only runs the steps after that (uv, Python and ./setup, Node, build, copy), reads no terminal, and ends with one line: UPDATE DONE <ref> <app path>.
 # Environment: RELATE_REPO_URL, RELATE_REF, RELATE_DIR, RELATE_APPS_DIR; for tests only RELATE_NODE_DIST, RELATE_NODE_VERSION, RELATE_CLT_POLL, RELATE_INSTALL_TTY, RELATE_NO_BROWSER.
@@ -140,12 +140,19 @@ ensure_repo() {
     link_old_install
     refuse_linked_checkout
     if [ "$LOCAL_CHECKOUT" = 1 ]; then
-        say "  Using the project you ran this from ($DIR) as it is: nothing is downloaded or updated (to update it, run git pull in it yourself)."
+        if [ -n "$RELEASE_REF" ]; then
+            [ -z "$(git -C "$DIR" status --porcelain --untracked-files=no)" ] \
+                || die "the project in $DIR has changes of your own, so it was not moved to $RELEASE_REF. Save or undo them (git -C $DIR status shows them), then paste the line again."
+            say "  Bringing the project you ran this from ($DIR) to $RELEASE_REF."
+            git -C "$DIR" fetch --quiet --tags origin || die "could not fetch updates from $(git -C "$DIR" remote get-url origin 2>/dev/null || echo origin). Check the internet connection, then paste the line again."
+            checkout_wanted
+            return 0
+        fi
+        say "  Using the project you ran this from ($DIR) as it is: nothing is downloaded or updated (to update it, run git pull in it yourself, or run this with --release followed by a version)."
         if [ -n "$(git -C "$DIR" status --porcelain --untracked-files=no)" ]; then
             say "  It has changes of your own; they are built as they are."
         fi
         say "  Project is at $(git -C "$DIR" rev-parse --short HEAD)."
-        [ -z "$RELEASE_REF" ] || say "  --release is not used here: the project you ran this from stays as it is."   # stand-in words (picks page)
         return 0
     fi
     if [ ! -e "$DIR" ]; then
@@ -540,4 +547,4 @@ main() {
     fi
 }
 
-if [ "${RELATE_INSTALL_LIB:-0}" != 1 ]; then main "$@"; fi
+if [ "${RELATE_INSTALL_LIB:-0}" != 1 ]; then main "$@"; exit $?; fi

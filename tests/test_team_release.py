@@ -200,11 +200,11 @@ def test_release_says_behind_when_the_owners_marker_names_another_release(team, 
     monkeypatch.setattr(release, "ref_of", lambda kit=release.REPO: TAG)
     home = make_home(team, tmp_path / "home", "join")
     owner = team.copy("jonathan-laptop")
-    assert teamrelease.status(home) == {"team": None, "have": TAG, "behind": False, "quiet": True, "words": ""}
+    assert teamrelease.status(home) == {"team": None, "have": TAG, "owner": False, "behind": False, "quiet": True, "words": ""}
     teamrelease.write_marker(owner, "jonathan-laptop-helper", team.shared, TAG)
     assert teamrelease.status(home)["team"] == TAG and teamrelease.status(home)["behind"] is False
     teamrelease.write_marker(owner, "jonathan-laptop-helper", team.shared, OTHER_TAG)
-    assert teamrelease.status(home) == {"team": OTHER_TAG, "have": TAG, "behind": True, "quiet": True,
+    assert teamrelease.status(home) == {"team": OTHER_TAG, "have": TAG, "owner": False, "behind": True, "quiet": True,
                                         "words": f"Your team is on All-Nighter {OTHER_TAG}: Update"}
     teamrelease.write_marker(owner, "jonathan-laptop-helper", team.shared, COMMIT)
     assert teamrelease.status(home)["words"] == f"Your team is on a development copy ({COMMIT[:7]}): Update"
@@ -216,7 +216,7 @@ def test_release_command_prints_the_json(team, tmp_path, monkeypatch, capsys):
     teamrelease.write_marker(team.copy("jonathan-laptop"), "jonathan-laptop-helper", team.shared, OTHER_TAG)
     assert desktop.main(["release", str(home)]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert set(out) == {"team", "have", "behind", "quiet", "words"} and out["behind"] is True and out["team"] == OTHER_TAG
+    assert set(out) == {"team", "have", "owner", "behind", "quiet", "words"} and out["behind"] is True and out["team"] == OTHER_TAG
 
 
 def test_a_home_with_no_owner_copy_named_has_no_team_release(team, tmp_path, monkeypatch):
@@ -227,7 +227,7 @@ def test_a_home_with_no_owner_copy_named_has_no_team_release(team, tmp_path, mon
     assert teamrelease.status(home)["team"] is None and teamrelease.status(home)["behind"] is False
 
 
-def test_quiet_is_false_while_a_helpers_hook_ran_in_the_last_two_minutes(tmp_path):
+def test_quiet_is_false_while_a_helpers_hook_ran_in_the_last_ten_minutes(tmp_path):
     project = tmp_path / "project"
     state = project / ".claude" / "relate-hooks"
     state.mkdir(parents=True)
@@ -240,3 +240,53 @@ def test_quiet_is_false_while_a_helpers_hook_ran_in_the_last_two_minutes(tmp_pat
     assert teamrelease.quiet(str(project)) is True
     (state / "install.json").write_text("{}")   # not a session
     assert teamrelease.quiet(str(project)) is True
+
+
+# ---- an old signed marker put back, and the quiet rule ---------------------------------------------------
+
+def test_an_old_signed_marker_put_back_is_ignored_once_a_newer_one_was_taken(team):
+    mine = copy_mod.load_helper_key(team.copy("jonathan-laptop"), "jonathan-laptop-helper")
+    path = team.shared / "release" / "jonathan-laptop.json"
+    path.parent.mkdir(parents=True)
+
+    def signed(ref, at):
+        return {"copy": "jonathan-laptop", "release": ref, "at": at, "helper": "jonathan-laptop-helper",
+                "sig": keys.sign(mine, teamrelease._signed_text("jonathan-laptop", ref, at))}
+
+    old, new = signed(TAG, "2026-12-01T00:00:00Z"), signed(OTHER_TAG, "2026-12-02T00:00:00Z")
+    emma = team.copy("emma-laptop")
+    read = lambda: teamrelease.read_marker(emma, team.shared, "jonathan-laptop")  # noqa: E731
+    path.write_text(json.dumps(old))
+    assert read() == TAG
+    path.write_text(json.dumps(new))
+    assert read() == OTHER_TAG
+    path.write_text(json.dumps(old))   # the old marker, validly signed, put back
+    assert read() is None
+    path.write_text(json.dumps(new))
+    assert read() == OTHER_TAG
+    path.write_text(json.dumps(signed(COMMIT, "2026-12-03T00:00:00Z")))
+    assert read() == COMMIT
+
+
+def test_quiet_looks_at_the_hook_sessions_of_every_worktree_of_the_project(tmp_path):
+    import subprocess
+    main = tmp_path / "main"
+    main.mkdir()
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    for args in (["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "-m", "x"],
+                 ["worktree", "add", "-q", str(tmp_path / "other"), "-b", "side"]):
+        subprocess.run(["git", "-C", str(main), *args], check=True, capture_output=True, env=env)
+    assert teamrelease.quiet(str(main)) is True
+    state = tmp_path / "other" / ".claude" / "relate-hooks"
+    state.mkdir(parents=True)
+    session = state / "abc.json"
+    session.write_text("{}")
+    assert teamrelease.quiet(str(main)) is False   # a helper in another worktree is mid-step
+    old = time.time() - 300   # five minutes ago: still mid-step; ten is the line
+    os.utime(session, (old, old))
+    assert teamrelease.quiet(str(main)) is False
+    assert teamrelease.QUIET_SECONDS == 600
+    old = time.time() - 605
+    os.utime(session, (old, old))
+    assert teamrelease.quiet(str(main)) is True

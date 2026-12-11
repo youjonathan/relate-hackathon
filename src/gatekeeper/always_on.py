@@ -1081,6 +1081,29 @@ class AlwaysOn:
         return self._read(read)
 
 
+RELEASE_LOOK = 60.0   # seconds between looks at which commit this kit is at
+
+
+def follow_kit(up, started: str | None) -> bool:
+    """When this kit's release name is not the one `up` started with (the kit was moved to another commit, for example by
+    the app's update), writes the new release marker and returns True so `run` starts itself again on the new code. False
+    when nothing changed, or the kit cannot be named."""
+    from . import release, teamrelease
+    try:
+        now = release.ref_of()
+    except RuntimeError:
+        return False
+    if started is None or now == started:
+        return False
+    teamrelease.write_marker(up.copy, up.helper, up.shared, now)
+    return True
+
+
+def reexec() -> None:
+    """Starts this same command again in this process (same process id), so new code is read."""
+    os.execv(sys.executable, [sys.orig_argv[0], *sys.orig_argv[1:]])
+
+
 def run(copy_dir, shared, helper: str, every: float, project=None, push_marker=None) -> int:
     """Run `up` until SIGTERM or Ctrl-C; returns 0 after a clean close."""
     root = Path(copy_dir).resolve()
@@ -1101,8 +1124,21 @@ def run(copy_dir, shared, helper: str, every: float, project=None, push_marker=N
     print(f"up: copy {gk.copy.name}, helper {helper}, socket {gk.copy.socket_path}, syncing "
           f"every {every:g} s with {up.shared}, process id {os.getpid()}",
           file=sys.stderr, flush=True)
+    from . import release
+    try:
+        started = release.ref_of()
+    except RuntimeError:
+        started = None
+    next_look, moved = time.monotonic() + RELEASE_LOOK, False
     while not up.stop_event.wait(1.0):
-        pass
+        if time.monotonic() >= next_look:
+            next_look = time.monotonic() + RELEASE_LOOK
+            if follow_kit(up, started):
+                moved = True
+                break
     up.stop()
     print(f"up: copy {gk.copy.name} closed cleanly", file=sys.stderr, flush=True)
+    if moved:
+        print("up: the kit moved to another release; starting again on it", file=sys.stderr, flush=True)
+        reexec()
     return 0

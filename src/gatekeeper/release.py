@@ -63,6 +63,33 @@ def ref_of(kit: Path = REPO) -> str:
     return out.strip()
 
 
+def resolve(name: str, kit: Path = REPO) -> str | None:
+    """The full commit id a release name (tag or commit id) points at in the kit, or None when the name is not a release name
+    or cannot be resolved. A tag the kit does not know is fetched from `origin` first (that one tag, nothing else)."""
+    if not is_ref(name):
+        return None
+    ref = f"{name}^{{commit}}"
+    out = _git(kit, "rev-parse", "--verify", "--quiet", ref)
+    if out is None and TAG_RE.match(name):
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+        try:
+            subprocess.run(["git", "-C", str(kit), "fetch", "--quiet", "origin", "tag", name], capture_output=True,
+                           timeout=15, env=env)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        out = _git(kit, "rev-parse", "--verify", "--quiet", ref)
+    return out.strip() if out and out.strip() else None
+
+
+def same(a: str, b: str, kit: Path = REPO) -> bool:
+    """Whether two release names are the same release: the same text, or both resolve to the same commit (a tag and the
+    commit id it points at are one release). A name that cannot be resolved is different."""
+    if a == b:
+        return True
+    ra = resolve(a, kit)
+    return ra is not None and ra == resolve(b, kit)
+
+
 def newest_tag(remote_url: str, timeout: int = 20) -> str | None:
     """The highest release tag on the remote (`git ls-remote --tags`), or None when it has none or does not answer in `timeout` seconds."""
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}

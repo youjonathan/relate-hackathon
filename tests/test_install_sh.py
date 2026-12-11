@@ -706,3 +706,54 @@ def test_update_runs_the_steps_and_ends_with_one_update_done_line(tmp_path):
     assert r.returncode != 0
     assert "UPDATE DONE" not in r.stdout
     assert [ln for ln in r.stderr.splitlines() if ln.startswith("Stopped:")] == ["Stopped: npm ci failed; the lines above say why. Paste the line again once that is fixed."]
+
+
+# --- --release from a kit checkout: the update line a Terminal user is shown ---------------------------------------------------------------
+
+def _kit_checkout(tmp_path, home, tag_at="v1.2.0"):
+    """A clone of a tagged source with install.sh and setup in it, as a person's ~/All-Nighter, detached at `tag_at`."""
+    src, ids = _tagged_source(tmp_path, home)
+    kit = tmp_path / "kit"
+    subprocess.run(["git", "clone", "-q", f"file://{src}", str(kit)], check=True, capture_output=True, env={**os.environ, "HOME": str(home), "GIT_CONFIG_GLOBAL": "/dev/null"})
+    _git(kit, "checkout", "-q", "--detach", tag_at, home=home)
+    (kit / "install.sh").write_text(INSTALL.read_text())   # the script under test, run from inside the checkout (untracked)
+    (kit / "setup").write_text("#!/bin/sh\n")
+    return kit, ids
+
+
+def _run_from(kit, home, *args):
+    env = {"HOME": str(home), "PATH": SYSTEM_PATH, "GIT_CONFIG_GLOBAL": "/dev/null", "RELATE_INSTALL_LIB": "1"}
+    return subprocess.run(["bash", "-c", '. "$0"; RELEASE_REF="$1"; ensure_repo', str(kit / "install.sh"), *args],
+                          capture_output=True, text=True, env=env, cwd=kit)
+
+
+def test_release_from_a_kit_checkout_brings_that_checkout_to_the_release(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    kit, ids = _kit_checkout(tmp_path, home)
+    r = _run_from(kit, home, "v1.9.0")
+    assert r.returncode == 0, r.stderr
+    assert "--release is not used" not in r.stdout and _detached(kit) and _head_text(kit) == "v1.9.0"
+    assert subprocess.run(["git", "-C", str(kit), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip() == ids["v1.9.0"]
+
+
+def test_release_from_a_kit_checkout_with_changes_of_the_persons_own_stops_in_one_line(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    kit, ids = _kit_checkout(tmp_path, home)
+    (kit / "a.txt").write_text("my own change")
+    r = _run_from(kit, home, "v1.9.0")
+    assert r.returncode == 1 and r.stderr.startswith("Stopped: the project in ") and "changes of your own" in r.stderr
+    assert len(r.stderr.strip().splitlines()) == 1 and _head_text(kit) == "my own change"
+
+
+def test_a_dry_release_from_a_kit_checkout_changes_nothing(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    kit, ids = _kit_checkout(tmp_path, home)
+    before = subprocess.run(["git", "-C", str(kit), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
+    r = subprocess.run(["bash", str(kit / "install.sh"), "--dry", "--release", "v1.9.0"], capture_output=True, text=True, cwd=kit,
+                       env={"HOME": str(home), "PATH": SYSTEM_PATH, "GIT_CONFIG_GLOBAL": "/dev/null"})
+    assert r.returncode == 0, r.stderr
+    assert "Step 9 of 9" in r.stdout
+    assert subprocess.run(["git", "-C", str(kit), "rev-parse", "HEAD"], capture_output=True, text=True).stdout == before

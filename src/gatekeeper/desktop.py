@@ -19,10 +19,11 @@ server as the person whose `github_key` is the app's own key. Nothing is written
 
     PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.desktop release HOME
 
-prints one JSON object, {"team", "have", "behind", "quiet", "words"}, for a home folder (`teamrelease.status`): `team` is
-the owner laptop's release marker (null when there is none that checks), `have` this kit's release, `behind` is team set
-and not `have`, `quiet` is true when no AI helper is mid-step on this laptop, `words` is "Your team is on ...: Update"
-when behind, else "". Nothing is written. Always on.
+prints one JSON object, {"team", "have", "owner", "behind", "quiet", "words"}, for a home folder (`teamrelease.status`): `team`
+is the owner laptop's release marker (null when there is none that checks), `have` this kit's release, `owner` is true
+for the owner's own home (never behind), `behind` is team set, not the same release as `have`, and `owner` false, `quiet`
+is true when no AI helper is mid-step on this laptop, `words` is "Your team is on ...: Update" when behind, else "".
+Nothing is written but the home's `release-seen.json` (the newest marker time taken from each laptop). Always on.
 
 The join paths (switch `join_paths`) add four more, each printing one JSON value:
   `switches`: `switches.all_on()` (no copy folder).

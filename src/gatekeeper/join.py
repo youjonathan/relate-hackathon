@@ -882,7 +882,7 @@ def release_gate(code: dict) -> int | None:
     release, the code names none, or this folder cannot be named (not a git checkout)."""
     team = code.get("release")
     have = own_release()
-    if team is None or have is None or team == have:
+    if team is None or have is None or release.same(team, have):
         return None
     words = WORDS["team_release"].format(team=release.words(team))
     if EVENTS is not None:

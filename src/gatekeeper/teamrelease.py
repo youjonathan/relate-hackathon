@@ -11,6 +11,7 @@ import json
 import os
 import secrets
 import stat
+import subprocess
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,7 +21,8 @@ from .copy import COPY_NAME, Copy, CopyError
 
 DIR = "release"       # in the shared folder
 MAX_BYTES = 4096      # a marker is a few hundred bytes; a bigger file is not one
-QUIET_SECONDS = 120   # a session whose hooks ran in the last two minutes is mid-step
+QUIET_SECONDS = 600   # a session whose hooks ran in the last ten minutes is mid-step
+SEEN = "release-seen.json"   # in the home, beside its copy folder: the newest marker time taken from each laptop
 
 
 def _signed_text(name: str, ref: str, at: str) -> bytes:
@@ -109,15 +111,56 @@ def _verifies(copy: Copy, data: dict, name: str) -> bool:
     return False
 
 
+def _seen_path(copy: Copy) -> Path:
+    return Path(copy.root).parent / SEEN
+
+
+def _seen(copy: Copy) -> dict:
+    try:
+        data = json.loads(_seen_path(copy).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _remember(copy: Copy, name: str, at: str) -> None:
+    """Keep `at` as the newest marker time taken from `name` (best effort: a home that cannot be written keeps none)."""
+    try:
+        seen = _seen(copy)
+        seen[f"{copy.name}:{name}"] = at
+        path = _seen_path(copy)
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+        tmp.write_text(json.dumps(seen, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
 def read_marker(copy: Copy, shared_dir, name: str) -> str | None:
     """The release the laptop `name` says it is on, or None when it has no marker, the marker is not in the shape
-    `write_marker` makes, or its signature does not check against `name`'s helper slip in this copy."""
+    `write_marker` makes, its signature does not check against `name`'s helper slip in this copy, or it is older
+    than the newest marker this home has already taken from `name` (an old signed marker put back cannot roll the
+    team back)."""
     if not isinstance(name, str) or not COPY_NAME.fullmatch(name):
         return None
     data = _read_marker_file(marker_path(shared_dir, name))
     if data is None or not _verifies(copy, data, name):
         return None
+    newest = _seen(copy).get(f"{copy.name}:{name}")
+    if isinstance(newest, str) and data["at"] < newest:
+        return None
+    if data["at"] != newest:
+        _remember(copy, name, data["at"])
     return data["release"]
+
+
+def is_owner_home(home_root: Path) -> bool:
+    """Whether this home is the owner's own (it has `start.json` naming its copy), not a joiner's."""
+    try:
+        data = json.loads((Path(home_root) / "start.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and isinstance(data.get("copy"), str) and bool(COPY_NAME.fullmatch(data["copy"]))
 
 
 def owner_copy_name(home_root: Path) -> str | None:
@@ -147,17 +190,32 @@ def project_of(home_root: Path) -> str | None:
     return None
 
 
+def _worktrees(project: str) -> list[str]:
+    """The project's folder and every other worktree of its repository."""
+    folders = [project]
+    try:
+        r = subprocess.run(["git", "-C", project, "worktree", "list", "--porcelain"], capture_output=True, text=True,
+                           timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return folders
+    if r.returncode == 0:
+        for line in r.stdout.splitlines():
+            if line.startswith("worktree ") and line[9:] not in folders:
+                folders.append(line[9:])
+    return folders
+
+
 def quiet(project: str | None, now: float | None = None) -> bool:
-    """True when no AI helper is mid-step on this laptop: none of the hook session files in the project's working folder
-    (`hooks.session_files`) changed in the last `QUIET_SECONDS`. Every hook run (each tool call a helper makes) saves its
-    session's file, so a recent change means a step is going on. A laptop with no project folder, or no session file, is
-    quiet."""
+    """True when no AI helper is mid-step on this laptop: none of the hook session files in the project's working folder,
+    or in any other worktree of the project (`git worktree list`), changed in the last `QUIET_SECONDS` (ten minutes).
+    Every hook run (each tool call a helper makes) saves its session's file, so a recent change means a step is going
+    on. A laptop with no project folder, or no session file, is quiet."""
     if not project:
         return True
     from . import hooks
     now = time.time() if now is None else now
     try:
-        for f in hooks.session_files(project):
+        for f in [f for folder in _worktrees(project) for f in hooks.session_files(folder)]:
             try:
                 if now - f.stat().st_mtime < QUIET_SECONDS:
                     return False
@@ -169,8 +227,10 @@ def quiet(project: str | None, now: float | None = None) -> bool:
 
 
 def status(home_root) -> dict:
-    """`{"team", "have", "behind", "quiet", "words"}` for a home (docs/releases.md): `team` is the owner laptop's release
-    marker (None when there is none that checks), `have` this kit's release, `behind` is team set and not `have`, `quiet`
+    """`{"team", "have", "owner", "behind", "quiet", "words"}` for a home (docs/releases.md): `team` is the owner laptop's
+    release marker (None when there is none that checks), `have` this kit's release, `owner` whether this is the owner's
+    own home, `behind` is team set, not the same release as `have`, and not `owner` (the owner's laptop is never behind;
+    it is where the team's release comes from), `quiet`
     whether no helper is mid-step, `words` what the app shows beside Update (empty when not behind)."""
     root = Path(home_root)
     try:
@@ -185,6 +245,7 @@ def status(home_root) -> dict:
             team = read_marker(Copy.open(copy_dir), root / "shared", name)
         except (CopyError, OSError):
             team = None
-    behind = team is not None and have is not None and team != have
-    return {"team": team, "have": have, "behind": behind, "quiet": quiet(project_of(root)),
+    owner = is_owner_home(root)
+    behind = (not owner) and team is not None and have is not None and not release.same(team, have)
+    return {"team": team, "have": have, "owner": owner, "behind": behind, "quiet": quiet(project_of(root)),
             "words": f"Your team is on {release.words(team)}: Update" if behind else ""}

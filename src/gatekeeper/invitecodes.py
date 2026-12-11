@@ -398,7 +398,7 @@ def request_problem(raw: bytes, name: str, invite: str, kinds_sha256: str, owner
         raise JoinError(f"the join request for {name} names another invite than this one; it is ignored")
     if data["kinds_sha256"] != kinds_sha256:
         raise JoinError(f"the join request for {name} was made with another kinds file than this copy's: the "
-                        "other machine must run the same commit as this one. It is ignored")
+                        "other machine must be on the same release as this one (docs/releases.md). It is ignored")
     key = public_from_b64(data["key"])
     github_problem(data, name)
     github = {f: data[f] for f in GITHUB_FIELDS} if "github" in data else None
@@ -407,7 +407,7 @@ def request_problem(raw: bytes, name: str, invite: str, kinds_sha256: str, owner
         if data["key_id"] == request_id_v1(data["key"], github):
             # stand-in words (picks page)
             raise JoinError(f"the join request for {name} was made by an older version of join; the other "
-                            "machine must run the same commit as this one. It is ignored")
+                            "machine must be on the same release as this one. It is ignored")
         raise JoinError(f"the join request for {name} states a key id that is not what its fields give; it is "
                         "ignored")
     return data, key

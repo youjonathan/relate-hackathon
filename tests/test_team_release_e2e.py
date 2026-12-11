@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import invitecodes, keys, teamrelease
+from gatekeeper import invitecodes, keys, release, teamrelease
 from test_team_release import Team, make_home  # noqa: F401  (Team is the owner and teammate copies)
 
 REPO = Path(__file__).resolve().parent.parent
@@ -148,13 +148,13 @@ def test_an_owner_whose_marker_moves_to_a_new_release_makes_desktop_release_say_
         assert done.returncode == 0, done.stderr
         return json.loads(done.stdout)
 
-    assert ask() == {"team": None, "have": OLD, "behind": False, "quiet": True, "words": ""}
+    assert ask() == {"team": None, "have": OLD, "owner": False, "behind": False, "quiet": True, "words": ""}
     teamrelease.write_marker(owner, helper, team.shared, OLD)
     now = ask()
     assert now["team"] == OLD and now["have"] == OLD and now["behind"] is False and now["words"] == ""
     teamrelease.write_marker(owner, helper, team.shared, NEW)   # the owner moved the project to a new release
     now = ask()
-    assert now == {"team": NEW, "have": OLD, "behind": True, "quiet": True, "words": f"Your team is on All-Nighter {NEW}: Update"}
+    assert now == {"team": NEW, "have": OLD, "owner": False, "behind": True, "quiet": True, "words": f"Your team is on All-Nighter {NEW}: Update"}
     kits.checkout(kit, NEW)   # the app updated this laptop
     assert ask()["behind"] is False
 
@@ -173,7 +173,7 @@ def test_a_git_mode_teammate_names_the_owners_release_through_the_bridge(kits, t
 
     def run_bridge(shared, copy_name):
         done = subprocess.run([sys.executable, str(bridge), str(shared), f"git:file://{remote}", "--mine", copy_name,
-                               "--git-store", str(tmp_path / f"store-{copy_name}.git"), "--home-id", f"home-{copy_name}-0001",
+                               "--git-store", str(tmp_path / f"store-{copy_name}.git"), "--home-id", f"home-{copy_name}-0001", "--owner-pub", str(team.tmp / "owner.pub"),
                                "--python", sys.executable, "--log", str(tmp_path / f"log-{copy_name}"), "--once"],
                               env=kits.env, capture_output=True, text=True, timeout=120)
         assert done.returncode == 0, done.stderr
@@ -188,3 +188,55 @@ def test_a_git_mode_teammate_names_the_owners_release_through_the_bridge(kits, t
         run_bridge(*who)
     now = ask()
     assert now["team"] == NEW and now["have"] == OLD and now["behind"] is True
+
+
+def test_a_tag_and_the_commit_it_names_are_one_release_and_the_join_goes_through(kits, tmp_path):
+    kit = kits.kit("kit", OLD)
+    commit = git(kit, "rev-parse", f"{OLD}^{{commit}}", env=kits.env)
+    other = git(kit, "rev-parse", f"{NEW}^{{commit}}", env=kits.env)
+    assert release.same(OLD, commit, kit) and release.same(commit, OLD, kit) and release.same(OLD, OLD, kit)
+    assert not release.same(OLD, NEW, kit) and not release.same(OLD, other, kit)
+    assert not release.same(OLD, "v9.9.9", kit) and not release.same("c" * 40, OLD, kit)   # cannot be resolved: different
+    # the owner names the commit id, the joiner is at the same commit with the tag: nothing is behind
+    joiner_home = tmp_path / "emma-home"
+    joiner_home.mkdir()
+    result = kits.run(kit, "gatekeeper.join", owner_code(commit), "--events", "--request-only", "--no-project", "--person", "emma",
+                      home=joiner_home)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert all(e["event"] != "release" for e in events_of(result.stdout))
+    # a tag the kit does not know yet is fetched to be resolved
+    git(kit, "tag", "-d", NEW, env=kits.env)
+    assert release.same(NEW, other, kit)
+
+
+def test_an_owners_marker_follows_the_kit_and_only_the_teammate_is_behind(kits, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from gatekeeper import always_on
+    owner_kit, mate_kit = kits.kit("owner-kit", OLD), kits.kit("mate-kit", OLD)
+    (tmp_path / "team").mkdir()
+    team = Team(tmp_path / "team")
+    kit_of = {"now": owner_kit}
+    real_ref_of = release.ref_of
+    monkeypatch.setattr(release, "ref_of", lambda kit=None: real_ref_of(kit_of["now"]))
+    owner_home = tmp_path / "owner-home"
+    owner_home.mkdir()
+    (owner_home / "copy").symlink_to(team.dirs["jonathan-laptop"])
+    (owner_home / "shared").symlink_to(team.shared)
+    (owner_home / "start.json").write_text(json.dumps({"copy": "jonathan-laptop", "project": None}))
+    mate_home = make_home(team, tmp_path / "emma-home", "join")
+    up = SimpleNamespace(copy=team.copy("jonathan-laptop"), helper="jonathan-laptop-helper", shared=team.shared)
+
+    teamrelease.write_marker(up.copy, up.helper, up.shared)   # `up` starts at v1.0.0
+    started = release.ref_of()
+    assert started == OLD and always_on.follow_kit(up, started) is False
+    kits.checkout(owner_kit, NEW)   # the owner moves the project to v1.1.0 (no marker written by hand)
+    assert always_on.follow_kit(up, started) is True
+    owner = teamrelease.status(owner_home)
+    assert owner["team"] == NEW and owner["have"] == NEW and owner["owner"] is True and owner["behind"] is False
+    # the owner's kit and marker disagree: still not behind, it is the owner
+    kit_of["now"] = mate_kit
+    stale_owner = teamrelease.status(owner_home)
+    assert stale_owner["team"] == NEW and stale_owner["have"] == OLD and stale_owner["behind"] is False
+    mate = teamrelease.status(mate_home)
+    assert mate["team"] == NEW and mate["have"] == OLD and mate["owner"] is False and mate["behind"] is True
+
