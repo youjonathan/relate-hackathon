@@ -48,7 +48,8 @@ def test_the_link_names_are_new_and_no_system_link():
 def test_the_newer_team_file_only_adds_to_the_one_before_design():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == KINDS and set(new.links) - set(old.links) == LINKS
+    shelf_kinds, shelf_links = {"ReportWriting", "ReportSection", "Quote", "Reading"}, {"WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS"}   # the research shelf's, which came after
+    assert set(new.fields) - set(old.fields) == KINDS | shelf_kinds and set(new.links) - set(old.links) == LINKS | shelf_links
     assert new.signed_kinds == old.signed_kinds and new.signed_links == old.signed_links
     assert not design._kinds_allow(old)
 
