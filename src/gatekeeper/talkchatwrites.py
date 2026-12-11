@@ -16,7 +16,7 @@ import types
 import time
 from datetime import datetime, timezone
 
-from . import assistant, client, decided, handout, handoutauto, invites, invitetalk, questiondraft, queuestate, switches, talkacts, talknext, talkchat, talkrecords
+from . import assistant, client, decided, design, handout, handoutauto, invites, invitetalk, questiondraft, queuestate, switches, talkacts, talknext, talkchat, talkrecords
 from .appwrites import WriteError
 from .pagedata import PageDataError
 
@@ -145,11 +145,17 @@ class TalkChatWrites:
                 rooms = data.rooms()
             except Exception:   # a reading that cannot be read leaves the order as it was, with every reading unknown
                 rooms = []
+        rounds = []
+        if design.switched_on(self.root):
+            try:
+                rounds = design.read(self.root, data, self.person)["rounds"]
+            except Exception:   # a design read that fails leaves the design lines out, not the whole feed
+                rounds = []
         pins = talknext.pins_read(data)   # empty unless the switch `pins` is on
         live = {p["id"] for p in (event or {}).get("parts") or []}
         unowned = {"pinned": u} if (u := talknext.unowned_pins(pins, helpers, live)) else {}   # the open pins no helper serves
         return talkchat.Inputs(
-            pins=talknext.pin_events(pins), rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
+            pins=talknext.pin_events(pins), design=rounds, rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
             auto=handoutauto.enabled(self.root), pull=self._pull_offered(),
             person=self.person, turns=turns, state=cstate, found=found, news=news,
             take=talkchat.take_part(helpers, event, held, versions, cstate["held"], **unowned), handed=talkchat.handed_of(held, titles),

@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import handout, partreport, sorting, talkacts, talknext
+from . import designtalk, handout, partreport, sorting, talkacts, talknext
 from .name import DISPLAY_NAME
 
 STATE_DIR = ("talk", "chat")
@@ -159,6 +159,7 @@ class Inputs:
     auto: bool = False               # the switch `orchestrator_decides` (with `talk`): All-Nighter hands parts out itself, so Talk asks no "Who takes <part>?"
     pull: bool = False               # the switch `orchestrator_decides`, a project with a kit and no run going on this laptop: Team ends with the standing "Pull an all-nighter" message
     pins: list = field(default_factory=list)   # `talknext.pin_events`, filled only while the switch `pins` is on
+    design: list = field(default_factory=list)   # `design.read`'s rounds, filled only while design options are on
 
 
 # ---- small words ---------------------------------------------------------------------------------
@@ -975,6 +976,7 @@ def build(inp: Inputs) -> dict:
     for source in talkacts.SOURCES:   # what other builds did, by their own times
         convs["team"] = merge_by_time(convs["team"], source(inp))
     convs["team"] = merge_by_time(convs["team"], pin_messages(inp.pins))   # so does each pin line
+    convs["team"] = merge_by_time(convs["team"], designtalk.messages(inp.design, person))   # and each design round line
     convs["you"] = merge_by_time(convs["you"], news_messages(inp.news, inp.state["later"], inp.state["news"]))   # and so does each news line
     item = the_item(inp)
     if item is not None:
