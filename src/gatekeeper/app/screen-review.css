@@ -37,8 +37,10 @@
 .rv-chg li{padding-left:14px;position:relative;overflow-wrap:anywhere;text-wrap:pretty}
 .rv-chg li::before{content:"";position:absolute;left:2px;top:9px;width:4px;height:4px;border-radius:50%;background:var(--text3)}
 .rv-foot{display:flex;align-items:center;gap:16px;font-size:13px;line-height:18px;color:var(--text3)}
-.rv-open{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 14px;border-radius:8px;border:1px solid var(--line2);background:var(--raised);font:600 12.5px/16px var(--font-text);color:var(--text)}
-.rv-open .ico{color:var(--text2)}
+.rv-open{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 14px;border-radius:8px;border:1px solid var(--accent-fill);background:var(--accent-fill);font:600 12.5px/16px var(--font-text);color:var(--on-fill,#fff)}
+.rv-open .ico{color:var(--on-fill,#fff)}
+.rv-open:hover{background:var(--text2);border-color:var(--text2);box-shadow:0 0 0 3px var(--accentbg)}
+.rv-open:focus-visible{outline:none;box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--accent)}
 /* the opened view: the promises on the left, the files on the right */
 .rv-opened{flex:1;min-height:0;display:flex}
 .rv-l{width:330px;flex:none;padding:24px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:12px;overflow-y:auto}

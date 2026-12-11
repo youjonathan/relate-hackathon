@@ -5,6 +5,7 @@ tested with the server; here the answers are made up, and they are full of paths
 import copy
 import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -430,3 +431,10 @@ def test_an_answer_with_no_review_still_draws_the_head_and_the_foot_and_nothing_
     t = lines_of(out)
     assert "Calendar view" not in t and "Pins" in t and "rv-prom" not in out["screen"] and "checked" not in t.lower()
     assert "See the code changes" in t and "2 files, nothing else touched." in t
+
+
+def test_the_code_changes_button_is_in_the_accent_colour_with_hover_and_focus_states():
+    css = (Path(__file__).resolve().parents[1] / "src" / "gatekeeper" / "app" / "screen-review.css").read_text()
+    rules = {m.group(1): m.group(2) for m in re.finditer(r"(\.rv-open[^{]*)\{([^}]*)\}", css)}
+    assert "var(--accent-fill)" in rules[".rv-open"] and "var(--on-fill" in rules[".rv-open"]
+    assert ".rv-open:hover" in rules and ".rv-open:focus-visible" in rules and "var(--accent)" in rules[".rv-open:focus-visible"]
