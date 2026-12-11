@@ -95,8 +95,8 @@ def test_a_helper_with_three_parts_hears_no_fourth_and_a_fresh_one_hears_it_with
     fourth = handout.record(world.laptop, ids[3], "laptop", "chosen")
     assert hear(world, A_SCHOOL) == []
     [h] = hear(world, A_PERSONAL)
-    assert h["id"] == fourth and h["fresh"] == {"helper": "emma-claude", "path": giveback.note_path(ids[0]),
-                                                "branch": NOTE_BRANCH}
+    assert h["id"] == fourth and h["fresh"] == {"helper": "emma-claude", "part": ids[0],
+                                                "path": giveback.note_path(ids[0]), "branch": NOTE_BRANCH}
     [line] = lines(world, A_PERSONAL)
     usual = f"The program handed you “{h['title']}” (version {h['version']})."
     assert line == usual + " " + freshhelper.fresh_line("emma-claude", giveback.note_path(ids[0]), NOTE_BRANCH)
@@ -125,9 +125,8 @@ def test_fullness_61_is_tired_and_60_is_not(world, ups, on):
 
 
 def test_with_no_reading_the_count_decides_and_the_tired_line_says_so(world, ups, on):
-    carry(world, ups, 2)
+    up, ids = carry(world, ups, 2)
     assert tell(world, A_SCHOOL) is None
-    up, ids = two_agents(world, ups)
     work(up, A_SCHOOL, ids[2], 3)
     got = tell(world, A_SCHOOL)
     assert got == {"why": "parts", "parts": 3, "percent": None, "count_only": True}
@@ -163,6 +162,7 @@ def test_a_hand_off_to_one_sign_in_passes_over_only_a_tired_helper_of_that_sign_
     from test_work_list_handout import agent
     agent(up, other, "emma-claude-3")
     signins.runs_under(world.laptop, other, SCHOOL)
+    signins.runs_under(world.laptop, A_PERSONAL, signins.signin_id("laptop", "claude", "personal"))
     gave_back(world, ids)
     handout.record(world.laptop, ids[3], "laptop", "to school", signin=SCHOOL)
     assert hear(world, A_SCHOOL) == []
