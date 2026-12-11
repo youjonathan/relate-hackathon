@@ -73,7 +73,7 @@ def main():
                 for name, hash_, want in SHOTS:
                     stills.take(page, out, name, hash_, want, port, errors)
                     page.evaluate(TOP)
-                    stills.nap(0.3)
+                    stills.nap(1.0)   # the drawing and its pictures finish after the HTML settles
                     page.screenshot(path=os.path.join(out, name + ".png"))
                     report[name] = {"route": hash_, "hash_after": page.evaluate("location.hash"), "title": page.evaluate("() => (document.querySelector('.main h1, .main h2, .crumb') || {innerText: ''}).innerText.trim().slice(0, 80)")}
                 context.close()
