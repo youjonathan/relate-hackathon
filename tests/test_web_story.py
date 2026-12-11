@@ -150,7 +150,7 @@ def test_every_says_id_is_in_its_feed_and_every_held_text_in_an_answer(story):
 
 def test_held_follows_the_stand_in_marks_in_talkchat(story, recorder):
     named = {name for name, _ in recorder.stand_ins()}
-    assert {"JUDGE_CALL"} <= named and {h["source"].split()[-1] for h in story["held"]} == {"JUDGE_CALL"}   # the waiting thing's lead-in is a stand-in; the shelf's own stand-ins are not shown by the story
+    assert story["held"] == recorder.held_lines(story["beats"])   # every marked line that the recorded answers show is held, no other
     assert {h["source"].split()[-1] for h in story["held"]} <= named
 
 

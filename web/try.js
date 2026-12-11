@@ -399,7 +399,7 @@ export async function startTry(api) {
   api.setStatus(STATUS);
   openDock(window.App);
   document.addEventListener('click', (e) => {   // the drafted change's "Open in New change" link opens the confirm card here
-    const a = e.target.closest && e.target.closest('a.tc-open');
+    const a = e.target.closest && e.target.closest('a.tc-open, a.tc-link');
     if (a && /#\/new\//.test(a.getAttribute('href') || '') && a.getAttribute('href').includes(confirm.draft)) {
       e.preventDefault();
       e.stopPropagation();

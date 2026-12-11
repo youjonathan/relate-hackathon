@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from gatekeeper import handout, talkchat, talknext
+from gatekeeper import handout, talkacts, talkchat, talknext
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 from test_talk_chat import by_id, feed, full, fullpage, helper, put_turn, reply, take  # noqa: F401
 from test_talk_records import world  # noqa: F401
@@ -128,7 +128,8 @@ def test_a_news_line_that_arrives_while_you_is_open_stays_after_the_read_and_is_
 
 def test_unread_reaches_zero_after_reading_when_more_messages_than_the_state_keeps(page):  # noqa: F811
     for i in range(400):
-        put_turn(page.copy, id=f"talkturn-jonathan-{i:016x}", at=f"2026-11-28T11:{i // 60:02d}:{i % 60:02d}Z", by="jonathan", shared=True)   # shared: the answer is Team's, not kept in You
+        # shared turns: a turn kept to this laptop (`shared` false) shows its answer in You and Team holds only a ":routed" line, never unread
+        put_turn(page.copy, id=f"talkturn-jonathan-{i:016x}", at=f"2026-11-28T11:{i // 60:02d}:{i % 60:02d}Z", by="jonathan", shared=True)
     f = feed(page)
     assert len(f["team"]["messages"]) > talkchat.READ_KEPT and f["team"]["unread"] >= 400
     status, got = page.post("/api/talk/chat/read", {"conversation": "team"})
@@ -153,7 +154,9 @@ def test_a_part_handed_a_second_time_shows_its_hand_off_after_the_second_tap():
                "by": "jonathan", "brief": "Please build Keyboard row.", "handout": "handout-laptop-2"}]
     inp = talkchat.Inputs(person="jonathan", turns=turns, state=state, found=None, news=None, take=None, handed=handed, people=["jonathan"],
                           decided={"count": 0})
-    texts = [m["text"] for m in talkchat.build(inp)["team"]["messages"]]
-    assert texts[-2:] == ["matthew-codex-1", "Handed out 1 part"], texts   # the hand-off is one act in a group
-    assert texts.count("Handed out 1 part") == 1
+    team = talkchat.build(inp)["team"]["messages"]
+    assert team[-1]["kind"] == "acts" and team[-1]["summary"] == "Handed out 1 part"
+    texts = [m["text"] for m in talkacts.flat(team)]            # the hand-off is an action inside the group
+    assert texts[-2:] == ["matthew-codex-1", "Handed Keyboard row to matthew-codex-1 on matthew's laptop."], texts
+    assert texts.count("Handed Keyboard row to matthew-codex-1 on matthew's laptop.") == 1
     assert texts[:2] == ["emma-claude is free. Who takes Keyboard row?", "emma-claude"]

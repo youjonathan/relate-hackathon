@@ -6,7 +6,7 @@ Page servers run in this process on a port the system gives (never 8770); the mo
 
 import json
 
-from gatekeeper import handout, talkchat
+from gatekeeper import handout, talkacts, talkchat
 from test_talk_chat import feed, full, fullpage, reply  # noqa: F401
 from test_talk_records import world  # noqa: F401
 from test_talk_routes import Live, example, page, standin  # noqa: F401
@@ -45,13 +45,15 @@ def test_another_persons_hand_off_is_not_drawn_under_this_persons_earlier_tap():
                 "status": "ready"}
     handed = [{"part": "choice-jonathan-keyboardrow", "title": "Keyboard row", "laptop": "matthew", "helper": "matthew-codex-1", "at": "2026-11-28T12:00:00Z",
                "by": "matthew", "brief": "", "handout": "handout-2"}]
-    texts = [m["text"] for m in talkchat.build(inputs(state, [matthew_tap], handed, people=["jonathan", "matthew"]))["team"]["messages"]]
+    # the hand-off is an action inside a group (flattened here); its summary line is "Handed out 1 part"
+    texts = [m["text"] for m in talkacts.flat(talkchat.build(inputs(state, [matthew_tap], handed, people=["jonathan", "matthew"]))["team"]["messages"])]
     assert texts == ["emma-claude is free. Who takes Keyboard row?", "emma-claude", "matthew-codex-1",
                      "Handed out 1 part"], texts   # the hand-off is one act in a group of acts
     # the hand-off that tap did make still goes right under it
     handed[0]["handout"] = "handout-1"
-    texts = [m["text"] for m in talkchat.build(inputs(state, [matthew_tap], handed, people=["jonathan", "matthew"]))["team"]["messages"]]
-    assert texts[:3] == ["emma-claude is free. Who takes Keyboard row?", "emma-claude", "Handed out 1 part"]
+    # the hand-off is an action inside a group (flattened here); its summary line is "Handed out 1 part"
+    texts = [m["text"] for m in talkacts.flat(talkchat.build(inputs(state, [matthew_tap], handed, people=["jonathan", "matthew"]))["team"]["messages"])]
+    assert texts[:3] == ["emma-claude is free. Who takes Keyboard row?", "emma-claude", "Handed Keyboard row to matthew-codex-1 on matthew's laptop."]
 
 
 def test_a_tap_keeps_the_id_of_the_hand_off_it_made_and_a_new_brief_keeps_it_current(fullpage, monkeypatch):
@@ -68,14 +70,12 @@ def test_a_tap_keeps_the_id_of_the_hand_off_it_made_and_a_new_brief_keeps_it_cur
     (tap,) = [r for r in talkchat.read_state(fullpage.copy, "jonathan")["replies"] if r["after"]]
     part, _, hid = tap["after"][0].partition("#")
     assert part.startswith("handed:") and hid == made[0]
-    handed = next(a for m in feed(fullpage)["team"]["messages"] for a in m.get("acts") or [] if a["id"] == part)   # it sits inside a group of acts
+    handed = next(m for m in talkacts.flat(feed(fullpage)["team"]["messages"]) if m["id"] == part)
     assert reply(fullpage, handed["id"], "brief", "A new brief.")[0] == 200
     (tap,) = [r for r in talkchat.read_state(fullpage.copy, "jonathan")["replies"] if r["after"]]
     assert tap["after"][0] == part + "#" + made[1]
-    team = feed(fullpage)["team"]["messages"]
-    ids = [m["id"] for m in team]
-    group = team[next(i for i, m in enumerate(ids) if m.startswith(tap["id"])) + 1]   # the group of acts is right under the tap
-    assert group.get("kind") == "acts" and [a["id"] for a in group["acts"]].count(part) == 1 and ids.count(part) == 0
+    team = [m["id"] for m in talkacts.flat(feed(fullpage)["team"]["messages"])]
+    assert team.count(part) == 1 and team.index(part) == next(i for i, m in enumerate(team) if m.startswith(tap["id"])) + 1
 
 
 # ---- finding 4: a malformed kept entry never stops the chat ----------------------------------------------------------
