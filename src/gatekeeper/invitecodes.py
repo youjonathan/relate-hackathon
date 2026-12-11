@@ -91,12 +91,7 @@ def command_of(pid) -> str | None:
     """The command line of a running process, or None (a number that is not a process id, or no such process)."""
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return None
-    try:
-        out = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True,
-                             text=True, timeout=10).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return out or None
+    return oscompat.process_command(pid)
 
 
 def bridge_pid(home: Home, reader=None) -> int | None:
