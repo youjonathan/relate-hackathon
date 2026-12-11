@@ -600,7 +600,7 @@
     return '<div class="pr-empty"><div class="emptyst"><span class="ic">' + ico('<path d="M2.5 4.5h8l-2-2M11.5 9.5h-8l2 2"/>') +
       '</span><b style="color:var(--text)">No changes yet</b>' +
       '<span class="s12">Say a change once. Every ' + AIH(1) + ' hears it at its next step.</span>' +
-      '<div class="acts" style="gap:8px"><span class="btn" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span></div></div></div>';
+      '<div class="acts" style="gap:8px"><span class="lk" data-go="' + App.changeHref('') + '">Write a change yourself</span></div></div></div>';   // stand-in words (picks page)
   }
 
   // ---- watches: the current version's sorting, and each older version's graph once ----

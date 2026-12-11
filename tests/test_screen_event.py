@@ -42,11 +42,13 @@ def answer(event_=EVENT, lines=LINES, items=ITEMS, marks=None, person="jonathan"
     return a
 
 
-def spec(ans=None, steps=(), key=False, person="jonathan", extra=None):
+def spec(ans=None, steps=(), key=False, person="jonathan", extra=None, talk=False):
     answers = {"/api/event": answer() if ans is None else ans,
                "/api/assistant": {"source": key if isinstance(key, str) else "key" if key else "none", "model": "m", "relay_host": None}}
     answers.update(extra or {})
-    return {"hash": "#/event", "person": person, "answers": answers, "steps": list(steps)}
+    if talk:   # Talk on (a stand-in Talk screen): the links go to Talk's change block
+        answers.setdefault("/api/switches", {"talk": True})
+    return {"hash": "#/event", "person": person, "answers": answers, "steps": list(steps), "talkScreen": talk}
 
 
 def run(*a, **kw):
@@ -342,10 +344,10 @@ def test_ticking_changes_the_marks_and_review_posts_exactly_the_ticked_pairs(stu
 
 
 def test_with_no_parts_or_steps_the_marks_editor_says_so_and_links_to_where_they_are_made():
-    out = run(answer(parts=[], steps=[], marks=[]), [click("marks")])
+    out = run(answer(parts=[], steps=[], marks=[]), [click("marks")], talk=True)
     t = text(out["steps"][0]["screen"])
     assert "No part of the product is live yet" in t and "The demo has no steps yet" in t
-    assert 'data-go="#/new"' in out["steps"][0]["screen"] and 'data-go="#/demo"' in out["steps"][0]["screen"]
+    assert 'data-go="#/talk/change"' in out["steps"][0]["screen"] and 'data-go="#/demo"' in out["steps"][0]["screen"]
 
 
 def test_cancel_and_escape_go_back_to_the_read_view():

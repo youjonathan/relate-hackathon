@@ -40,7 +40,8 @@
   var W = {
     noPicture: 'The picture could not be saved.',
     installHead: 'Talk needs Claude Code on this laptop, and it is not installed. Open Terminal and paste this line:',
-    installTail: 'Then run claude once and sign in. You can still read the chat.'
+    installTail: 'Then run claude once and sign in. You can still read the chat.',
+    writeChange: 'Write a change yourself'   // stand-in words (picks page)
   };
 
   var ui = { open: null, tab: 'team', feed: null, rev: 0, text: '', busy: false, err: '', started: false,
@@ -292,14 +293,16 @@
     if (ui.picked.length) nameThe(ui.picked);
   }
 
+  function writeLink() { return '<a class="tc-lk" href="' + App.changeHref('') + '">' + esc(W.writeChange) + '</a>'; }   // a change is made in Talk without the assistant
+
   function footHtml() {
     var f = ui.feed;
     if (!f) return '';
     var who = f[ui.tab] && f[ui.tab].who ? '<div class="td-who">' + esc(f[ui.tab].who) + '</div>' : '';   // who sees the open conversation, small and grey under the box
     if (f.can_ask === false && ui.step === 'install' && /^Talk needs Claude Code/.test(f.cannot_ask || '')) {
-      return '<div class="td-cant">' + esc(W.installHead) + '<br><code style="font-size:11px">' + ui.line.split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</code><br>' + esc(W.installTail) + '</div>' + who + orKeyHtml();
+      return '<div class="td-cant">' + esc(W.installHead) + '<br><code style="font-size:11px">' + ui.line.split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</code><br>' + esc(W.installTail) + '<br>' + writeLink() + '</div>' + who + orKeyHtml();
     }
-    if (f.can_ask === false) return '<div class="td-cant">' + (f.cannot_ask || '').split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</div>' + who + orKeyHtml();
+    if (f.can_ask === false) return '<div class="td-cant">' + (f.cannot_ask || '').split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '<br>' + writeLink() + '</div>' + who + orKeyHtml();
     var hint = ui.picked.length ? HINT_PICKED : App.switchOn('research') ? HINT_RESEARCH : HINT;
     return '<div class="td-box">' + quoteHtml() + chipsHtml() + '<div class="td-line"><textarea id="td-in" class="td-in" rows="1" data-td="in" placeholder="' + esc(hint) +
       '" aria-label="' + esc(hint) + '">' + esc(ui.text) + '</textarea><button class="td-ask' + (ui.busy ? ' off' : '') +
@@ -342,18 +345,23 @@
     return true;
   }
 
+  function changeKey() {   // the block opened by hand (#/talk/change/<key>) is part of what the chat draws
+    var p = ui.ctx && ui.ctx.route === 'talk' && ui.ctx.params;
+    return p && p[0] === 'change' ? p.join('/') : '';
+  }
+
   function drawBody(el) {
     var f = ui.feed;
     if (!f) return;
-    var key = ui.rev + ':' + ui.tab;
+    var key = ui.rev + ':' + ui.tab + ':' + changeKey();
     var wasNear = el._tdTab !== ui.tab || !(el.scrollHeight > 0) || el.scrollHeight - el.scrollTop - el.clientHeight < 40;   // before a redraw changes the height
     // a person who scrolled since the pin was set (or who changed tab) ends it: the list is theirs from then on
     if (el._tdPin && (el._tdPin.tab !== ui.tab || Math.abs(el.scrollTop - el._tdPin.top) > 2)) { el._tdLeft = el._tdPin.tab === ui.tab; el._tdPin = null; }
     var redrawn = el._tdKey !== key;
     if (redrawn) {
       el._tdKey = key;
-      if (App.talkChat) App.talkChat(el, ui.tab, f, onReply); else plainBody(el, f[ui.tab]);
-    }
+      if (App.talkChat) App.talkChat(el, ui.tab, f, onReply, ui.ctx); else plainBody(el, f[ui.tab]);
+    } else if (App.talkChat && App.talkChat.changes) App.talkChat.changes(el, ui.ctx);   // a change block draws its own answers
     var fresh = freshCompare(f[ui.tab]) && !!cmpRow(el);   // a design round's versions: its top, not its end, is what the person reads first
     var a = typeof document !== 'undefined' ? document.activeElement : null;   // not while the person types in a box of the chat
     var inBox = !!(a && a.getAttribute && a.getAttribute('data-tc-edit') != null && el._tdTab === ui.tab);
@@ -373,8 +381,9 @@
     } else if (redrawn && el._tdPin) alignCmp(el);
   }
 
-  function render(host, mode, route) {   // mode: 'panel' or 'wide'; route: the screen's name
+  function render(host, mode, route, ctx) {   // mode: 'panel' or 'wide'; route: the screen's name; ctx: the frame's, for the change block
     var wide = mode === 'wide';
+    ui.ctx = ctx || null;
     if (host._tdMode !== mode) {
       host._tdMode = mode;
       var sk = '<div class="td-in-wrap' + (wide ? ' td-wide-wrap' : '') + '"><div class="td-head" id="td-head"></div>' +
@@ -432,7 +441,7 @@
     if (wide) { host.style.display = 'none'; if (host._tdMode) { host.innerHTML = ''; host._html = ''; host._tdMode = null; } return; }
     host.style.display = '';
     host.className = open ? 'td' : 'td td-shut';
-    if (open) render(host, 'panel', ctx && ctx.route); else shut(host);
+    if (open) render(host, 'panel', ctx && ctx.route, ctx); else shut(host);
   }
   // The frame calls this when the switch is off or unknown: nothing of the dock stays.
   function off(host) {
@@ -481,8 +490,8 @@
   App.screen('talk', {
     built: true, nav: 'talk',
     topbar: function () { return '<div class="crumb"><span>Talk</span></div><span class="grow"></span>' + U.topRight('Search'); },
-    mount: function (el) { start(); render(el, 'wide', 'talk'); },
-    draw: function (el) { render(el, 'wide', 'talk'); },
+    mount: function (el, ctx) { start(); render(el, 'wide', 'talk', ctx); },
+    draw: function (el, ctx) { render(el, 'wide', 'talk', ctx); },
     unmount: function (el) { el._tdMode = null; }
   });
 })();

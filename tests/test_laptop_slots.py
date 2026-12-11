@@ -224,6 +224,19 @@ def test_the_prompt_tells_a_helper_the_slot_commands_only_when_the_run_has_them(
     assert "Check your work with this command" not in text   # one test instruction, not two
 
 
+def test_the_prompt_always_tells_a_helper_to_add_tests_before_any_check_command():
+    part = {"id": "p", "title": "Copy history"}
+    line = "Add or update tests for what you build, and run them."
+    work = "Work only on this part, in this folder. Commit nothing: the run commits your work when you end.\n"
+    words = {"browser": "/kit/all-nighter slot browser --home /h --", "test": "/kit/all-nighter slot test --home /h --",
+             "browser_count": 2, "test_count": 1}
+    for given, command in (({}, "pytest -q"), ({}, None), ({"slots": words}, "pytest -q"), ({"slots": words}, None)):
+        text = prompt.helper_prompt({**part, **given}, {}, "claude", None, command)
+        assert text.count(line) == 1 and work + line + "\n" in text
+        if "Check your work" in text:
+            assert text.index(line) < text.index("Check your work")
+
+
 # ---- the runner with stand-in helpers ------------------------------------------------------------------------
 
 BROWSER_STEP = '''

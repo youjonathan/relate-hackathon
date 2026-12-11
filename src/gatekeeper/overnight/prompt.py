@@ -109,6 +109,7 @@ def helper_prompt(part: dict, version: dict, program: str, claim_command: str | 
     lines += [
         "",
         "Work only on this part, in this folder. Commit nothing: the run commits your work when you end.",
+        "Add or update tests for what you build, and run them.",  # stand-in words (picks page)
     ]
     if test_command and not (part.get("slots") or {}).get("test"):  # with the slots on, the slot form below says it
         lines.append(f"Check your work with this command before you end: {test_command}")

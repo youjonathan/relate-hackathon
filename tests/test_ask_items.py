@@ -253,7 +253,7 @@ def test_a_tap_in_talk_makes_the_draft_and_leaves_one_step_to_confirm(app, butto
     assert status == 200, got
     said = next(x for x in got["team"]["messages"] if x["id"].startswith("said:askanswer-"))
     draft = said["id"].removeprefix("said:")
-    assert [(b["label"], b["href"]) for b in said["buttons"]] == [("Open in New change", f"#/new/question/{draft}")]
+    assert said["buttons"] == [] and said["change"] == f"question/{draft}"
     statement = json.loads(app.page.get(f"/api/drafts/{draft}")[1]["statement"])
     assert statement["ask"] == ASK and statement["answer"] == answer
     if answer == "always":

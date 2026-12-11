@@ -6,7 +6,7 @@ The feed is built by `talkchat.py` from what exists. A tapped reply does what th
 same code: a hand-off and a message go through `TalkWrites.hand_over` and `send_message` with all their guards, an
 open question's option drafts the pick through `questiondraft.page_draft`, "Ask the team" drafts the open question
 the same way, and a tap on "Who takes <part>?" records a Handout through `handout.record`. Nothing is confirmed
-here: a draft is opened in New change, where a person confirms it. A tap is kept as a `TalkTurn` of kind `reply`
+here: a draft is opened in Talk, where a person confirms it. A tap is kept as a `TalkTurn` of kind `reply`
 (`asked` is the button's words), for everyone in Team and for the person alone in You, so every laptop sees it.
 """
 
@@ -582,7 +582,7 @@ class TalkChatWrites:
     @staticmethod
     def _drafted(draft_id: str, what: str) -> dict:
         return {"text": talkchat.DRAFTED.format(what=what), "note": "",
-                "buttons": [{"id": "open", "label": talkchat.OPEN_CHANGE, "href": f"#/new/question/{draft_id}"}], "draft": draft_id}
+                "buttons": [], "change": f"question/{draft_id}", "draft": draft_id}
 
     # ---- keeping the tap ------------------------------------------------------------------------------
 
@@ -623,5 +623,5 @@ class TalkChatWrites:
                                                 "after": after}][-talkchat.LOCAL_KEPT:]
         if said:
             state["said"] = [*state["said"], {"id": "said:" + said["draft"], "conv": conv, "at": at, "text": said["text"],
-                                              "note": said["note"], "buttons": said["buttons"]}][-talkchat.LOCAL_KEPT:]
+                                              "note": said["note"], "buttons": said["buttons"], "change": said.get("change", "")}][-talkchat.LOCAL_KEPT:]
         self._write(state)

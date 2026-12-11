@@ -8,8 +8,8 @@ import hashlib
 
 from test_screen_event import ITEMS, answer, run, text
 
-# re-pinned for the Clipboard words: the screen code is unchanged (the old hashes still came out of the old words), only its text changed
-SCREEN_HASHES = {"plain": "8087209490fbbf25", "many": "306396218fa85dd4", "no event": "cc960e88889cfcab"}
+# re-pinned for the Clipboard words, then for the product-words wording of the Event screen ("Nothing in the plan answers it yet.", "no longer counts"): plain and many changed (the "Nothing in the plan answers it yet." and "no longer counts" lines), no event did not; the screen code is unchanged, only its text changed
+SCREEN_HASHES = {"plain": "02876789d434627a", "many": "b79e5e6107de303c", "no event": "cc960e88889cfcab"}
 MANY = [{"id": "s1", "title": "Paste from the keyboard row", "state": "worked"}, {"id": "s2", "title": "See the history", "state": "broken by a cut"},
         {"id": "s3", "title": "Pay", "state": "never run"}, {"id": "s4", "title": "Sync", "state": "run it again"}]
 

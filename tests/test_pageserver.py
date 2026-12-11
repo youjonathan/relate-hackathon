@@ -372,7 +372,8 @@ var crumbs = {
   change: ['', '<div class="crumb"><span>Product</span><span class="sep">›</span><span>How it got here</span></div><span class="grow"></span>', 'Search'],
   helpers: ['helpers', '<div class="crumb"><span>AI helpers</span></div><span class="grow"></span>', 'Find a helper'],
   'new': ['notes', '<div class="crumb"><span>Notes</span><span class="sep">›</span><span>New change</span></div><span class="grow"></span>', null],
-  notes: ['notes', '<div class="crumb"><span>Notes</span></div><span class="grow"></span>', 'Search']
+  notes: ['notes', '<div class="crumb"><span>Notes</span></div><span class="grow"></span>', 'Search'],
+  talk: ['talk', '<div class="crumb"><span>Talk</span></div><span class="grow"></span>', 'Search']   // an old New change address goes to the Talk change only when the Talk screen is loaded
 };
 Object.keys(crumbs).forEach(function (name) {
   var c = crumbs[name];
@@ -674,13 +675,35 @@ def test_every_side_bar_row_is_a_data_go_link():
     assert re.findall(r'class="ni(?: act)?" data-go="(#/\w+)"', on) == ["#/event", "#/product", "#/demo", "#/notes", "#/research", "#/helpers", "#/graph"]
 
 
-def test_top_rights_new_change_goes_to_new_on_every_screen(STUBS):
+def test_no_top_bar_has_a_new_change_button(STUBS):
     for hash_ in ("#/graph", "#/product", "#/change/v", "#/helpers", "#/notes"):
         out = run_app({"hash": hash_}, *STUBS)
-        assert '<span class="btn" data-go="#/new" role="link" tabindex="0">' in out["tb"] and "New change<kbd>C</kbd>" in out["tb"], hash_
+        assert "New change" not in out["tb"] and 'data-go="#/new"' not in out["tb"] and "<kbd>C</kbd>" not in out["tb"], hash_
         assert "searchbox" not in out["tb"] and "ib inert" not in out["tb"] and "<kbd>/</kbd>" not in out["tb"], hash_   # no search box, no braces button
-    out = run_app({"hash": "#/graph", "steps": [{"click": "#/new"}]}, *STUBS)
-    assert out["hash"] == "#/new" and lit(out) == ["#/notes"] and "Notes" in out["tb"] and "New change" in out["tb"]
+
+
+TALK_ON = {"/api/switches": {"talk": True}}
+
+
+def test_the_key_c_opens_a_change_in_talk_or_new_change_while_talk_is_off(STUBS):
+    key = {"keydown": {"key": "c"}}
+    on = run_app({"hash": "#/graph", "answers": TALK_ON, "steps": [key]}, *STUBS)
+    assert on["steps"][0]["hash"] == "#/talk/change"
+    again = run_app({"hash": "#/talk/change", "answers": TALK_ON, "steps": [key]}, *STUBS)
+    assert again["steps"][0]["hash"] == "#/talk/change"   # a change is already open: the key does nothing
+    off = run_app({"hash": "#/graph", "steps": [key]}, *STUBS)
+    assert off["steps"][0]["hash"] == "#/new"
+    typing = run_app({"hash": "#/graph", "answers": TALK_ON, "steps": [{"keydown": {"key": "c", "tag": "TEXTAREA"}}]}, *STUBS)
+    assert typing["steps"][0]["hash"] == "#/graph"   # a field has the focus
+
+
+def test_an_old_new_change_address_goes_to_talk_while_talk_is_on_and_stays_while_it_is_off(STUBS):
+    for old, now in (("#/new", "#/talk/change"), ("#/new/suggested/x", "#/talk/change/suggested/x"), ("#/new/plan/p1", "#/talk/change/plan/p1"),
+                     ("#/new/judgment/j%201", "#/talk/change/judgment/j%201"), ("#/new/crew/r1/0", "#/talk/change/crew/r1/0")):
+        assert run_app({"hash": old, "answers": TALK_ON}, *STUBS)["hash"] == now, old
+        assert run_app({"hash": "#/graph", "answers": TALK_ON, "steps": [{"hash": old}]}, *STUBS)["hash"] == now, old
+        assert run_app({"hash": old}, *STUBS)["hash"] == old, old
+    assert lit(run_app({"hash": "#/new"}, *STUBS)) == ["#/notes"]   # with Talk off the old screen is still Notes' child
 
 
 def test_each_stub_shows_the_frame_its_top_bar_and_an_empty_screen(STUBS):
