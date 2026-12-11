@@ -1,0 +1,114 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Admit</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { font: 14px/1.45 -apple-system, system-ui, sans-serif; color: #222; display: flex; flex-direction: column; }
+  header { padding: 14px 18px 10px; border-bottom: 1px solid #8884; }
+  h1 { font-size: 17px; margin: 0 0 2px; }
+  #lead { color: #777; font-size: 13px; }
+  main { flex: 1; overflow-y: auto; padding: 14px 18px; }
+  #pair { display: flex; gap: 14px; flex-wrap: wrap; }
+  .card { flex: 1 1 260px; border: 1px solid #8886; border-radius: 8px; padding: 10px 12px; min-width: 0; }
+  .card h2 { font-size: 12px; margin: 0 0 6px; color: #777; text-transform: uppercase; letter-spacing: 0.04em; }
+  .big { font: 600 17px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+  .note { color: #777; font-size: 12px; margin-top: 6px; overflow-wrap: anywhere; }
+  #how { margin: 14px 0 0; }
+  #terminal { margin: 0; }
+  #terminal code { display: block; margin-top: 8px; padding: 8px 10px; background: #8881; border-radius: 6px; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; user-select: all; }
+  footer { padding: 10px 18px 14px; border-top: 1px solid #8884; display: flex; align-items: center; gap: 10px; }
+  #hint { flex: 1; color: #a05a00; font-size: 12px; }
+  button { font: inherit; padding: 0.45em 1.2em; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  #cancel { border-color: #0b5fd9; box-shadow: 0 0 0 2px #0b5fd955; }
+  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } button { background: #333; border-color: #666; } #hint { color: #ffb347; } }
+</style>
+<header><h1 id="who">&nbsp;</h1><div id="lead"></div></header>
+<main>
+  <div id="pair" hidden>
+    <div class="card"><h2 id="keyidhead"></h2><div class="big" id="keyid"></div><div class="note" id="keyidnote"></div></div>
+    <div class="card" id="fpcard" hidden><h2 id="fphead"></h2><div class="big" id="fp"></div><div class="note" id="fpnote"></div></div>
+  </div>
+  <p id="how" hidden></p>
+  <p id="terminal" hidden><span id="terminalwhy"></span><code id="terminalline"></code></p>
+</main>
+<footer><span id="hint"></span><button id="cancel" autofocus>They don&rsquo;t match</button><button id="confirm" disabled>They match</button></footer>
+<script>
+  // stand-in words (picks page)
+  const W = {
+    title: (p) => 'Admit ' + p + ' to the team?',
+    lead: 'Two things to check, then your Mac asks for your own approval.',
+    keyIdHead: (p) => 'Key id on ' + p + '’s screen',
+    keyIdNote: 'It must be the same as the one on their screen.',
+    fpHead: (p) => p + '’s key fingerprint',
+    fpNote: (login) => 'The key GitHub holds for @' + login + '.',
+    how: (p) => 'Read this fingerprint to ' + p + ' by voice, video or in person. Never from a chat or an email.',
+    match: 'They match', noMatch: 'They don’t match', close: 'Close',
+    wait: 'One moment…',
+    terminalEncrypted: 'This team’s owner key has a passphrase, which this app never asks for, so nothing is signed here. To admit them, run this line in Terminal:',
+    terminalOther: 'This app does not hold this team’s owner key, so nothing is signed here. To admit them, run this line in Terminal:',
+  };
+  const $ = (id) => document.getElementById(id);
+  const api = window.relateAdmit;
+  // "They match" turns on only when a second has passed since the sheet was really shown and focused (main says when);
+  // a press that began before it turned on is ignored. "They don't match" is focused, and Escape means the same.
+  let waited = false, started = false, enabledAt = null, pressedAt = null, terminalOnly = false;
+  function update() {
+    const ready = waited && !terminalOnly;
+    if (ready && enabledAt === null) enabledAt = performance.now();
+    if (!ready) enabledAt = null;
+    $('confirm').disabled = !ready;
+    $('hint').textContent = terminalOnly || ready ? '' : W.wait;
+  }
+  function start() {
+    if (started) return;
+    started = true;
+    setTimeout(() => { waited = true; update(); }, 1000);
+  }
+  api.onShown(start);
+  api.view().then((v) => {
+    if (!v) return;
+    const person = String(v.person || ''), login = String(v.github || '');
+    $('who').textContent = W.title(person);
+    if (v.terminalLine) {
+      terminalOnly = true;
+      $('lead').textContent = '';
+      $('terminalwhy').textContent = v.terminalEncrypted ? W.terminalEncrypted : W.terminalOther;
+      $('terminalline').textContent = String(v.terminalLine);
+      $('terminal').hidden = false;
+      $('confirm').hidden = true;
+      $('cancel').textContent = W.close;
+    } else {
+      $('lead').textContent = W.lead;
+      $('keyidhead').textContent = W.keyIdHead(person);
+      $('keyid').textContent = String(v.keyId || '');
+      $('keyidnote').textContent = W.keyIdNote;
+      if (v.fingerprint) {
+        $('fphead').textContent = W.fpHead(person);
+        $('fp').textContent = String(v.fingerprint);
+        $('fpnote').textContent = W.fpNote(login) + (v.keyTitle ? ' (' + String(v.keyTitle) + ')' : '');
+        $('fpcard').hidden = false;
+        $('how').textContent = W.how(person);
+        $('how').hidden = false;
+      }
+      $('pair').hidden = false;
+      $('cancel').textContent = W.noMatch;
+      $('confirm').textContent = W.match;
+    }
+    $('cancel').focus();
+    update();
+    if (v.shown) start();
+  });
+  $('cancel').onclick = () => api.answer(false);
+  const press = () => { pressedAt = $('confirm').disabled || enabledAt === null ? null : performance.now(); };
+  $('confirm').addEventListener('mousedown', press);
+  $('confirm').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') press(); });
+  $('confirm').onclick = () => {
+    const began = pressedAt;
+    pressedAt = null;
+    if ($('confirm').disabled || enabledAt === null || began === null || began < enabledAt) return;
+    api.answer(true);
+  };
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); api.answer(false); } });
+</script>

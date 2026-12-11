@@ -161,7 +161,10 @@ def test_an_answer_line_that_is_not_yes_or_no_in_json_admits_nothing(world, runs
     made = inv.event("invite")
     join_and_carry(world, made["code"])
     inv.event("request")
-    inv.send_raw(line)
+    if line:
+        inv.send_raw(line)
+    else:   # no line at all: the app went away
+        inv.proc.stdin.close()
     inv.event("error")
     code, _events = inv.finish()
     assert code == 1 and helper_slip(world) is None
@@ -170,12 +173,12 @@ def test_an_answer_line_that_is_not_yes_or_no_in_json_admits_nothing(world, runs
 def test_a_bad_owner_key_line_signs_nothing(world, runs):
     world.make_owner()
     other, _public = keys.generate_keypair()
-    for line in ('not json\n', '{"owner_key_pem": 5}\n', '{"owner_key_pem": "-----BEGIN PRIVATE KEY-----\\nnope"}\n',
-                 json.dumps({"owner_key_pem": pem_of(other)}) + "\n"):   # the last is a good key, but not this team's
-        inv = events_invite(world, runs)
+    lines = ['not json\n', '{"owner_key_pem": 5}\n', '{"owner_key_pem": "-----BEGIN PRIVATE KEY-----\\nnope"}\n',
+             json.dumps({"owner_key_pem": pem_of(other)}) + "\n"]   # the last is a good key, but not this team's
+    for n, line in enumerate(lines):
+        inv = events_invite(world, runs)   # a run after the first reads the request already there
         made = inv.event("invite")
-        world.carry() if world.request_path(world.jh).exists() else None
-        if not world.request_path(world.jh).exists():
+        if n == 0:
             join_and_carry(world, made["code"])
         inv.event("request")
         inv.send({"answer": "yes"})
@@ -203,6 +206,7 @@ def test_the_say_events_are_the_lines_the_terminal_prints_and_the_plain_command_
     world.make_owner()
     inv = world.invite()   # the plain command, under a terminal: the invite and its lines
     world.code_of(inv)
+    inv.expect("carries on")
     terminal_lines = [l.strip() for l in inv.seen.splitlines() if l.strip()]
     inv.abandon()
     ev = events_invite(world, runs)

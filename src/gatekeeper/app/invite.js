@@ -4,6 +4,9 @@
 // 4 seconds only while the panel is open) and asks the frame to draw again with `App.redraw`. It writes only `POST /api/invite`
 // (the line to send). It never signs, confirms, stores a key or asks for a passphrase: the key-id yes and the passphrase
 // stay in Terminal, and the page only shows the command that finishes an invite there. Every text from the server is set as text.
+// In the desktop app with the switch `app_setup` on (`window.relateDesktop.invite` exists) the panel makes the invite through the
+// app, shows the code and the line to send, then "Waiting for <person> to join…" and "<person> joined": the app confirms the
+// joiner on its own sheet (desktop/inviterun.js). The page asks and reads; it never sees a key or a passphrase.
 (function () {
   var WORDS = {
     open: 'Invite a teammate',
@@ -26,14 +29,56 @@
     admitted: 'Admitted',
     admittedNote: 'On the team.',
     notReached: 'Couldn’t reach the server. Try again.',
-    notMade: 'Couldn’t make the invite.'
+    notMade: 'Couldn’t make the invite.',
+    // stand-in words (picks page): the app's way
+    needBoth: 'Give their name and their GitHub login.',
+    appLineHead: 'Send this line to your teammate',
+    appInstallLead: 'Or this one line, which also installs the app on their Mac',
+    appWaiting: function (p) { return 'Waiting for ' + p + ' to join…'; },
+    appStop: 'Stop waiting',
+    appAsking: function (p) { return p + ' is asking to join. Check the window that opened.'; },
+    appSigning: 'Signing…',
+    appJoined: function (p) { return p + ' joined'; },
+    appStopped: 'Stopped. Make the invite again to carry on.',
+    appFailed: 'The invite stopped.',
+    appTerminal: 'Finish in Terminal:'
   };
-  var EVERY_MS = 4000, COPIED_MS = 2000;
+  var EVERY_MS = 4000, COPIED_MS = 2000, APP_EVERY_MS = 1500;
+  var APP_FINAL = { joined: 1, refused: 1, failed: 1, 'needs-terminal': 1, cancelled: 1 };
 
   var S = {
     open: false, loaded: false, fetching: false, timer: null, data: null, failed: false,
-    name: '', github: '', busy: false, foot: null, made: null, copied: {}, focus: null, wired: false
+    name: '', github: '', busy: false, foot: null, made: null, copied: {}, focus: null, wired: false,
+    sw: false, app: null, appTimer: null
   };
+
+  // ---- the app's way: the desktop app makes the invite and confirms the joiner ----
+  function inApp() { return S.sw === true && typeof window !== 'undefined' && !!window.relateDesktop && typeof window.relateDesktop.invite === 'function'; }
+  function appRunning() { return !!S.app && S.app.phase && S.app.phase !== 'idle' && !APP_FINAL[S.app.phase]; }
+  function appPoll() {
+    if (S.appTimer || !window.relateDesktop || !window.relateDesktop.inviteState) return;
+    S.appTimer = setTimeout(function () {
+      S.appTimer = null;
+      window.relateDesktop.inviteState().then(function (a) {
+        if (a && typeof a === 'object') S.app = a;
+        redraw();
+        if (appRunning()) appPoll();
+      }, function () { appPoll(); });
+    }, APP_EVERY_MS);
+  }
+  function makeInApp(name, github) {
+    if (!name || !github) { S.foot = WORDS.needBoth; redraw(); return; }
+    S.busy = true; S.foot = null; redraw();
+    window.relateDesktop.invite({ github: github, person: name }).then(function (r) {
+      if (r && r.ok === true && r.state && typeof r.state === 'object') {
+        S.app = r.state; S.name = ''; S.github = ''; S.foot = null; S.copied = {}; appPoll();
+      } else S.foot = (r && r.reason) ? String(r.reason) : WORDS.notMade;
+    }, function () { S.foot = WORDS.notMade; }).then(function () { S.busy = false; redraw(); });
+  }
+  function appStop() {
+    if (!window.relateDesktop || !window.relateDesktop.inviteCancel) return;
+    window.relateDesktop.inviteCancel().then(function (a) { if (a && typeof a === 'object') S.app = a; redraw(); }, function () { redraw(); });
+  }
 
   function esc(t) {
     return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) {
@@ -70,6 +115,7 @@
   function make() {
     if (S.busy) return;
     var name = S.name.replace(/^\s+|\s+$/g, ''), github = S.github.replace(/^\s+|\s+$/g, '').replace(/^@/, '');
+    if (inApp()) return makeInApp(name, github);
     var body = { name: name };
     if (github) body.github = github;
     S.busy = true; S.foot = null; redraw();
@@ -85,6 +131,9 @@
   // ---- copying: the clipboard, else the text selected to copy by hand ----
   function lineOf(key) {
     if (key === 'made') return S.made ? S.made.line : '';
+    if (key === 'app-line') return S.app ? String(S.app.line || '') : '';
+    if (key === 'app-install') return S.app ? String(S.app.installLine || '') : '';
+    if (key === 'app-terminal') return S.app ? String(S.app.terminalLine || '') : '';
     var m = /^(line|admit):(.*)$/.exec(key), inv = (S.data && S.data.invites) || [];
     for (var i = 0; i < inv.length; i++) if (m && inv[i].name === m[2]) return String(inv[i][m[1]] || '');
     return '';
@@ -124,6 +173,7 @@
       if (S.open) { read(); schedule(); }
       redraw();
     } else if (h.value === 'make') make();
+    else if (h.value === 'stop') appStop();
     else if (h.value === 'copy') copy(attr(h.node, 'data-iv-key') || '');
   }
   function onInput(e) {
@@ -174,12 +224,32 @@
     for (var i = 0; i < inv.length; i++) if (inv[i].name === name) return true;
     return false;
   }
+  function appBlock() {   // what the app's invite is doing: every text from the app is set as text
+    var a = S.app;
+    if (!a || !a.phase || a.phase === 'idle') return '';
+    var p = String(a.person || ''), ph = a.phase, h = '<div class="iv-made iv-app iv-app-' + esc(ph) + '">';
+    if (ph === 'invite' || ph === 'waiting' || ph === 'starting') {
+      if (a.line) {
+        h += '<div class="iv-cap">' + esc(WORDS.appLineHead) + '</div>' + lineBox('app-line', a.line);
+        if (a.installLine) h += '<div class="iv-note">' + esc(WORDS.appInstallLead) + '</div>' + lineBox('app-install', a.installLine);
+      }
+      h += '<div class="iv-note iv-waiting">' + esc(WORDS.appWaiting(p)) + '</div>' +
+        '<button type="button" class="iv-copy" data-iv="stop">' + esc(WORDS.appStop) + '</button>';
+    } else if (ph === 'asking') h += '<div class="iv-note">' + esc(WORDS.appAsking(p)) + '</div>';
+    else if (ph === 'signing') h += '<div class="iv-note">' + esc(WORDS.appSigning) + '</div>';
+    else if (ph === 'joined') h += '<div class="iv-note iv-joined">' + esc(WORDS.appJoined(p)) + '</div>';
+    else if (ph === 'needs-terminal') h += '<div class="iv-note">' + esc(WORDS.appTerminal) + '</div>' + lineBox('app-terminal', a.terminalLine || '');
+    else if (ph === 'cancelled') h += '<div class="iv-note">' + esc(WORDS.appStopped) + '</div>';
+    else h += '<div class="iv-foot" role="alert">' + esc(a.reason || WORDS.appFailed) + '</div>';
+    return h + '</div>';
+  }
   function form() {
     return '<div class="iv-form">' + field('name', WORDS.nameLabel, WORDS.namePlaceholder, S.name) +
       field('github', WORDS.githubLabel, WORDS.githubPlaceholder, S.github) +
-      '<button type="button" class="iv-go" data-iv="make"' + (S.busy ? ' disabled' : '') + '>' + esc(S.busy ? WORDS.making : WORDS.make) + '</button>' +
+      '<button type="button" class="iv-go" data-iv="make"' + (S.busy || (inApp() && appRunning()) ? ' disabled' : '') + '>' + esc(S.busy ? WORDS.making : WORDS.make) + '</button>' +
       (S.foot ? '<div class="iv-foot" role="alert">' + esc(S.foot) + '</div>' : '') + '</div>' +
-      (S.made && !listed(S.made.name) ? '<div class="iv-made"><div class="iv-cap">' + esc(WORDS.lineHead) + '</div>' + lineBox('made', S.made.line) + '</div>' : '');
+      (inApp() ? appBlock() : '') +
+      (!inApp() && S.made && !listed(S.made.name) ? '<div class="iv-made"><div class="iv-cap">' + esc(WORDS.lineHead) + '</div>' + lineBox('made', S.made.line) + '</div>' : '');
   }
   function invite(v) {
     var who = v.person && v.name.indexOf(v.person) !== 0 ? v.person : '', st = v.status;
@@ -212,6 +282,7 @@
 
   window.Invite = {
     sidebar: function (state) {
+      S.sw = !!(state && state.switches && state.switches.app_setup === true);
       wire();
       if (!S.loaded && !S.fetching) read();
       var h = '<div class="iv' + (S.open ? ' iv-open' : '') + '"><button type="button" class="iv-toggle" data-iv="toggle" aria-expanded="' + (S.open ? 'true' : 'false') + '">' +

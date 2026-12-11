@@ -17,7 +17,7 @@
   [hidden] { display: none !important; }
   @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } .small, #lines { color: #aaa; } }
 </style>
-<h1>Joining the team</h1>
+<h1 id="head">Joining the team</h1>
 <div id="keyblock" hidden>
   <p id="keyhead"></p>
   <div id="keyid"></div>
@@ -46,6 +46,10 @@
     keyHead: 'Read this key id to the owner by voice or video.',
     // stand-in words (picks page)
     ownKey: 'Your app’s own key fingerprint: ',
+    // stand-in words (picks page)
+    headWaiting: (owner) => `Waiting for ${owner} to confirm`,
+    // stand-in words (picks page)
+    yourOwner: 'your owner',
     // stand-in words (picks page)
     starting: 'Starting…',
     // stand-in words (picks page)
@@ -150,6 +154,11 @@
     show('offers', offering);
     if (offering) paintOffers(offers); else show('done', false);
     paintWrote(wrote);
+    // while the owner is to confirm (the join waits for the owner's slips), the heading says who; the key id and the app's
+    // fingerprint below are what the owner checks
+    const owner = typeof s.owner === 'string' && s.owner.trim() ? s.owner.trim() : WORDS.yourOwner;
+    const toConfirm = !noted && !s.admitted && (s.phase === 'waiting' || (s.phase === 'requested' && !(s.way === 2 && !s.confirmed)));
+    $('head').textContent = toConfirm ? WORDS.headWaiting(owner) : 'Joining the team';
     const hasKey = Boolean(s.grouped) && !noted;
     show('keyblock', hasKey);
     if (hasKey) {
