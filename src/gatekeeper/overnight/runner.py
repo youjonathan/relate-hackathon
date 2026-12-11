@@ -1261,8 +1261,8 @@ class Night:
                                                    else result.get("card_why") or cards.NOT_ALLOWED), "refused-call", None)])
             if result["merged"]:
                 record["merge"] = {"commit": result["commit"], "at": at, "tests_passed": result["tests_passed"]}
-            elif (read_json(paths.record) or {}).get("merge"):  # read, then update: a person's merge on disk stays
-                record["merge"] = read_json(paths.record)["merge"]
+            elif (on_disk := (read_json(paths.record) or {}).get("merge")):  # read, then update: a person's merge on disk stays
+                record["merge"] = on_disk
             write_json(paths.record, record)
             self.say(f"helper {n:02d}: " + ("merged" if result["merged"] else "not merged") + f": {result['reason']}")
             if more is not None and checks.after_merge(self, record, result, more):

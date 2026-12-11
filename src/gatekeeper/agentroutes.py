@@ -525,9 +525,17 @@ def _run_tried(merges: list[dict], record: dict) -> bool:
         return bool(tried)
     try:
         since = layout.parse_utc(record["resumed_at"])
-        return len(tried) >= 2 and any(layout.parse_utc(m.get("at")) >= since for m in tried[1:])
     except (ValueError, TypeError):
         return False
+    if len(tried) < 2:
+        return False
+    for m in tried[1:]:
+        try:  # each line is read on its own: one bad time does not hide a later good line
+            if layout.parse_utc(m.get("at")) >= since:
+                return True
+        except (ValueError, TypeError):
+            continue
+    return False
 
 
 STOPPED_MERGE = "The merge stopped before it finished; press Merge to try again."

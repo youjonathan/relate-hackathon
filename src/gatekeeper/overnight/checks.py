@@ -602,7 +602,7 @@ def codex_resume_argv(argv: list[str], thread: str, message: str) -> list[str] |
 
 def _merge_held(night):
     """The run's merge lock (the one `Night.end_helper` passes to `merge.try_merge` and the Agents screen's Merge
-    click takes), for a short step that reads or writes the helper's record. The runner never holds it when
+    click takes), for a short step that reads or writes the helper's record, and for the give-back's note commit. The runner never holds it when
     `send_back` or `give_back` is called. A night with no integration worktree has nothing to wait for."""
     tree = (getattr(night, "data", None) or {}).get("integration_worktree")
     return merge.merge_lock(Path(tree)) if tree else contextlib.nullcontext()

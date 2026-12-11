@@ -414,6 +414,8 @@ def test_merge_stays_off_for_a_sent_back_helper_until_the_runs_second_merge_line
     stale = {**LINE_1, "at": "2026-12-10T10:10:00Z"}
     assert _guard([LINE_1, stale], **resumed)[2] is False  # a second line from before the resume does not count
     assert _guard([LINE_1, {**LINE_1, "at": "garbage"}], **resumed)[2] is False  # a time that cannot be read does not count
+    bad = {**LINE_1, "at": "garbage"}
+    assert _guard([LINE_1, bad, second], **resumed)[2] is True  # one bad time does not hide a later good line
     assert _guard([LINE_1])[2] is True  # a helper never sent back: any line means the run has tried
 
 
