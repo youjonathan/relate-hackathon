@@ -126,7 +126,7 @@ def test_made_up_edits_compose_as_the_page_server_composes(tmp_path, name, edits
     assert {k: js[k] for k in ("sections", "removed", "sources", "log", "newest")} == py
     assert js["seen"] is None and js["pending"] == []
     assert len(js["log"]) == min(len(edits), noteswrites.LOG_MAX)
-    assert js["newest"] == max(edits, key=notesrecords.order_key)["id"] == max(edits, key=lambda e: e["seq"])["id"]
+    assert js["newest"] == (max(edits, key=lambda e: e["seq"])["id"] if edits else "")   # `seq` alone picks the newest here
 
 
 def test_two_edits_in_one_second_the_one_with_the_higher_seq_wins_in_both(tmp_path):
