@@ -85,7 +85,14 @@ def test_a_pin_marked_done_or_wont_do_is_a_second_line(world, ups, on):
 def test_a_pin_on_a_demo_step_names_the_step():
     [e] = talknext.pin_events([{"id": "pin-a-1", "at": "2026-12-01T10:00:00Z", "by": "emma", "words": WORDS, "step": "paste",
                                 "parts": [("c1", "Paste")], "to": [], "state": "open", "state_id": "", "state_at": "", "state_by": ""}])
-    assert e["line"] == f"Emma pinned a note on the paste step's picture: {WORDS}" and e["parts"] == [("c1", "Paste")]
+    assert e["line"] == f"Emma pinned a note on the picture of the step “paste”: {WORDS}" and e["parts"] == [("c1", "Paste")]
+
+
+def test_a_pin_on_a_step_with_a_sentence_title_reads_whole():
+    title = "Someone copies a link and pastes it into a message from the row above the keyboard."
+    [e] = talknext.pin_events([{"id": "pin-a-2", "at": "2026-12-01T10:00:00Z", "by": "emma", "words": WORDS, "step": title,
+                                "parts": [], "to": [], "state": "open", "state_id": "", "state_at": "", "state_by": ""}])
+    assert e["line"] == f"Emma pinned a note on the picture of the step “Someone copies a link and pastes it into a message from the…”: {WORDS}"
 
 
 def test_with_the_switch_off_there_are_no_pin_lines(world, ups, monkeypatch, pins_off):

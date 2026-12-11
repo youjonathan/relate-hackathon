@@ -20,15 +20,19 @@ THIS_PART = "this part"   # stand-in words (picks page)
 STEP_TITLE_MAX = 60
 
 
-def _step(round: dict) -> str:
-    """The step's name as a phrase (`the step “Paste”`, the title cut to `STEP_TITLE_MAX` characters), or "" when the round's picture has no step."""
-    title = ((round.get("picture") or {}).get("step_title") or "").strip()
-    if not title:
-        return ""
+def step_title(title: str) -> str:
+    """A step's title as it reads inside quotes: no trailing full stop, cut to `STEP_TITLE_MAX` characters with a …."""
+    title = (title or "").strip()
     title = title[:-1].rstrip() if title.endswith(".") else title
     if len(title) > STEP_TITLE_MAX:
         title = title[:STEP_TITLE_MAX - 1].rstrip() + "…"
-    return f"the step “{title}”"
+    return title
+
+
+def _step(round: dict) -> str:
+    """The step's name as a phrase (`the step “Paste”`, the title cut to `STEP_TITLE_MAX` characters), or "" when the round's picture has no step."""
+    title = step_title((round.get("picture") or {}).get("step_title") or "")
+    return f"the step “{title}”" if title else ""
 
 
 def about(round: dict) -> str:

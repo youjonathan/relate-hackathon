@@ -34,7 +34,7 @@ def shoot(copy_dir, round: dict, folder, by: str) -> str | None:
         step = _step_for(copy_dir, round)
         if step is None:
             return None
-        test = demotests.load_tests(folder).get(step)
+        test = demotests.test_for(demotests.load_tests(folder), step)
         if test is None:
             return None
         still = demotests.run_test(test, folder).get("still")

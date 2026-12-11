@@ -79,7 +79,8 @@ def test_no_file_of_a_dropped_part_exists():
 
 
 def _tests_toml() -> dict:
-    return tomllib.loads((T / "demo-tests" / "tests.toml").read_text())["steps"]
+    steps = tomllib.loads((T / "demo-tests" / "tests.toml").read_text())["steps"]
+    return {k: v for k, v in steps.items() if k != "*"}   # "*" is the catch-all that takes a picture of any step
 
 
 def test_demo_tests_file_has_the_four_step_ids_and_their_test_files():

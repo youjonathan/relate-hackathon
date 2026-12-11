@@ -4,6 +4,7 @@ Takes the pins-options stills on the Clipboard example, in a real browser, with 
 
 ```
 /opt/miniconda3/bin/python tools/pins-options-check/stills.py OUT_DIR [--browser PATH] [--size WxH] [--scale N]
+/opt/miniconda3/bin/modal run tools/design-check/modal_check.py --out OUT_DIR --tool pins-options   # no browser on the laptop (commit first: it sends the tracked files of HEAD only)
 ```
 
 `--size WxH` (default `1440x900`) and `--scale N` (default 1) are as in `tools/screen-stills/README.md`. Run it from the repo root; it needs Playwright (the Python at `/opt/miniconda3`), the repo's `.venv` and the relate program installed as in `CLAUDE.md` (`RELATE_PROGRAM` names it when it is not on the usual path).

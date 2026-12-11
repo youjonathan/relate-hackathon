@@ -31,7 +31,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import assistant, claudecheck, handout, queuestate
+from . import assistant, claudecheck, designtalk, handout, queuestate
 from .assistant import SuggestionError
 from .talk import _fit
 
@@ -454,7 +454,7 @@ def check_shown(parts: list, by_part: dict | None) -> bool:
 
 # stand-in words (picks page)
 PIN_MADE = "{who} pinned a note on {where}: {words}"
-PIN_ON_STEP = "the {step} step's picture"
+PIN_ON_STEP = "the picture of the step “{step}”"
 PIN_ON_PICTURE = "a picture"
 PIN_DONE = "{who} marked {author}'s pin done: {words}"
 PIN_WONT = "{who} marked {author}'s pin as won't do: {words}"
@@ -505,7 +505,7 @@ def pin_events(pins: list) -> list[dict]:
     out = []
     for p in pins:
         words = _fit(p["words"], QUOTE_MAX)
-        where = PIN_ON_STEP.format(step=_fit(p["step"], QUOTE_MAX)) if p.get("step") else PIN_ON_PICTURE
+        where = PIN_ON_STEP.format(step=designtalk.step_title(p["step"])) if designtalk.step_title(p.get("step") or "") else PIN_ON_PICTURE
         out.append({"id": f"pin:{p['id']}", "kind": "Pin", "item": p["id"], "at": p["at"], "parts": list(p["parts"]),
                     "line": _fit(PIN_MADE.format(who=_who(p["by"]) or "Someone", where=where, words=words), cap)})
         line = PIN_STATE_LINES.get(p["state"])
@@ -635,7 +635,7 @@ def build_events(changes: list, questions: list, helpers: list, handouts: dict, 
         end = (f" It said back at {m['said_back']['at']}: “{_fit(m['said_back']['line'], QUOTE_MAX)}”" if m.get("said_back")
                else f" It heard it at {m['heard_at']}." if m.get("heard_at") else " It has not heard it yet.")
         add(f"message:{m['id']}", "Agent", m["agent"],
-            lambda nm, who=who, m=m, end=end: f"{who} sent {nm[m['agent']]} a message at {m.get('at')}: “{_fit(m['words'], QUOTE_MAX)}”.{end}",
+            lambda nm, who=who, m=m, end=end: f"{who} sent {nm[m['agent']]} a message at {m.get('at')}: “{_fit(m['words'].strip().rstrip('.'), QUOTE_MAX)}”.{end}",
             when, who=[m["agent"]])
     for a in helpers:
         if a.get("tool") == "talk box":

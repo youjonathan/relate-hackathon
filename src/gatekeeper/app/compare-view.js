@@ -8,7 +8,7 @@
 // the versions in one row as large as fits, the advised one outlined with its why above the row (opts.who names the helper),
 // "Use this" on each tile, no "Pin a note", no files and no mix box. App.compare.attach(root) puts one delegated click
 // and input listener on root (once): a press posts {n} or {words} to the spec's pick_url, the buttons wait while it runs,
-// a refusal shows its plain reason, a success redraws the app and tells whoever asked through onPicked. Every text from the
+// a refusal shows its plain reason, a success redraws the app and tells whoever asked through onPicked. keepPics(root, redraw) keeps the pictures already drawn across a redraw that rewrites root's markup. Every text from the
 // server is set through esc, never as markup. A classic script that registers with window.App.
 (function () {
   'use strict';
@@ -195,5 +195,29 @@
     return function () { heard = heard.filter(function (g) { return g !== f; }); };
   }
 
-  App.compare = { html: html, attach: attach, onPicked: onPicked };
+  // A redraw that rewrites a container's markup makes fresh <img> nodes, and a fresh one shows nothing until it is decoded again.
+  // keepPics(root, redraw) runs `redraw` (which rewrites the markup under root) and puts the pictures that were already there, by
+  // their address, back in place of the fresh ones, so a redraw never blanks a picture (Talk's dock redraws about once a second).
+  function keepPics(root, redraw) {
+    var kept = {};
+    if (root && root.querySelectorAll) {
+      var had = root.querySelectorAll('img.cv-img');
+      for (var i = 0; i < had.length; i++) {
+        var u = had[i].getAttribute('src');
+        if (u) (kept[u] = kept[u] || []).push(had[i]);
+      }
+    }
+    redraw();
+    if (!root || !root.querySelectorAll) return;
+    var now = root.querySelectorAll('img.cv-img');
+    for (var j = 0; j < now.length; j++) {
+      var n = now[j], k = n.getAttribute('src'), old = k && kept[k] && kept[k].shift();
+      if (!old || old === n || !n.parentNode) continue;
+      old.className = n.className;
+      if (n.getAttribute('style')) old.setAttribute('style', n.getAttribute('style')); else old.removeAttribute('style');
+      n.parentNode.replaceChild(old, n);
+    }
+  }
+
+  App.compare = { html: html, attach: attach, onPicked: onPicked, keepPics: keepPics };
 })();

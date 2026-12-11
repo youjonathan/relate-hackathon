@@ -13,11 +13,13 @@ from pathlib import Path
 MODULE = "gatekeeper.hooks"
 BRANCH = "design/{hex}-v{n}"
 SWITCH_OFF = "design options are switched off on this laptop: switches.json"  # stand-in words (picks page)
-# stand-in words (picks page): what a helper hears with the pin (at most about 700 characters a round, the command included;
+# stand-in words (picks page): what a helper hears with the pin (at most about 750 characters a round, the command included;
 # `design-start` prints the `design-done` command, so the pin carries one command only)
 JOB_ASK = ("{who} asked for options on this picture: “{words}”. Make {count} clearly different versions, each a real change "
            "to the team's own code, never a mock-up.")
 JOB_START = "First make a branch and a folder for each version: {command}"
+JOB_BUILD = ("If the project has a build step (the Clipboard template's `npm run build:web` writes dist/), run it in each "
+             "version's folder before committing, so its picture shows its change.")   # stand-in words (picks page)
 JOB_KEEP = "Your own branch stays as it is until a person picks."
 JOB_WORDS_MAX = 80
 # stand-in words (picks page): what the commands print and refuse with
@@ -67,7 +69,7 @@ def job_lines(copy_dir, round: dict, agent: str, session: str, pin: dict | None 
     who = hooks.person_name(pin["by"]) if hooks.plain(pin.get("by")) else "Someone"
     words = hooks.plain(pin.get("words"), JOB_WORDS_MAX).replace("“", "‘").replace("”", "’")
     return [JOB_ASK.format(who=who, words=words, count=count),
-            JOB_START.format(command=start_command(copy_dir, round["id"], session)), JOB_KEEP]
+            JOB_START.format(command=start_command(copy_dir, round["id"], session)), JOB_BUILD, JOB_KEEP]
 
 
 # ---- the commands -------------------------------------------------------------------------------

@@ -88,7 +88,7 @@ def test_the_three_lines_and_their_words():
         "Emma asked for options on the picture of the step “Paste”: “ugly, show me options”; no helper works on Keyboard row yet, so they wait for one.")
 
 
-def test_the_team_feed_carries_the_lines_only_with_the_switch_on(world, running, on, monkeypatch):
+def test_the_team_feed_carries_the_lines_only_with_the_switch_on(world, running, on, options_off_later):
     rnd = ready_round(world)
     design.record_pick(world.laptop, round=rnd, by=JONATHAN, n=1)
     page = Live(world.laptop)
@@ -101,8 +101,7 @@ def test_the_team_feed_carries_the_lines_only_with_the_switch_on(world, running,
         assert lines["started"]["act"]["kind"] == "message" and lines["picked"]["act"]["kind"] == "did" and "act" not in ready   # what All-Nighter did is an action, what it says is a reply
         ats = [m["at"] for m in talkacts.flat(feed(page)["team"]["messages"]) if m["at"]]
         assert ats == sorted(ats)
-        monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "talk,pins")
-        monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,pins")
+        options_off_later()
         assert team(feed(page), rnd) == {}
     finally:
         page.stop()
