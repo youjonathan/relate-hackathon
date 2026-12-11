@@ -413,7 +413,7 @@ def old_title(at) -> str:
     return researchstate.old_title(at)
 
 
-def build_prose(obj: dict, note_ids: set, body: str, at: str | None = None, headings=SECTION_HEADINGS) -> tuple[dict, int]:
+def build_prose(obj: dict, note_ids: set, body: str, at: str | None = None, headings=SECTION_HEADINGS, usable: bool = True) -> tuple[dict, int]:
     """The prose of a report from the editor's object (`title`, `short`, `sections`): the title and short version, and
     one section for each of `headings` (matched by its heading, else by place), each text at most SECTION_MAX characters
     (longer is trimmed at a word, never split), with only the footnote marks `[^<id>]` of notes in `note_ids` (any
@@ -450,7 +450,9 @@ def build_prose(obj: dict, note_ids: set, body: str, at: str | None = None, head
         text, cut = trim_to(text, SECTION_MAX)
         dropped += cut
         sections.append({"heading": heading, "text": text})
-    return {"title": title, "short": short, "sections": sections}, dropped
+    if not usable:   # the editor gave no usable answer: one plain section says so, so the shelf shows it with no new kind
+        sections = [{"heading": research.UNWRITTEN_HEADING, "text": research.UNWRITTEN_TEXT}]
+    return {"title": title, "short": short, "sections": sections, "unwritten": not usable}, dropped
 
 
 def build_report(editor, ctx: dict, notes: dict, judge_marks: list, stopped_by: str, judged: dict | None = None,
@@ -498,7 +500,7 @@ def build_report(editor, ctx: dict, notes: dict, judge_marks: list, stopped_by: 
     room = MAX_TEXT - len(last) - 1
     if len(body) > room:
         body = body[:room - 1].rsplit(" ", 1)[0].rstrip() + "…"
-    prose, lost = build_prose(obj if not capped else {}, note_ids, body, at)   # no editor: the runner's own line is the short version, no sections
+    prose, lost = build_prose(obj if not capped else {}, note_ids, body, at, usable=isinstance(editor, dict) and not capped)   # no editor: the runner's own line is the short version, no sections
     return {"text": f"{body}\n{last}", "suggestions": suggestions_json, "marks": marks_json, "dropped": dropped + lost,
             "prose": prose}
 
@@ -1292,6 +1294,8 @@ class Runner:
                 research.write_report_prose(self.copy, report_id, prose["title"], prose["short"], prose["sections"])
             except research.ResearchError as e:
                 problems.append(str(e))
+        if prose.get("unwritten"):
+            problems.append(research.UNWRITTEN_WARNING.format(what="report"))
         if problems:
             print("warning: " + "; ".join(problems), flush=True)
             self.state.update(lambda d: d.update(report_warning="; ".join(problems)))
@@ -1481,7 +1485,7 @@ def run_compare(args) -> int:
     obj = editor if isinstance(editor, dict) else {}
     titles = " and ".join(f"\"{r['title']}\"" for r in data["reports"])
     prose, _ = build_prose(obj, set(notes), f"This compares {titles}. The editor gave no comparison, so read the reports side by side.",
-                           now_iso(), headings=COMPARE_HEADINGS)
+                           now_iso(), headings=COMPARE_HEADINGS, usable=bool(obj))
     report_id = actions.new_item_id("ResearchReport", name)
     submit(gate, {"action": "add_item", "kind": "ResearchReport", "item_id": report_id,
                   "fields": {"stopped_by": "compared", "text": prose["short"], "suggestions": "[]", "marks": "[]"}}, "comparing report")
@@ -1491,7 +1495,11 @@ def run_compare(args) -> int:
         research.write_report_prose(copy, report_id, prose["title"], prose["short"], prose["sections"])
     except research.ResearchError as e:
         print(f"warning: {e}", flush=True)
-    print(f"crew compare report {report_id}: {len(ids)} reports compared", flush=True)
+    if prose.get("unwritten"):
+        print("warning: " + research.UNWRITTEN_WARNING.format(what="comparison"), flush=True)   # stand-in words (picks page)
+        print(f"crew compare report {report_id}: written without its write-up", flush=True)
+    else:
+        print(f"crew compare report {report_id}: {len(ids)} reports compared", flush=True)
     return 0
 
 

@@ -537,6 +537,10 @@ def note_link(copy_dir, *, note_id, supports=(), contradicts=(), concerns=(), se
 SHELF_NO_KINDS = "This copy's kinds have no report writing, quotes or readings yet; ./start offers the upgrade."  # stand-in words (picks page)
 SHELF_NO_SLIP = "This laptop's helper slip does not allow report writing, quotes or readings yet; ./start offers a newer one."  # stand-in words (picks page)
 HEADING_MAX = 100
+UNWRITTEN_HEADING = "The write-up is missing"   # stand-in words (picks page)
+UNWRITTEN_TEXT = ("The write-up could not be written, so this report has only its title and short version. "
+                  "Ask Talk to write it up again.")   # stand-in words (picks page)
+UNWRITTEN_WARNING = "the write-up could not be written; the {what} has only its title and short version"   # stand-in words (picks page)
 SHORT_MAX = 1000
 SECTION_MAX = 2000
 QUOTE_WORDS_MAX = 500

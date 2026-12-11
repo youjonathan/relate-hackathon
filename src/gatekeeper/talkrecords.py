@@ -861,6 +861,8 @@ _SHELF_LINKS = (("ASKED_IN", "ResearchReport", KIND), ("ASKED_IN", "ResearchRun"
                 ("REPORTS_ON", "ResearchReport", "ResearchRun"))
 _REPORTS = ("MATCH (r:ResearchReport) OPTIONAL MATCH (w:ReportWriting)-[:WRITES_UP]->(r) "
             "RETURN r.id AS id, r.at AS at, r.text AS text, w.title AS title, w.short AS short ORDER BY r.at, r.id")
+_REPORT_UNWRITTEN = ("MATCH (s:ReportSection {heading: $h})-[:PART_OF]->(:ReportWriting)-[:WRITES_UP]->(r:ResearchReport) "
+                     "RETURN DISTINCT r.id AS report")
 _REPORT_TURN = "MATCH (r:ResearchReport)-[:ASKED_IN]->(t:TalkTurn) RETURN r.id AS report, t.id AS turn ORDER BY r.id"
 _REPORT_FOLLOWS = "MATCH (r:ResearchReport)-[:FOLLOWS_UP]->(p:ResearchReport) RETURN r.id AS report, p.id AS parent ORDER BY r.id"
 _REPORT_RUN = "MATCH (r:ResearchReport)-[:REPORTS_ON]->(u:ResearchRun) RETURN r.id AS report, u.id AS run ORDER BY r.id"
@@ -885,7 +887,7 @@ def _day_title(at: str) -> str:
 
 
 def read_research(data) -> dict:
-    """What Talk reads of the shelf: `{"reports": [{"id", "at", "title", "short", "turn", "follows_up", "run"}], "runs":
+    """What Talk reads of the shelf: `{"reports": [{"id", "at", "title", "short", "turn", "follows_up", "run", "unwritten"}], "runs":
     [{"id", "at", "turn", "report"}]}`, oldest first. `turn` is the talk turn the report or run was `ASKED_IN` ("" when it
     was started from the crew button), `follows_up` the report it `FOLLOWS_UP` ("" when none), `report` the run's report
     ("" while it runs). Only runs asked in a turn are listed. A copy whose kinds lack the shelf gives the same shape, empty."""
@@ -899,11 +901,13 @@ def read_research(data) -> dict:
     report_of = {}
     for r in rows(_REPORT_RUN):
         report_of.setdefault(r["run"], r["report"])
+    unwritten = {r["report"] for r in data._read(lambda: data._rows(_REPORT_UNWRITTEN, {"h": research.UNWRITTEN_HEADING}))}
     reports = []
     for r in rows(_REPORTS):
         reports.append({"id": r["id"], "at": _str(r["at"]), "title": _str(r["title"]) or _day_title(_str(r["at"])),
                         "short": _str(r["short"]) or _str(r["text"]), "turn": turn_of.get(r["id"], ""),
-                        "follows_up": parent_of.get(r["id"], ""), "run": next((u for u, rep in report_of.items() if rep == r["id"]), "")})
+                        "follows_up": parent_of.get(r["id"], ""), "run": next((u for u, rep in report_of.items() if rep == r["id"]), ""),
+                        "unwritten": r["id"] in unwritten})
     runs = [{"id": r["run"], "at": _str(r["at"]), "turn": _str(r["turn"]), "report": report_of.get(r["run"], "")}
             for r in rows(_RUN_TURN)]
     return {"reports": reports, "runs": runs}

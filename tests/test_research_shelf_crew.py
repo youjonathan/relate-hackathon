@@ -14,7 +14,7 @@ import pytest
 from gatekeeper import crew, crewwrites, hooks, research, researchstate, talkrecords
 from gatekeeper.appwrites import WriteError
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
-from test_crew import CLAUDE, make_world
+from test_crew import CLAUDE, crew_cli, make_world
 from test_crew_run import FULL, calls, run_ok, stand_in_env
 from test_hooks import rows
 from test_research_command import ready
@@ -196,10 +196,7 @@ def test_start_from_talk_starts_a_run_with_the_defaults_and_compare_writeup_make
         wait_for(lambda: prose_of_or_none(world, third), "the comparison's prose", 60)
     except AssertionError:
         logs = "\n".join(p.read_text() for p in sorted((world.tmp / "crew").glob("runner-*.log")))
-        folder = next((world.tmp / "crew").glob("compare-*/editor"), None)
-        files = {f.name: f.read_text()[-1500:] for f in sorted(folder.iterdir()) if f.is_file()} if folder else {}
-        counts = rows(world, "MATCH (w:ReportWriting)-[:WRITES_UP]->(:ResearchReport {id: $r}) RETURN count(w) AS n", r=third)
-        raise AssertionError(f"the comparison's prose was not written (writings {counts}); the runners said:\n" + logs[-3000:] + "\n" + repr(files)) from None
+        raise AssertionError("the comparison's prose was not written; the runners said:\n" + logs[-3000:]) from None
     assert sorted(b for a, b in links(world, "COMPARES", "ResearchReport") if a == third) == sorted([first, second])
     assert (third, turn3) in links(world, "ASKED_IN", "ResearchReport")
     new = [c for c in calls(world) if "argv" in c][before:]
@@ -214,6 +211,43 @@ def test_start_from_talk_starts_a_run_with_the_defaults_and_compare_writeup_make
     # the editor was handed both reports' prose
     given = json.loads(next(p for p in (world.tmp / "crew").glob("compare-*/editor/input.json")).read_text())
     assert [r["id"] for r in given["reports"]] == [first, second] and all(r["sections"] for r in given["reports"])
+
+
+# ---- an editor that gives nothing usable ----------------------------------------------------------------
+
+UNUSABLE = {**FULL, "editor": {"fail": True}}
+
+
+def test_a_run_whose_editor_gives_nothing_usable_says_so_in_the_log_and_in_one_plain_section(world, ups):
+    ready(world, ups)
+    done = run_ok(world, UNUSABLE)
+    assert "warning: " + research.UNWRITTEN_WARNING.format(what="report") in done.stdout
+    [report] = reports(world)
+    writing, sections = prose_of(world, report["id"])
+    assert [(s["heading"], s["text"]) for s in sections] == [(research.UNWRITTEN_HEADING, research.UNWRITTEN_TEXT)]
+
+
+def test_a_comparison_whose_editor_gives_nothing_usable_warns_and_prints_no_compared_success_line(world, ups):
+    ready(world, ups)
+    run_ok(world, FULL)
+    run_ok(world, FULL)
+    first, second = [r["id"] for r in reports(world)]
+    turn = a_talk_turn(world, "Compare them.")
+    done = crew_cli(world, "--compare", f"{first},{second}", "--asked-in", turn, env=stand_in_env(world, UNUSABLE))
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    assert "warning: " + research.UNWRITTEN_WARNING.format(what="comparison") in done.stdout
+    assert "reports compared" not in done.stdout and "without its write-up" in done.stdout
+    [third] = rows(world, "MATCH (x:ResearchReport)-[:COMPARES]->(:ResearchReport) RETURN DISTINCT x.id AS id")
+    _, sections = prose_of(world, third["id"])
+    assert [(s["heading"], s["text"]) for s in sections] == [(research.UNWRITTEN_HEADING, research.UNWRITTEN_TEXT)]
+    # Talk says the same under the report's card
+    from gatekeeper.pagedata import PageData
+    data = PageData(world.laptop)
+    try:
+        read = {r["id"]: r["unwritten"] for r in talkrecords.read_research(data)["reports"]}
+    finally:
+        data.close()
+    assert read[third["id"]] is True and read[first] is False
 
 
 def prose_of_or_none(world, report_id):

@@ -246,7 +246,11 @@ def research_messages(inp) -> list:
             continue
         first = not rep.get("follows_up")
         meta = ("report" if first else "follow-up") + " · " + talkchat.clock(rep.get("at") or "")   # "follow-up · 11:52" is the final mock's; "report" is stand-in words (picks page)
-        m = talkchat.msg(f"research:{rep['id']}:back", "agent", BACK_FIRST if first else BACK_FOLLOW_UP, rep.get("at") or "")
+        words = BACK_FIRST if first else BACK_FOLLOW_UP
+        if rep.get("unwritten"):
+            from . import research
+            words += " " + research.UNWRITTEN_TEXT   # the same plain words the shelf's report carries
+        m = talkchat.msg(f"research:{rep['id']}:back", "agent", words, rep.get("at") or "")
         m["card"] = {"title": rep.get("title") or "", "meta": meta, "open": CARD_OPEN,
                      "href": talkchat.href_of("ResearchReport", rep["id"])}
         m["conv"] = conv
