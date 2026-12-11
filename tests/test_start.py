@@ -12,7 +12,6 @@ import hashlib
 import http.client
 import json
 import os
-import pty
 import re
 import select
 import shlex
@@ -29,7 +28,7 @@ from pathlib import Path
 import pytest
 
 from conftest import unsigned_team_kinds
-from gatekeeper import cli, client, copy as copy_mod, hooks, keys, launcher, passkeys, slips, start
+from gatekeeper import cli, client, copy as copy_mod, hooks, keys, launcher, launcher_win, passkeys, slips, start
 from gatekeeper.copy import Copy
 
 REPO = Path(__file__).resolve().parent.parent
@@ -59,11 +58,17 @@ NOTE = ("When you read something for this project that the team should keep (a p
         "what it supports, contradicts or concerns.")
 
 
+NEEDS_PTY = "needs a pseudo-terminal (pty) to type the passphrase, which Windows does not have; tests/test_win_startjoin.py runs start and join there"
+
+
 class Run:
     """One `start` run under a pseudo-terminal; what the person would see and type."""
 
     def __init__(self, argv, cwd, home_dir, env_extra=None):
         env = {**ENV, "HOME": str(home_dir), **(env_extra or {})}
+        if os.name == "nt":
+            pytest.skip(NEEDS_PTY)
+        import pty   # POSIX only: the pseudo-terminal that carries the passphrase prompt
         self.pid, self.fd = pty.fork()
         if self.pid == 0:  # the child: the real script, as a person types it
             try:
@@ -153,6 +158,8 @@ TEST_FOLDERS = []   # every World's folder of this run, for the check at the end
 def processes_naming(folders):
     """(process id, command) of every process, by `ps`, whose command names one of `folders` (the tests'
     own random folder names, never a pattern that could match another session's processes)."""
+    if os.name == "nt":
+        return []   # no `ps`; the tests that start processes are skipped there
     out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=30).stdout
     found = []
     for line in out.splitlines():
@@ -166,7 +173,7 @@ class World:
     """A project (a git repo with a second working folder), an owner key folder, a home and a port."""
 
     def __init__(self):
-        self.base = Path(tempfile.mkdtemp(prefix="start-test-", dir="/tmp")).resolve()
+        self.base = Path(tempfile.mkdtemp(prefix="start-test-", dir=None if os.name == "nt" else "/tmp")).resolve()
         TEST_FOLDERS.append(self.base)
         self.project = self.base / "project"
         self.second = self.base / "project-second"
@@ -313,6 +320,8 @@ def nothing_left_running_at_the_end():
 
 @pytest.fixture
 def world():
+    if os.name == "nt":
+        pytest.skip(NEEDS_PTY)
     w = World()
     try:
         yield w
@@ -504,7 +513,7 @@ def closing(output: str) -> str:
 # ---- the pieces that need no running processes ----------------------------------------------------
 
 def test_the_script_runs_from_any_folder_and_the_default_home_is_outside_the_project(tmp_path):
-    out = subprocess.run([str(START), "--help"], cwd=tmp_path, env=ENV, capture_output=True, text=True)
+    out = subprocess.run([str(START) + (".cmd" if os.name == "nt" else ""), "--help"], cwd=tmp_path, env=ENV, capture_output=True, text=True)
     assert out.returncode == 0 and "--no-open" in out.stdout and "--stop" in out.stdout
     project = tmp_path / "my project"
     home = start.default_home(project)
@@ -552,7 +561,7 @@ def make_plain_owner_key(folder: Path) -> None:
 
 def example_in(message: str) -> str:
     """The path after `--key` in a refusal's example, with `~` expanded."""
-    found = re.search(r"--key (\S+/owner\.key)", message)
+    found = re.search(r"--key (\S+[/\\]owner\.key)", message)
     assert found, message
     return os.path.expanduser(found.group(1))
 
@@ -565,7 +574,7 @@ def test_an_old_unencrypted_owner_key_is_refused_with_a_folder_of_its_own_and_an
         start.check_owner_key(folder / "owner.key", PERSON)
     text = str(e.value)
     assert "has no passphrase" in text and "a folder of its own" in text and "owner.pub beside it" in text
-    assert f"--key {shlex.quote(str(folder / PERSON / 'owner.key'))}" in text
+    assert f"--key {cli.shell_quote(folder / PERSON / 'owner.key')}" in text
     assert tree(folder) == before and not (folder / PERSON).exists()
 
 
@@ -578,7 +587,7 @@ def test_a_new_key_name_in_a_folder_with_an_owner_pub_is_refused_with_the_same_e
         start.check_owner_key(folder / "owner-jonathan.key", PERSON)
     text = str(e.value)
     assert "is there but the key is not; not overwriting" in text and "a folder of its own" in text
-    assert f"--key {shlex.quote(str(folder / PERSON / 'owner.key'))}" in text
+    assert f"--key {cli.shell_quote(folder / PERSON / 'owner.key')}" in text
     assert tree(folder) == before
 
 
@@ -601,7 +610,7 @@ def test_the_example_skips_a_folder_that_already_holds_a_key(tmp_path):
     make_plain_owner_key(folder / PERSON)
     with pytest.raises(start.StartError) as e:
         start.check_owner_key(folder / "owner.key", PERSON)
-    assert example_in(str(e.value)) == str(folder / f"{PERSON}-2" / "owner.key")
+    assert Path(example_in(str(e.value))) == folder / f"{PERSON}-2" / "owner.key"
     assert start.check_owner_key(Path(example_in(str(e.value))), PERSON) is False
 
 
@@ -611,7 +620,9 @@ def test_the_example_is_written_from_the_home_folder_when_the_key_is_under_it(tm
     make_plain_owner_key(folder)
     with pytest.raises(start.StartError) as e:
         start.check_owner_key(folder / "owner.key")
-    assert "--key ~/relate-hackathon/new/owner.key" in str(e.value)   # no person known: `new`
+    # no person known: `new`; on Windows the whole path (PowerShell hands a `~` on as it is)
+    assert f"--key {cli.shell_quote(folder / 'new' / 'owner.key')}" in str(e.value) if os.name == "nt" \
+        else "--key ~/relate-hackathon/new/owner.key" in str(e.value)
 
 
 def test_the_cli_refusal_for_an_owner_key_names_a_folder_of_its_own(tmp_path, monkeypatch):
@@ -623,7 +634,8 @@ def test_the_cli_refusal_for_an_owner_key_names_a_folder_of_its_own(tmp_path, mo
         cli._check_owner_key_free(folder / "owner.key")
     text = str(e.value)
     assert "already exists; not overwriting" in text and "a folder of its own" in text
-    assert "For example: --key ~/.config/relate-hackathon/new/owner.key. Nothing was made or changed." in text
+    example = cli.shell_quote(folder / "new" / "owner.key") if os.name == "nt" else "~/.config/relate-hackathon/new/owner.key"
+    assert f"For example: --key {example}. Nothing was made or changed." in text
     assert tree(folder) == before
 
 
@@ -681,7 +693,7 @@ def test_first_run_ready_to_sign_then_run_twice_stop_and_restart(world):
     assert hooks.read_kit(world.second) == kit
     flat_out = " ".join(out.split())   # the commit note, once, with the real file names and the why
     assert flat_out.count("Commit these files in") == 1
-    assert f"Commit these files in {world.project}: {hooks.LAUNCHER_PATH}, {hooks.SHARED_SETTINGS}." in flat_out
+    assert f"Commit these files in {world.project}: {hooks.LAUNCHER_PATH}, {hooks.SHARED_SETTINGS}, .gitattributes." in flat_out
     assert "so every working folder made from a commit that has them gets the hooks" in flat_out
     assert "folders on older commits are told once those folders take the commit" in flat_out
     assert subprocess.run(["git", "status", "--porcelain"], cwd=world.project, capture_output=True,
@@ -774,7 +786,7 @@ from test_always_on import ups  # noqa: E402,F401  (the `ups` fixture)
 from test_changes import JONATHAN, first  # noqa: E402
 from test_hooks import SESSION, agent_id, cli as hooks_cli, git as hooks_git, rows as hooks_rows, sign as hooks_sign  # noqa: E402
 from test_hooks import start as hooks_start, world as hooks_world  # noqa: E402,F401
-from test_shared_hooks import claude_start, commands, commit_all, repo_with_commit, run_command  # noqa: E402
+from test_shared_hooks import BARE_ENV, claude_start, commands, commit_all, repo_with_commit, run_command  # noqa: E402
 
 
 def test_a_working_folder_made_after_start_and_a_commit_is_covered_and_a_rerun_changes_nothing(hooks_world, ups, capsys):
@@ -787,10 +799,11 @@ def test_a_working_folder_made_after_start_and_a_commit_is_covered_and_a_rerun_c
     rows = start.hooks_step(repo, kit_home, state, JONATHAN, "tell")
     said = " ".join(capsys.readouterr().out.split())
     assert said.count("Commit these files in") == 1
-    assert f"Commit these files in {repo.resolve()}: {hooks.LAUNCHER_PATH}, {hooks.SHARED_SETTINGS}." in said
+    names = f"{hooks.LAUNCHER_PATH}, {hooks.SHARED_SETTINGS}, .gitattributes" + (f", {launcher_win.LAUNCHER_CMD_PATH}" if os.name == "nt" else "")
+    assert f"Commit these files in {repo.resolve()}: {names}." in said   # Windows writes the `.cmd` launcher too
     assert "so every working folder made from a commit that has them gets the hooks" in said and "Nothing is committed for you" in said
     assert [r["installed"] for r in rows] == [True]
-    assert hooks_git("status", "--porcelain", "--untracked-files=all", cwd=repo).count("\n") == 2   # the two files, uncommitted
+    assert hooks_git("status", "--porcelain", "--untracked-files=all", cwd=repo).count("\n") == 3 + (os.name == "nt")   # the two files and .gitattributes (and the Windows `.cmd` launcher), uncommitted
     # the shared files hold no laptop path, mode, copy or person
     shared_text = (repo / hooks.SHARED_SETTINGS).read_text()
     assert all(x not in shared_text for x in (str(world.laptop), JONATHAN, "tell", sys.executable))
@@ -815,7 +828,15 @@ def test_a_working_folder_made_after_start_and_a_commit_is_covered_and_a_rerun_c
     assert f"{later.resolve()}: covered by Claude Code: the shared files with this clone's kit file" in status
     assert [r["installed"] for r in start.hook_rows(repo)] == [True, True]
     command = commands(later, hooks.SHARED_SETTINGS)["SessionStart"]
-    ran = run_command(command, later, claude_start(SESSION, later))
+    if os.name == "nt":   # Claude Code runs hook commands through Git Bash on Windows, not cmd.exe
+        git = shutil.which("git")
+        bash = Path(git).resolve().parents[1] / "bin" / "bash.exe" if git else None
+        if not (bash and bash.exists()):
+            pytest.skip("no Git Bash to run the hook command in")
+        ran = subprocess.run([str(bash), "-c", command], input=json.dumps(claude_start(SESSION, later)), capture_output=True, text=True,
+                             cwd=later, env={**BARE_ENV, "CLAUDE_PROJECT_DIR": str(later)}, timeout=120)
+    else:
+        ran = run_command(command, later, claude_start(SESSION, later))
     assert ran.returncode == 0 and ran.stderr == "", ran.stderr
     assert hooks_rows(world, "MATCH (a:Agent {id: $a}) RETURN a.name AS name, a.tool AS tool", a=agent_id(world)) == [
         {"name": f"later {SESSION[:8]}", "tool": "claude-code"}]
@@ -1205,7 +1226,7 @@ def test_a_run_from_a_subfolder_or_the_second_working_folder_finds_the_first_kit
     assert f"--home {world.home}" in stop_line
     restart = next(l for l in words.splitlines() if l.startswith("After a restart")).split("): ", 1)[1]
     assert f"cd {world.project} && " in restart and f"--home {world.home}" in restart
-    elsewhere = Path(tempfile.mkdtemp(prefix="elsewhere-", dir="/tmp"))
+    elsewhere = Path(tempfile.mkdtemp(prefix="elsewhere-", dir=None if os.name == "nt" else "/tmp"))
     try:
         done = subprocess.run(stop_line, shell=True, cwd=elsewhere, env={**ENV, "HOME": str(world.fake_home)},
                               capture_output=True, text=True, timeout=120)

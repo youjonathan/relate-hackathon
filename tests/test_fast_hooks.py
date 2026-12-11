@@ -216,6 +216,7 @@ def run_front(world, front, event, extra=None, session=SESSION):
     return (json.loads(done.stdout) if done.stdout.strip() else None), done.stderr
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in `up` is a Unix socket and a symlink: a Windows `up` listens on a named pipe")
 def test_an_older_up_still_tells_the_helper_and_asks_for_a_restart(world, ups):
     up = stopped_helper(world, ups)
     front = OlderUp(world, world.tmp / "front")

@@ -42,10 +42,10 @@ jobs:
           gh release upload "$TAG" --clobber "dist/All-Nighter-${TAG}-mac.zip" "dist/All-Nighter-${TAG}-mac.zip.sha256"
 
   windows:
-    # The build and upload steps run only when the Windows build's files exist; today they are skipped. The Windows planner fills in
-    # the build step and names the path each `if:` checks (desktop/windows/build.ps1 today, which does not exist yet). hashFiles is not
-    # allowed on a job's own `if:`, so the check is on each step, after the checkout.
+    # Builds the unsigned NSIS installer the way .github/workflows/windows.yml does and attaches it, renamed All-Nighter-Setup.exe (the name
+    # desktop/update.js and install.ps1 download), with its SHA256 to the tag's release.
     runs-on: windows-latest
+    timeout-minutes: 30
     env:
       TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
@@ -54,17 +54,29 @@ jobs:
         with:
           ref: ${{ github.ref }}
       - uses: actions/setup-node@v4
-        if: ${{ hashFiles('desktop/windows/build.ps1') != '' }}
         with:
-          node-version: "24.23.0"
-      - name: Build the Windows installer
-        if: ${{ hashFiles('desktop/windows/build.ps1') != '' }}
+          node-version: "22"   # the version windows.yml builds with
+      - name: Build the unsigned Windows installer
         shell: pwsh
-        run: ./desktop/windows/build.ps1
-      - name: Attach the Windows installer to the release
-        if: ${{ hashFiles('desktop/windows/build.ps1') != '' }}
+        run: |
+          npm ci --prefix desktop
+          node desktop/build-win.js
+          npx --yes electron-builder@26.18.0 --win nsis --projectDir desktop --prepackaged out/win-app --config out/electron-builder.json
+      - name: Name the installer and write its checksum
+        shell: pwsh
+        run: |
+          $built = @(Get-ChildItem desktop/out/installer/*.exe)
+          if ($built.Count -ne 1) { throw "expected one installer, found $($built.Count)" }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item $built[0].FullName dist/All-Nighter-Setup.exe
+          $hash = (Get-FileHash -Algorithm SHA256 dist/All-Nighter-Setup.exe).Hash.ToLower()
+          [IO.File]::WriteAllText((Join-Path (Get-Location) 'dist/All-Nighter-Setup.exe.sha256'), "$hash  All-Nighter-Setup.exe`n")
+      - name: Attach the installer and its checksum to the release
         shell: pwsh
         run: |
           # The mac job creates the release; wait for it if this job got here first.
-          for ($i = 0; $i -lt 30; $i++) { gh release view $env:TAG *> $null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep -Seconds 10 }
-          gh release upload $env:TAG --clobber (Get-ChildItem desktop/out/*.exe, desktop/out/*.exe.sha256).FullName
+          $found = $false
+          for ($i = 0; $i -lt 30; $i++) { gh release view $env:TAG *> $null; if ($LASTEXITCODE -eq 0) { $found = $true; break }; Start-Sleep -Seconds 10 }
+          if (-not $found) { throw "the release $env:TAG was not made by the mac job" }
+          gh release upload $env:TAG --clobber dist/All-Nighter-Setup.exe dist/All-Nighter-Setup.exe.sha256
+          if ($LASTEXITCODE -ne 0) { throw 'upload failed' }

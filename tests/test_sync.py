@@ -651,6 +651,7 @@ def test_open_checks_the_signature_of_refused_entries_too(world):
 
 # ---- special files in the shared folder -------------------------------------------------
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named-pipe files (os.mkfifo) on Windows")
 def test_a_named_pipe_in_the_shared_folder_is_skipped_not_waited_on(world):
     laptop = world.open(world.laptop)
     cloud = world.open(world.cloud)

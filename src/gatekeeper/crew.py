@@ -25,7 +25,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import actions, changes, client, eventstate, hooks, research, researchstate, saidback, slips
+from . import actions, changes, client, eventstate, hooks, oscompat, research, researchstate, saidback, slips
 from .schema import MAX_TEXT
 
 PROMPTS = Path(__file__).resolve().parent / "crew_prompts"
@@ -641,11 +641,7 @@ def read_state(path: Path) -> dict | None:
 def command_of(pid) -> str | None:
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return None
-    try:
-        out = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=10).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return out or None
+    return oscompat.process_command(pid)
 
 
 def is_runner(state: dict, copy: Path) -> bool:

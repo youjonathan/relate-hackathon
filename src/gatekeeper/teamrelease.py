@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import copy as copy_mod, keys, release
+from . import oscompat
 from .copy import COPY_NAME, Copy, CopyError
 
 DIR = "release"       # in the shared folder
@@ -35,7 +36,8 @@ def marker_path(shared_dir, name: str) -> Path:
 
 def _read_marker_file(path: Path) -> dict | None:
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        oscompat.refuse_link(path)
+        fd = os.open(path, os.O_RDONLY | oscompat.O_NONBLOCK | oscompat.O_NOFOLLOW | getattr(os, "O_BINARY", 0))
     except OSError:
         return None
     try:
@@ -80,7 +82,7 @@ def write_marker(copy: Copy, helper: str, shared_dir, ref: str | None = None) ->
         try:
             tmp.write_text(json.dumps(body, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             os.chmod(tmp, 0o644)
-            os.replace(tmp, path)
+            oscompat.replace(tmp, path)
         except BaseException:
             try:
                 tmp.unlink()
@@ -131,7 +133,7 @@ def _remember(copy: Copy, name: str, at: str) -> None:
         path = _seen_path(copy)
         tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
         tmp.write_text(json.dumps(seen, sort_keys=True) + "\n", encoding="utf-8")
-        os.replace(tmp, path)
+        oscompat.replace(tmp, path)
     except OSError:
         pass
 

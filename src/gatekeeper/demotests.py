@@ -9,10 +9,8 @@ command itself is in `demotestscmd`.
 """
 
 import errno
-import fcntl
 import hashlib
 import os
-import pwd
 import re
 import secrets
 import shutil
@@ -27,6 +25,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import oscompat
 from .name import PRODUCT_NAME
 
 KIND = "TestRun"
@@ -47,6 +46,11 @@ MAX_RUN = 2000             # characters of a test's command
 BUFFER = 64 * 1024         # bytes of a test's output held while it runs: the last of it
 GRACE = 5                  # seconds between the stop signal and the kill
 ENV_ALLOWED = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TERM")
+# what a test's command also gets on Windows (the shell and the programs it starts fail without these)
+WINDOWS_ENV_ALLOWED = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERNAME",
+                       "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "APPDATA", "PROGRAMDATA", "PROGRAMFILES",
+                       "PROGRAMFILES(X86)", "PROGRAMW6432", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE")
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has no SIGKILL; `kill_group` stops the whole job for any signal
 SECRET_NAMES = ("KEY", "TOKEN", "SECRET", "PASSWORD", "AUTH")
 SECRET_SHAPES = (re.compile(r"sk-ant-[A-Za-z0-9_-]+"), re.compile(r"gh[pousr]_[A-Za-z0-9]+"),
                  re.compile(r"github_pat_[A-Za-z0-9_]+"), re.compile(r"xox[abprs]-[A-Za-z0-9-]+"),
@@ -263,6 +267,8 @@ def _environment(step_id: str, checkout, still=None) -> dict:
     """What a test's command gets. `still` (a path in the run's own temporary folder) becomes `DEMO_TEST_STILL`: the
     web step template saves a picture of the page there, which becomes the step's picture when the switch `pins` is on."""
     env = {k: os.environ[k] for k in ENV_ALLOWED if k in os.environ}
+    if oscompat.IS_WINDOWS:
+        env.update({k: os.environ[k] for k in WINDOWS_ENV_ALLOWED if k in os.environ})
     env.update({"CI": "1", "RELATE_NO_BROWSER": "1", "DEMO_TEST_STEP": step_id, "DEMO_TEST_CHECKOUT": str(checkout)})
     if still is not None:
         env["DEMO_TEST_STILL"] = str(still)
@@ -285,7 +291,7 @@ def _read_still(path: Path):
 def _stop_group(proc) -> None:
     """SIGTERM to the child's own process group, SIGKILL after `GRACE` seconds if the leader is still there."""
     try:
-        os.killpg(proc.pid, signal.SIGTERM)
+        oscompat.kill_group(proc.pid, signal.SIGTERM)
     except (ProcessLookupError, PermissionError):  # gone (macOS says Permission denied for a group of zombies)
         pass
     try:
@@ -293,7 +299,7 @@ def _stop_group(proc) -> None:
     except subprocess.TimeoutExpired:
         pass
     try:
-        os.killpg(proc.pid, signal.SIGKILL)
+        oscompat.kill_group(proc.pid, KILL)
     except (ProcessLookupError, PermissionError):  # gone (macOS says Permission denied for a group of zombies)
         pass
     proc.wait()
@@ -308,6 +314,10 @@ def _lock_folder() -> Path:
     given = os.environ.get(LOCK_DIR_ENV)
     if given:
         return Path(given)
+    if oscompat.IS_WINDOWS:
+        base = os.environ.get("LOCALAPPDATA", "")
+        return (Path(base) if base else Path.home() / "AppData" / "Local") / PRODUCT_NAME / "demo-tests"
+    import pwd
     home = Path(pwd.getpwuid(os.getuid()).pw_dir)
     if sys.platform == "darwin":
         return home / "Library" / "Caches" / PRODUCT_NAME / "demo-tests"
@@ -345,6 +355,8 @@ def _open_lock_folder(folder: Path) -> int:
 def _try_lock(path: Path):
     """The open lock file with its exclusive lock taken, or None when another test holds it. The file is opened
     without following a symlink, inside the checked folder."""
+    if oscompat.IS_WINDOWS:
+        return _try_lock_windows(path)
     dir_fd = _open_lock_folder(path.parent)
     try:
         for attempt in range(20):
@@ -362,7 +374,28 @@ def _try_lock(path: Path):
     finally:
         os.close(dir_fd)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        oscompat.flock(fd, oscompat.LOCK_EX | oscompat.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def _try_lock_windows(path: Path):
+    """`_try_lock` on Windows: no `dir_fd` or `O_NOFOLLOW` there, so a link (symbolic or junction) is refused
+    by `oscompat.refuse_link` before each open. The folder is under the user's own LOCALAPPDATA, which only
+    that user (and administrators) can reach, so there is no owner check."""
+    folder = path.parent
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    oscompat.refuse_link(folder)
+    folder.mkdir(exist_ok=True)
+    oscompat.refuse_link(folder)
+    if not folder.is_dir():
+        raise OSError(errno.ENOTDIR, f"{folder} is not a folder")
+    oscompat.refuse_link(path)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOINHERIT", 0), 0o600)
+    try:
+        oscompat.flock(fd, oscompat.LOCK_EX | oscompat.LOCK_NB)
     except OSError:
         os.close(fd)
         return None
@@ -399,9 +432,33 @@ def _take_lock(checkout, stop):
 
 def _kill_group(proc) -> None:
     try:
-        os.killpg(proc.pid, signal.SIGKILL)
+        oscompat.kill_group(proc.pid, KILL)
     except (ProcessLookupError, PermissionError):  # gone (macOS says Permission denied for a group of zombies)
         pass
+
+
+NO_SH = "A demo test's run line needs the sh that comes with Git for Windows, and it is not on the PATH. Install Git for Windows, then run the test again."
+
+
+def _shell_argv(run: str) -> list[str]:
+    """The command that runs a test's `run` line: `/bin/sh -c`. On Windows the line is still a one-line `sh`
+    command (docs/demo-tests.md), run by the `sh` of Git for Windows: the first `sh` on the PATH, else the
+    one in Git's own folder; `DemoTestsError` when there is none."""
+    if not oscompat.IS_WINDOWS:
+        return ["/bin/sh", "-c", run]
+    found = shutil.which("sh")
+    if not found:
+        for var in ("PROGRAMFILES", "PROGRAMW6432", "LOCALAPPDATA"):
+            base = os.environ.get(var)
+            for rel in (("Git", "bin", "sh.exe"), ("Programs", "Git", "bin", "sh.exe")):
+                if base and Path(base, *rel).is_file():
+                    found = str(Path(base, *rel))
+                    break
+            if found:
+                break
+    if not found:
+        raise DemoTestsError(NO_SH)
+    return [found, "-c", run]
 
 
 def run_test(test: Test, checkout, stop=None) -> dict:
@@ -436,9 +493,9 @@ def _run_in(test: Test, checkout, stop, still: Path) -> dict:
     hide = env_file_values(checkout)
     buf = bytearray()
     started = time.monotonic()
-    proc = subprocess.Popen(["/bin/sh", "-c", test.run], cwd=str(checkout), stdin=subprocess.DEVNULL,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
-                            env=_environment(test.step, checkout, still))
+    proc = oscompat.popen_group(_shell_argv(test.run), cwd=str(checkout), stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                env=_environment(test.step, checkout, still))
 
     def drain():
         fd = proc.stdout.fileno()

@@ -8,7 +8,6 @@ never decides a result. Every process a test starts (`up` included) is stopped b
 import contextlib
 import json
 import os
-import pty
 import re
 import secrets
 import signal
@@ -21,7 +20,7 @@ import pytest
 
 import test_always_on
 from gatekeeper import invitecodes, join, keys, start
-from test_join import (CODE_RE, KINDS_SHA, NEW_COPY, OWNER_COPY, PASSPHRASE, REPO, TEST_FOLDERS, Run, World,  # noqa: F401
+from test_join import (CODE_RE, NEEDS_PTY, KINDS_SHA, NEW_COPY, OWNER_COPY, PASSPHRASE, REPO, TEST_FOLDERS, Run, World,  # noqa: F401
                        answer_question, home_is_a_temporary_folder, processes_naming, wait_for)
 from test_join_github import (LOGIN, PERSON, add_user, github, installed, nothing_left_running_at_the_end,  # noqa: F401
                               world_of)
@@ -38,6 +37,9 @@ class PRun(Run):
 
     def __init__(self, argv, cwd, home_dir, env):
         env = {**env, "HOME": str(home_dir)}
+        if os.name == "nt":
+            pytest.skip(NEEDS_PTY)
+        import pty   # POSIX only: the pseudo-terminal that carries the passphrase prompt
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             try:
