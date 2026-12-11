@@ -194,13 +194,15 @@ def test_the_too_wide_phrases_start_nothing(page, standin, text):
 
 
 def test_a_message_that_will_be_refused_starts_nothing(page, standin):
-    for text in ("pull an\tall-nighter", "pull an all-nighter\x00"):
+    for text in ("pull an\tall-nighter", "pull an all-nighter\x00", "pull an\x85all-nighter", "pull an all-nighter\x9f!"):
         status, body = page.post("/api/talk", {"asked": text})
         assert status == 422, body
     assert page.state["calls"] == 0 and standin.calls == 0
 
 
-@pytest.mark.parametrize("text", ["stop at\t6", "test with `make\ttest`", "give Groundwork to\tmatthew-codex-1", "research for 60\tminutes"])
+@pytest.mark.parametrize("text", ["stop at\t6", "test with `make\ttest`", "give Groundwork to\tmatthew-codex-1", "research for 60\tminutes",
+                                  "stop at\x856", "test with `make\x85test`", "give Groundwork to\x80matthew-codex-1", "research for 60\x9fminutes",
+                                  "pull an\x85all-nighter", "keep half of\x85emma's week", "don't use\x85Codex tonight"])
 def test_a_refused_message_changes_nothing(page, standin, monkeypatch, text):
     def acted(*a, **k):
         raise AssertionError("a command acted on a message that is refused")

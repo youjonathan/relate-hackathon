@@ -30,6 +30,7 @@ NO_KEY = ("Claude Code on this laptop is not signed in (open Terminal, run claud
           "and sign in)")
 FAILED = "Something went wrong while answering. Try again."
 CANNOT_CHECK = "This laptop could not check whether it may share talk turns."
+_C1 = re.compile("[\x80-\x9f]")   # the C1 control characters (U+0080 to U+009F), refused as the C0 ones are
 BROKEN = "The question holds a character that cannot be kept."
 OFFER_USED = "this turn has no handout offer that is still open"
 NOT_HELPER_TURN = "that is not a question an AI helper asked the team"
@@ -303,7 +304,7 @@ class TalkWrites:
     @staticmethod
     def _check_asked(asked: str) -> str:
         """The refusals every turn gets (control characters, nothing asked, too long); answers the text stripped."""
-        if assistant._broken(asked) or talkrecords._BAD_CHAR.search(asked.strip()):
+        if assistant._broken(asked) or talkrecords._BAD_CHAR.search(asked.strip()) or _C1.search(asked.strip()):
             raise WriteError(422, BROKEN)
         asked = asked.strip()
         if not asked:
