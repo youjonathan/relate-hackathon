@@ -347,7 +347,7 @@ def run_app(spec=None, *screens):
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not on the path here, so the app is not run without a browser")
-    run = subprocess.run([node, str(HARNESS), json.dumps(spec or {}), *map(str, screens)], capture_output=True, text=True,
+    run = subprocess.run([node, str(HARNESS), "-", *map(str, screens)], input=json.dumps(spec or {}), capture_output=True, text=True,
                          timeout=60, env=dict(os.environ, TZ="UTC"))
     assert run.returncode == 0, run.stdout[-2000:] + run.stderr[-2000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])

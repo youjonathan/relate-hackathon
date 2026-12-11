@@ -165,7 +165,7 @@ def screens_text(port: int, hash_: str) -> str:
     answers, out = {}, None
     for _ in range(4):
         spec = {"hash": hash_, "defaults": False, "answers": answers, "steps": [{"clock": 5000}, {"interval": True}]}
-        out = run_app(spec, *[p.name for p in sorted(APP.glob("screen-*.js")) if p.name != "screen-graph.js"])
+        out = run_app(spec, "people.js", *[p.name for p in sorted(APP.glob("screen-*.js")) if p.name != "screen-graph.js"])
         new = [p for p in out["fetched"] if p not in answers and p.startswith("/api/")]
         if not new:
             break

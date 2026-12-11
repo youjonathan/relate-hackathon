@@ -1298,7 +1298,8 @@ class Runner:
             problems.append(research.UNWRITTEN_WARNING.format(what="report"))
         if problems:
             print("warning: " + "; ".join(problems), flush=True)
-            self.state.update(lambda d: d.update(report_warning="; ".join(problems)))
+            if self.state:  # a Runner whose folders are not made yet has no state file: the warning is only printed
+                self.state.update(lambda d: d.update(report_warning="; ".join(problems)))
 
     def count_cost_only(self, call: Call, share: float) -> None:
         """The editor's call: its reported figure, else the whole of what it was allowed (`share`)."""
