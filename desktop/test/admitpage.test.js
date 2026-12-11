@@ -128,7 +128,7 @@ test('supplied values are set as text, never as markup', async () => {
   await p.settle();
   assert.equal(p.els.keyid.textContent, evil); assert.equal(p.els.who.textContent, `Admit ${evil} to the team?`);
   assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(p.html));
-  assert.match(p.html, /Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"/);
+  assert.match(p.html, /Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'unsafe-inline'"/);
 });
 
 test('the preload hands the page three things and no more', () => {
