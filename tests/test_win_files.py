@@ -23,7 +23,8 @@ POSIX = pytest.mark.skipif(os.name == "nt", reason="POSIX only")
 WINDOWS = pytest.mark.skipif(os.name != "nt", reason="Windows only")
 
 MODULES = ["always_on", "client", "session", "holdernote", "invitecodes", "gatekeeper", "sync", "research", "codexwake",
-           "alreadybuilt", "pictures", "teamrelease"]
+           "alreadybuilt", "pictures", "teamrelease", "productlive"]
+LIVE_MODULES = ["productlive", "liveterm", "liveroutes", "livemeasure", "liveshot", "talkchat"]
 SRC = Path(__file__).resolve().parent.parent / "src" / "gatekeeper"
 
 
@@ -37,6 +38,17 @@ def test_no_posix_only_names_left(name):
     text = (SRC / f"{name}.py").read_text(encoding="utf-8")
     for bad in ("import fcntl", "fcntl.", "os.O_NONBLOCK", "os.O_NOFOLLOW"):
         assert bad not in text, (name, bad)
+
+
+@pytest.mark.parametrize("name", LIVE_MODULES)
+def test_live_modules_import_without_posix_only_modules(name, monkeypatch):
+    """Windows has no `fcntl`, `termios` or `pty`: the live frame's modules must still import (the live terminal is then
+    simply unavailable). Hiding the three and importing afresh is the same failure Windows gave at test collection."""
+    for hidden in ("fcntl", "termios", "pty"):
+        monkeypatch.setitem(sys.modules, hidden, None)
+    for loaded in [m for m in sys.modules if m.startswith("gatekeeper.") and m != "gatekeeper.oscompat"]:
+        monkeypatch.delitem(sys.modules, loaded)
+    importlib.import_module(f"gatekeeper.{name}")
 
 
 # -- the server loop, over the real channel of this system
