@@ -78,8 +78,8 @@ test('a group still folds and opens, with Reassign and Stop as plain links', () 
   const OPENG = { click: { attrs: { 'data-tc-line': 'g1' }, tag: 'BUTTON' } };
   const OPENR = { click: { attrs: { 'data-tc-row': 'a1' }, tag: 'BUTTON' } };
   const [shut, one, two] = draw([OPENG, OPENR]);
-  assert.ok(shut.includes('2 things done') && !shut.includes('Helper wrote tests.'));
-  assert.ok(one.includes('Helper wrote tests.'));
+  assert.ok(shut.includes('2 things done') && !shut.includes('wrote tests.'));
+  assert.ok(one.includes('wrote tests.') && one.includes('tc-step'));
   assert.ok(/<a class="tc-link"[^>]*data-tc-reassign/.test(two) && /<a class="tc-link"[^>]*data-tc-stop/.test(two) && two.includes('Brief: Write tests'));
   assert.ok(!/<textarea|tc-pill/.test(two));
 });
