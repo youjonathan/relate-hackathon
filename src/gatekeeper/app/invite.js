@@ -37,7 +37,7 @@
     appWaiting: function (p) { return 'Waiting for ' + p + ' to join…'; },
     appStop: 'Stop waiting',
     appAsking: function (p) { return p + ' is asking to join. Check the window that opened.'; },
-    appSigning: 'Signing…',
+    appSigning: 'Confirming…',
     appJoined: function (p) { return p + ' joined'; },
     appStopped: 'Stopped. Make the invite again to carry on.',
     appFailed: 'The invite stopped.',
