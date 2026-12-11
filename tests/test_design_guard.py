@@ -49,7 +49,7 @@ def test_the_job_lines_hold_commands_the_guard_passes(switch):
     assert len(commands) == 2 and all(hooks.helper_form(c, COPY) for c in commands)
 
 
-@pytest.mark.parametrize("names", ["", "pins", "pins_options", "talk"])
+@pytest.mark.parametrize("names", ["", "pins", "talk"])   # pins is on in the shipped file, so pins_options alone is the on case
 def test_with_the_switch_off_neither_passes_and_no_design_reason_is_given(switch, names):
     switch(names)
     for cmd in (start(), done()):
