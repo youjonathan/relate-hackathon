@@ -333,8 +333,8 @@ test('the app is called by its display name in every new line, never Relate', ()
 const JUDGE_BLOCK = fs.readFileSync(path.join(DESKTOP, 'judgemain.js'), 'utf8');   // moved out of main.js by the app_setup seam
 test('main: the judge path runs only `gatekeeper.judgepath make`, answers only the bundled pages, and only with its switch on', () => {
   assert.ok(JUDGE_BLOCK.length > 100);
-  const calls = [...JUDGE_BLOCK.matchAll(/python\(\[([^\]]*)\]/g)].map((m) => m[1].replace(/\s/g, ''));
-  assert.deepEqual(calls, ["'-m','gatekeeper.judgepath','make',folder"]);
+  const calls = [...JUDGE_BLOCK.matchAll(/\[('-m', 'gatekeeper\.[^\]]*)\]/g)].map((m) => m[1].replace(/\s/g, ''));
+  assert.deepEqual(calls, ["'-m','gatekeeper.judgepath','make',folder"]);   // the one program; its optional flags are makeArgs's
   assert.deepEqual([...JUDGE_BLOCK.matchAll(/ipcMain\.(handle|on)\('([^']+)'/g)].map((m) => m[2]), ['relate:judge-start']);
   assert.match(JUDGE_BLOCK, /if \(!fromBundledPage\(e\) \|\| judgeBusy\) return null;/);
   assert.match(JUDGE_BLOCK, /if \(\(await switchesNow\(\)\)\.judge_path !== true\) return null;/);

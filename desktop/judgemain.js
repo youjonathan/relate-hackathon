@@ -2,7 +2,50 @@
 // The judge's path handler (switch judge_path, docs/judge-path.md), moved out of main.js unchanged. `register(ctx)` is
 // called by setupmain.js; `ctx` is documented there. Piece P6 owns this file.
 const os = require('node:os');
+const fs = require('node:fs');
+const path = require('node:path');
 const lib = require('./lib.js');
+const ownerkeyReal = require('./ownerkey.js');
+
+// ---- the owner key for a judge's copy (switch app_setup) -----------------------------------------------------
+// With app_setup on the copy a judge makes is the judge's OWN: `make FOLDER --owner-key-stdin [--github LOGIN]`, the owner key
+// coming from the login Keychain (ownerkey.js) as one JSON line on the child's stdin, never an argument.
+function makeArgs(folder, opts) {
+  const args = ['-m', 'gatekeeper.judgepath', 'make', folder];
+  if (opts && opts.ownerKey) args.push('--owner-key-stdin');
+  if (opts && opts.ownerKey && lib.judgeLoginOk(opts.github)) args.push('--github', opts.github);
+  return args;
+}
+
+// Whether the owner key file the CLI keeps (~/.config/<product>/owner.key) is locked with a passphrase: its text starts with "{".
+function lockedKeyFile(homedir, product, read = (f) => fs.readFileSync(f)) {
+  try { return read(path.join(homedir, '.config', product, 'owner.key')).toString('utf8', 0, 64).trimStart().startsWith('{'); } catch { return false; }
+}
+
+// Runs `make` and answers the verdict (never throws). `d`: { python(args, input, timeout), folder, github, setup, ownerkey,
+// homedir, product, read }. With setup off: exactly the old command, nothing about keys.
+async function runMake(d) {
+  const run = async (args, input) => lib.judgeVerdict(JSON.parse(await d.python(args, input, 300000)));
+  if (!d.setup) { try { return await run(makeArgs(d.folder, {})); } catch { return lib.judgeVerdict(null); } }
+  const login = lib.judgeLoginOk(d.github) ? d.github : null;
+  const terminalLine = lib.noCopyCommands(login).owner;
+  const ok = d.ownerkey;
+  try {
+    if (!ok.available()) return lib.judgeTerminalVerdict(lib.JUDGE_WORDS.noKeychain, terminalLine);
+    if (!(await ok.has())) {
+      if (lockedKeyFile(d.homedir, d.product, d.read)) return lib.judgeTerminalVerdict(lib.JUDGE_WORDS.lockedKey, terminalLine);
+      await ok.make();
+    }
+  } catch { return lib.judgeVerdict(null); }
+  let made = null, ranPython = false;
+  try {
+    await ok.use(lib.JUDGE_WORDS.unlockReason, async (pem) => {
+      ranPython = true;
+      try { made = await run(makeArgs(d.folder, { ownerKey: true, github: login }), JSON.stringify({ owner_key_pem: Buffer.from(pem).toString('utf8') }) + '\n'); } catch { made = lib.judgeVerdict(null); }
+    });
+  } catch { if (!ranPython) return { ok: false, problems: [{ line: lib.JUDGE_WORDS.notUnlocked, fix: lib.JUDGE_WORDS.notUnlockedFix }], notes: [] }; }
+  return made || lib.judgeVerdict(null);
+}
 
 function register(ctx) {
   const { ipcMain, dialog, app, fromBundledPage, switchesNow, python, writeJson, show, CHOICE_FILE, DISPLAY } = ctx;
@@ -31,12 +74,14 @@ ipcMain.handle('relate:judge-start', async (e) => {
   }
   if (!lib.judgeFolderOk(folder)) return lib.judgeVerdict(null);
   judgeBusy = true;
-  let verdict;
-  try { verdict = lib.judgeVerdict(JSON.parse(await python(['-m', 'gatekeeper.judgepath', 'make', folder], undefined, 300000))); } catch { verdict = lib.judgeVerdict(null); }
+  // with app_setup on the copy is the judge's own (owner key from the Keychain); off: the old command, unchanged
+  const setup = await switchesNow().then((sw) => sw.app_setup === true, () => false);
+  const id = setup && ctx.getIdentity ? ctx.getIdentity() : null;
+  const verdict = await runMake({ python, folder, setup, github: id && id.login, ownerkey: ownerkeyReal, homedir: os.homedir(), product: ctx.product });
   judgeBusy = false;
   if (verdict.ok) { writeJson(CHOICE_FILE, { copy_dir: verdict.copy_dir }); show(); }
   return verdict;
 });
 }
 
-module.exports = { register };
+module.exports = { register, makeArgs, lockedKeyFile, runMake };

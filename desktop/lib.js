@@ -318,12 +318,32 @@ const JUDGE_WORDS = {
   pickTitle: 'Where should the Clipboard project go?',
   // stand-in words (picks page)
   pickButton: 'Make it here',
+  // stand-in words (picks page): with app_setup on, the owner key that makes the copy the judge's own
+  noKeychain: 'This Mac has no Keychain the app can use, so it cannot keep the key that makes the copy yours.',
+  // stand-in words (picks page)
+  lockedKey: 'This Mac already has an owner key locked with a passphrase, and the app never asks for a passphrase.',
+  // stand-in words (picks page)
+  terminalFix: 'Open Terminal and run: ',
+  // stand-in words (picks page)
+  notUnlocked: 'The Mac did not unlock the owner key, so nothing was made.',
+  // stand-in words (picks page)
+  notUnlockedFix: 'Press the button again and accept the Mac’s prompt.',
+  // stand-in words (picks page)
+  unlockReason: 'make your Clipboard project yours',
 };
 const JUDGE_FOLDER_WORD = 'Clipboard';   // the default folder is "<display name> Clipboard" in the home folder
 
 function judgeFolderDefault(homedir, display) {
   return path.join(String(homedir), `${String(display || 'All-Nighter')} ${JUDGE_FOLDER_WORD}`);
 }
+
+// What the app says in place of making anything: {ok: false, problems: [{line, fix}], notes: []}, the fix being the one Terminal line.
+function judgeTerminalVerdict(line, terminalLine) {
+  return { ok: false, problems: [{ line, fix: JUDGE_WORDS.terminalFix + terminalLine }], notes: [] };
+}
+
+// A GitHub login the command line may carry (`--github LOGIN`): letters, digits and hyphens only.
+function judgeLoginOk(login) { return typeof login === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(login); }
 
 // A folder the page or the picker hands over: a full path of plain text, nothing else.
 function judgeFolderOk(p) {
@@ -361,5 +381,5 @@ function judgeServerServes(server, home, windowUrl, alive) {
     && String(windowUrl).startsWith(`http://localhost:${server.port}/`));
 }
 
-module.exports = { isRelease, updaterMode, judgeServerServes, JUDGE_WORDS, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
+module.exports = { isRelease, updaterMode, judgeServerServes, JUDGE_WORDS, judgeTerminalVerdict, judgeLoginOk, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, productNameFrom, displayNameFrom };
