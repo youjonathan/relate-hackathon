@@ -1,3 +1,45 @@
+# The test files the Windows job (.github/workflows/windows.yml) runs, one path per line; '#' starts a comment.
+# This is the only list: the workflow reads it. A file that cannot run on Windows yet comes out of here (say why in a comment).
+
+# the platform layer and the installer
+tests/test_oscompat.py
+tests/test_secretstore.py
+tests/test_setupkit.py
+
+# the Windows wiring of slice 2: files and named pipe, Claude Code hooks, processes and Talk, the GitHub permission and start/join
+tests/test_win_files.py
+tests/test_win_hooks.py
+tests/test_win_procs.py
+tests/test_win_procinfo.py
+tests/test_win_keys.py
+tests/test_win_startjoin.py
+
+# the store
+tests/test_store.py
+tests/test_committed_store.py
+
+# sync and the two-copy exchange
+tests/test_sync.py
+tests/test_crossplatform_records.py
+
+# signing (keys, GitHub sign-in)
+tests/test_keys.py
+tests/test_github_sign.py
+tests/test_githubkeys.py
+
+# hooks
 tests/test_hooks.py
 tests/test_fast_hooks.py
+
+# Talk, run with stand-ins (tests/talk_standin.py)
+tests/test_talk_claudecode.py
+tests/test_talk_chat.py
+tests/test_talk_routes.py
+
+# start, join and the always-on loop (the pty tests of start and join skip themselves on Windows; test_win_startjoin.py above runs them there)
+tests/test_start.py
+tests/test_join.py
+tests/test_join_git.py
+tests/test_join_github.py
 tests/test_always_on.py
+tests/test_win_lineendings.py

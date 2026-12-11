@@ -51,51 +51,31 @@ def wait_for(check, what, timeout=40.0):
 class Up:
     """One `up` subprocess, noted by its process id."""
 
-    def __init__(self, root, shared, helper, every="0.3"):
+    def __init__(self, root, shared, helper, every="0.3", env=None):
         self.root, self.helper = Path(root), helper
         self.log = self.root.parent / f"{self.root.name}-up-{time.monotonic_ns()}.log"
-        diag = self.root.parent / "diag"   # DIAG: a stack dump of every thread 12 s after the start, into the up's log
-        diag.mkdir(exist_ok=True)
-        (diag / "sitecustomize.py").write_text(
-            "import faulthandler, sys\nfaulthandler.dump_traceback_later(12, file=sys.stderr)\n")
-        env = {**ENV, "PYTHONPATH": os.pathsep.join([ENV["PYTHONPATH"], str(diag)])}
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "gatekeeper", "up", str(root), "--shared", str(shared),
              "--helper", helper, "--every", every],
-            env=env, stdout=subprocess.DEVNULL, stderr=open(self.log, "w"),
+            env={**ENV, **(env or {})}, stdout=subprocess.DEVNULL, stderr=open(self.log, "w"),
             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0)
         self.pid = self.proc.pid
-        self.t0 = time.monotonic()
 
     def stderr(self) -> str:
         return self.log.read_text()
 
     def ready(self):
-        seen = {}   # DIAG: when each sign of life was first seen, seconds after the process was started
-        last = [None]
-
-        def mark(name, cond):
-            if name not in seen and cond:
-                seen[name] = round(time.monotonic() - self.t0, 2)
-
         def answers():
             if self.proc.poll() is not None:
                 raise AssertionError(f"up exited with {self.proc.returncode}: {self.stderr()}")
-            mark("state", (self.root / "state.json").exists())
-            mark("sock", (self.root / "gatekeeper.sock").exists())
-            mark("said", "up: copy" in self.stderr())
             try:
                 return client.call(self.root, {"op": "ping"}, timeout=1)["ok"]
-            except (GatekeeperDown, NoAnswer) as e:   # listening but still starting (a slow machine) is not ready yet
-                last[0] = f"{type(e).__name__}: {e}"
+            except (GatekeeperDown, NoAnswer):   # listening but still starting (a slow machine) is not ready yet
                 return False
         try:
             wait_for(answers, "up to answer")
-        except AssertionError as e:
-            raise AssertionError(f"{e}; seen {seen}; last {last[0]}; up said: {self.stderr()}") from None
-        seen["answered"] = round(time.monotonic() - self.t0, 2)
-        import warnings
-        warnings.warn(f"DIAG up ready {seen}")
+        except AssertionError as e:   # say what `up` had written, so a timeout on a CI machine can be told apart
+            raise AssertionError(f"{e}; up has written: {self.stderr()!r}") from None
         return self
 
     def call(self, request, timeout=10):
@@ -210,6 +190,24 @@ def test_state_file_socket_mode_and_clean_exit(world, ups):
     assert not (world.laptop / ".gatekeeper.running").exists()
     assert json.loads((world.laptop / "state.json").read_text())["up"] is False
     assert "closed cleanly" in up.stderr()
+
+
+def test_a_slow_release_marker_does_not_hold_up_the_first_answer(world, ups, tmp_path):
+    """`up` writes its release marker with two git calls (each may take 20 s on a busy machine). They must not stand
+    between the pipe being made and the first answer: a caller meets a busy pipe until the accept thread runs. The marker
+    is made 10 s slow here, as a git that hangs would make it."""
+    slow = tmp_path / "slow-marker"
+    slow.mkdir()
+    (slow / "sitecustomize.py").write_text(
+        "import time\nfrom gatekeeper import teamrelease\n_real = teamrelease.write_marker\n"
+        f"def _slow(*a, **k):\n    open({str(slow / 'called')!r}, 'w').close()\n    time.sleep(10)\n"
+        "    return _real(*a, **k)\nteamrelease.write_marker = _slow\n")
+    begun = time.monotonic()
+    up = ups(world.laptop, world.shared, L, env={"PYTHONPATH": os.pathsep.join([ENV["PYTHONPATH"], str(slow)])}).ready()
+    answered = time.monotonic() - begun
+    wait_for((slow / "called").exists, "the slow marker to have begun")   # the stand-in is really the one `up` ran
+    assert answered < 8, "up answered only after the slow marker"
+    assert up.call({"op": "ping"})["pong"] is True
 
 
 def test_a_stale_socket_from_a_crash_is_replaced(world, ups):

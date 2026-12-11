@@ -236,8 +236,3 @@ def test_an_older_up_still_tells_the_helper_and_asks_for_a_restart(world, ups):
         assert "choice" in front.seen
     finally:
         front.close()
-
-
-@pytest.mark.parametrize("n", range(25))
-def test_diag_starts(world, ups, n):   # DIAG
-    stopped_helper(world, ups)
