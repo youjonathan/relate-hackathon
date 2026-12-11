@@ -202,10 +202,13 @@ def test_two_up_loops_with_nothing_new_do_not_wake_each_other(tmp_path):
 
     def loop(name):
         gk = types.SimpleNamespace(copy=types.SimpleNamespace(name=name), own_records=lambda: [{"copy": name, "seq": 1}])
-        up = Up(shared=shared, copy=gk.copy, every=2.0, stop_event=stop, sync_now=threading.Event())
+        # the early start on a change in the shared folder is git mode only (`--push-marker`); a shared folder keeps the timer
+        up = Up(shared=shared, copy=gk.copy, every=2.0, stop_event=stop, sync_now=threading.Event(),
+                push_marker=tmp_path / f"marker-{name}", _inbound_seen=())
         while not stop.is_set():
             export_records(gk, shared)
             rounds[name] += 1
+            up._inbound_seen = up._inbound_signature()
             up._wait_for_round()
 
     threads = [threading.Thread(target=loop, args=(n,)) for n in ("a", "b")]
