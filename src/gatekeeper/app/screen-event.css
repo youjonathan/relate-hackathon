@@ -75,11 +75,7 @@ html[data-ptr] .ev-see>summary:focus-visible{outline:none}
 #ev-crew,#ev-write{margin-top:28px}
 .ev-side .ev-see{margin-top:16px}
 /* the editor */
-.ev-in{width:100%;min-width:0;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 13px/18px var(--font-text);
-  letter-spacing:inherit;outline:none;padding:6px 8px;resize:vertical;overflow-wrap:anywhere;margin-top:4px;display:block}
-.ev-in::placeholder{color:var(--text3)}
-.ev-in:hover{border-color:var(--text3)}
-.ev-in:focus{border-color:var(--accent)}
+.ev-in{width:100%;min-width:0;resize:vertical;overflow-wrap:anywhere;margin-top:4px;display:block}
 .ev-paste{min-height:96px;max-height:240px;font-size:12px}
 .ev-pt{width:90px;flex:none}
 .ev-two{display:flex;gap:8px;margin-top:4px;min-width:0}

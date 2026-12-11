@@ -48,6 +48,22 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:18px
 .btn.hov{background:var(--overlay);border-color:#3A3D47} .btn.pri.hov{background:#6C7CF4;border-color:#6C7CF4}
 .btn.prs{background:var(--panel)} .btn.pri.prs{background:#4E5ED9;border-color:#4E5ED9}
 .btn.foc,.btn:focus-visible{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--accent)} .btn:focus-visible{outline:none} .btn.off{opacity:.4}
+/* the one text box: every single-line and multi-line field in the app, and the Talk dock composer's frame (.td-box; its textarea stays borderless inside).
+   A soft rounded field a shade lighter than whatever it sits on (a see-through white, so it reads on the panel and on the night sky alike), a quiet 1px line, no inner shadow;
+   the ice blue edge and a soft outer ring on focus. The inline title edit (.nw-in) and the composer's own textarea (.td-in) are left out.
+   The selector is 0,2,1 or more so no screen's class rule can beat it; a screen's own rule keeps only its layout (width, flex, height, resize). */
+:root{--field-bg:rgba(190,210,255,.05);--field-bg-hover:rgba(190,210,255,.07);--field-line:rgba(160,190,255,.16);--field-line-hover:rgba(160,190,255,.3)}
+.sky-on{--field-bg:#131C38;--field-bg-hover:#162040}   /* on the night sky the fill is opaque, so the moon and stars cannot show through the words */
+:is(textarea,input:not([type]),input[type=text],input[type=search],input[type=url],input[type=email],input[type=number],input[type=tel],input[type=password],input[type=time],input[type=date],input[type=datetime-local]):not(.nw-in,.td-in),.td-box{
+  background:var(--field-bg);border:1px solid var(--field-line);box-shadow:none;outline:none;color:var(--text);font-family:var(--font-text);letter-spacing:inherit;color-scheme:dark;
+  transition:border-color .12s ease,box-shadow .12s ease,background-color .12s ease}
+:is(textarea,input:not([type]),input[type=text],input[type=search],input[type=url],input[type=email],input[type=number],input[type=tel],input[type=password],input[type=time],input[type=date],input[type=datetime-local]):not(.nw-in,.td-in){padding:7px 11px;border-radius:10px}
+:where(textarea,input:not([type]),input[type=text],input[type=search],input[type=url],input[type=email],input[type=number],input[type=tel],input[type=password],input[type=time],input[type=date],input[type=datetime-local]):not(.nw-in,.td-in){font-size:13px;line-height:18px}
+:where(input:not([type]),input[type=text],input[type=search],input[type=url],input[type=email],input[type=number],input[type=tel],input[type=password],input[type=time],input[type=date],input[type=datetime-local]):not(.nw-in,.td-in){min-height:34px}
+:is(textarea,input:not([type]),input[type=text],input[type=search],input[type=url],input[type=email],input[type=number],input[type=tel],input[type=password],input[type=time],input[type=date],input[type=datetime-local]):not(.nw-in,.td-in):hover:not(:focus,:disabled),.td-box:hover:not(:focus-within){background:var(--field-bg-hover);border-color:var(--field-line-hover)}
+:is(textarea,input:not([type]),input[type=text],input[type=search],input[type=url],input[type=email],input[type=number],input[type=tel],input[type=password],input[type=time],input[type=date],input[type=datetime-local]):not(.nw-in,.td-in):is(:focus,:focus-visible),.td-box:focus-within{background:var(--field-bg-hover);border-color:var(--lit-edge);box-shadow:0 0 0 3px var(--new-bg);outline:none}
+:is(textarea,input:not([type]),input[type=text],input[type=search],input[type=url],input[type=email],input[type=number],input[type=tel],input[type=password],input[type=time],input[type=date],input[type=datetime-local]):not(.nw-in,.td-in)::placeholder{color:var(--text3);opacity:1}
+:is(textarea,input:not([type]),input[type=text],input[type=search],input[type=url],input[type=email],input[type=number],input[type=tel],input[type=password],input[type=time],input[type=date],input[type=datetime-local]):not(.nw-in,.td-in):disabled{opacity:.55;cursor:not-allowed}
 button.btn{cursor:pointer;color:var(--text)}
 button.btn.pri{color:var(--on-fill,#fff)}
 .ib{width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--text2);flex:none}
