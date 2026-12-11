@@ -8,16 +8,16 @@
 .dz-img{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none}
 .dz-marks{position:absolute;inset:0;pointer-events:none}
 .dz-marker,.dz-spot{position:absolute;transform:translate(-50%,-50%);pointer-events:none}
-.dz-marker{width:22px;height:22px;border-radius:11px;background:var(--accent-fill);color:#fff;display:flex;align-items:center;justify-content:center;font:700 12px/1 var(--font-text);border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.45),0 0 0 1px rgba(7,11,21,.35)}
-.dz-marker::after{content:'';position:absolute;inset:-7px;border-radius:50%;border:2px solid var(--accent-fill);opacity:.55;animation:dz-ring 1.8s ease-out infinite}
+.dz-marker{width:22px;height:22px;border-radius:11px;background:#4F5FE8;color:#fff;display:flex;align-items:center;justify-content:center;font:700 12px/1 var(--font-text);border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.45),0 0 0 1px rgba(7,11,21,.35)}
+.dz-marker::after{content:'';position:absolute;inset:-7px;border-radius:50%;border:2px solid #4F5FE8;opacity:.55;animation:dz-ring 1.8s ease-out infinite}
 .dz-marker .dz-n{position:relative}
-.dz-spot{width:14px;height:14px;border-radius:7px;background:var(--accent);border:2px solid #fff;box-shadow:0 0 0 4px var(--accentbg)}
+.dz-spot{width:16px;height:16px;border-radius:8px;background:#4F5FE8;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.45),0 0 0 5px rgba(79,95,232,.3)}
 @keyframes dz-ring{0%{transform:scale(.7);opacity:.8}100%{transform:scale(1.5);opacity:0}}
 @media (prefers-reduced-motion:reduce){.dz-marker::after{animation:none;opacity:.5;transform:none}}
 .dz-card{position:absolute;z-index:3;width:220px;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--panel);border:1px solid var(--line2);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.35);line-height:normal}
 .dz-card-r{left:calc(100% + 14px)}
 .dz-card-l{right:calc(100% + 14px)}
-.dz-link{position:absolute;height:0;border-top:2px solid var(--accent);z-index:2;pointer-events:none}
+.dz-link{position:absolute;height:0;border-top:2px solid #4F5FE8;filter:drop-shadow(0 0 1.5px #fff);z-index:2;pointer-events:none}
 .dz-x{position:absolute;top:6px;right:8px;background:none;border:0;color:var(--text3);font-size:18px;line-height:18px;cursor:pointer}
 .dz-x:hover{color:var(--text)}
 .dz-part-name{font:600 14px/18px var(--font-text);color:var(--text);padding-right:20px;overflow-wrap:anywhere}
