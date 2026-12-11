@@ -155,7 +155,7 @@ def test_ready_options_turn_the_product_into_the_versions_on_a_stage():
     assert 'class="dz-pic"' not in s and "Click the spot" not in text(s)
     assert s.count("cv-advised") == 1 and 'cv-advised" data-cv-n="2"' in s
     t = text(s)
-    assert "emma-claude pick: 2 — It keeps the row clear" in t and s.index("cv-why-top") < s.index("cv-row")
+    assert "emma-claude’s pick: 2 — It keeps the row clear" in t and s.index("cv-why-top") < s.index("cv-row")
     assert s.count(">Use this</button>") == 4 and "Pick this" not in t and "Pin a note" not in t and "Files" not in t and "Mix them in words" not in t
     assert "Say what to change for round 2" in t and "Back to the product" in t and 4000 not in out["pending"]
 

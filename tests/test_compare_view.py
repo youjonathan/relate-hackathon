@@ -157,7 +157,7 @@ def test_the_stage_draws_the_versions_big_with_the_pick_outlined_and_use_this():
     h = draw(compare(), {"stage": True, "who": "emma-claude"})
     t = text(h)
     assert 'class="cv cv-stage"' in h and "cv-head" not in h and "4 versions" not in t and h.count("cv-now") == 1
-    assert h.index("cv-why-top") < h.index('class="cv-row"') and "emma-claude pick: 2 — It keeps the row clear" in t
+    assert h.index("cv-why-top") < h.index('class="cv-row"') and "emma-claude’s pick: 2 — It keeps the row clear" in t
     assert h.count('class="cv-tile cv-item cv-open cv-advised"') == 1 and 'cv-advised" data-cv-n="2"' in h
     assert h.count(">Use this</button>") == 4 and "Pick this" not in t and "Pin a note" not in t and "Files" not in t and "Mix them in words" not in t
     assert "emma-claude" in text(draw(compare(), {"stage": True, "who": "emma-claude"}))

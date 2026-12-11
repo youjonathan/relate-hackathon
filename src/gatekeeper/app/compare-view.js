@@ -22,7 +22,7 @@
     none: 'No picture was taken; the changed files are below.',
     pick: 'Pick this',
     use: 'Use this',
-    stagePick: ' pick: ',
+    stagePick: '’s pick: ',
     note: 'Pin a note',
     files: 'Files',
     noFiles: 'No changed files listed',
