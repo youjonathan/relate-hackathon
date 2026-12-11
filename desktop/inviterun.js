@@ -24,6 +24,9 @@ const confirm = require('./confirm.js');
 
 const MAX_TEXT = 2000;
 const KILL_AFTER_MS = 5000;
+// Only the check's own warning is shown; the child's other `say` lines are Terminal words ("finish in Terminal") that would give a second instruction.
+const SHOWN_SAY = /^Could not check\b/;
+const MAX_SAYS = 3;                // `say` lines kept from before the request (shown on the sheet)
 const MIN_SHEET_MS = 1000;       // "They match" sooner than this after the sheet was shown and focused counts as "They don't match"
 const PERSON_MAX = 23;           // invitecodes.PERSON_MAX: COPY_NAME_MAX 30 less "-laptop"
 const FINAL = new Set(['joined', 'refused', 'failed', 'needs-terminal', 'cancelled']);
@@ -62,11 +65,11 @@ function fresh() {
 
 // What the admit sheet shows. Every value that came from the child or from GitHub goes through oneLine (control and invisible
 // characters become visible marks) and is set as text by the page.
-function admitView(ev, terminal) {
+function admitView(ev, terminal, notes) {
   const one = (v) => confirm.oneLine(text(v) ?? '');
   const view = { person: one(ev.person), github: one(ev.github), copy: one(ev.copy), keyId: one(ev.key_id),
     fingerprint: ev.fingerprint ? one(ev.fingerprint) : null, keyTitle: ev.key_title ? one(ev.key_title) : null,
-    terminalLine: null, terminalEncrypted: false };
+    terminalLine: null, terminalEncrypted: false, notes: (Array.isArray(notes) ? notes : []).slice(0, MAX_SAYS).map(one).filter(Boolean) };
   if (!view.person) view.person = view.copy;
   if (terminal) { view.terminalLine = terminalLine(text(ev.copy) ?? ''); view.terminalEncrypted = ev.owner_key_file === 'encrypted'; }
   return view;
@@ -86,6 +89,7 @@ function createInviteRunner(deps) {
   let stopping = false;
   let firstEvent = null;   // resolves make() when the invite is made, or when the child fails first
   let asking = false;
+  let says = [];           // the `say` lines that came before the request: the sheet shows them (e.g. the collaborator check could not be made)
 
   const state = () => ({ ...st });
   const setFinal = (phase, reason) => { if (FINAL.has(st.phase)) return; st.phase = phase; if (reason !== undefined) st.reason = reason; };
@@ -103,7 +107,7 @@ function createInviteRunner(deps) {
       st.phase = 'asking'; st.copy = text(ev.copy) ?? st.copy;
       let canSign = false;
       try { canSign = Boolean(ownerkey.available()) && (await ownerkey.has()) === true; } catch { canSign = false; }
-      const view = admitView(ev, !canSign);
+      const view = admitView(ev, !canSign, says);
       const got = await deps.showAdmit(view);
       if (!child) return;   // the invite ended while the sheet was open
       if (!canSign) {       // nothing is signed in the app: the one Terminal line finishes it, and the child stops
@@ -147,7 +151,8 @@ function createInviteRunner(deps) {
       case 'admitted': st.phase = 'joined'; break;
       case 'refused': setFinal('refused', st.notOpened ? WORDS.notOpened : (text(ev.text) ?? WORDS.notUsable)); break;
       case 'error': setFinal('failed', text(ev.text) ?? WORDS.stopped); break;
-      default: break;   // `say` lines are the Terminal's words; the app shows its own
+      case 'say': if (st.phase !== 'asking' && st.phase !== 'signing' && !FINAL.has(st.phase) && says.length < MAX_SAYS && SHOWN_SAY.test(text(ev.text) || '')) says.push(text(ev.text).slice(0, 300)); break;   // before the request: shown on the sheet
+      default: break;
     }
   }
 
@@ -174,6 +179,7 @@ function createInviteRunner(deps) {
     try { target = await deps.homeNow(); } catch { target = null; }
     if (!target || typeof target.home !== 'string' || !target.home) return { ok: false, reason: WORDS.noTeam };
     if (child) return { ok: false, reason: WORDS.busy, state: state() };
+    says = [];
     st = fresh(); st.phase = 'starting'; st.github = github; st.person = person;
     stopping = false; asking = false;
     const childEnv = { ...(deps.env || process.env), PYTHONPATH: path.join(repo, 'src'), DO_NOT_TRACK: '1' };

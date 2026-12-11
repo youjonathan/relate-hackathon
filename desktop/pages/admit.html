@@ -14,6 +14,7 @@
   .card h2 { font-size: 12px; margin: 0 0 6px; color: #777; text-transform: uppercase; letter-spacing: 0.04em; }
   .big { font: 600 17px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
   .note { color: #777; font-size: 12px; margin-top: 6px; overflow-wrap: anywhere; }
+  .warn { color: #a05a00; margin: 0 0 12px; overflow-wrap: anywhere; }
   #how { margin: 14px 0 0; }
   #terminal { margin: 0; }
   #terminal code { display: block; margin-top: 8px; padding: 8px 10px; background: #8881; border-radius: 6px; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; user-select: all; }
@@ -22,10 +23,11 @@
   button { font: inherit; padding: 0.45em 1.2em; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
   button:disabled { opacity: 0.45; cursor: default; }
   #cancel { border-color: #0b5fd9; box-shadow: 0 0 0 2px #0b5fd955; }
-  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } button { background: #333; border-color: #666; } #hint { color: #ffb347; } }
+  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } button { background: #333; border-color: #666; } #hint, .warn { color: #ffb347; } }
 </style>
 <header><h1 id="who">&nbsp;</h1><div id="lead"></div></header>
 <main>
+  <p id="notes" class="warn" hidden></p>
   <div id="pair" hidden>
     <div class="card"><h2 id="keyidhead"></h2><div class="big" id="keyid"></div><div class="note" id="keyidnote"></div></div>
     <div class="card" id="fpcard" hidden><h2 id="fphead"></h2><div class="big" id="fp"></div><div class="note" id="fpnote"></div></div>
@@ -71,6 +73,10 @@
     if (!v) return;
     const person = String(v.person || ''), login = String(v.github || '');
     $('who').textContent = W.title(person);
+    // what the invite said before the request (for example that the collaborator check could not be made)
+    const notes = Array.isArray(v.notes) ? v.notes.map(String).filter(Boolean) : [];
+    $('notes').textContent = notes.join(' ');
+    $('notes').hidden = notes.length === 0;
     if (v.terminalLine) {
       terminalOnly = true;
       $('lead').textContent = '';

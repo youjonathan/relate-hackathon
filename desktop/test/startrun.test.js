@@ -190,7 +190,7 @@ test('empty way with the private team repo: the code is shown while GitHub waits
   assert.equal(s.repoCode, null);
   assert.deepEqual(asked, [{ name: 'Bird-Tracker', description: 'A page that shows which birds visit.' }]);
   assert.ok(s.steps.find((x) => x.key === 'repo').done);
-  assert.ok(s.lines.some((l) => /could not be pushed/.test(l)), 'a failed push is one plain line, not a stop');
+  assert.ok(s.lines.some((l) => /could not push to it/.test(l) && /desktop\.github\.com/.test(l) && /cli\.github\.com/.test(l)), 'a failed push is one plain line that names git sign-in, not a stop');
 });
 
 test('the team repo refused: nothing is started and the new folder is taken away again', async () => {
@@ -230,8 +230,8 @@ test('no Keychain program: one plain Terminal line and nothing made', async () =
   const s = await finish(w.runner);
   assert.equal(s.phase, 'failed');
   assert.match(s.error, /Nothing was made\. In Terminal/);
-  assert.equal(s.terminalLine, path.join('/fake/repo', 'start'));
-  assert.ok(s.error.endsWith(path.join('/fake/repo', 'start')));
+  assert.equal(s.terminalLine, `${path.join('/fake/repo', 'start')} --github Jonathan-GH`);   // the GitHub path, so Terminal does not fall back to the passkey one
+  assert.ok(s.error.endsWith(s.terminalLine));
   assert.equal(w.spawn.calls.length, 0);
   assert.deepEqual(fs.readdirSync(w.parent), []);
   assert.deepEqual(w.key.calls, []);
@@ -246,7 +246,7 @@ test('an existing owner.key with a passphrase: one Terminal line, nothing made, 
   const s = await finish(w.runner);
   assert.equal(s.phase, 'failed');
   assert.match(s.error, /owner key with a passphrase/);
-  assert.equal(s.terminalLine, path.join('/fake/repo', 'start'));
+  assert.equal(s.terminalLine, `${path.join('/fake/repo', 'start')} --github Jonathan-GH`);
   assert.equal(w.spawn.calls.length, 0);
   assert.deepEqual(fs.readdirSync(w.parent), []);
   assert.ok(!w.key.calls.some((c) => c === 'make' || (Array.isArray(c) && c[0] === 'importFile')));
@@ -337,7 +337,7 @@ test('the three channels refuse a page that is not the app’s own, and the pick
   const dialog = { showOpenDialog: async (win, o) => { picked.push(o); return picked.length === 3 ? { canceled: true, filePaths: [] } : { canceled: false, filePaths: [BIRDS] }; } };
   let bundled = true;
   register({ ipcMain, switchesNow: SW_ON, dialog, fromBundledPage: () => bundled, getWin: () => null, selfTestPath: () => null, getIdentity: () => null, pythonPath: '/p', repoRoot: '/r', product: 'relate-hackathon', showTeamHome() {}, ownerkey: fakeKey() });
-  assert.deepEqual(Object.keys(ipcMain.handlers).sort(), ['relate:setup-start-pick', 'relate:setup-start-project', 'relate:setup-start-state']);
+  assert.deepEqual(Object.keys(ipcMain.handlers).sort(), ['relate:setup-start-answer', 'relate:setup-start-pick', 'relate:setup-start-project', 'relate:setup-start-state']);
   assert.deepEqual(await ipcMain.handlers['relate:setup-start-pick']({}, 'project'), { folder: BIRDS });
   assert.deepEqual(picked[0].properties, ['openDirectory']);
   assert.deepEqual(await ipcMain.handlers['relate:setup-start-pick']({}, 'parent'), { folder: BIRDS });
@@ -426,4 +426,149 @@ test('with the switch app_setup off every channel answers null and runs nothing'
     assert.equal(await ipcMain.handlers['relate:setup-start-project']({}, { way: 'folder', folder: w.parent }), null);
     assert.equal(await ipcMain.handlers['relate:setup-start-state']({}), null);
   }
+});
+
+test('a passphrase-locked key with the folder way: cd into the folder, start --github LOGIN, quoted when the path needs it', async () => {
+  const w = world({ key: fakeKey({ item: false }) });
+  const dir = path.join(w.root, 'fakehome', '.config', 'relate-hackathon');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'owner.key'), '{"format":"encrypted","salt":"x"}');
+  const spaced = path.join(w.parent, "My Birds' Site");
+  fs.mkdirSync(spaced);
+  w.runner.startProject({ way: 'folder', folder: spaced });
+  const s = await finish(w.runner);
+  assert.equal(s.phase, 'failed');
+  const q = (v) => `'${v.replace(/'/g, "'\\''")}'`;
+  assert.equal(s.terminalLine, `cd ${q(spaced)} && ${path.join('/fake/repo', 'start')} --github Jonathan-GH`);
+  assert.ok(s.error.endsWith(s.terminalLine));
+  assert.equal(w.spawn.calls.length, 0);
+});
+
+// ---- the public-repo question: `start` asks (exit code 3, one ask event), the person answers, Yes reruns with --answer publish=yes ----
+const ASK_TEXT = 'This repo is public (or the app cannot tell). Your team plan would be pushed where anyone can read it. Go on?';
+const asking = (home, copy) => (child, call) => {
+  if (call.args.includes('--answer')) return happy(home, copy, call.opts.cwd)(child);
+  child.emit2({ event: 'ask', key: 'publish', text: ASK_TEXT });
+  return child.emit('close', 3);
+};
+async function waitFor(runner, phase) {
+  for (let i = 0; i < 400 && runner.state().phase !== phase; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(runner.state().phase, phase, JSON.stringify(runner.state()));
+}
+
+test('ask publish, answer Yes: nothing runs again until the answer, then the same command runs with --answer publish=yes and finishes', async () => {
+  const w0 = world();
+  const spawn = fakeSpawn((child, call) => asking(w0.home, path.join(w0.home, 'copy'))(child, call));
+  const w2 = world({ spawn });
+  assert.deepEqual(w2.runner.startProject({ way: 'folder', folder: w2.parent }), { ok: true });
+  await waitFor(w2.runner, 'asking');
+  assert.deepEqual(w2.runner.state().ask, { key: 'publish', text: ASK_TEXT });
+  assert.equal(spawn.calls.length, 1);
+  assert.ok(!spawn.calls[0].args.includes('--answer'));
+  assert.deepEqual(w2.runner.answer('publish', 'maybe'), { ok: false });
+  assert.deepEqual(w2.runner.answer('other', 'yes'), { ok: false });
+  assert.deepEqual(w2.runner.answer('publish', 'yes'), { ok: true });
+  assert.deepEqual(w2.runner.answer('publish', 'yes'), { ok: false }, 'one answer only');
+  const s = await finish(w2.runner);
+  assert.equal(s.phase, 'done', JSON.stringify(s));
+  assert.equal(s.ask, null);
+  assert.equal(spawn.calls.length, 2);
+  const a = spawn.calls[1].args;
+  assert.deepEqual(a.slice(a.indexOf('--answer')), ['--answer', 'publish=yes']);
+  const first = spawn.calls[0].args;
+  assert.deepEqual(a.slice(0, a.indexOf('--answer')), first, 'the same command, only the answer added');
+  assert.deepEqual(JSON.parse(spawn.calls[1].line), { owner_key_pem: PEM }, 'the key goes on stdin again, never an argument');
+  assert.ok(!JSON.stringify(a).includes('SECRETSECRET'));
+  assert.equal(w2.shown.length, 1);
+});
+
+test('ask publish, answer No: a plain line that nothing was made, no second run, the new folder taken away', async () => {
+  const w0 = world();
+  const spawn = fakeSpawn((child, call) => asking(w0.home, path.join(w0.home, 'copy'))(child, call));
+  const w = world({ spawn });
+  w.runner.startProject(EMPTY(w));
+  await waitFor(w.runner, 'asking');
+  assert.deepEqual(w.runner.answer('publish', 'no'), { ok: true });
+  const s = await finish(w.runner);
+  assert.equal(s.phase, 'failed');
+  assert.match(s.error, /You chose No, so nothing was made\./);
+  assert.equal(s.ask, null);
+  assert.equal(spawn.calls.length, 1);
+  assert.ok(!fs.existsSync(path.join(w.parent, 'Bird Tracker')), 'the folder this run made is gone');
+  assert.deepEqual(w.shown, []);
+});
+
+test('ask with a key the app does not know, or exit 3 with no ask: a plain failure, never a guess', async () => {
+  const odd = world({ spawn: fakeSpawn((child) => { child.emit2({ event: 'ask', key: 'other', text: 'x' }); child.emit('close', 3); }) });
+  odd.runner.startProject({ way: 'folder', folder: odd.parent });
+  const a = await finish(odd.runner);
+  assert.equal(a.phase, 'failed');
+  assert.match(a.error, /cannot ask yet\. Nothing was made/);
+  const none = world({ spawn: fakeSpawn((child) => { child.emit2({ event: 'error', text: 'stopped.' }); child.emit('close', 3); }) });
+  none.runner.startProject({ way: 'folder', folder: none.parent });
+  const b = await finish(none.runner);
+  assert.equal(b.phase, 'failed');
+  assert.equal(b.error, 'stopped.');
+});
+
+test('the answer channel is the app\'s own pages only, and only while the run asks', async () => {
+  const ipcMain = fakeIpc();
+  let bundled = true;
+  register({ ipcMain, switchesNow: SW_ON, dialog: {}, fromBundledPage: () => bundled, getWin: () => null, selfTestPath: () => null, getIdentity: () => null, pythonPath: '/p', repoRoot: '/r', product: 'x', showTeamHome() {}, ownerkey: fakeKey() });
+  assert.deepEqual(await ipcMain.handlers['relate:setup-start-answer']({}, 'publish', 'yes'), { ok: false });
+  bundled = false;
+  assert.equal(await ipcMain.handlers['relate:setup-start-answer']({}, 'publish', 'yes'), null);
+});
+
+// ---- Start again after a failure with the same name reuses what the first press made ----
+test('start fails after the folder and the repo were made: pressing Start again with the same name reuses both, makes no second repo', async () => {
+  let fail = true;
+  const w0 = world();
+  const spawn = fakeSpawn((child, call) => {
+    if (fail) { child.emit2({ event: 'error', text: 'cannot reach the repo; check your git login' }); child.emit('close', 1); return; }
+    happy(w0.home, path.join(w0.home, 'copy'), call.opts.cwd)(child);
+  });
+  let made = 0;
+  const w = world({ spawn, createTeamRepo: async () => { made += 1; return { fullName: 'j/Bird-Tracker', cloneUrl: 'file:///nonexistent/never.git' }; } });
+  w.runner.startProject(EMPTY(w, { makeRepo: true }));
+  const first = await finish(w.runner);
+  assert.equal(first.phase, 'failed');
+  assert.equal(made, 1);
+  const folder = path.join(w.parent, 'Bird Tracker');
+  assert.ok(fs.existsSync(path.join(folder, '.git')), 'the folder is kept after start began');
+  fail = false;
+  assert.deepEqual(w.runner.startProject(EMPTY(w, { makeRepo: true })), { ok: true });
+  const s = await finish(w.runner);
+  assert.equal(s.phase, 'done', JSON.stringify(s));
+  assert.equal(made, 1, 'the repository this app made is reused');
+  assert.ok(s.lines.some((l) => /Using the folder and the private repository this app already made for Bird Tracker/.test(l)));
+  assert.equal(execFileSync('git', ['-C', folder, 'remote'], { encoding: 'utf8', env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } }).trim(), 'origin');
+});
+
+test('a folder the app did not make is still never reused, and another name makes a new repo', async () => {
+  let made = 0;
+  const w = world({ createTeamRepo: async () => { made += 1; return { fullName: 'j/x', cloneUrl: 'file:///nonexistent/never.git' }; } });
+  fs.mkdirSync(path.join(w.parent, 'Bird Tracker', '.git'), { recursive: true });
+  w.runner.startProject(EMPTY(w, { makeRepo: true }));
+  const s = await finish(w.runner);
+  assert.equal(s.phase, 'failed');
+  assert.match(s.error, /already a folder called Bird Tracker/);
+  assert.equal(made, 0);
+});
+
+test('the repo was made and the question was answered No: the folder goes, the repo is reused on the next Start', async () => {
+  const w0 = world();
+  const spawn = fakeSpawn((child, call) => asking(w0.home, path.join(w0.home, 'copy'))(child, call));
+  let made = 0;
+  const w = world({ spawn, createTeamRepo: async () => { made += 1; return { fullName: 'j/Bird-Tracker', cloneUrl: 'file:///nonexistent/never.git' }; } });
+  w.runner.startProject(EMPTY(w, { makeRepo: true }));
+  await waitFor(w.runner, 'asking');
+  w.runner.answer('publish', 'no');
+  assert.equal((await finish(w.runner)).phase, 'failed');
+  assert.ok(!fs.existsSync(path.join(w.parent, 'Bird Tracker')));
+  w.runner.startProject(EMPTY(w, { makeRepo: true }));
+  await waitFor(w.runner, 'asking');
+  assert.equal(made, 1, 'no second repository');
+  w.runner.answer('publish', 'yes');
+  assert.equal((await finish(w.runner)).phase, 'done');
 });
