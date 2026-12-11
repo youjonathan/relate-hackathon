@@ -429,7 +429,7 @@ def _start_lock(home: Path, wait: float = START_LOCK_WAIT):
 
     def take() -> None:   # this thread owns the descriptor until the start has it or has given up
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            oscompat.flock(fd, oscompat.LOCK_EX)
         except OSError:
             os.close(fd)
             state["failed"] = True
@@ -440,7 +440,7 @@ def _start_lock(home: Path, wait: float = START_LOCK_WAIT):
                 state["held"] = True
                 got.set()
                 return
-        fcntl.flock(fd, fcntl.LOCK_UN)   # the start gave up before this: let it go
+        oscompat.flock(fd, oscompat.LOCK_UN)   # the start gave up before this: let it go
         os.close(fd)
 
     threading.Thread(target=take, name="start-lock", daemon=True).start()
@@ -456,7 +456,7 @@ def _start_lock(home: Path, wait: float = START_LOCK_WAIT):
     try:
         yield
     finally:
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        oscompat.flock(fd, oscompat.LOCK_UN)
         os.close(fd)
 
 
