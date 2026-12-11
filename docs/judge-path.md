@@ -1,12 +1,12 @@
 # The judge's path
 
-A judge who installs the desktop app with the one-line Mac install has no team yet, so the app opens on "No team copy on this Mac yet". The judge's path turns that page into a start: one button makes a real Clipboard project on the Mac, plays the saved example's story into a team copy of its own, and opens the app on Product with a short tour. Nothing leaves the Mac and no Terminal is needed.
+A judge who installs the desktop app with the one-line Mac install has no team yet and no GitHub sign-in. The judge's path turns the app's first pages (the sign-in page and "No team copy on this Mac yet") into a start: one button makes a real Clipboard project on the Mac, plays the saved example's story into a team copy of its own, and opens the app on Product with a short tour. Nothing leaves the Mac and no Terminal is needed.
 
 It is behind the switch `judge_path` in `src/gatekeeper/app/switches.json`, which is on (`true`). A test of its off case uses the `judge_path_off` fixture in `tests/conftest.py`; `RELATE_SWITCHES_ON=judge_path` turns it on for one run. With it off, nothing a person sees changes: the no-copy page is as it was, `python -m gatekeeper.judgepath make` refuses with one line, and `/api/judge` and `/api/judge/tour-seen` answer as addresses the page server does not know.
 
 ## What a judge sees
 
-1. The app opens on "No team copy on this Mac yet". Above the start and join guidance is a blue button, "Try this out if you're a Relate judge", with one line under it saying what it does.
+1. The app opens on "Sign in with GitHub". At the top of that page is a blue button, "Try this out if you're a Relate judge", with one line under it saying a judge needs no GitHub sign-in. Pressing it counts as "Continue without GitHub" (the app remembers that, see below), and the judge's path runs on that page with the same folder picker and messages. The same button is above the start and join guidance on "No team copy on this Mac yet", the page a person reaches by pressing "Continue without GitHub".
 2. Pressing it opens the Mac's folder picker (a save panel), with `~/All-Nighter Clipboard` filled in. The judge can keep it or pick another name and place.
 3. While "Making your Clipboard project…" shows, the app runs `python -m gatekeeper.judgepath make FOLDER` (about ten seconds). It:
    - copies `templates/clipboard/` (the Expo app with its ready web build in `dist/`, the Python laptop side and its tests) into the new folder, leaving out `node_modules` and caches;
@@ -15,7 +15,7 @@ It is behind the switch `judge_path` in `src/gatekeeper/app/switches.json`, whic
    - writes that home's `start.json` (with `"judge": true`, the person `judge` and no port) and `judge.json` (whether the tour was seen, and the notes).
 4. The app opens that copy on Product (`#/product`). It starts the page server with `--person judge`, so Talk answers for a person of the judge's own (shown as "Judge", on a laptop named `judge`); with no Claude Code it says Talk's plain line about that. The judge has no slip and no key in the copy, so nothing can be confirmed or signed in it, and the app asks for no GitHub match.
 5. A bar at the bottom of every screen says "From the example's story" and "Everything here was played from the saved Clipboard example; what you do from now on is your own.", with a "Tour" link.
-6. The tour opens by itself the first time. It has one card per main screen, each one sentence long: Product, Graph, Notes, Research (when `research` is on), the Agents screen and Demo. Each card has Next, Back and Skip, opens its screen and rings that screen's row in the side bar (`.tour`, `.tourcard` and `.tt` in `look.css`). The last card, "Now build on it", opens Talk (Product when `talk` is off). Skip or the last card records the tour as seen (`POST /api/judge/tour-seen`), so later launches show only the bar; the "Tour" link opens it again.
+6. The tour opens by itself the first time. It has one card per main screen, each one sentence long: Product, Graph, Notes, Research (when `research` is on), the Agents screen and Demo. Each card has Next, Back and Skip, opens its screen and rings that screen's row in the side bar (`.tour`, `.tourcard` and `.tt` in `look.css`). The last card, "Ask Talk", opens Talk (Product when `talk` is off); with `app_setup` on it is "Now build on it" (below). Skip or the last card records the tour as seen (`POST /api/judge/tour-seen`), so later launches show only the bar; the "Tour" link opens it again.
 
 ### With `app_setup` on
 

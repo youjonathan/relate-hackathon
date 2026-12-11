@@ -23,7 +23,7 @@ def test_cards_one_per_main_screen_and_the_last_opens_talk():
     assert [c["go"] for c in off] == ["product", "graph", "notes", "helpers", "demo", "product"]   # Talk off: the last opens Product
     for cards in (on, off):
         assert 5 <= len(cards) <= 7
-        assert cards[-1]["title"] == "Now build on it" and cards[-1]["last"] is True
+        assert cards[-1]["title"] == "Ask Talk" and cards[-1]["last"] is True
         assert all(c["text"].endswith(".") and c["text"].count(". ") == 0 for c in cards[:-1])   # one sentence each; the last says two things
 
 
@@ -32,7 +32,7 @@ def test_tabs_seven_drops_notes_and_the_demo_card_becomes_the_event_card():
     out = tour(JUDGE, steps=[{"eval": "JudgeTour.cards(%s)" % seven}, {"eval": "JudgeTour.cards(function (n) { return n === 'talk'; })"}])
     on, off = out["values"]
     assert [c["go"] for c in on] == ["product", "graph", "research", "agents", "event", "talk"]
-    assert [c["title"] for c in on] == ["Product", "Graph", "Research", "Agents", "Event", "Now build on it"]
+    assert [c["title"] for c in on] == ["Product", "Graph", "Research", "Agents", "Event", "Ask Talk"]
     assert "scoring lines" in on[4]["text"] and "demo steps" in on[4]["text"] and on[4]["text"].endswith(".")
     assert [c["go"] for c in off] == ["product", "graph", "notes", "helpers", "demo", "talk"]   # switch off: as before
     assert [c["title"] for c in off][3] == "AI helpers"
@@ -81,11 +81,11 @@ def test_on_any_other_copy_or_with_the_switch_off_nothing_is_drawn():
         assert out["posted"] == [] and out["errors"] == []
 
 
-def test_the_last_card_says_what_talk_is_for_and_that_it_needs_claude_code():
+def test_the_last_card_says_what_talk_answers_and_that_it_needs_claude_code():
     out = tour(JUDGE, steps=[{"eval": "JudgeTour.cards(function () { return true; })"}])
     last = out["values"][0][-1]
-    assert last["text"] == ("Talk is where you ask what to build next. It needs Claude Code on this laptop; "
-                            "without it you can still read everything here.")
+    assert last["text"] == ("Talk answers questions about Clipboard when this Mac has Claude Code. "
+                            "Everything here can be read without it.")
     assert "Ask Talk" not in last["text"] and "open the Clipboard folder" not in last["text"]
 
 
@@ -246,4 +246,4 @@ document.querySelector = function (sel) {
     classes, ringed, asked = out["steps"][2]["value"]
     assert classes == ["td-wide"] and ringed is True and asked is True   # wide Talk, and the Talk row rung
     assert "td-wide-wrap" in out["screen"] and 'data-go="#/talk"' in out["sb"]
-    assert "Now build on it" in out["els"]["judge-tour"] and 'data-jt="done"' in out["els"]["judge-tour"]
+    assert "Ask Talk" in out["els"]["judge-tour"] and 'data-jt="done"' in out["els"]["judge-tour"]
