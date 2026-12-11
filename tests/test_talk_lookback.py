@@ -415,3 +415,9 @@ def test_an_offer_resting_on_a_looked_back_line_never_reaches_a_helper_or_the_ch
         assert [r["kind"] for r in got["rests_on"]] == ["TalkTurn"]
     finally:
         page.stop()
+
+
+@pytest.fixture(autouse=True)
+def _the_who_takes_question_as_it_was(orchestrator_decides_off):
+    """These tests check Talk's question "Who takes <part>?" and its buttons, which the switch `orchestrator_decides` (on in the
+    shipped file) takes away: each starts with it off. `tests/test_handout_auto.py` and `tests/test_talk_run.py` hold the on case."""

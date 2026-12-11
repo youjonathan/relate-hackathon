@@ -135,3 +135,28 @@ def test_one_confirm_click_signs_the_statement_then_each_also_statement_and_the_
                                           "alsoShows": [a["shows"] for a in confirm["also"]],
                                           "alsoText": [a["statement"] for a in confirm["also"]]}
     assert js["statements"]["none"] == {"signs": ["s"], "alsoShows": [], "alsoText": []}   # a story with no `also` shows no extra block
+
+
+def test_the_overrule_sentence_plays_its_choice_and_anything_else_plays_nothing(js, story):
+    o = js["overrule"]
+    assert o["said"] == ["give Keyboard row to emma-claude", "give Keyboard row to matthew-codex-1"]
+    assert o["firstButton"] and o["secondTyped"]      # exact, and typed by hand in another case with other punctuation
+    assert o["other"] == [True] * 5                   # empty, another part, the old question, the opening decision, half of the sentence
+    assert o["noSaid"]                                # a story with no `said` plays nothing from the talk box
+
+
+def test_the_last_step_after_the_overrule_is_open_queries(js):
+    o = js["overrule"]
+    assert o["panelAtOverrule"] == ["done", "done", "done", "now", "next"]
+    assert o["panelAfterOverrule"] == ["done", "done", "done", "done", "now"]    # step 5, Open Queries, is next to do
+    assert o["panelAfterQueries"] == "done"
+
+
+def test_the_real_story_offers_an_overrule_sentence_for_each_choice_and_the_panel_words_are_marked():
+    real = json.loads((ROOT / "web" / "sessions" / "try" / "story.json").read_text(encoding="utf-8"))
+    tap = real["beats"][2]
+    assert tap["choices"] and all(c["said"] and "POST /api/talk" in c["answers"] for c in tap["choices"])
+    source = TRY_JS.read_text(encoding="utf-8")
+    for needle in ("Change who takes Keyboard row", "Fill it in", "const OFF_OVERRULE"):
+        line = [l for l in source.splitlines() if needle in l][0]
+        assert "// stand-in words (picks page)" in line
