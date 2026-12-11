@@ -3,16 +3,13 @@ round and only with `pins_options` on (with it off the note is what it was), the
 refusals of `design-start` and `design-done`, each one plain line on stderr with exit 1 and nothing recorded. Real copies
 with `up` running, real git in temporary folders; no model, no browser."""
 
-import struct
 import subprocess
 import sys
-import zlib
-from pathlib import Path
 
 import pytest
 
 from gatekeeper import design, designhooks, hooks
-from gatekeeper.pagedata import PageData, ReadOnlyConnection
+from gatekeeper.pagedata import ReadOnlyConnection
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
 from test_hooks import CHOICE_MATCH, SESSION, agent_id, claim, folder_of, rows, started, world  # noqa: F401
 from test_pins_hooks import a_picture, a_pin
@@ -29,18 +26,17 @@ def on(monkeypatch):
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
 
 
-def png(rgb) -> bytes:
-    def chunk(kind, body):
-        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
-    raw = b"".join(b"\x00" + bytes(rgb) * 4 for _ in range(4))
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
-
-
-# a demo step's own test: it saves a picture coloured as the folder's `colour.txt` says ("r g b")
-SHOW = ("import os, sys\nsys.path.insert(0, %r)\nfrom test_design_hooks import png\n"
-        "rgb = [int(x) for x in open('colour.txt').read().split()]\n"
-        "open(os.environ['DEMO_TEST_STILL'], 'wb').write(png(rgb))\n")
+# a demo step's own test, a script of its own (the runner gives it no PYTHONPATH): it saves a picture coloured as the
+# folder's `colour.txt` says ("r g b")
+SHOW = """import os, struct, zlib
+def chunk(kind, body):
+    return struct.pack('>I', len(body)) + kind + body + struct.pack('>I', zlib.crc32(kind + body))
+rgb = bytes(int(x) for x in open('colour.txt').read().split())
+raw = b''.join(b'\\x00' + rgb * 4 for _ in range(4))
+data = (b'\\x89PNG\\r\\n\\x1a\\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 4, 4, 8, 2, 0, 0, 0))
+        + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+open(os.environ['DEMO_TEST_STILL'], 'wb').write(data)
+"""
 
 
 def git(folder, *args):
@@ -55,7 +51,7 @@ def project(tmp_path, step=None, name="proj", colour="200 0 0"):
     repo.mkdir(parents=True)
     git(repo, "init", "-q", "-b", "main")
     (repo / "colour.txt").write_text(colour, encoding="utf-8")
-    (repo / "show.py").write_text(SHOW % str(Path(__file__).resolve().parent), encoding="utf-8")
+    (repo / "show.py").write_text(SHOW, encoding="utf-8")
     if step:
         (repo / "demo-tests").mkdir()
         (repo / "demo-tests" / "tests.toml").write_text(f'[steps."{step}"]\nrun = "\'{PY}\' show.py"\nlimit = 60\n', encoding="utf-8")
@@ -86,6 +82,12 @@ def refused(done, *words):
     for w in words:
         assert w in err, err
     return err
+
+
+def switch_off(world, monkeypatch):
+    """`pins_options` off for the commands: `up` wrote the run's names into the copy folder, and the environment gives none."""
+    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "pins")
+    (world.laptop / "switches-on.json").write_text('{"on": ["pins"]}', encoding="utf-8")
 
 
 def nothing_recorded(world):
@@ -168,7 +170,7 @@ def test_design_start_refuses_in_one_plain_line(world, ups, tmp_path, monkeypatc
     lonely.mkdir()
     refused(run(world, "design-start", "--round", rnd, "--repo", str(lonely), cwd=lonely), "not a git checkout")
     assert not (repo.parent / "proj-design").exists()
-    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "pins")
+    switch_off(world, monkeypatch)
     refused(run(world, "design-start", "--round", rnd, *args), designhooks.SWITCH_OFF)
     assert not (repo.parent / "proj-design").exists()
 
@@ -206,7 +208,7 @@ def test_design_done_refuses_before_recording_anything(world, ups, tmp_path, mon
     refused(run(world, "design-done", *go, *done_args(), session=OTHER_SESSION), "belongs to")
     refused(run(world, "design-done", "--round", "designround-laptop-0000000000000000", *done_args()), "no such round")
     nothing_recorded(world)
-    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "pins")
+    switch_off(world, monkeypatch)
     refused(run(world, "design-done", *go, *done_args()), designhooks.SWITCH_OFF)
     nothing_recorded(world)
 

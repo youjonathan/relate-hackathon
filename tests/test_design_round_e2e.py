@@ -15,15 +15,15 @@ import pytest
 from gatekeeper import design, hooks, pins, demotests
 from gatekeeper.pagedata import PageData
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
-from test_changes import JONATHAN
-from test_demo_statements import steps_text
+from test_changes import JONATHAN, first
+from test_demo_statements import sign as dsign, steps_text
 from test_design_hooks import git, project
-from test_hooks import CHOICE_MATCH, SESSION, agent_id, folder_of, rows, sign, started, world  # noqa: F401
+from test_hooks import CHOICE_MATCH, SESSION, agent_id, folder_of, hook, rows, start, world  # noqa: F401
 from test_pins_hearing_e2e import hook_texts, run_standin
 
 STEP = "demostep-laptop-s1"
 HASH = "ab" * 32
-COLOURS = ["200 0 0", "0 200 0", "0 0 200", "200 200 0"]
+COLOURS = ["0 200 0", "0 0 200", "200 200 0", "200 0 200"]   # none is the base colour, so every version changes a file
 
 
 @pytest.fixture(autouse=True)
@@ -39,8 +39,13 @@ def shell(command, cwd):
 
 
 def test_a_helper_that_owns_a_round_hears_the_job_makes_four_versions_and_the_round_reads_ready(world, ups, tmp_path):
-    up, _ = started(world, ups)
-    sign(world, up, steps_text(steps=[(STEP, [CHOICE_MATCH], "Paste a link from the row")]))
+    gk = world.open(world.laptop)   # version 1 and a demo with one step that shows the part, signed before `up` runs
+    assert world.submit(gk, first()).outcome == "accepted"
+    assert dsign(world, gk, steps_text(steps=[(STEP, [CHOICE_MATCH], "Paste a link from the row")])).outcome == "accepted"
+    world.close_all()
+    up = start(world, ups)
+    out, code, err = hook(world, "SessionStart", extra={"source": "startup"})
+    assert code == 0, err
     hooks.install_one(folder_of(world), world.laptop, JONATHAN, "tell")
     folder = world.laptop / "pictures"
     folder.mkdir(exist_ok=True)
@@ -59,12 +64,12 @@ def test_a_helper_that_owns_a_round_hears_the_job_makes_four_versions_and_the_ro
     print("\nTHE JOB LINES THE STAND-IN RECEIVED:\n" + jobs)
     assert "Make 4 clearly different versions" in jobs and "never a mock-up" in jobs
     assert "Your own branch stays as it is until a person picks" in jobs
-    start = re.search(r"First make a branch and a folder for each version: (.+)$", jobs, re.M).group(1)
+    start_cmd = re.search(r"First make a branch and a folder for each version: (.+)$", jobs, re.M).group(1)
     finish = re.search(r"with a short title for each version: (.+)$", jobs, re.M).group(1)
-    print("\nUSAGE:\n" + start + "\n" + finish)
+    print("\nUSAGE:\n" + start_cmd + "\n" + finish)
 
     repo = project(tmp_path, STEP)
-    started_out = shell(start, repo)
+    started_out = shell(start_cmd, repo)
     assert started_out.returncode == 0, started_out.stderr
     hexed = rnd.rsplit("-", 1)[1][:8]
     assert git(repo, "branch", "--list", "design/*").count("design/") == 4
