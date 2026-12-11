@@ -306,7 +306,14 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context
     S.say("Dock list: %s" % inside)
     step(bool(inside) and inside["top"] >= inside["listTop"] - 1 and inside["top"] < inside["listBottom"],
          "the versions message's top is inside the dock list's visible box, not cut at its top (%s)" % inside)
-    if was_tab and was_tab != "team":
+    page.locator('.td-tab[data-tab="you"]').click()   # the You tab: the news lines and the helpers' names
+    S.wait_until(lambda: page.evaluate("() => { var b = document.querySelector('#td-body'); return !!b && b.innerText.trim().length > 0; }"),
+                 "the You list to draw in the dock", 20, 0.2)
+    page.evaluate("() => { var b = document.querySelector('#td-body'); if (b) b.scrollTop = 0; }")
+    S.nap(1.0)
+    shot(page, out, "design-dock-you.png")
+    step(page.locator('.td-tab[data-tab="you"].act').count() == 1, "the dock shows its You tab")
+    if was_tab:
         page.locator('.td-tab[data-tab="%s"]' % was_tab).click()
         S.nap(0.5)
 
