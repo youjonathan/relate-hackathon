@@ -138,9 +138,11 @@ def fold(messages: list) -> list:
         if a is not None and _turn(m) in replying:
             kept.setdefault(_turn(m), []).append(_bare(m) if m.get("act") == a else {**_bare(m), "act": a})
     out, loose, given = [], [], set()
+    turns: list = []   # the turn of each message in `out`, for `_fold_news` (a group's is the turn of its first action)
 
     def close():
         if loose:
+            turns.append(_turn(loose[0]))
             out.append(_group(list(loose)))
             loose.clear()
 
@@ -153,10 +155,12 @@ def fold(messages: list) -> list:
         t = _turn(m)
         if m.get("from") not in ("me", "person") and t in kept and t not in given:
             given.add(t)
+            turns.append(t)
             out.append(_group(kept[t]))
+        turns.append(t)
         out.append(_bare(m))
     close()
-    out = _fold_news(out)
+    out = _fold_news(out, turns)
     return messages if len(out) == len(messages) and all(a is b for a, b in zip(out, messages)) else out
 
 
@@ -166,11 +170,12 @@ NEWS_SUMMARY = "{n} updates from the team"   # stand-in words (picks page)
 NEWS_SUMMARY_ONE = "1 update from the team"   # stand-in words (picks page)
 
 
-def _news_group(lines: list, after: str) -> dict:
+def _news_group(lines: list, after) -> dict:
     """One folded run of news lines: a quiet summary of how many updates it holds, the lines kept in order under `lines`.
-    Its id names the message just before the run (`newsgroup:after:<that id>`), or `newsgroup:start` when the run opens the
-    conversation, so the id stays the same while lines join or leave the run (an open group stays open). Two runs never
-    share an id: a run is always ended by a message that is not a news line, and each such message has its own id."""
+    Its id names the turn of the message just before the run (`newsgroup:after:<that turn>`), or `newsgroup:start` when the
+    run opens the conversation (`after` is None), so the id stays the same while lines join or leave the run and while the
+    turn before it is answered (its wait line becomes sentences, an action group gains a first action). Two runs never share
+    an id: one turn's messages sit together, so a run is not inside a turn; `_fold_news` adds a number if one ever would."""
     n = 0
     for m in lines:
         if m["id"] in NEWS_REST:
@@ -179,30 +184,38 @@ def _news_group(lines: list, after: str) -> dict:
         else:
             n += 1
     text = NEWS_SUMMARY_ONE if n == 1 else NEWS_SUMMARY.format(n=n)
-    return {"id": "newsgroup:" + (("after:" + after) if after else "start"), "from": "agent", "kind": "news", "status": "ready",
+    return {"id": "newsgroup:" + ("start" if after is None else "after:" + after), "from": "agent", "kind": "news", "status": "ready",
             "at": max((m.get("at") or "" for m in lines), default=""), "to": "", "text": text, "summary": text, "note": "",
             "buttons": [], "edit": None, "lines": lines}
 
 
-def _fold_news(messages: list) -> list:
+def _fold_news(messages: list, turns: list = None) -> list:
     """Each run of adjacent news lines, even one line, becomes one group of kind "news" at the run's own place, so the group
-    does not come and go as the count moves between one and two. Any other message ends a run."""
-    out, run = [], []
-    before = ""   # the id of the message just before the run
+    does not come and go as the count moves between one and two. Any other message ends a run. `turns` is the turn of each
+    message (`fold` passes it, since it strips the `turn` field); without it each message's own turn is read."""
+    out, run, used = [], [], set()
+    before = prev = None   # `before`: the turn of the message just before the run, None when the run opens the conversation
 
     def close():
         if run:
-            out.append(_news_group(list(run), before))
+            g = _news_group(list(run), before)
+            base, n = g["id"], 1
+            while g["id"] in used:
+                n += 1
+                g["id"] = f"{base}:{n}"
+            used.add(g["id"])
+            out.append(g)
         run.clear()
 
-    for m in messages:
+    for i, m in enumerate(messages):
         if str(m.get("id") or "").startswith(NEWS_PREFIX):
             if not run:
-                before = str(out[-1].get("id") or "") if out else ""
+                before = prev if out else None
             run.append(m)
         else:
             close()
             out.append(m)
+            prev = turns[i] if turns is not None else _turn(m)
     close()
     return out
 

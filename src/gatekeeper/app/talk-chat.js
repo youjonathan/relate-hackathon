@@ -266,7 +266,7 @@
     if (typing != null) { s0 = act.selectionStart; s1 = act.selectionEnd; }
     var all = '<div class="tc" data-tc-conv="' + esc(S.conversation) + '">' + html +
       (S.conversation === 'team' ? decided(S.feed && S.feed.decided) : '') + '</div>';
-    if (App.keepJudgeFocus) App.keepJudgeFocus(el, function () { el.innerHTML = all; }); else el.innerHTML = all;
+    el.innerHTML = all;
     if (typing != null && el.querySelectorAll) {
       var boxes = el.querySelectorAll('[data-tc-edit]');
       for (var k = 0; k < boxes.length; k++) {
