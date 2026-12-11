@@ -3,7 +3,7 @@ server and records through `pins.py` as the laptop's helper with `by` = that per
 plain reason): 409 when pins cannot be recorded here now (All-Nighter not running, kinds or slip too old), 404 for a pin or
 picture that is not there, 422 for anything wrong in what was sent."""
 
-from . import pins
+from . import design, pins
 from .appwrites import WriteError
 
 NOT_A_PIN = "there is no such pin"  # stand-in words (picks page)
@@ -46,7 +46,8 @@ def _need_pin(data, pin_id) -> None:
 
 
 def make_pin(copy_dir, data, person: str, body: dict) -> dict:
-    """`POST /api/pins`: answers `{"pin": id, "n", "to": [agent ids]}`, plus `"unrouted": true` when the pin has no parts and no
+    """`POST /api/pins`: answers `{"pin": id, "n", "to": [agent ids]}`, plus `"round": id` when the pin started a design round
+    (or `"round_error": the line` when it could not; the pin stands), plus `"unrouted": true` when the pin has no parts and no
     helper in `to`, so no one will hear it (the screen asks for a part first; this is the safety net, and the talk box counts
     such a pin nowhere). The pin goes to the helpers whose current task serves
     one of its parts (`pins.owners_of`) and to every helper in `to`; `parts` default to the picture's own."""
@@ -93,6 +94,7 @@ def make_pin(copy_dir, data, person: str, body: dict) -> dict:
     answer = {"pin": pin, "n": n, "to": sent}
     if not parts and not to:
         answer["unrouted"] = True
+    design.on_pin(copy_dir, data, person, pin, body, answer)   # a pin that asks for options starts a design round
     return answer
 
 
