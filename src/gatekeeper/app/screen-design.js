@@ -324,6 +324,7 @@
   }
 
   function html() {
+    zoomItems();   // the large view goes with the stage it opened over
     var h = '<div class="dz-wrap"><div class="dz-main">';
     if (!S.loaded) return h + (S.bad ? '<div class="dz-working s13 t2">' + esc(W.unreadable) + '</div>' : '') + '</div></div>';
     var round = stageRound();

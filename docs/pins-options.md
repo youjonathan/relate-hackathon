@@ -112,6 +112,16 @@ by side (the compare view with its `stage` option, below), the agent's pick outl
 the row starts round 2 as a new options pin on the version's picture. "Back to the product" shows the product again. The screen
 lists no comments. Its full description is `docs/app-screens.md`, "Design".
 
+A click on a version's tile (anywhere but its buttons, links and folds), or Enter or Space on a focused tile, opens that version
+large (`design-zoom.js`, `design-zoom.css`, prefix `dz-zoom`; `S.zoom` in the screen's state is the version's number). The large
+view lies over the screen's own area on a dimmed backdrop, so the Talk dock stays as it is, and shows the version in the same drawn
+iPhone as the product, at least as tall. An item with a `try` that is a safe address (starting with `/` or `http`) shows as a live
+page in a sandboxed frame with the sandbox of `product-live.js`; any other item shows its picture, or says that no picture was
+taken. The view shows the number and title, the helper's pick mark, "Picked" or "Kept", the stage's own "Use this" button, Previous
+and Next with a line such as "2 of 4" (they wrap round the ends), and "Back to all versions". Escape, that button and a click on
+the backdrop close it, and focus goes back to the tile. The arrow keys step, except in a text field or the live page, and Tab stays
+inside the view. After a pick the view closes and the stage shows the pick outlined.
+
 ## The compare view
 
 `compare-view.js` and `compare-view.css` (prefix `cv-`) define `App.compare = { html(spec, opts), attach(rootEl) }`. `html`
