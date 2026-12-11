@@ -414,6 +414,8 @@ def run(args):
                     if not c["opener"]:
                         S.say("   %s at %dx%d: no closed opener (screen not open with the shipped switches, or not drawn): skipped" % (name, vw, vh))
                         continue
+                    if (vw, vh) == (S.WIDTH, S.HEIGHT) and name in ("graph", "research"):
+                        shoot(page, out, "talk-closed-" + name, "%s with the dock closed: the opener sits in the top bar" % name)
                     check(shown and not c["hits"], "closed: the Talk opener covers nothing on %s at %dx%d (opener box %s; covered %s)" % (name, vw, vh, c["opener"], c["hits"][:3] or "nothing"))
             page.set_viewport_size({"width": S.WIDTH, "height": S.HEIGHT})
             page.evaluate("(h) => { location.hash = h; }", "#/product")
