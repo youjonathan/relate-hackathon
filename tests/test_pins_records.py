@@ -258,6 +258,10 @@ def test_the_routes_on_a_real_page_server(world, running, monkeypatch):
         status, _, made = page.request("POST", "/api/pins", pin_body(pic))
         assert status == 200 and made["n"] == 1 and made["to"] == [LAPTOP_AGENT]
         pin = made["pin"]
+        for _ in range(20):   # the page's long-lived reader may trail a write by a moment: a reply to the pin waits until it is read
+            if page.request("GET", "/api/pins")[2]["pins"]:
+                break
+            time.sleep(0.5)
         assert page.request("POST", f"/api/pins/{pin}/reply", {"words": "Looks right to me."})[2]["reply"].startswith("pinreply-")
         assert page.request("POST", f"/api/pins/{pin}/state", {"state": "done"})[2]["state"].startswith("pinstate-")
         for _ in range(20):   # the page's long-lived reader may trail a write by a moment

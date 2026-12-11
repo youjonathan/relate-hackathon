@@ -285,3 +285,19 @@ test('nearestFree: the closest free spot, clear of content and tags, inside the 
   assert.ok(f && inside(f, bounds) && atoms.every((a) => !hit(f, a)));
   assert.strictEqual(kit.nearestFree({ id: 'b', region: R(0, 0, 10, 10), w: 70, h: 20 }, [R(0, 0, 300, 200)], bounds, [], 4), null);
 });
+
+test('a strip opened by the last tag-placing pass makes the chat threads fit again, so no chat row is clipped', () => {
+  const rect = El.prototype.getBoundingClientRect, ins = El.prototype.insertBefore, app = El.prototype.appendChild, log = [];
+  El.prototype.getBoundingClientRect = function () { return { left: 0, top: 0, width: 400, height: 800 }; };   // every block fills the screen: no free spot, so a tag asks for a strip
+  El.prototype.insertBefore = function (c, ref) { if (/pk-gapstrip/.test(c.className)) log.push('strip'); return ins.call(this, c, ref); };
+  El.prototype.appendChild = function (c) {   // a chat thread's room is read each time the kit fits it
+    if (c.classList.contains('pk-chat-scroll')) Object.defineProperty(c, 'clientHeight', { get() { log.push('fit'); return 0; }, set() {} });
+    return app.call(this, c);
+  };
+  try {
+    const h = holder();
+    kit.render(h, { frame: 'phone', tree: example('clipboard'), parts, selected: 'pins', tags: true });
+    assert.ok(log.includes('strip'), 'a strip was opened');
+    assert.strictEqual(log[log.length - 1], 'fit', 'the chat threads were fitted again after the last strip');
+  } finally { El.prototype.getBoundingClientRect = rect; El.prototype.insertBefore = ins; El.prototype.appendChild = app; }
+});

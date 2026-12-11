@@ -5,7 +5,7 @@
 /* ---- the left half ---- */
 .pd-text{padding:40px 36px 0 52px;display:flex;flex-direction:column;min-width:0;min-height:0;overflow-y:auto}
 .pd-name{font:var(--weight-heading) 34px/42px var(--font-heading);letter-spacing:-.012em;color:#F4F5FA}
-.pd-sent{font:var(--weight-heading) 21px/32px var(--font-heading);font-size-adjust:.496;color:#E9EBF3;margin-top:14px;text-wrap:pretty;max-width:34em}
+.pd-sent{font:var(--weight-heading) 21px/32px var(--font-heading);color:#E9EBF3;margin-top:14px;text-wrap:pretty;max-width:34em}
 .pd-ver{font-size:12.5px;line-height:18px;color:var(--text3);margin-top:8px}
 .pd-lk{color:var(--text2);text-decoration:underline;text-decoration-color:rgba(166,171,186,.45);text-underline-offset:3px;cursor:pointer}
 .pd-lk:hover{color:var(--text)}

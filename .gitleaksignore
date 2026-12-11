@@ -182,5 +182,7 @@ f62845a0e4b45fb8f9591d2a6192fb5be06b19e8:src/gatekeeper/app/vendor/xterm/xterm.j
 # the example passkey's made-up authenticator_data and credential fields in the remade example replay and Try story (027561f7, e709bd14)
 027561f75e5c25d80791dcceacad0311ace034fc:web/sessions/example/replay.json:generic-api-key:1
 027561f75e5c25d80791dcceacad0311ace034fc:web/sessions/try/story.json:generic-api-key:1
+ab853e859124c8f4891c072d0b4ebdeba8e01d31:web/sessions/example/replay.json:generic-api-key:1
+# the pins branch's remade example and Try story: the example passkey fields authenticator_data and credential (test data, no secret)
 e709bd14ec86b8af382887f0eaa9aed15dafddca:web/sessions/example/replay.json:generic-api-key:1
 e709bd14ec86b8af382887f0eaa9aed15dafddca:web/sessions/try/story.json:generic-api-key:1

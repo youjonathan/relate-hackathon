@@ -34,10 +34,8 @@ def no_sketch(monkeypatch):
     """The sketch piece is built apart: here it answers nothing, so the read's own rules are what is tested."""
     from gatekeeper import productsketch
 
-    def not_built(*a, **k):
-        raise NotImplementedError
-    monkeypatch.setattr(productsketch, "status", not_built)
-    monkeypatch.setattr(productsketch, "pick_frame", not_built)
+    monkeypatch.setattr(productsketch, "status", lambda *a, **k: {"state": "none"})
+    monkeypatch.setattr(productsketch, "pick_frame", lambda *a, **k: "diagram")
     monkeypatch.setattr(productsketch, "maybe_start", lambda *a, **k: None)
 
 

@@ -656,10 +656,11 @@
     }
   }
   function onPaste(e) {
-    if (!alive() || inField(e) || !window.App.pins || !S.answer || S.answer.can_record === false) return;
+    if (!alive() || inField(e) || !window.App.pins || !S.answer) return;
     var blob = window.App.pins.imageFrom(e);
     if (!blob) return;
     if (e.preventDefault) e.preventDefault();
+    if (cannotRecord(S.answer)) return;
     takePicture(blob);
   }
   function onClickRoot(e) {   // a press on a row (or a quiet part name) selects its part
@@ -727,7 +728,7 @@
     if (S.verId !== ctx.ver.id) {
       S.verId = ctx.ver.id;
       if (S.timer) { clearTimeout(S.timer); S.timer = null; }
-      S.pick = null; S.notice = '';
+      S.pick = null; S.notice = ''; S.frameError = '';
     }
     if (!S.timer && !S.reading) poll(S.verId);
     var model = modelOf(ctx);
