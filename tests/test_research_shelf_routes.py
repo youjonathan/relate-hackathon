@@ -163,7 +163,7 @@ def test_the_footnotes_number_across_the_short_version_then_the_sections_and_unc
     report, _ = one_report(world, ups)
     old = item(world, "ResearchReport", {"stopped_by": "compared", "text": "Old.", "suggestions": "[]", "marks": "[]"})
     first, second = [r["id"] for r in rows(world, "MATCH (n:ResearchNote) RETURN n.id AS id ORDER BY id")[:2]]
-    loose = item(world, "ResearchNote", {"title": "A note nobody cites", "summary": "s", "address": "crew:x", "sha256": "0" * 64, "read": "2026-12-10T10:00:00Z", "at": "2026-12-10T10:00:00Z"})
+    loose = item(world, "ResearchNote", {"title": "A note nobody cites", "summary": "s", "address": "crew:x", "sha256": "0" * 64, "read": "2026-12-10T10:00:00Z"})
     research.write_report_prose(world.laptop, old, "Title", f"Short claim[^{second}].", [{"heading": "A", "text": f"Then[^{first}] and again[^{second}]."}])
     shelf = page().research()["shelf"]
     mine = next(r for r in shelf["reports"] if r["id"] == old)
