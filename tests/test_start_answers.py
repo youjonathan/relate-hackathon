@@ -20,6 +20,7 @@ sys.path.insert(0, %r)
 from gatekeeper import start
 start.repo_visibility = lambda url, also=(): %r
 def run(args):
+    start.GIVEN_ANSWERS = start.parse_answers(args.answer)   # what the real run does first
     answer = start.publish_step(%r, None)
     print("went on", answer["agreed_public"])
     return 0
