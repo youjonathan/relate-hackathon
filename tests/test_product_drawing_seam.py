@@ -116,7 +116,7 @@ def test_the_kinds_links_and_slip_lines_are_the_contract():
     for line in productdrawing.SLIP_LINES:
         slips.parse_grant(line, team)
     from gatekeeper import design, partreport   # the part reports' lines come after the product drawing's
-    after = len(partreport.SLIP_LINES)
+    after = len(partreport.SLIP_LINES) + len(design.SLIP_LINES)
     assert hooks.SLIP_LINES[-after - len(productdrawing.SLIP_LINES):-after] == productdrawing.SLIP_LINES
 
 

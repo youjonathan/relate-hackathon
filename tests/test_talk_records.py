@@ -69,7 +69,7 @@ def test_the_slip_lines_are_the_design_lines_and_every_one_is_a_line_a_slip_may_
         slips.parse_grant(line, kinds)
     assert "TalkTurn" not in kinds.signed_kinds and not any("TalkTurn" in l for l in kinds.signed_links)
     from gatekeeper import alreadybuilt, demotests, giveback, notesrecords, design, partreport, pins, productdrawing, room, runchange, signins, taking   # the part reports' lines come last, the product drawing's before them, pins' before those, the work list's before those, taking's, room's, the already-built lines, the demo test lines
-    own = hooks.SLIP_LINES[:-len(partreport.SLIP_LINES) - len(productdrawing.SLIP_LINES) - len(pins.SLIP_LINES) - len(notesrecords.SLIP_LINES) - len(giveback.SLIP_LINES) - len(signins.SLIP_LINES) - len(runchange.SLIP_LINES) - len(taking.SLIP_LINES) - len(room.SLIP_LINES) - len(alreadybuilt.SLIP_LINES) - len(demotests.SLIP_LINES)]
+    own = hooks.SLIP_LINES[:-len(design.SLIP_LINES) - len(partreport.SLIP_LINES) - len(productdrawing.SLIP_LINES) - len(pins.SLIP_LINES) - len(notesrecords.SLIP_LINES) - len(giveback.SLIP_LINES) - len(signins.SLIP_LINES) - len(runchange.SLIP_LINES) - len(taking.SLIP_LINES) - len(room.SLIP_LINES) - len(alreadybuilt.SLIP_LINES) - len(demotests.SLIP_LINES)]
     assert own[-len(talkrecords.SLIP_LINES):] == talkrecords.SLIP_LINES
     assert own[:-len(talkrecords.SLIP_LINES)] == hooks._HOOK_SLIP_LINES + handoutheard.SLIP_LINES + research.SLIP_LINES
     assert hooks.SLIP_LINES[len(own):] == (demotests.SLIP_LINES + alreadybuilt.SLIP_LINES + room.SLIP_LINES + taking.SLIP_LINES + runchange.SLIP_LINES + signins.SLIP_LINES
