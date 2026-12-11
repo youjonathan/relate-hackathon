@@ -10,6 +10,25 @@ import faulthandler as _fh  # DIAG
 import sys as _sys, time as _t  # DIAG
 def _diag(what): print(f"DIAG {_t.time():.3f} {what}", file=_sys.stderr, flush=True)  # DIAG
 _diag("always_on import begins")  # DIAG
+_stats = {"n": 0, "total": 0.0, "slow": []}  # DIAG
+def _wrap_execute():  # DIAG
+    from relate import connection as _c  # DIAG
+    orig = _c.Connection.execute  # DIAG
+    def timed(self, *a, **k):  # DIAG
+        t = _t.time()  # DIAG
+        try: return orig(self, *a, **k)  # DIAG
+        finally:  # DIAG
+            d = _t.time() - t; _stats["n"] += 1; _stats["total"] += d  # DIAG
+            if d > 0.4: _diag(f"slow execute {d:.2f}s: {str(a[0])[:100]!r}")  # DIAG
+    _c.Connection.execute = timed  # DIAG
+def _disk_probe(where):  # DIAG
+    import os as _o, tempfile as _tf  # DIAG
+    ds = []  # DIAG
+    for _i in range(15):  # DIAG
+        t = _t.time(); fd, pth = _tf.mkstemp(dir=where); _o.write(fd, b"x"); _o.fsync(fd); _o.close(fd); _o.unlink(pth); ds.append(_t.time() - t)  # DIAG
+    _diag(f"disk probe {where}: avg {sum(ds)/len(ds)*1000:.0f} ms max {max(ds)*1000:.0f} ms")  # DIAG
+try: _wrap_execute()  # DIAG
+except Exception as _e: _diag(f"wrap failed {_e!r}")  # DIAG
 _fh.dump_traceback_later(12, repeat=True, file=_sys.stderr)  # DIAG
 import contextlib
 import json
@@ -1209,8 +1228,10 @@ def run(copy_dir, shared, helper: str, every: float, project=None, push_marker=N
     """Run `up` until SIGTERM or Ctrl-C; returns 0 after a clean close."""
     root = Path(copy_dir).resolve()
     _diag("run: Gatekeeper.open begins")  # DIAG
+    import tempfile as _tf2  # DIAG
+    _disk_probe(str(root)); _disk_probe(_tf2.gettempdir())  # DIAG
     gk = Gatekeeper.open(root, lock_attempts=4)
-    _diag("run: Gatekeeper.open done")  # DIAG
+    _diag(f"run: Gatekeeper.open done; {_stats['n']} executes, {_stats['total']:.2f}s inside them")  # DIAG
     up = AlwaysOn(gk, shared, helper, every, project, push_marker)
     for signum in (signal.SIGTERM, signal.SIGINT, *([signal.SIGBREAK] if hasattr(signal, "SIGBREAK") else [])):  # Windows: Ctrl-Break is its SIGTERM
         signal.signal(signum, lambda *_: up.stop_event.set())

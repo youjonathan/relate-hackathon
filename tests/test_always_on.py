@@ -85,7 +85,7 @@ class Up:
                 f"state.json exists: {(self.root / 'state.json').exists()}; up has written (tail): {self.stderr()[-3500:]!r}; "  # DIAG
                 f"processes: {subprocess.run(['tasklist'], capture_output=True, text=True).stdout[-2500:]!r}") from None  # DIAG
         took = time.monotonic() - self.t0  # DIAG
-        if took > 8:  # DIAG
+        if took > 6:  # DIAG
             raise AssertionError(f"DIAG slow start {took:.1f}s; up wrote: {self.stderr()[-3500:]!r}")  # DIAG
         return self
 
