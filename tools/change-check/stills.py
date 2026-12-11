@@ -90,68 +90,84 @@ def run(args):
             page.on("response", lambda r: errors.append("agents poll 409") if r.status == 409 and r.url.split("?")[0].endswith("/api/agents") else None)
             base = "http://localhost:%d/" % port
 
+            def stopped():   # what the page showed when a step failed
+                try:
+                    page.screenshot(path=os.path.join(out, "stopped.png"))
+                    S.say("Page text at the stop: " + js(page, "() => document.body.innerText").replace("\n", " | ")[-1500:])
+                except Exception:
+                    pass
+
             def at(hash_, sel):
                 page.evaluate("(h) => { location.hash = h; }", hash_)
                 S.settled(page, {"sel": [sel]}, hash_)
                 settle_chat(page, hash_)
 
-            # (a) the top bars
-            page.goto(base + "#/product")
-            S.settled(page, {"sel": [".pd-rows"]}, "product")
-            settle_chat(page, "product")
-            bar = js(page, "() => document.querySelector('.tb').innerText")
-            check("New change" not in bar, "the Product top bar has no New change button (%r)" % bar.replace("\n", " | "))
-            shoot(page, out, "change-product-bar", "#/product, top bar")
-            at("#/talk", ".td-wide-wrap, .td-wide")
-            bar = js(page, "() => document.querySelector('.tb').innerText")
-            check("New change" not in bar, "the Talk top bar has no New change button (%r)" % bar.replace("\n", " | "))
-            shoot(page, out, "change-talk-bar", "#/talk, top bar")
-            if args.only == "bars":
-                context.close()
-                return errors
-
-            # (d) key C on Talk: the empty block, opened by hand
-            page.click('.td-tab[data-tab="team"]')
-            S.nap(1.0)
-            page.locator("body").press("c")
-            S.wait_until(lambda: js(page, "() => location.hash") == "#/talk/change", "key C to open #/talk/change", 20, 0.2)
-            S.wait_until(lambda: js(page, "() => !!document.querySelector('.cb')"), "the change block", 20, 0.2)
-            S.nap(1.2)
-            page.locator(".cb").first.scroll_into_view_if_needed()
-            check(js(page, "() => document.querySelectorAll('.cb').length") == 1, "key C opens one empty block in Talk")
-            shoot(page, out, "change-empty", "#/talk/change, the empty block")
-            page.evaluate("(h) => { location.hash = h; }", "#/product")
-            S.nap(1.0)
-
-            # (c) the narrow dock: ask for a change, the block shows under its message
-            settle_chat(page, "product (for the draft)")
-            page.click('.td-tab[data-tab="team"]')
-            before = len(S.get_json(port, "/api/changes")["changes"])
-            page.fill("#td-in", "Drop Pins")
-            page.click('[data-td="ask"]')
-            S.wait_until(lambda: js(page, "() => document.querySelectorAll('.td .cb .cb-s, .td .cb .cb-parts').length") > 0, "the drafted change block in the dock", 90, 0.3)
-            S.nap(2.0)
-            blk = page.locator(".td .cb").last
-            blk.scroll_into_view_if_needed()
-            S.nap(0.5)
-            check(js(page, "() => !!document.querySelector('.td .cb [data-nw=cb-confirm]')") and
-                  js(page, "() => document.querySelectorAll('.td .cb [data-nw=cb-confirm]').length") == 1, "the dock's block has one Confirm")
-            shoot(page, out, "change-dock", "#/product, the narrow dock with the drafted change block")
-
-            # (b) the same on Talk wide
-            at("#/talk", ".td-wide-wrap, .td-wide")
-            page.click('.td-tab[data-tab="team"]')
-            S.wait_until(lambda: js(page, "() => document.querySelectorAll('.cb .cb-parts').length") > 0, "the drafted change block on Talk", 60, 0.3)
-            S.nap(2.0)
-            page.locator(".cb").last.scroll_into_view_if_needed()
-            S.nap(0.5)
-            check(js(page, "() => document.querySelectorAll('.cb [data-nw=cb-confirm]').length") == 1, "Talk's block has one Confirm")
-            shoot(page, out, "change-talk", "#/talk wide with the drafted change block")
-            after = len(S.get_json(port, "/api/changes")["changes"])
-            check(after == before, "nothing was confirmed (versions %d, then %d)" % (before, after))
-            context.close()
+            try:
+                return flow(page, base, out, port, args, at, errors, context)
+            except BaseException:
+                stopped()
+                raise
         finally:
             browser.close()
+    return errors
+
+
+def flow(page, base, out, port, args, at, errors, context):
+    # (a) the top bars
+    page.goto(base + "#/product")
+    S.settled(page, {"sel": [".pd-rows"]}, "product")
+    settle_chat(page, "product")
+    bar = js(page, "() => document.querySelector('.tb').innerText")
+    check("New change" not in bar, "the Product top bar has no New change button (%r)" % bar.replace("\n", " | "))
+    shoot(page, out, "change-product-bar", "#/product, top bar")
+    at("#/talk", ".td-wide-wrap, .td-wide")
+    bar = js(page, "() => document.querySelector('.tb').innerText")
+    check("New change" not in bar, "the Talk top bar has no New change button (%r)" % bar.replace("\n", " | "))
+    shoot(page, out, "change-talk-bar", "#/talk, top bar")
+    if args.only == "bars":
+        context.close()
+        return errors
+
+    # (d) key C on Talk: the empty block, opened by hand
+    page.click('.td-tab[data-tab="team"]')
+    S.nap(1.0)
+    page.locator("body").press("c")
+    S.wait_until(lambda: js(page, "() => location.hash") == "#/talk/change", "key C to open #/talk/change", 20, 0.2)
+    S.wait_until(lambda: js(page, "() => !!document.querySelector('.cb')"), "the change block", 20, 0.2)
+    S.nap(1.2)
+    page.locator(".cb").first.scroll_into_view_if_needed()
+    check(js(page, "() => document.querySelectorAll('.cb').length") == 1, "key C opens one empty block in Talk")
+    shoot(page, out, "change-empty", "#/talk/change, the empty block")
+    page.evaluate("(h) => { location.hash = h; }", "#/product")
+    S.nap(1.0)
+
+    # (c) the narrow dock: ask for a change, the block shows under its message
+    settle_chat(page, "product (for the draft)")
+    page.click('.td-tab[data-tab="team"]')
+    before = len(S.get_json(port, "/api/changes")["changes"])
+    page.fill("#td-in", "Drop Pins")
+    page.click('[data-td="ask"]')
+    S.wait_until(lambda: js(page, "() => document.querySelectorAll('.td .cb .cb-s, .td .cb .cb-parts').length") > 0, "the drafted change block in the dock", 90, 0.3)
+    S.nap(2.0)
+    blk = page.locator(".td .cb").last
+    blk.scroll_into_view_if_needed()
+    S.nap(0.5)
+    check(js(page, "() => !!document.querySelector('.td .cb [data-nw=cb-confirm]')") and
+          js(page, "() => document.querySelectorAll('.td .cb [data-nw=cb-confirm]').length") == 1, "the dock's block has one Confirm")
+    shoot(page, out, "change-dock", "#/product, the narrow dock with the drafted change block")
+
+    # (b) the same on Talk wide
+    at("#/talk", ".td-wide-wrap, .td-wide")
+    page.click('.td-tab[data-tab="team"]')
+    S.wait_until(lambda: js(page, "() => document.querySelectorAll('.cb .cb-parts').length") > 0, "the drafted change block on Talk", 60, 0.3)
+    S.nap(2.0)
+    page.locator(".cb").last.scroll_into_view_if_needed()
+    S.nap(0.5)
+    check(js(page, "() => document.querySelectorAll('.cb [data-nw=cb-confirm]').length") == 1, "Talk's block has one Confirm")
+    shoot(page, out, "change-talk", "#/talk wide with the drafted change block")
+    after = len(S.get_json(port, "/api/changes")["changes"])
+    check(after == before, "nothing was confirmed (versions %d, then %d)" % (before, after))
+    context.close()
     return errors
 
 
