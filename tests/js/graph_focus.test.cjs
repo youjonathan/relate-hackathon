@@ -63,7 +63,8 @@ function load() {
   vm.runInContext(fs.readFileSync(file, 'utf8'), ctx, { filename: file });
   const def = defs.graph;
   def.mount(el);
-  const work = { rows: [], views: { h1: {}, h2: {}, h3: {}, h4: {} }, elapsed: null, lateAfterS: 60 };
+  const rows = ['h1', 'h2', 'h3', 'h4'].map((h) => ({ kind: 'go', wait: null, path: { helper: h, name: h, answer: 'carry on', path: { items: [] } } }));
+  const work = { rows, views: { h1: {}, h2: {}, h3: {}, h4: {} }, elapsed: null, lateAfterS: 60 };
   const dctx = { ver: { id: 'v', sentence: 's' }, graph: { parts: {} }, work, helpers: { helpers: [] } };
   function draw() { def.draw(el, dctx); }
   // draw() also builds the panel with the stubbed util; the panel is not what is tested here
