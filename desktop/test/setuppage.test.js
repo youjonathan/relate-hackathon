@@ -284,3 +284,48 @@ test('Check again remembers the press across the reload it causes, and the reloa
   await third.settle();
   assert.equal(third.els.msg.textContent, '');
 });
+
+test('Start or join shows "Sign in with GitHub" while nobody is signed in, and it asks for the sign-in page itself', async () => {
+  const page = makePage('setup.html', BASE, { search: '?step=choose' });
+  await page.settle();
+  assert.equal(page.els.signinbox.hidden, false);
+  assert.match(page.html, /<button id="signinbtn" class="wide main">Sign in with GitHub<\/button>/);
+  page.els.signinbtn.onclick();
+  assert.deepEqual(page.called('setupGo'), [['setupGo', 'signin-now']]);
+  const signed = makePage('setup.html', { ...BASE, setupState: async () => ({ step: 'choose', signedIn: true, login: 'emma-gh' }) }, { search: '?step=choose' });
+  await signed.settle();
+  assert.equal(signed.els.signinbox.hidden, true);
+  assert.equal(signed.els.signinbox2.hidden, true);
+});
+
+test('Start a project has the same button next to its "Sign in with GitHub first" line while nobody is signed in', async () => {
+  const page = makePage('setup.html', { ...BASE, startPick: async () => ({ folder: '/Users/emma/clip' }),
+    startProject: async () => ({ ok: false, reason: 'Sign in with GitHub first; then you can start a project.' }) }, { search: '?step=start-folder' });
+  await page.settle();
+  assert.equal(page.els.signinbox2.hidden, false);
+  await page.els.startfolder.onclick();
+  assert.equal(page.els.startfix.children[0].textContent, 'Sign in with GitHub first; then you can start a project. To fix it: Try again.');
+  assert.equal(page.els.signinbox2.hidden, false);
+  page.els.signinbtn2.onclick();
+  assert.deepEqual(page.called('setupGo'), [['setupGo', 'signin-now']]);
+});
+
+test('the public-repo question on the folder way: the text, Yes, go on and No; an answer is sent once', async () => {
+  let state = { phase: 'asking', lines: [], error: null, ask: { key: 'publish', text: 'This repo is public. Push the plan there?' } };
+  const answers = [];
+  const page = makePage('setup.html', { ...BASE, startPick: async () => ({ folder: '/Users/emma/clip' }), startProject: async () => ({ ok: true }),
+    startState: async () => state, startAnswer: async (k, v) => { answers.push([k, v]); return { ok: true }; } }, { search: '?step=start-folder' });
+  await page.settle();
+  await page.els.startfolder.onclick();
+  await page.settle();
+  assert.equal(page.els.startask.hidden, false);
+  assert.equal(page.els.asktext.textContent, 'This repo is public. Push the plan there?');
+  assert.match(page.html, />Yes, go on</);
+  await page.els.askyes.onclick();
+  assert.deepEqual(answers, [['publish', 'yes']]);
+  assert.equal(page.els.askyes.disabled, true);
+  state = { phase: 'failed', lines: [], error: 'You chose No, so nothing was made.', ask: null };
+  await page.advance(1100);
+  assert.equal(page.els.startask.hidden, true);
+  assert.equal(page.els.startfix.children[0].textContent, 'You chose No, so nothing was made. To fix it: Try again.');
+});

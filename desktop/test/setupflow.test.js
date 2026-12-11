@@ -127,3 +127,27 @@ test('go: signin with a person already signed in goes to choose; without one it 
   assert.equal(flow.flow.step, 'choose');   // the page that loads after sign-in starts on choose
   assert.equal((await flow.flowState(unsigned.ctx)).step, 'choose');
 });
+
+test('go: a remembered "Continue without GitHub" holds: the claude step\'s signin goes to choose, never to the sign-in page', async () => {
+  const skipped = makeCtx({ identity: null });
+  skipped.ctx.isSkipped = () => true;
+  assert.deepEqual(await flow.go(skipped.ctx, 'signin'), { ok: true, step: 'choose' });
+  assert.deepEqual([skipped.log.showSetup, skipped.log.show, skipped.log.signIn], [['choose'], 0, 0]);
+  const notSkipped = makeCtx({ identity: null });
+  notSkipped.ctx.isSkipped = () => false;
+  assert.deepEqual(await flow.go(notSkipped.ctx, 'signin'), { ok: true, step: 'signin' });
+  assert.equal(notSkipped.log.signIn, 1);
+});
+
+test('go: signin-now is the person\'s own press and always shows the sign-in page, even after a remembered skip', async () => {
+  const c = makeCtx({ identity: null });
+  c.ctx.isSkipped = () => true;
+  flow.flow.step = 'claude';
+  assert.deepEqual(await flow.go(c.ctx, 'signin-now'), { ok: true, step: 'signin' });
+  assert.deepEqual([c.log.showSetup, c.log.signIn], [[], 1]);
+  assert.equal(flow.flow.step, 'choose');   // done or "Continue without GitHub" comes back to Start or join
+  const signed = makeCtx({ identity: { login: 'emma-gh' } });
+  assert.deepEqual(await flow.go(signed.ctx, 'signin-now'), { ok: true, step: 'choose' });
+  assert.equal(signed.log.signIn, 0);
+  assert.ok(flow.STEPS.includes('signin-now'));
+});

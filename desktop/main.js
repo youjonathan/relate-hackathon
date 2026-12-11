@@ -553,7 +553,7 @@ ipcMain.handle('relate:join-choose-folder', async (e) => {
   return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
 });
 ipcMain.handle('relate:join-test-line', (e) => (fromBundledPage(e) && selfTestPath ? lib.selfTestJoinLine(process.env, app.isPackaged) : null));
-ipcMain.handle('relate:join-signin', (e) => { if (fromBundledPage(e)) { setSkipped(false); show(); } });
+ipcMain.handle('relate:join-signin', (e) => { if (fromBundledPage(e)) showSignInFromSetup(); });   // the sign-in page itself, also with setup on
 ipcMain.handle('relate:join-line', async (e, line, project) => {
   if (!fromBundledPage(e) || !lib.joinCheck.line(line) || !lib.joinCheck.folder(project === undefined ? null : project)) return refuseJoin();
   if (!joinIdle() || !(await joinPathsOn())) return refuseJoin();
@@ -786,6 +786,7 @@ require('./setupmain.js').register({
   // making a private team repository (desktop/repocreate.js): the app's own GitHub client id and addresses
   githubClientId: selfTestPath && app.isPackaged ? '' : oauth, githubAddresses: GH, fetch,
   getIdentity: signedInIdentity,
+  isSkipped: () => skipped,
 });
 
 // ---- start and quit ----------------------------------------------------------------------

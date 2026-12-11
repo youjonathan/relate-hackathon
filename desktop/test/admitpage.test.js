@@ -222,3 +222,15 @@ test('closing the sheet from outside answers no, and a second sheet cannot open 
   assert.equal((await first).answer, false);
   assert.equal(sheet.isOpen(), false);
 });
+
+test('the lines the invite said before the request (the collaborator check could not be made) show above the two checks', async () => {
+  const note = 'Could not check that emma-gh is on jonathan/birds. Carrying on.';
+  const p = makePage({ ...VIEW, notes: [note] });
+  await p.settle();
+  assert.equal(p.els.notes.hidden, false);
+  assert.equal(p.els.notes.textContent, note);
+  assert.ok(p.html.indexOf('id="notes"') < p.html.indexOf('id="pair"'));
+  const none = makePage({ ...VIEW, notes: [] });
+  await none.settle();
+  assert.equal(none.els.notes.hidden, true);
+});

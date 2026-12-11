@@ -216,3 +216,24 @@ test('with the switch app_setup off the three channels answer null and run nothi
   }
   assert.equal(made.length, 0);
 });
+
+test('a `say` line that the collaborator check could not be made, received before the request, is on the sheet; other say lines are not', async () => {
+  const s = await started();
+  await s.child.event({ event: 'say', text: 'Could not check that emma-gh is on jonathan/birds (gh is not signed in). Carrying on.' });
+  await s.child.event({ event: 'say', text: 'If it matches, finish in Terminal: ~/All-Nighter/join invite --name x' });
+  await s.child.event({ event: 'waiting', copy: 'jonathan-m2' });
+  await s.child.event(REQUEST);
+  await flush();
+  assert.deepEqual(s.calls.showAdmit[0].notes, ['Could not check that emma-gh is on jonathan/birds (gh is not signed in). Carrying on.']);
+});
+
+test('no `say` line before the request is no note, and a say line after the request is not added', async () => {
+  const s = await started();
+  await s.child.event(REQUEST);
+  await flush();
+  assert.deepEqual(s.calls.showAdmit[0].notes, []);
+  await s.child.event({ event: 'say', text: 'Could not check that late line' });
+  const cut = run.admitView({ person: 'e' }, false, ['a\u202Eb', '', 'x', 'y', 'z']).notes;
+  assert.equal(cut.length, 2, 'the first three lines at most, an empty one dropped');
+  assert.ok(!cut[0].includes('\u202E'), 'a control character is shown as a mark, never passed on');
+});

@@ -329,6 +329,10 @@ const JUDGE_WORDS = {
   lockedKey: 'This Mac already has an owner key locked with a passphrase, and the app never asks for a passphrase.',
   // stand-in words (picks page)
   terminalFix: 'Open Terminal and run: ',
+  // stand-in words (picks page): the one note on the viewer copy a judge gets when the owner key cannot be used
+  viewerNote: { line: 'This copy is for looking around.', fix: 'The app could not use an owner key on this Mac, so agents cannot run in this copy. Everything in the example is here to open and read.' },
+  // stand-in words (picks page)
+  viewerOk: 'Look around',
   // stand-in words (picks page)
   notUnlocked: 'The Mac did not unlock the owner key, so nothing was made.',
   // stand-in words (picks page)

@@ -140,7 +140,9 @@ test('main.js: the skip file lives in the data folder, is read once at start (ne
   assert.match(MAIN, /const SKIP_FILE = path\.join\(DATA, 'signin-skip\.json'\);/);
   assert.match(MAIN, /if \(!selfTestPath && \(readJson\(SKIP_FILE\) \|\| \{\}\)\.skipped === true\) skipped = true;/);
   assert.match(MAIN, /onSignedIn: async \(id\) => \{ identity = id; setSkipped\(false\);/);
-  assert.match(MAIN, /ipcMain\.handle\('relate:join-signin', \(e\) => \{ if \(fromBundledPage\(e\)\) \{ setSkipped\(false\); show\(\); \} \}\);/);
+  assert.match(MAIN, /ipcMain\.handle\('relate:join-signin', \(e\) => \{ if \(fromBundledPage\(e\)\) showSignInFromSetup\(\); \}\);/);   // the sign-in page itself (setSkipped(false) and signInWanted), also with setup on
+  assert.match(MAIN, /function showSignInFromSetup\(\) \{ setSkipped\(false\); signInWanted = true; return show\(\); \}/);
+  assert.match(MAIN, /isSkipped: \(\) => skipped,/);   // setup's 'signin' step reads it, so a remembered skip is not wiped by a relaunch
   assert.match(MAIN, /ipcMain\.handle\('relate:setup-skip', \(e, stay\) => \{ if \(!fromBundledPage\(e\)\) return; signIn\.cancel\(\); setSkipped\(true\); if \(stay !== true\) show\(\); \}\);/);
   const rest = MAIN.replace(SET_SKIPPED, '').replace(/^let skipped = .*$/m, '').replace(/^if \(!selfTestPath && .*$/m, '');
   assert.ok(!/\bskipped\s*=\s*(true|false)/.test(rest), 'every other change of skipped goes through setSkipped');

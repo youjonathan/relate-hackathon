@@ -24,25 +24,37 @@ function makeArgs(folder, opts) {
 
 // Runs `make` and answers the verdict (never throws). The owner key is chosen by ownerkey.prepare, the same function Start uses. `d`:
 // { python(args, input, timeout), folder, github, fingerprint, setup, ownerkey, homedir, product, read }. With setup off: exactly the old command, nothing about keys.
+// With setup on, when the owner key cannot be used (no Keychain program, Windows, a key locked with a passphrase, a Keychain that
+// fails, a Mac prompt that was refused) the judge gets the viewer copy setup off makes, with one note that it is for looking around.
+// The judge's button never sends anyone to Terminal.
 async function runMake(d) {
   const run = async (args, input) => lib.judgeVerdict(JSON.parse(await d.python(args, input, 300000)));
   if (!d.setup) { try { return await run(makeArgs(d.folder, {})); } catch { return lib.judgeVerdict(null); } }
+  const viewer = async () => {
+    let v;
+    try { v = await run(makeArgs(d.folder, {})); } catch { return lib.judgeVerdict(null); }
+    return v.ok ? { ...v, viewer: true, notes: [lib.JUDGE_WORDS.viewerNote, ...v.notes] } : v;
+  };
   const login = lib.judgeLoginOk(d.github) ? d.github : null;
-  const terminalLine = lib.noCopyCommands(login).owner;
   const ok = d.ownerkey;
   try {
-    if (!ok.available()) return lib.judgeTerminalVerdict(lib.JUDGE_WORDS.noKeychain, terminalLine);
+    if (!ok.available()) return await viewer();
     const file = path.join(d.homedir, '.config', d.product, 'owner.key');
-    if ((await ownerkeyReal.prepare(ok, file, d.read)) === 'locked') return lib.judgeTerminalVerdict(lib.JUDGE_WORDS.lockedKey, terminalLine);
-  } catch { return lib.judgeVerdict(null); }
+    if ((await ownerkeyReal.prepare(ok, file, d.read)) === 'locked') return await viewer();
+  } catch { return await viewer(); }
   let made = null, ranPython = false;
   try {
     await ok.use(lib.JUDGE_WORDS.unlockReason, async (pem) => {
       ranPython = true;
       try { made = await run(makeArgs(d.folder, { ownerKey: true, github: login, fingerprint: d.fingerprint }), JSON.stringify({ owner_key_pem: Buffer.from(pem).toString('utf8') }) + '\n'); } catch { made = lib.judgeVerdict(null); }
     });
-  } catch { if (!ranPython) return { ok: false, problems: [{ line: lib.JUDGE_WORDS.notUnlocked, fix: lib.JUDGE_WORDS.notUnlockedFix }], notes: [] }; }
+  } catch { if (!ranPython) return await viewer(); }
   return made || lib.judgeVerdict(null);
+}
+
+async function viewerNote(win, note, dialog = null) {
+  if (!dialog || !dialog.showMessageBox || !note) return;
+  try { await dialog.showMessageBox(win, { type: 'info', message: note.line, detail: note.fix, buttons: [lib.JUDGE_WORDS.viewerOk] }); } catch { /* the copy is made; the tour says the rest */ }
 }
 
 function register(ctx) {
@@ -77,9 +89,11 @@ ipcMain.handle('relate:judge-start', async (e) => {
   const id = setup && ctx.getIdentity ? ctx.getIdentity() : null;
   const verdict = await runMake({ python, folder, setup, github: id && id.login, fingerprint: id && id.fingerprint, ownerkey: ownerkeyReal, homedir: os.homedir(), product: ctx.product });
   judgeBusy = false;
+  // the viewer copy comes with its one note; the page is about to change, so the note is said in a box first (never in a self-test)
+  if (verdict.ok && verdict.viewer && !selfTestPath) await viewerNote(win, verdict.notes[0], dialog);
   if (verdict.ok) { writeJson(CHOICE_FILE, { copy_dir: verdict.copy_dir }); show(); }
   return verdict;
 });
 }
 
-module.exports = { register, makeArgs, runMake };
+module.exports = { register, makeArgs, runMake, viewerNote };
