@@ -128,7 +128,11 @@ def test_a_helper_whose_process_died_without_a_work_list_has_a_failed_report(rep
     run_one(kitchen, STANDIN_DIE_ONCE=str(kitchen.world.tmp / "died-once"))
     mine = [r for r in reports(kitchen.world.laptop) if r["part"] == part]
     failed = [r for r in mine if r["end"] == "failed"]
-    assert len(failed) == 1 and failed[0]["by"] == "program" and "its process ended without finishing" in failed[0]["text"]
+    seen = {"reports": [(r["part"], r["end"], r["by"]) for r in reports(kitchen.world.laptop)],
+            "records": [{"part": r["part"]["id"], "end_reason": r.get("end_reason"), "report": r.get("report"), "gave_back": r.get("gave_back")}
+                        for r in kitchen.records()],
+            "notes": kitchen.data().get("notes")}
+    assert len(failed) == 1 and failed[0]["by"] == "program" and "its process ended without finishing" in failed[0]["text"], seen
     assert [r["end"] for r in sorted(mine, key=lambda r: r["at"])].count("failed") == 1
 
 
