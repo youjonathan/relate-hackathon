@@ -103,7 +103,7 @@ def test_105_and_1000_lines_with_the_notes_on_add_one_notes_line_and_still_drain
         assert [m["id"] for m in notes_of(again)] == [notes[0]["id"]] and again["you"]["unread"] == SHOWN   # kept like any read line, shown once, no longer unread: only the next 40 things wait
         ever, reads, last = drain(fullpage, n)
         assert ever == {f"Thing {i} happened." for i in range(n)} and last["you"]["unread"] == 0
-        assert notes_of(last) == [] and standin.calls == calls                                  # never back, and You never calls the model
+        assert [m["id"] for m in notes_of(last)] == [notes[0]["id"]] and standin.calls == calls   # kept once, never new again, and You never calls the model
 
 
 def test_150_lines_in_one_second_drain(fullpage, standin, monkeypatch):
