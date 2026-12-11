@@ -106,7 +106,8 @@ test('the runner starts the child with the given arguments and environment in pl
 test('main.js: runJoin asks permissionJoin with the switch, the program and the item, and hands both results to the runner', () => {
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(main, /permissionJoin\(\{ env: process\.env, isPackaged: app\.isPackaged, keepOn: KEEP_ON, program: KEEP_PROGRAM,/);
-  assert.match(main, /testProgram: Boolean\(KEEP_PROGRAM && KEEP_PROGRAM !== keep\.REAL_SECURITY\), has: keptHas, repo: REPO \}\)/);
+  assert.match(main, /testProgram: Boolean\(KEEP_PROGRAM && KEEP_PROGRAM !== KEEP_REAL\), has: keptHas, repo: REPO, platform: process\.platform \}\)/);
   assert.match(main, /appPermission: permission\.appPermission, env: permission\.env/);
+  assert.match(main, /const KEEP_REAL = WIN \? lib\.kitPython\(REPO\) : keep\.REAL_SECURITY;/);
   assert.ok(!/kept\.read\(/.test(main));
 });

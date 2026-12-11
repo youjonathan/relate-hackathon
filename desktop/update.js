@@ -22,9 +22,9 @@ const os = require('node:os');
 const path = require('node:path');
 const childProcess = require('node:child_process');
 
-// The Windows planner (branches build/windows-*) sets these two to match its installer's file name on the release page and its silent flags.
+// The installer's file name on the release page (release.yml renames the NSIS installer to it) and its silent flags (NSIS: /S, for this user only).
 const WINDOWS_ASSET = 'All-Nighter-Setup.exe';
-const WINDOWS_FLAGS = ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER'];
+const WINDOWS_FLAGS = ['/S', '/currentuser'];
 
 const DEFAULT_REPO = 'youjonathan/relate-hackathon';
 const REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;

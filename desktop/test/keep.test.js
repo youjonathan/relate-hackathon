@@ -53,7 +53,9 @@ test('the token is in no argv line and the child held only PATH, HOME, ELECTRON_
   for (const l of lines) { assert.ok(!l.includes(TOKEN)); assert.ok(!l.includes(REFRESH)); }
   assert.ok(lines.some((l) => JSON.parse(l).argv[0] === '-i'));
   for (const l of lines) {
-    const keys = JSON.parse(l).envKeys.filter((k) => !['__CF_USER_TEXT_ENCODING'].includes(k));
+    // Windows fills in its own variables for any new process, whatever the parent passed; the Mac adds only the first.
+    const osAdds = ['__CF_USER_TEXT_ENCODING', ...(process.platform === 'win32' ? ['HOMEDRIVE', 'HOMEPATH', 'LOGONSERVER', 'SYSTEMDRIVE', 'SYSTEMROOT', 'TEMP', 'TMP', 'USERDOMAIN', 'USERNAME', 'USERPROFILE', 'WINDIR'] : [])];
+    const keys = JSON.parse(l).envKeys.filter((k) => !osAdds.includes(k));
     assert.deepEqual(keys, ['ELECTRON_RUN_AS_NODE', 'HOME', 'PATH', 'RELATE_STANDIN_KEYCHAIN', 'RELATE_STANDIN_KEYCHAIN_ENVLOG']);
   }
 });

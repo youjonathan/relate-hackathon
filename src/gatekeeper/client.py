@@ -8,7 +8,6 @@ raises `NoAnswer` instead, and the request is never noted: it may have been appl
 """
 
 import contextlib
-import fcntl
 import json
 import os
 import secrets
@@ -19,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import actions
+from . import oscompat
 
 SOCKET_NAME = "gatekeeper.sock"
 PENDING_NAME = "pending.jsonl"
@@ -94,6 +94,8 @@ def call(copy_dir, request: dict, timeout: float = 2.0) -> dict:
     `NoAnswer` if it was sent but no answer came within `timeout` seconds (then it may have
     been applied: never note it)."""
     request = with_item_id(copy_dir, request)
+    if oscompat.IS_WINDOWS:
+        return _call_pipe(copy_dir, request, timeout)
     deadline = time.monotonic() + timeout
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
@@ -134,6 +136,28 @@ def call(copy_dir, request: dict, timeout: float = 2.0) -> dict:
         sock.close()
 
 
+def _call_pipe(copy_dir, request: dict, timeout: float) -> dict:
+    """`call` on Windows: the same line out and line back over the named pipe (`oscompat.ipc_call`), with the same
+    errors."""
+    try:
+        data = json.dumps(request, allow_nan=False).encode("utf-8") + b"\n"
+    except (ValueError, TypeError):
+        raise GatekeeperDown("the request cannot be written as JSON") from None
+    address = oscompat.ipc_address(Path(copy_dir) / SOCKET_NAME)
+    try:
+        answer = oscompat.ipc_call(address, data, timeout, 8 * MAX_LINE)
+    except FileNotFoundError:
+        raise GatekeeperDown("All-Nighter is not listening on this copy") from None
+    except (TimeoutError, socket.timeout):
+        raise NoAnswer(f"All-Nighter did not answer within {timeout} seconds") from None
+    except OSError:
+        raise NoAnswer("All-Nighter's answer could not be read") from None
+    try:
+        return json.loads(answer.split(b"\n", 1)[0].decode("utf-8"))
+    except ValueError:
+        raise NoAnswer("All-Nighter's answer could not be read") from None
+
+
 def note(copy_dir, request: dict) -> None:
     """Write a request down in `pending.jsonl` for the next `up` to take in: one JSON line
     holding the time it was noted and the request, appended and flushed to disk. Only helper
@@ -144,8 +168,8 @@ def note(copy_dir, request: dict) -> None:
                        "request": request}, separators=(",", ":"), allow_nan=False) + "\n"
     lock = os.open(root / PENDING_LOCK_NAME, os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX)  # `up` takes the file away under this same lock
-        fd = os.open(root / PENDING_NAME, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        oscompat.flock(lock, oscompat.LOCK_EX)  # `up` takes the file away under this same lock
+        fd = os.open(root / PENDING_NAME, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
         try:
             os.write(fd, line.encode("utf-8"))
             os.fsync(fd)

@@ -1,8 +1,8 @@
-# One-line install of the All-Nighter kit on Windows: gets Python 3.12 (if there is none), checks git, gets the repo and runs setup.cmd. No administrator rights, nothing system-wide. Safe to run twice. Guide: docs/windows.md.
+# One-line install of the All-Nighter kit on Windows: gets Python 3.12 (if there is none), checks git, gets the repo, runs setup.cmd and installs the release's Windows app. No administrator rights, nothing system-wide. Safe to run twice. Guide: docs/windows.md.
 #   irm https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.ps1 | iex
 #   .\install.ps1 [-Dry] [-StopAfter N]                                                       (from a clone)
 # Run as a file from inside a git checkout of this project (and RELATE_DIR not set), it uses that checkout as it is: no download, no update.
-# Environment: RELATE_REPO_URL, RELATE_REF, RELATE_DIR; RELATE_DRY=1 and RELATE_STOP_AFTER=N do what -Dry and -StopAfter do (for the one-line form). RELATE_TEST_NO_PYTHON=1 is for tests only: it acts as if no Python were installed.
+# Environment: RELATE_REPO_URL, RELATE_REF, RELATE_DIR; RELATE_DRY=1 and RELATE_STOP_AFTER=N do what -Dry and -StopAfter do (for the one-line form). RELATE_TEST_NO_PYTHON=1 is for tests only: it acts as if no Python were installed. RELATE_TEST_PYTHON_INSTALLER=<path> is for tests only: step 2 runs that program instead of the downloaded installer.
 # It writes only inside RELATE_DIR (default $HOME\All-Nighter), Python's own per-user folder and the temp folder.
 param([switch]$Dry, [int]$StopAfter = 0)
 & {
@@ -118,23 +118,48 @@ function Find-AnyPython {
     }
     return $found
 }
+# Runs python.org's installer and returns its exit code, or $null when Windows gave none. `-Wait -PassThru` can hand back a process whose ExitCode is empty (the handle was not held), so the handle is taken first and the wait is done on it.
+function Invoke-PythonInstaller([string]$Exe, [string[]]$ExtraArgs) {
+    $argList = @('/quiet', 'InstallAllUsers=0', 'InstallLauncherAllUsers=0', 'AssociateFiles=0', 'Shortcuts=0', 'PrependPath=0', 'Include_launcher=0', 'Include_test=0') + @($ExtraArgs | Where-Object { $_ })
+    $p = Start-Process -FilePath $Exe -ArgumentList $argList -PassThru
+    $null = $p.Handle
+    $p.WaitForExit()
+    return $p.ExitCode
+}
 function Install-Python {
     $found = Find-AnyPython
     if ($found) { Say "  Python is already here ($found)."; $State.PythonExe = $found; return }
-    Say "  Downloading Python $PythonVersion from python.org (about 27 MB)."
-    $tmp = Join-Path ([IO.Path]::GetTempPath()) "relate-python-$PythonVersion-amd64.exe"
-    Remove-Item $tmp -Force -ErrorAction SilentlyContinue
-    try { Invoke-WebRequest -UseBasicParsing -Uri $PythonUrl -OutFile $tmp } catch { Die "could not download Python from python.org. Check the internet connection, then paste the line again." }
-    $got = (Get-FileHash -Algorithm SHA256 -Path $tmp).Hash.ToLower()
-    if ($got -ne $PythonSha256) {
-        Remove-Item $tmp -Force -ErrorAction SilentlyContinue
-        Die "the downloaded Python does not match its pinned checksum, so it was deleted and not run. Paste the line again; if it repeats, stop and tell whoever sent you this."
-    }
-    Say "  Checked Python against its pinned checksum. Installing it for this user only (no administrator window; about a minute)."
-    $p = Start-Process -FilePath $tmp -ArgumentList '/quiet', 'InstallAllUsers=0', 'InstallLauncherAllUsers=0', 'AssociateFiles=0', 'Shortcuts=0', 'PrependPath=0', 'Include_launcher=0', 'Include_test=0' -Wait -PassThru
-    Remove-Item $tmp -Force -ErrorAction SilentlyContinue
-    if ($p.ExitCode -ne 0) { Die "Python's installer stopped with code $($p.ExitCode). Install Python 3.12 yourself from python.org, then paste the line again." }
     $own = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'
+    if ($env:RELATE_TEST_PYTHON_INSTALLER) {   # test-only: run this program instead of the downloaded installer (no download, no checksum)
+        $exe = $env:RELATE_TEST_PYTHON_INSTALLER
+        Say "  (test: running $exe instead of python.org's installer.)"
+    } else {
+        Say "  Downloading Python $PythonVersion from python.org (about 27 MB)."
+        $exe = Join-Path ([IO.Path]::GetTempPath()) "relate-python-$PythonVersion-amd64.exe"
+        Remove-Item $exe -Force -ErrorAction SilentlyContinue
+        try { Invoke-WebRequest -UseBasicParsing -Uri $PythonUrl -OutFile $exe } catch { Die "could not download Python from python.org. Check the internet connection, then paste the line again." }
+        $got = (Get-FileHash -Algorithm SHA256 -Path $exe).Hash.ToLower()
+        if ($got -ne $PythonSha256) {
+            Remove-Item $exe -Force -ErrorAction SilentlyContinue
+            Die "the downloaded Python does not match its pinned checksum, so it was deleted and not run. Paste the line again; if it repeats, stop and tell whoever sent you this."
+        }
+        Say "  Checked Python against its pinned checksum. Installing it for this user only (no administrator window; about a minute)."
+    }
+    $log = Join-Path ([IO.Path]::GetTempPath()) 'python-install.log'
+    $code = Invoke-PythonInstaller $exe @()
+    # No exit code at all counts as success only when the installer's python.exe is there.
+    $ok = ($code -eq 0) -or (($null -eq $code) -and (Test-Path $own))
+    if (-not $ok) {
+        $what = if ($null -eq $code) { 'no exit code' } else { "code $code" }
+        Say "  Python's installer stopped with $what. Trying once more, this time keeping a log in $log."   # stand-in words (picks page)
+        $code = Invoke-PythonInstaller $exe @('/log', "`"$log`"")
+        $ok = ($code -eq 0) -or (($null -eq $code) -and (Test-Path $own))
+    }
+    if (-not $env:RELATE_TEST_PYTHON_INSTALLER) { Remove-Item $exe -Force -ErrorAction SilentlyContinue }
+    if (-not $ok) {
+        $what = if ($null -eq $code) { 'no exit code' } else { "code $code" }
+        Die "Python's installer stopped with $what, twice. Its log is $log. Install Python 3.12 yourself from python.org, then paste the line again."   # stand-in words (picks page)
+    }
     $found = Find-Python $own @()
     if (-not $found) { Die "Python was installed but cannot be found in $env:LOCALAPPDATA\Programs\Python\Python312." }
     $State.PythonExe = $found
@@ -202,9 +227,53 @@ function Invoke-Setup {
 }
 
 # --- 6 -----------------------------------------------------------------------
-# The Windows app step (build, install and shortcuts) comes in a later build. Nothing is done here yet.
+# The Windows app: the unsigned NSIS installer that .github/workflows/release.yml attaches to a release's page as All-Nighter-Setup.exe
+# and All-Nighter-Setup.exe.sha256 (the names desktop/update.js downloads too). It is downloaded for the release this kit is on (the
+# release tag at its checkout, else the newest few release tags), checked against its SHA256 and run for this user only (NSIS /S /currentuser:
+# no administrator window). A release with no Windows installer (or no release at all) is one line, not a failure.
+$AppAsset = 'All-Nighter-Setup.exe'
+function Get-TagKey([string]$Tag) { $n = $Tag.Substring(1).Split('.'); return [int]$n[0] * 1000000 + [int]$n[1] * 1000 + [int]$n[2] }   # v1.10.0 is newer than v1.9.0
+function Get-ReleaseTags([string]$Dir) {   # release tags (vMAJOR.MINOR.PATCH): the highest one at this checkout, else the newest five
+    $re = '^v\d+\.\d+\.\d+$'
+    $at = @((Get-GitText @('-C', $Dir, 'tag', '--points-at', 'HEAD')) -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match $re })
+    if ($at.Count -gt 0) { return @($at | Sort-Object -Descending { Get-TagKey $_ } | Select-Object -First 1) }
+    $all = @((Get-GitText @('-C', $Dir, 'tag', '--list', 'v*')) -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match $re })
+    return @($all | Sort-Object -Descending { Get-TagKey $_ } | Select-Object -First 5)
+}
+function Get-AppDownload([string]$Url, [string]$OutFile) {   # true when the file came down
+    try { Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $OutFile; return $true } catch { Remove-Item $OutFile -Force -ErrorAction SilentlyContinue; return $false }
+}
 function Install-App {
-    Say "  The Windows app is not part of this install yet; that step comes in a later build."
+    $slug = ((Normalize-Url $RepoUrl) -replace '^https?://github\.com/', '')
+    $tags = @(Get-ReleaseTags $Dir)
+    if ($tags.Count -eq 0) { Say "  This project has no release yet, so there is no Windows app to install."; return }   # stand-in words (picks page)
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) 'relate-app'
+    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+    $exe = Join-Path $tmp $AppAsset
+    $sumFile = $exe + '.sha256'
+    try {
+        $got = ''
+        foreach ($tag in $tags) {
+            $base = "https://github.com/$slug/releases/download/$tag"
+            Remove-Item $exe, $sumFile -Force -ErrorAction SilentlyContinue
+            Say "  Looking for the Windows app of release $tag."
+            if (-not (Get-AppDownload "$base/$AppAsset.sha256" $sumFile)) { continue }
+            if (-not (Get-AppDownload "$base/$AppAsset" $exe)) { continue }
+            $got = $tag
+            break
+        }
+        if (-not $got) { Say "  No release of this project has a Windows app yet, so none was installed."; return }   # stand-in words (picks page)
+        $want = @((Get-Content -Raw $sumFile) -split '\s+' | Where-Object { $_ })[0]
+        $have = (Get-FileHash -Algorithm SHA256 -Path $exe).Hash.ToLower()
+        if (-not $want -or $want.ToLower() -ne $have) { Die "the downloaded Windows app does not match its checksum, so it was deleted and not run. Paste the line again; if it repeats, stop and tell whoever sent you this." }
+        Say "  Checked the Windows app ($got) against its checksum. Installing it for this user only (no administrator window)."
+        Say "  The app is not signed by Microsoft. If Windows shows 'Windows protected your PC', click 'More info', then 'Run anyway'."   # stand-in words (picks page)
+        $p = Start-Process -FilePath $exe -ArgumentList '/S', '/currentuser' -Wait -PassThru
+        if ($p.ExitCode -ne 0) { Die "the Windows app's installer stopped with code $($p.ExitCode). Paste the line again; if it repeats, tell whoever sent you this." }
+        Say "  The Windows app ($got) is installed. Open it from the Start menu."   # stand-in words (picks page)
+    } finally {
+        Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # --- main --------------------------------------------------------------------
@@ -225,7 +294,7 @@ function Main {
     Start-Step 'Running setup.cmd (makes the project''s .venv and downloads the relate program).'
     if (-not $Dry) { Invoke-Setup } else { Say '  (dry run: not done)' }
     if (Test-Stop) { return }
-    Start-Step 'The Windows app (comes in a later build).'
+    Start-Step 'The Windows app (the release''s installer is downloaded, checked against its SHA256 and run for this user only; a release with none is skipped).'
     if (-not $Dry) { Install-App } else { Say '  (dry run: not done)' }
     if (Test-Stop) { return }
     Say ''

@@ -114,6 +114,20 @@ class StandIn:
 
 def fake_gh(folder, token="ghp_FAKE_TOKEN_FOR_TESTS", access="204"):
     """A `gh` program that answers `auth token` and `api --include ...` like GitHub's tool."""
+    if os.name == "nt":   # Windows runs a `gh.cmd` (the PATHEXT lookup finds it, as it finds the real `gh.exe`)
+        path = folder / "gh.cmd"
+        path.write_text(
+            "@echo off\r\n"
+            'if "%1"=="auth" if "%2"=="token" goto tok\r\n'
+            'if "%1"=="api" goto api\r\n'
+            "exit /b 2\r\n"
+            ":tok\r\n"
+            + (f"echo {token}\r\nexit /b 0\r\n" if token else "echo not logged in 1>&2\r\nexit /b 1\r\n") +
+            ":api\r\n"
+            f"echo HTTP/2.0 {access} X\r\n"
+            "echo.\r\n"
+            "exit /b 0\r\n")
+        return path
     path = folder / "gh"
     path.write_text(
         "#!/bin/sh\n"
