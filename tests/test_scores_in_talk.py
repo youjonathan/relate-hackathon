@@ -100,19 +100,14 @@ def chat_inputs(items, more=0):
                                      handed=[], people=["jonathan"], decided={"count": 0})
 
 
-def test_a_scoring_line_is_a_talk_waiting_item_that_carries_the_line_and_only_not_yet_as_a_button():
+def test_a_scoring_line_is_never_a_talk_item_and_the_chat_carries_no_line():
     sc = {"lines": [{"id": USE, "name": "Usefulness", "kind": "judgment", "waiting": True, "points": 20, "words": "w", "question": "Would people use this?",
                      "check": {"given": "5", "found": "f", "proof": "p"}, "answers": []}]}
     [item] = queuestate._judgment_items({"scorecard": sc, "notes": []}, "jonathan")
     talkchat, inp = chat_inputs([item], more=1)
-    made = talkchat.queue_item(inp)
-    assert made.judge["id"] == USE and made.judge["check"]["proof"] == "p" and [b["id"] for b in made.buttons] == ["notyet"]
-    assert made.text.startswith("Your view on Usefulness") and made.after == 1
-    feed = talkchat.build(inp)
-    [m] = [m for m in feed["team"]["messages"] if m["id"].endswith(":q")]
-    assert m["judge"]["id"] == USE and m["judge"]["check"]["proof"] == "p"
+    assert talkchat.queue_item(inp) is None   # tests/test_talk_no_judgment.py pins the rest
 
 
-def test_other_queue_items_carry_no_line():
+def test_other_queue_items_still_make_a_talk_item():
     talkchat, inp = chat_inputs([{"id": "question:q1", "kind": "question", "title": "Which colour?", "why": "", "at": "", "opens": "#/question/q1"}])
-    assert talkchat.queue_item(inp).judge is None
+    assert talkchat.queue_item(inp).text.endswith("Which colour?")
