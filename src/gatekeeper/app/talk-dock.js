@@ -9,7 +9,7 @@
 // carries everyone: true, in You it does not; when the feed says can_ask is false the feed's cannot_ask line takes the
 // box's place. It reads GET /api/talk/chat when the frame first draws it and every 4 s while the switch is on, and
 // writes POST /api/talk and POST /api/talk/chat/read. The frame (app.js) mounts it in one place, talkHost(), and puts
-// `td-open` on body while the panel is docked and open, `td-shut` while it is closed (the small Talk opener then sits in
+// `td-open` on body while the panel is docked and open, `td-closed-pill` while it is closed (the small Talk opener then sits in
 // the top bar's right end, which keeps room for it), `td-wide` on #/talk. Every text from the server is set as text,
 // never as markup. With the switch `pins` on, a screenshot pasted or dropped on the dock is uploaded and recorded
 // (App.pins, pin-layer.js) and opens #/pins/<picture id>, where the person pins it. A classic script.
@@ -284,7 +284,7 @@
     var wide = ctx && ctx.route === 'talk', open = isOpen();
     bodyClass('td-wide', !!wide);
     bodyClass('td-open', !wide && open);
-    bodyClass('td-shut', !wide && !open);
+    bodyClass('td-closed-pill', !wide && !open);
     if (wide) { host.style.display = 'none'; if (host._tdMode) { host.innerHTML = ''; host._html = ''; host._tdMode = null; } return; }
     host.style.display = '';
     host.className = open ? 'td' : 'td td-shut';
@@ -292,7 +292,7 @@
   }
   // The frame calls this when the switch is off or unknown: nothing of the dock stays.
   function off(host) {
-    bodyClass('td-wide', false); bodyClass('td-open', false); bodyClass('td-shut', false);
+    bodyClass('td-wide', false); bodyClass('td-open', false); bodyClass('td-closed-pill', false);
     if (host) { host.style.display = 'none'; if (host._tdMode) { host.innerHTML = ''; host._html = ''; host._tdMode = null; } }
   }
 

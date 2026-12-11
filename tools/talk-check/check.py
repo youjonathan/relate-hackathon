@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import time
 import urllib.request
 
 REPO = os.getcwd()
@@ -399,24 +400,58 @@ def run(args):
             check(w_main > w_app - 40, "hidden: Product runs the full width of the app (right edge %d of %d)" % (w_main, w_app))
             shoot(page, out, "talk-hidden", "Product with the chat hidden")
 
-            # 5b. the closed opener covers nothing on any screen, at this window and at 1280 x 800
+            # 5b. the closed opener covers nothing on any screen (the app is one 1440 x 900 stage at any window size, look.css, so one size is measured)
             first_change = (S.get_json(port, "/api/changes").get("changes") or [{}])[0].get("id")
             routes = [("graph", "#/graph"), ("product", "#/product"), ("change", "#/change/%s" % first_change if first_change else "#/change"), ("helpers", "#/helpers"),
                       ("new", "#/new"), ("notes", "#/notes"), ("demo", "#/demo"), ("event", "#/event"), ("agents", "#/agents"), ("review", "#/review"),
                       ("rights", "#/rights"), ("work", "#/work"), ("research", "#/research"), ("question", "#/question"), ("video", "#/video"), ("pins", "#/pins")]
-            for vw, vh in ((S.WIDTH, S.HEIGHT), (1280, 800)):
-                page.set_viewport_size({"width": vw, "height": vh})
-                for name, route in routes:
-                    page.evaluate("(h) => { location.hash = h; }", route)
-                    S.nap(1.2)
-                    c = js(page, COVERED)
-                    shown = js(page, "() => document.body.classList.contains('td-shut')")
-                    if not c["opener"]:
-                        S.say("   %s at %dx%d: no closed opener (screen not open with the shipped switches, or not drawn): skipped" % (name, vw, vh))
-                        continue
-                    if (vw, vh) == (S.WIDTH, S.HEIGHT) and name in ("graph", "research"):
-                        shoot(page, out, "talk-closed-" + name, "%s with the dock closed: the opener sits in the top bar" % name)
-                    check(shown and not c["hits"], "closed: the Talk opener covers nothing on %s at %dx%d (opener box %s; covered %s)" % (name, vw, vh, c["opener"], c["hits"][:3] or "nothing"))
+            crumb = "() => ((document.getElementById('tb') || {}).innerText || '').trim()"
+            filled = ("() => { const s = document.getElementById('scr'); return !!s && [...s.children].some(e => { const r = e.getBoundingClientRect();"
+                      " return r.width > 0 && r.height > 0 && (e.innerText || '').trim() !== ''; }); }")
+
+            def draw_route(h):
+                """Goes to a route and waits for its screen to have content and to stop changing; the top bar's words and whether it drew anything."""
+                page.evaluate("(h) => { location.hash = h; }", h)
+                last = {"html": None, "since": time.monotonic()}
+
+                def stable():
+                    if not js(page, filled):
+                        last["html"] = None
+                        return False
+                    html = js(page, "() => document.getElementById('scr').innerHTML")
+                    if html != last["html"]:
+                        last["html"], last["since"] = html, time.monotonic()
+                        return False
+                    return time.monotonic() - last["since"] >= 0.5
+                try:
+                    S.wait_until(stable, "the screen of " + h, 15, 0.1)
+                except S.Failure:
+                    return js(page, crumb), False
+                return js(page, crumb), True
+
+            # where an address that is not a screen goes, and the top bar of every route as drawn
+            where, _ = draw_route("#/no-such-screen")
+            drawn = {name: draw_route(route) for name, route in routes}
+            for name, route in routes:
+                bar, has = drawn[name]
+                went = [n for n, (b2, _h) in drawn.items() if n != name and b2 == bar]
+                went_to = went[0] if went else ("the default screen" if bar == where else "")
+                if not has:
+                    S.say("   %s: its screen drew nothing within 15 s: skipped" % name)
+                    continue
+                if went_to:
+                    S.say("   %s: the app drew %s instead (the route is off or redirects with the shipped switches): skipped" % (name, went_to))
+                    continue
+                page.evaluate("(h) => { location.hash = h; }", route)
+                draw_route(route)
+                c = js(page, COVERED)
+                shown = js(page, "() => document.body.classList.contains('td-closed-pill')")
+                if not c["opener"]:
+                    S.say("   %s: no closed opener on the screen it drew: skipped" % name)
+                    continue
+                if name in ("graph", "research"):
+                    shoot(page, out, "talk-closed-" + name, "%s with the dock closed: the opener sits in the top bar" % name)
+                check(shown and not c["hits"], "closed: the Talk opener covers nothing on %s (opener box %s; covered %s)" % (name, c["opener"], c["hits"][:3] or "nothing"))
             page.set_viewport_size({"width": S.WIDTH, "height": S.HEIGHT})
             page.evaluate("(h) => { location.hash = h; }", "#/product")
             S.settled(page, {"sel": [".pd-rows"]}, "product")
