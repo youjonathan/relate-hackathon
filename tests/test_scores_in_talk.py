@@ -84,8 +84,8 @@ def test_answering_a_waiting_item_writes_the_same_signed_judgment_by_the_same_ro
     app.confirm(draft["id"])
     status, out = app.sign(draft["id"])
     assert status == 200 and out["outcome"] == "accepted", out
-    status, q = app.page.get("/api/queue")
-    assert line not in [i["line"]["id"] for i in q["items"] if i["kind"] == "judgment"]   # answered: it leaves this person's list
+    wait_for(lambda: line not in [i["line"]["id"] for i in app.page.get("/api/queue")[1]["items"] if i["kind"] == "judgment"],
+             "the answered line to leave this person's list")   # the page's reader follows the write a moment behind; the screen reads the queue again every 3 s
     status, r = app.page.get("/api/research")
     [mine] = [l for l in r["scorecard"]["lines"] if l["id"] == line]
     assert [(a["answer"], a["words"]) for a in mine["answers"]] == [("unsure", "Not sure yet.")]
