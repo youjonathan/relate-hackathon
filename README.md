@@ -201,7 +201,7 @@ These are the app's own screens on the saved example, 48 seconds after Jonathan 
 The full table, with where each item is stated: [docs/evidence.md](docs/evidence.md).
 
 - The relay is not deployed. (The Notes assistant itself made one real call on 2026-12-05, recorded for the demo video; the README's pictures marked "stand-in" predate it.)
-- Windows; an Intel Mac and Linux on real hardware were not run.
+- Windows: built and tested by GitHub's Windows machines, and no person has clicked through it on a real Windows computer yet ([docs/windows.md](docs/windows.md); install with one PowerShell line, `irm https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.ps1 | iex`). An Intel Mac and Linux on real hardware were not run.
 - Two real laptops: the tests and scenes run several copies on one Mac.
 - Signing with a real fingerprint reader: only software passkeys and Chromium's virtual authenticator are tested.
 - OpenCode's plugin has limits of its own (a refused call reaches the model inside OpenCode's error wrapper, and more: [docs/limits.md](docs/limits.md), [src/gatekeeper/opencode/README.md](src/gatekeeper/opencode/README.md)); it was run on real OpenCode 2.5.0 with a stand-in model, not a real model. Two limits of Codex's: an idle Codex helper hears at its next prompt unless the switch `wake` is on, when `up` wakes it with `codex queue` (on by default; [docs/always-on.md](docs/always-on.md), "The wake (Codex)"), and a local model run through Ollama is most likely not told (Codex passes the words, but Ollama's template most likely drops them; read from its template and source, not run) ([docs/hooks.md](docs/hooks.md), "Codex").
