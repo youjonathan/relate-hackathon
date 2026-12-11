@@ -289,8 +289,8 @@ def make_the_run(world: dict, env: dict) -> str:
     check(listed.returncode == 0 and "Saved 3 items" in listed.stdout,
           f"`all-nighter done-when Pins --add` saves the three promises ({(listed.stdout + listed.stderr).strip()[:160]!r})")
     # the throwaway laptop takes helpers whatever this Mac's load is (the load line of laptop slots would hold them)
-    lined = nighter(world, "laptop", "--load-line", "1000")
-    check(lined.returncode == 0, f"`all-nighter laptop --load-line 1000` for the throwaway world ({(lined.stdout + lined.stderr).strip()[-120:]!r})")
+    lined = nighter(world, "laptop", "--load-line", "64")
+    check(lined.returncode == 0, f"`all-nighter laptop --load-line 64` for the throwaway world ({(lined.stdout + lined.stderr).strip()[-120:]!r})")
     started = nighter(world, "start", "--parts", PART, "--until", stop_time(15), "--cap", "1", "--test", TEST_CMD,
                       "--helpers", "1", "--claude", f"python3 {STANDIN_CLAUDE}", env=env)
     check(started.returncode == 0, f"`all-nighter start` on Pins (stop time 15 minutes ahead, cap 1, `{TEST_CMD}`) "
