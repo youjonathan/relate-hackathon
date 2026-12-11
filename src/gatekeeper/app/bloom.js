@@ -483,12 +483,52 @@
 
   // the layout: the first arrangement of the tree that comes out clear (no crossing, nothing overlapping); when the first cannot be
   // made clear the next of a fixed list is tried, and the arrangement with the fewest crossings, then overlaps, is kept
+  // lines that cross within KNOT_NEAR px of the card, when neither of them ends at the card (a knot of lines beside the card), counted
+  // from the curves as the page draws them (a point every 2 px)
+  var KNOT_NEAR = 40;
+  function crossAt(p, p2, q, q2) {   // the point where two segments properly cross, or null
+    var d1x = p2.x - p.x, d1y = p2.y - p.y, d2x = q2.x - q.x, d2y = q2.y - q.y, den = d1x * d2y - d1y * d2x;
+    if (Math.abs(den) < 1e-12) return null;
+    var t = ((q.x - p.x) * d2y - (q.y - p.y) * d2x) / den, u = ((q.x - p.x) * d1y - (q.y - p.y) * d1x) / den;
+    return t > 0 && t < 1 && u > 0 && u < 1 ? { x: p.x + t * d1x, y: p.y + t * d1y } : null;
+  }
+  function knots(model) {
+    if (model.knots != null) return model.knots;
+    var cd = model.card, near = { x: cd.x - 12, y: cd.y - 12, w: cd.w + 24, h: cd.h + 24 }, ls = [], n = 0, i, j, s, t;
+    function inBox(p, b) { return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h; }
+    function polyOf(q) {
+      var k = Math.max(2, Math.ceil(Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) * 1.15 / 2) + 1), pts = [];
+      for (var u = 0; u <= k; u++) pts.push(curveAt(q, u / k));
+      return pts;
+    }
+    function gapTo(p) { var dx = Math.max(cd.x - p.x, 0, p.x - cd.x - cd.w), dy = Math.max(cd.y - p.y, 0, p.y - cd.y - cd.h); return Math.hypot(dx, dy); }
+    Object.keys(model.segs).map(function (k) { return model.segs[k]; }).concat(model.dim).forEach(function (sg) {
+      if (inBox(sg.q.a, near) || inBox(sg.q.b, near)) return;
+      ls.push(polyOf(sg.q));
+    });
+    for (i = 0; i < ls.length; i++) for (j = i + 1; j < ls.length; j++) {
+      var a = ls[i], b = ls[j], found = false;
+      for (s = 1; s < a.length && !found; s++) for (t = 1; t < b.length; t++) {
+        var x = crossAt(a[s - 1], a[s], b[t - 1], b[t]);
+        if (x && gapTo(x) < KNOT_NEAR) { found = true; break; }
+      }
+      if (found) n++;
+    }
+    return (model.knots = n);
+  }
+
   function build(graph, version, measure, size, pins) {
     var best = null, cap = WORK_LIMIT, siblings = null;   // siblings: the order the first arrangement gave them, kept by the others
     WORK = 0;
     function lacks(m) { return m.overlaps + m.tagless; }   // a link tag with no place counts as an overlap
-    function better(m) { return !best || m.cross < best.cross || (m.cross === best.cross && (m.hard < best.hard || (m.hard === best.hard && lacks(m) < lacks(best)))); }
-    function clean() { return best.cross === 0 && lacks(best) === 0; }
+    function better(m) {
+      if (!best) return true;
+      if (m.cross !== best.cross) return m.cross < best.cross;
+      if (m.hard !== best.hard) return m.hard < best.hard;
+      if (lacks(m) !== lacks(best)) return lacks(m) < lacks(best);
+      return m.cross === 0 && lacks(m) === 0 && knots(m) < knots(best);   // among clean arrangements, the one with the fewest knots beside the card
+    }
+    function clean() { return best.cross === 0 && lacks(best) === 0 && knots(best) === 0; }
     for (var v = 0; v < VARIANTS.length; v++) {
       LIMIT = Math.min(cap, WORK + WORK_EACH);
       var m = buildVariant(graph, version, measure, size, VARIANTS[v], siblings, pins);
