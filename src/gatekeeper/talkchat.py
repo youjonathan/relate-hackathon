@@ -10,7 +10,7 @@ comes first and who a message is for; the agent names no pick among the buttons 
 Where a new kind of item plugs in: `ITEM_BUILDERS` lists, in order, the functions that may make the one thing that
 waits at the foot of the chat. Each is called with the `Inputs` and answers an `Item` or None; the first that answers
 wins, so a new kind goes in the list at the place it should come in. `take_item` ("Who takes <part>?") is the first,
-then the queue's own item (`queue_item`); `invite_item` (the key-id check of an invite that has asked, the switch
+then the queue's own item (`queue_item`), then the Notes question (`notes_item`); `invite_item` (the key-id check of an invite that has asked, the switch
 `invite_talk`) is the last.
 
 A person's own messages never count as unread. Unread is kept per person and conversation in
@@ -841,7 +841,7 @@ def invite_item(inp: Inputs) -> Item | None:
     return invitetalk.item(inp)
 
 
-ITEM_BUILDERS = (take_item, queue_item, invite_item, notes_item)
+ITEM_BUILDERS = (take_item, queue_item, notes_item, invite_item)
 
 
 def the_item(inp: Inputs) -> Item | None:

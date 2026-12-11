@@ -66,7 +66,7 @@ def test_a_hidden_question_stays_hidden_and_the_next_shows_and_a_dropped_one_goe
 
 
 def test_the_other_items_keep_their_place_and_with_no_notes_the_feed_is_as_it_was():
-    assert talkchat.ITEM_BUILDERS[-1] is talkchat.notes_item and len(talkchat.ITEM_BUILDERS) == 4
+    assert talkchat.ITEM_BUILDERS[-2] is talkchat.notes_item and talkchat.ITEM_BUILDERS[-1] is talkchat.invite_item and len(talkchat.ITEM_BUILDERS) == 4
     base = talkchat.build(inputs(None))
     withnotes = talkchat.build(inputs({"edits": EDITS, "seen": None}))
     assert base["you"]["messages"] == [] and base["team"]["messages"] == []
