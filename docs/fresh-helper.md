@@ -2,7 +2,7 @@
 
 Switch `fresh_helper` in `src/gatekeeper/app/switches.json` (`false`). `RELATE_SWITCHES_ON=fresh_helper` turns it on for one run; a test of its off case uses the `fresh_helper_off` fixture in `tests/conftest.py`. With it off nothing in this page happens.
 
-One Agent is one helper session. A helper that has carried too many parts in a row, or whose conversation is too full, gets no new part: the next part goes to a fresh helper under the same sign-in, which starts from the last part's note. Files first still picks the sign-in (`overnight/takenext.py`, `handout.assign`); this switch decides which helper of the sign-in takes the part, at the moment the hand-off is heard.
+One Agent is one helper session. A helper that has carried too many parts, or whose conversation is too full, gets no new part: the next part goes to a fresh helper under the same sign-in, which starts from the last part's note. Files first still picks the sign-in (`overnight/takenext.py`, `handout.assign`); this switch decides which helper of the sign-in takes the part, at the moment the hand-off is heard.
 
 ## When a helper is tired
 
@@ -19,14 +19,14 @@ A value out of range is refused in one plain line and nothing is written; a miss
 
 ## Where fullness comes from
 
-Only Claude Code's status line says how full a conversation is. It writes `{"at", "used_percent"}` to `<copy>/context/<agent id>.json` (folder mode 700, file mode 600, never synced). The status line is installed only with the switch `room` on (`docs/hooks.md`, "The status line"), so with `room` off every helper is count-only. Codex and OpenCode have no such reading and are always count-only. A reading older than 12 hours is not used.
+Only Claude Code's status line says how full a conversation is. It writes `{"at", "used_percent"}` to `<copy>/context/<agent id>.json` (folder mode 700, file mode 600, never synced). The status line is installed only with the switch `room` on (`docs/hooks.md`, "The status line"), so with `room` off every helper is count-only. Codex and OpenCode have no such reading and are always count-only. A reading older than 12 hours is not used. Both helper-owned files (this one and `fresh-helper.json`) are read as `codexwake.read_json_file` reads a state file: only a regular file (never a named pipe or a link), at most its size cap, so a pipe in place of a file gives no reading and never hangs `up`. With `fresh_helper` on the status line also writes this file, made without importing `hooks` (`freshhelper.agent_id_of` is the id `hooks.agent_item_id` gives), and the line it prints and `claude-room.json` are the same as with the switch off.
 
 ## What changes
 
 - **Hearing.** A tired helper hears no hand-off, except one a person's tap named it for ("Who takes <part>?": a person's choice stands). Another helper of the same laptop, and of the same sign-in when the hand-off names one, hears it; so does a new session at its first step.
-- **The fresh helper's line.** The usual hand-off line, then one fixed sentence naming the tired helper it was passed over for and the note's path and branch (made from the record only, never the note's text). A hand-off that carries a give-back keeps its own line (`giveback.carry_line`). With no note, the usual line only. When several tired helpers were passed over, the one with the newest Work is named.
-- **The tired helper's line.** One line, once per session, at its next step: how many parts it has carried (or how full its conversation is) and that new parts go to a fresh helper under the same sign-in; with `count_only` it adds that fullness could not be read. "Once" is kept by `<copy>/context/<agent id>.told` (mode 600, never synced). An inner helper never sees it.
-- **A turned-away claim.** `claimcheck.next_part` names no next ready part for a tired helper, so the turn-away line says none is ready.
+- **The fresh helper's line.** The usual hand-off line, then one fixed sentence naming the tired helper it was passed over for and the note's path and branch (made from the record only, never the note's text). A hand-off that carries a give-back keeps its own line (`giveback.carry_line`). With no note, the usual line only. Only a tired helper that is still live (no `Ended` record, no ended listing) and would otherwise have heard the hand-off counts as passed over: same laptop, under the hand-off's sign-in (or under none), not yet heard it, not excluded by a tap. When several were passed over, the one with the newest Work is named. One query counts the parts of every helper of the laptop (`freshhelper.tired_all`), and the hook passes the helper's own answer to the hearing so it is made once.
+- **The tired helper's line.** One line, once per session, at its next step: how many parts it has carried, counted as distinct parts of the session (or how full its conversation is) and that new parts go to a fresh helper under the same sign-in; with `count_only` it adds that fullness could not be read. "Once" is kept by `<copy>/context/<agent id>.told` (mode 600, never synced). An inner helper never sees it.
+- **A turned-away claim.** `claimcheck.next_part` names no next ready part for a tired helper, and the turn-away line says so in its own words: new parts go to a fresh helper under the same sign-in (`freshhelper.TURNED_AWAY`). Whether the helper is tired comes from the parts count the claim's own read already holds (`claimcheck.facts` adds `carried` with the switch on), so no second read-only server is started with `up` running.
 
 ## The overnight run
 

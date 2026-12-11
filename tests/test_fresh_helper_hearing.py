@@ -21,7 +21,7 @@ from test_hooks import HOOK_ALLOW, SESSION, agent_id, b64, claim, context, hook,
 from test_hooks import folder_of
 from test_handout_heard import OTHER, TEXTS, plan, step
 from test_research_notes import helper_slip_text
-from test_work_list_handout import A_SCHOOL, A_PERSONAL, SCHOOL, sign_ins, kit  # noqa: F401  (the `kit` fixture)
+from test_work_list_handout import A_SCHOOL, A_PERSONAL, SCHOOL, agent, ok, sign_ins, kit  # noqa: F401  (the `kit` fixture)
 
 NOTE_BRANCH = "overnight/r1/01-part"
 
@@ -72,11 +72,18 @@ def lines(world, agent_id_):
     return [handoutheard.line_text(h) for h in hear(world, agent_id_)]
 
 
-def gave_back(world, ids, n=0):
-    """A (`A_SCHOOL`) handed ids[n] and gave it back with a note; ids[n] is open again."""
+def gave_back(world, ids, n=0, agent=A_SCHOOL):
+    """`agent` (A_SCHOOL) was handed ids[n] and gave it back with a note; ids[n] is open again."""
     handout.record(world.laptop, ids[n], "laptop", "chosen")
     giveback.record(world.laptop, part=ids[n], reason="near", note=giveback.note_path(ids[n]), branch=NOTE_BRANCH,
-                    commit="abc1234", tests="3 passed", by="helper", agent=A_SCHOOL)
+                    commit="abc1234", tests="3 passed", by="helper", agent=agent)
+
+
+def end(up, agent_id_, n):
+    """The Agent's session has ended (an `Ended` record), as its hook writes it."""
+    eid = f"ended-laptop-{n:016x}"
+    ok(up.submit({"action": "add_item", "kind": "Ended", "item_id": eid, "fields": {"at": "2026-12-05T11:00:00Z"}}))
+    ok(up.submit({"action": "add_link", "link": "ENDED", "from_id": agent_id_, "to_id": eid}))
 
 
 def tell(world, agent_id_):
@@ -103,7 +110,30 @@ def test_a_helper_with_three_parts_hears_no_fourth_and_a_fresh_one_hears_it_with
     assert line.startswith(usual) and giveback.note_path(ids[0]) in line and NOTE_BRANCH in line and "emma-claude" in line
 
 
-def test_with_no_note_the_fresh_helper_hears_the_usual_line_only(world, ups, on):
+def test_an_ended_tired_helper_is_never_named(world, ups, on):
+    up, ids = carry(world, ups, 3)
+    gave_back(world, ids)
+    end(up, A_SCHOOL, 1)   # it carried three parts, left a note, and its session is over
+    handout.record(world.laptop, ids[3], "laptop", "chosen")
+    [h] = hear(world, A_PERSONAL)
+    assert "fresh" not in h
+    assert lines(world, A_PERSONAL)[0].endswith(f"(version {h['version']}).")
+
+
+def test_between_two_live_tired_helpers_the_newest_work_is_named(world, ups, on):
+    up, ids = carry(world, ups, 3)
+    other = "agent-laptop-00000000000000b7"
+    agent(up, other, "emma-claude-4")
+    work(up, other, ids[3], 9)   # the newer Work, on a second tired helper (fullness over 60)
+    put_reading(world.laptop, other, 80)
+    gave_back(world, ids)
+    gave_back(world, ids, 3, agent=other)
+    handout.record(world.laptop, ids[4], "laptop", "chosen")
+    [h] = hear(world, A_PERSONAL)
+    assert h["fresh"]["helper"] == "emma-claude-4" and h["fresh"]["path"] == giveback.note_path(ids[3])
+
+
+def test_with_no_note_hears_the_usual_line_only(world, ups, on):
     up, ids = carry(world, ups, 3)
     handout.record(world.laptop, ids[3], "laptop", "chosen")
     assert hear(world, A_SCHOOL) == []
@@ -131,7 +161,7 @@ def test_with_no_reading_the_count_decides_and_the_tired_line_says_so(world, ups
     got = tell(world, A_SCHOOL)
     assert got == {"why": "parts", "parts": 3, "percent": None, "count_only": True}
     line = freshhelper.tired_line(got)
-    assert line.startswith("You have carried 3 parts in a row") and freshhelper.TIRED_COUNT_ONLY.strip() in line
+    assert line.startswith("You have carried 3 parts") and freshhelper.TIRED_COUNT_ONLY.strip() in line
     put_reading(world.laptop, A_SCHOOL, 40)
     assert freshhelper.TIRED_COUNT_ONLY not in freshhelper.tired_line(tell(world, A_SCHOOL))
     put_reading(world.laptop, A_SCHOOL, 70)
@@ -142,7 +172,6 @@ def test_with_no_reading_the_count_decides_and_the_tired_line_says_so(world, ups
 
 def test_a_persons_tap_naming_the_tired_helper_still_reaches_it(world, ups, on):
     up, ids = carry(world, ups, 3)
-    title = next(h for h in [handoutheard.handouts_to] if h)  # noqa: F841  (the title is read from the hand-off below)
     handout.record(world.laptop, ids[3], "laptop", "chosen")
     [plain_h] = hear(world, A_PERSONAL)
     handout.record(world.laptop, ids[3], "laptop", talkchat.TAKE_WHY.format(helper="emma-claude", part=plain_h["title"]),
@@ -182,7 +211,11 @@ def test_a_tired_helper_turned_away_is_pointed_to_no_next_part(world, ups, on):
     said = claimcheck.statement({"holder": {"name": "emma-claude-2", "laptop": "laptop", "since": None},
                                  "handout": None, "next": claimcheck.next_part(world.laptop, me, ids[0], A_SCHOOL)},
                                 "History", world.laptop, None)
-    assert "No other part is ready now" in said and "The next part ready" not in said
+    assert "No other part is ready now" in said and "The next part ready" not in said   # a caller that does not say it is tired
+    tired_said = claimcheck.statement({"holder": {"name": "emma-claude-2", "laptop": "laptop", "since": None},
+                                       "handout": None, "tired": True, "next": None}, "History", world.laptop, None)
+    assert tired_said.endswith(freshhelper.TURNED_AWAY) and "No other part is ready now" not in tired_said
+    assert "fresh helper" in freshhelper.TURNED_AWAY and "same sign-in" in freshhelper.TURNED_AWAY
 
 
 # ---- the switch off -----------------------------------------------------------------------------
@@ -253,3 +286,18 @@ def test_with_the_switch_off_a_helper_that_carried_a_part_sees_no_new_line(hworl
     assert claim(hworld, TEXTS, "Keyboard row").returncode == 0
     assert "carried" not in step(hworld)
     assert not freshhelper.told_file(hworld.laptop, agent_id(hworld)).exists()
+
+
+def test_a_fresh_helpers_step_text_carries_the_tired_helpers_note(hworld, ups, monkeypatch):
+    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "talk,fresh_helper,work_list")
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,fresh_helper,work_list")
+    tired_world(hworld, ups)
+    assert claim(hworld, TEXTS, "Keyboard row").returncode == 0
+    giveback.record(hworld.laptop, part=TEXTS, reason="near", note=giveback.note_path(TEXTS), branch=NOTE_BRANCH,
+                    commit="abc1234", tests="3 passed", by="helper", agent=agent_id(hworld))
+    handout.record(hworld.laptop, "choice-laptop-history", "laptop", "chosen")
+    name = [r["name"] for r in rows(hworld, "MATCH (a:Agent {id: $a}) RETURN a.name AS name", a=agent_id(hworld))][0]
+    said = step(hworld, OTHER)
+    assert freshhelper.fresh_line(name, giveback.note_path(TEXTS), NOTE_BRANCH) in said
+    assert "handed you" in said and "was passed over for this part" in said
+    assert "passed over" not in step(hworld)   # the tired helper is not handed it

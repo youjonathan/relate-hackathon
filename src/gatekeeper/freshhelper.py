@@ -44,6 +44,13 @@ class FreshHelperError(Exception):
     """A plain reason a setting cannot be changed."""
 
 
+def _read_file(path) -> dict | None:
+    """A file a helper may own, as a dict, or None: only a regular file is opened (never a named pipe or a link, which
+    would hang or lead out of the folder) and at most `codexwake.STATE_CAP` bytes are read (`codexwake.read_json_file`)."""
+    from . import codexwake
+    return codexwake.read_json_file(path)
+
+
 def _whole(value, low: int, high: int):
     """`value` as a whole number in `low`..`high`, else None (a bool, a fraction or text is not a whole number)."""
     if isinstance(value, bool) or not isinstance(value, int):
@@ -54,13 +61,7 @@ def _whole(value, low: int, high: int):
 def settings(home) -> dict:
     """`{"parts", "percent"}` from `<home>/fresh-helper.json`; a missing file, a bad file or a bad value gives that
     value's default. Never raises."""
-    data = {}
-    try:
-        got = json.loads((Path(home) / SETTINGS_FILE).read_text(encoding="utf-8"))
-        if isinstance(got, dict):
-            data = got
-    except (OSError, ValueError):
-        pass
+    data = _read_file(Path(home) / SETTINGS_FILE) or {}
     parts = _whole(data.get("parts"), *PARTS_RANGE)
     percent = _whole(data.get("percent"), *PERCENT_RANGE)
     return {"parts": PARTS if parts is None else parts, "percent": PERCENT if percent is None else percent}
@@ -118,10 +119,19 @@ def carried(data_or_conn, agent_id: str) -> int:
         return 0
 
 
-def carried_all(data) -> dict:
-    """`{agent id: how many distinct parts it has Work on}` through a `PageData`'s read."""
+def carried_all(data_or_conn) -> dict:
+    """`{agent id: how many distinct parts it has Work on}` for every Agent, in one query. `data_or_conn` is what
+    `carried` takes. {} when it cannot be read."""
+    from . import sorting
     out: dict[str, set] = {}
-    for r in data._read(lambda: data._rows(CARRIED_ALL)):
+    try:
+        if hasattr(data_or_conn, "_read") and hasattr(data_or_conn, "_rows"):
+            rows = data_or_conn._read(lambda: data_or_conn._rows(CARRIED_ALL))
+        else:
+            rows = sorting.run(data_or_conn, CARRIED_ALL)
+    except Exception:
+        return {}
+    for r in rows:
         out.setdefault(r["agent"], set()).add(r["part"])
     return {k: len(v) for k, v in out.items()}
 
@@ -139,12 +149,12 @@ def write_fullness(copy_dir, agent_id: str, used_percent: int, now: datetime | N
 
 def fullness(copy_dir, agent_id: str, now: datetime | None = None):
     """The percent of the conversation window used (0..100), from the Agent's context file; None when there is no file,
-    it cannot be read, or it is older than 12 hours."""
+    it cannot be read (a named pipe or a link is not read), or it is older than 12 hours."""
+    got = _read_file(context_file(copy_dir, agent_id))
     try:
-        got = json.loads(context_file(copy_dir, agent_id).read_text(encoding="utf-8"))
         used = got["used_percent"]
         at = datetime.strptime(got["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    except (OSError, ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError):
         return None
     if isinstance(used, bool) or not isinstance(used, (int, float)):
         return None
@@ -153,17 +163,8 @@ def fullness(copy_dir, agent_id: str, now: datetime | None = None):
     return max(0, min(100, int(used)))
 
 
-def tired(conn, copy_dir, agent_id: str, home=None):
-    """None when the switch `fresh_helper` is off or the helper is not tired. Otherwise
-    `{"why": "parts" | "full", "parts": n, "percent": p or None, "count_only": bool}`: tired when it has carried at
-    least `settings.parts` parts (the fourth goes to a fresh helper) or its conversation is fuller than
-    `settings.percent`; "parts" wins when both hold; `count_only` is True when there is no fullness reading.
-    `home` is the kit home, the copy folder's parent by default."""
-    from . import switches
-    if not switches.is_on("fresh_helper", copy_dir):
-        return None
-    mine = settings(home if home is not None else Path(copy_dir).parent)
-    n = carried(conn, agent_id)
+def _verdict(copy_dir, agent_id: str, n: int, mine: dict):
+    """`tired`'s answer for an Agent that has carried `n` parts under the settings `mine` (the switch is already known on)."""
     p = fullness(copy_dir, agent_id)
     if n >= mine["parts"]:
         why = "parts"
@@ -172,6 +173,32 @@ def tired(conn, copy_dir, agent_id: str, home=None):
     else:
         return None
     return {"why": why, "parts": n, "percent": p, "count_only": p is None}
+
+
+def tired(conn, copy_dir, agent_id: str, home=None, count=None):
+    """None when the switch `fresh_helper` is off or the helper is not tired. Otherwise
+    `{"why": "parts" | "full", "parts": n, "percent": p or None, "count_only": bool}`: tired when it has carried at
+    least `settings.parts` parts (the fourth goes to a fresh helper) or its conversation is fuller than
+    `settings.percent`; "parts" wins when both hold; `count_only` is True when there is no fullness reading.
+    `home` is the kit home, the copy folder's parent by default; `count` is the Agent's part count when the caller
+    has it (then `conn` is not read)."""
+    from . import switches
+    if not switches.is_on("fresh_helper", copy_dir):
+        return None
+    mine = settings(home if home is not None else Path(copy_dir).parent)
+    return _verdict(copy_dir, agent_id, carried(conn, agent_id) if count is None else count, mine)
+
+
+def tired_all(conn, copy_dir, agent_ids, home=None) -> dict:
+    """`{agent id: tired's answer or None}` for each of `agent_ids`, with one query for the counts, the switch and the
+    settings read once. All None with the switch off."""
+    from . import switches
+    ids = list(agent_ids)
+    if not ids or not switches.is_on("fresh_helper", copy_dir):
+        return {a: None for a in ids}
+    mine = settings(home if home is not None else Path(copy_dir).parent)
+    counts = carried_all(conn)
+    return {a: _verdict(copy_dir, a, counts.get(a, 0), mine) for a in ids}
 
 
 def last_report(conn, agent_id: str):
@@ -194,9 +221,10 @@ def last_report(conn, agent_id: str):
 
 # what a helper hears (the program's own fixed words, made from the record only; the note's text is never in them)
 FRESH_LINE = "{helper} was passed over for this part. Start from its note: {path}{branch}."   # stand-in words (picks page)
-TIRED_PARTS = "You have carried {n} parts in a row, so new parts go to a fresh helper under the same sign-in."   # stand-in words (picks page)
+TIRED_PARTS = "You have carried {n} parts, so new parts go to a fresh helper under the same sign-in."   # stand-in words (picks page)
 TIRED_FULL = "Your conversation is {percent}% full, so new parts go to a fresh helper under the same sign-in."   # stand-in words (picks page)
 TIRED_COUNT_ONLY = " Its fullness could not be read, so the count alone decided."   # stand-in words (picks page)
+TURNED_AWAY = "No other part is named for you: new parts go to a fresh helper under the same sign-in."   # stand-in words (picks page)
 TOLD_SUFFIX = ".told"
 
 
@@ -215,6 +243,15 @@ def tired_line(got: dict) -> str:
         line = TIRED_PARTS.format(n=int(got["parts"]))
         return line + TIRED_COUNT_ONLY if got.get("count_only") else line
     return TIRED_FULL.format(percent=int(got["percent"]))
+
+
+def agent_id_of(copy_name: str, session_id: str) -> str:
+    """`hooks.agent_item_id(copy_name, session_id)` made without importing `hooks` (the status line runs at every
+    refresh): `agent-<copy>-<16 hex of sha256(session id + newline)>`."""
+    import hashlib
+    from . import actions
+    digest = hashlib.sha256((session_id + "\n").encode("utf-8", "surrogatepass")).hexdigest()[:16]
+    return f"{actions.id_prefix('Agent', copy_name)}{digest}"
 
 
 def told_file(copy_dir, agent_id: str) -> Path:

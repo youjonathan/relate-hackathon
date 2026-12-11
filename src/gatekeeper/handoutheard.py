@@ -95,7 +95,10 @@ def _helpers(conn, laptop: str, copy_dir) -> list[dict]:
             for r in sorting.run(conn, pagedata.AGENTS) if laptops.get(r["id"]) == laptop]
 
 
-def handouts_to(conn, agent_id: str, copy_dir) -> list[dict]:
+_UNKNOWN = object()
+
+
+def handouts_to(conn, agent_id: str, copy_dir, tired=_UNKNOWN) -> list[dict]:
     """The hand-offs this Agent has not heard, oldest first and at most 200, each `{"id", "at", "by", "part",
     "title", "version"}` (`version` is the id of the version that holds the part now). Only a hand-off in force
     counts (`handout.in_force`: a newer one replaces it); a take-back (no laptop) and a hand-off of a part no
@@ -105,7 +108,7 @@ def handouts_to(conn, agent_id: str, copy_dir) -> list[dict]:
     the laptop, only while no helper of the laptop has claimed the part since (`talkchat.unclaimed_laptops`). With the
     switch `fresh_helper` on a tired helper (`freshhelper.tired`) hears no hand-off a person's tap did not name it for;
     another helper of the laptop (and of the hand-off's sign-in) hears it, with `fresh` naming the tired helper's last
-    note when there is one (`_fresh`).
+    note when there is one (`_fresh`). `tired` is this Agent's `freshhelper.tired` answer when the caller already has it.
     An inner helper never hears one: the hook asks for none (`Run.handout_news`). Reads only; a copy whose kinds
     lack Handout gives []."""
     from . import handout, sessions, sorting, talkchat
@@ -138,7 +141,7 @@ def handouts_to(conn, agent_id: str, copy_dir) -> list[dict]:
         for r in sorting.live_choices(conn):
             live.setdefault(r["id"], r)
         helpers = _helpers(conn, laptop, copy_dir)
-        tired_me, tired_others = _tired_here(conn, agent_id, helpers, copy_dir)
+        tired_me, tired_others = _tired_here(conn, agent_id, helpers, copy_dir, tired)
     except Exception:   # a copy that cannot answer tells the helper nothing, and the rest of its view stands
         return []
     out = []
@@ -160,47 +163,76 @@ def handouts_to(conn, agent_id: str, copy_dir) -> list[dict]:
         if h["handout"] in carried:
             entry["carries"] = carried[h["handout"]]
         elif tired_others and not tapped:
-            fresh = _fresh(conn, tired_others, to_signin.get(h["handout"]) if with_signins else None, helpers)
+            fresh = _fresh(conn, tired_others, to_signin.get(h["handout"]) if with_signins else None, helpers,
+                           h["handout"])
             if fresh:
                 entry["fresh"] = fresh
         out.append(entry)
     return sorted(out, key=lambda h: (h["at"], h["id"]))[:200]
 
 
-def _tired_here(conn, agent_id: str, helpers: list[dict], copy_dir):
-    """(this Agent's `freshhelper.tired` answer or None, {id: [tired answer, name]} of the other helpers of the laptop that
-    are tired). Both empty with the switch `fresh_helper` off."""
-    from . import freshhelper, sorting, switches
+_RUNS_UNDER_ALL = "MATCH (a:Agent)-[:RUNS_UNDER]->(s:SignIn) RETURN a.id AS agent, s.id AS id"
+_HEARD_ALL = "MATCH (a:Agent)-[:HEARD]->(:Heard)-[:OF]->(h:Handout) RETURN a.id AS agent, h.id AS id"
+
+
+def _tired_here(conn, agent_id: str, helpers: list[dict], copy_dir, mine=_UNKNOWN):
+    """(this Agent's `freshhelper.tired` answer or None, {id: {"name", "under", "heard"}} of the other helpers of the laptop
+    that are tired and still live: a helper with an `Ended` record or an ended listing is passed over for nobody). Both empty
+    with the switch `fresh_helper` off. One query counts the parts of every helper; `mine` is this Agent's answer when the
+    caller has it."""
+    from . import freshhelper, holders, sorting, switches
     if not switches.is_on("fresh_helper", copy_dir):
         return None, {}
+    ids = [h["id"] for h in helpers if h["id"] != agent_id]
+    if mine is _UNKNOWN:
+        verdicts = freshhelper.tired_all(conn, copy_dir, [agent_id, *ids])
+        mine = verdicts.pop(agent_id)
+    else:
+        verdicts = freshhelper.tired_all(conn, copy_dir, ids)
+    weary = [i for i in ids if verdicts.get(i)]
+    if not weary:
+        return mine, {}
+    gone = set()   # a session that ended (`Ended`) and a listing a person ended (`ENDED_BY`), as `holders` reads them
+    for statement in (holders.ENDED, holders.LISTING_ENDED):
+        try:
+            gone |= {r["agent"] for r in sorting.run(conn, statement)}
+        except Exception:   # a copy whose kinds lack the record has no such ending
+            pass
+    weary = [i for i in weary if i not in gone]
+    if not weary:
+        return mine, {}
+    under: dict = {}
+    for r in sorting.run(conn, _RUNS_UNDER_ALL):
+        under.setdefault(r["agent"], set()).add(r["id"])
+    heard: dict = {}
+    for r in sorting.run(conn, _HEARD_ALL):
+        heard.setdefault(r["agent"], set()).add(r["id"])
     others = {}
-    for helper in helpers:
-        if helper["id"] != agent_id and freshhelper.tired(conn, copy_dir, helper["id"]):
-            named = sorting.run(conn, _AGENT, {"a": helper["id"]})
-            others[helper["id"]] = str((named[0].get("name") if named else "") or helper["id"])
-    return freshhelper.tired(conn, copy_dir, agent_id), others
+    for i in weary:
+        named = sorting.run(conn, _AGENT, {"a": i})
+        others[i] = {"name": str((named[0].get("name") if named else "") or i), "under": under.get(i, set()),
+                     "heard": heard.get(i, set())}
+    return mine, others
 
 
-def _fresh(conn, tired_others: dict, signin, helpers: list[dict]):
-    """`{"helper", "path", "branch"}` of the tired helper this hand-off was passed over for (the one with the newest Work,
-    when several; only one under the hand-off's sign-in when it names one) and has a note (`freshhelper.last_report`), else None."""
-    from . import freshhelper, sorting
+def _fresh(conn, tired_others: dict, signin, helpers: list[dict], handout_id: str):
+    """`{"helper", "path", "branch"}` of the tired helper this hand-off was passed over for and has a note
+    (`freshhelper.last_report`), else None. Only a tired helper that is live and would otherwise have heard the hand-off
+    counts (`_tired_here` keeps the live ones): one that has not heard it yet, and, when it names a sign-in, one under that
+    sign-in or under none. When several, the one with the newest Work."""
+    from . import freshhelper
     best = []
     for helper in helpers:
-        if helper["id"] not in tired_others:
+        got = tired_others.get(helper["id"])
+        if got is None or handout_id in got["heard"]:
             continue
-        if signin:
-            try:
-                under = {r["id"] for r in sorting.run(conn, _RUNS_UNDER, {"a": helper["id"]})}
-            except Exception:
-                continue
-            if signin not in under:
-                continue
+        if signin and got["under"] and signin not in got["under"]:
+            continue
         best.append((max((w["at"] or "" for w in helper["works"]), default=""), helper["id"]))
     for _, hid in sorted(best, reverse=True):
         note = freshhelper.last_report(conn, hid)
         if note:
-            return {"helper": tired_others[hid], **note}
+            return {"helper": tired_others[hid]["name"], **note}
         break   # the newest Work's helper has no note: the usual line only
     return None
 

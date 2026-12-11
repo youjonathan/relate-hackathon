@@ -14,7 +14,7 @@ import pytest
 from gatekeeper import freshhelper, giveback, handout, hooks, keys, room, sorting
 from gatekeeper.copy import Copy, install_slip
 from gatekeeper.pagedata import PageData, ReadOnlyConnection
-from test_always_on import ups  # noqa: F401  (the `ups` fixture)
+from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
 from test_changes import L, World
 from test_overnight_takenext import CAL, order, two_with_five
 from test_research_notes import helper_slip_text
@@ -118,6 +118,21 @@ def test_fullness_is_none_with_no_file_a_bad_file_or_an_old_one(tmp_path):
     assert freshhelper.fullness(tmp_path, "agent-x") == 70
 
 
+def test_a_named_pipe_in_place_of_a_helper_owned_file_is_not_read_and_does_not_hang(tmp_path):
+    """The context file and the settings file are the helper's own: `read_json_file` looks before it opens, so a pipe
+    nobody writes to returns at once (a plain read would wait for a writer forever)."""
+    path = freshhelper.context_file(tmp_path, "agent-x")
+    path.parent.mkdir()
+    os.mkfifo(path)
+    os.mkfifo(tmp_path / freshhelper.SETTINGS_FILE)
+    assert freshhelper.fullness(tmp_path, "agent-x") is None
+    assert freshhelper.settings(tmp_path) == {"parts": 3, "percent": 60}
+    link = freshhelper.context_file(tmp_path, "agent-y")
+    put_reading(tmp_path, "agent-z", 70)
+    os.symlink(freshhelper.context_file(tmp_path, "agent-z"), link)
+    assert freshhelper.fullness(tmp_path, "agent-y") is None   # a link is not followed
+
+
 def test_the_context_file_is_in_the_copys_context_folder(tmp_path):
     assert freshhelper.context_file(tmp_path, "agent-x") == tmp_path / "context" / "agent-x.json"
 
@@ -151,6 +166,21 @@ def test_carried_counts_distinct_parts_of_one_agent(world, ups):
         assert freshhelper.carried(data, A_SCHOOL) == 2
     finally:
         data.close()
+
+
+def test_carried_all_and_tired_all_read_every_agent_in_one_query(world, ups, on):
+    up, ids = two_agents(world, ups)
+    for i in range(3):
+        work(up, A_SCHOOL, ids[i], i + 1)
+    work(up, A_PERSONAL, ids[3], 4)
+    conn = conn_of(world.laptop)
+    try:
+        assert freshhelper.carried_all(conn) == {A_SCHOOL: 3, A_PERSONAL: 1}
+        got = freshhelper.tired_all(conn, world.laptop, [A_SCHOOL, A_PERSONAL])
+        assert got[A_SCHOOL]["why"] == "parts" and got[A_PERSONAL] is None
+        assert got[A_SCHOOL] == freshhelper.tired(conn, world.laptop, A_SCHOOL)
+    finally:
+        conn.close()
 
 
 def carry(world, ups, n):
@@ -274,3 +304,41 @@ def test_the_reading_and_the_limits_are_both_written_when_limits_are_there(copy)
 def test_the_status_line_writes_no_reading_with_the_switch_off(copy, fresh_helper_off):
     room.statusline(status_input(used_percentage=42), copy)
     assert not (copy / "context").exists()
+
+
+def test_the_status_line_id_is_the_one_the_hooks_make(tmp_path):
+    for session in ("s-1", "a longer session id", "ünï"):
+        assert freshhelper.agent_id_of("laptop", session) == hooks.agent_item_id("laptop", session)
+    assert freshhelper.agent_id_of("ana-2", "s") == hooks.agent_item_id("ana-2", "s")
+
+
+def test_the_status_line_does_not_import_hooks_and_its_answer_and_limits_file_are_the_same_with_the_switch_on(tmp_path, monkeypatch):
+    both = json.dumps({"session_id": "s-1", "context_window": {"used_percentage": 12},
+                       "rate_limits": {"five_hour": {"used_percentage": 30, "resets_at": 1900000000},
+                                       "seven_day": {"used_percentage": 10, "resets_at": 1900000000}}})
+    answers, files = {}, {}
+    for label, names in (("off", "room"), ("on", "room,fresh_helper")):
+        root = tmp_path / label
+        root.mkdir()
+        (root / "copy.toml").write_text(f'name = "{COPY_NAME}"\n')
+        monkeypatch.setenv("RELATE_SWITCHES_ON", names)
+        answers[label] = room.statusline(both, root)
+        data = json.loads(room.status_file(root).read_text())
+        data.pop("at")
+        files[label] = data
+    assert answers["on"] == answers["off"] and files["on"] == files["off"]
+    assert not (tmp_path / "off" / "context").exists() and (tmp_path / "on" / "context").is_dir()
+
+
+def test_the_status_line_with_the_switch_on_never_imports_hooks(tmp_path):
+    import subprocess
+    import sys
+    root = tmp_path / "copy"
+    root.mkdir()
+    (root / "copy.toml").write_text(f'name = "{COPY_NAME}"\n')
+    code = ("import sys, json\nfrom gatekeeper import room\n"
+            f"room.statusline(json.dumps({{'session_id': 's', 'context_window': {{'used_percentage': 5}}}}), {str(root)!r})\n"
+            "print('gatekeeper.hooks' in sys.modules)")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
+                          env={**ENV, "RELATE_SWITCHES_ON": "fresh_helper"})
+    assert done.stdout.strip() == "False", done.stderr

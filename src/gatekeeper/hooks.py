@@ -1034,12 +1034,11 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
         if sent:
             view["messages"] = sent
     if handouts and talk_on(copy_dir):  # the hand-offs to the helper's laptop (docs/handout.md, "Hearing a hand-off"); nothing is read with the switch off
-        from . import handoutheard
-        handed = handoutheard.handouts_to(conn, agent_id, copy_dir)
+        from . import freshhelper, handoutheard  # a tired helper (switch `fresh_helper`) is told so once; nothing is read with the switch off
+        wearied = freshhelper.tired(conn, copy_dir, agent_id)
+        handed = handoutheard.handouts_to(conn, agent_id, copy_dir, wearied)
         if handed:
             view["handouts"] = handed
-        from . import freshhelper  # a tired helper (switch `fresh_helper`) is told so once; nothing is read with the switch off
-        wearied = freshhelper.tired(conn, copy_dir, agent_id)
         if wearied:
             view["tired"] = wearied
     if pins and switches.is_on(PINS_SWITCH, copy_dir):  # the pins this helper is to hear (docs/pins.md, "The hook note"); nothing is read with the switch off

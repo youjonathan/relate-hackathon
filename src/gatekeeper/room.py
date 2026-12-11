@@ -411,11 +411,11 @@ def _record_context(data, copy_dir) -> None:
         session = data.get("session_id")
         if used is None or not isinstance(session, str) or not session:
             return
-        from . import client, hooks
+        from . import client
         name = client.copy_name(copy_dir)
         if not name:
             return
-        freshhelper.write_fullness(copy_dir, hooks.agent_item_id(name, session), used)
+        freshhelper.write_fullness(copy_dir, freshhelper.agent_id_of(name, session), used)
     except Exception:
         pass
 
@@ -423,7 +423,9 @@ def _record_context(data, copy_dir) -> None:
 def statusline(stdin_json, copy_dir) -> str:
     """The status line command: `stdin_json` is the text Claude Code gives a status line command. Writes
     `rate_limits` (`five_hour` and `seven_day`, each `used_percentage` and `resets_at`) and the time to
-    `status_file(copy_dir)` atomically (mode 600), and nothing else of the input (no path, session or account), and
+    `status_file(copy_dir)` atomically (mode 600), and nothing else of the input (no path, session or account), and,
+    with the switch `fresh_helper` on, the percent of the conversation used and the time to `<copy>/context/<agent id>.json`
+    (`freshhelper.write_fullness`; nothing else of the input, and `hooks` is not imported), and
     returns the one short line for Claude Code to print: the product's display name and the room left
     (`All-Nighter room 70%`), or the display name alone when the input has no limits. Never raises: bad input
     writes nothing and returns the line without numbers."""
