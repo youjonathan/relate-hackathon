@@ -713,7 +713,7 @@
     var mine = S.queue && Array.isArray(S.queue.items) ? S.queue.items.filter(function (i) { return i.kind === 'judgment' && i.line; }) : null;   // this person's own waiting things
     var waiting = mine ? mine.length : asked.filter(function (l) { return l.waiting; }).length;
     return '<div class="ev-sec" id="ev-write">Before the write-up</div><div class="ev-ptr">' +   // stand-in words (picks page)
-      (waiting ? esc(plural(waiting, 'line has', 'lines have')) + ' no answer from you yet.' : 'Nothing is waiting for you. Every answer is above, beside its line.') + '</div>';
+      (waiting ? esc(plural(waiting, 'line has', 'lines have')) + ' no answer from you yet.' : 'Nothing is waiting for you. Every answer is above, beside its line.') + '</div>';   // stand-in words (picks page)
   }
 
   // ---- the crew judge's drafted marks (docs/app-screens.md): unsigned, shown with the research switch on ----
