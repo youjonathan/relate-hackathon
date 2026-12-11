@@ -65,17 +65,22 @@ class Up:
         return self.log.read_text()
 
     def ready(self):
+        last = ["no ping was tried"]   # the last thing the ping met: no pipe at all (down) or a pipe nobody answers on (no answer)
+
         def answers():
             if self.proc.poll() is not None:
                 raise AssertionError(f"up exited with {self.proc.returncode}: {self.stderr()}")
             try:
                 return client.call(self.root, {"op": "ping"}, timeout=1)["ok"]
-            except (GatekeeperDown, NoAnswer):   # listening but still starting (a slow machine) is not ready yet
+            except (GatekeeperDown, NoAnswer) as e:   # listening but still starting (a slow machine) is not ready yet
+                last[0] = f"{type(e).__name__}: {e}"
                 return False
         try:
             wait_for(answers, "up to answer")
-        except AssertionError as e:   # say what `up` had written, so a timeout on a CI machine can be told apart
-            raise AssertionError(f"{e}; up has written: {self.stderr()!r}") from None
+        except AssertionError as e:   # say what `up` had made and written, so a slow `up` and a stalled machine can be told apart
+            raise AssertionError(
+                f"{e}; the last ping met {last[0]}; gatekeeper.sock exists: {(self.root / 'gatekeeper.sock').exists()}; "
+                f"state.json exists: {(self.root / 'state.json').exists()}; up has written: {self.stderr()!r}") from None
         return self
 
     def call(self, request, timeout=10):
@@ -195,18 +200,18 @@ def test_state_file_socket_mode_and_clean_exit(world, ups):
 def test_a_slow_release_marker_does_not_hold_up_the_first_answer(world, ups, tmp_path):
     """`up` writes its release marker with two git calls (each may take 20 s on a busy machine). They must not stand
     between the pipe being made and the first answer: a caller meets a busy pipe until the accept thread runs. The marker
-    is made 10 s slow here, as a git that hangs would make it."""
+    is made 60 s slow here, as a git that hangs would make it."""
     slow = tmp_path / "slow-marker"
     slow.mkdir()
     (slow / "sitecustomize.py").write_text(
         "import time\nfrom gatekeeper import teamrelease\n_real = teamrelease.write_marker\n"
-        f"def _slow(*a, **k):\n    open({str(slow / 'called')!r}, 'w').close()\n    time.sleep(10)\n"
+        f"def _slow(*a, **k):\n    open({str(slow / 'called')!r}, 'w').close()\n    time.sleep(60)\n"
         "    return _real(*a, **k)\nteamrelease.write_marker = _slow\n")
     begun = time.monotonic()
     up = ups(world.laptop, world.shared, L, env={"PYTHONPATH": os.pathsep.join([ENV["PYTHONPATH"], str(slow)])}).ready()
     answered = time.monotonic() - begun
     wait_for((slow / "called").exists, "the slow marker to have begun")   # the stand-in is really the one `up` ran
-    assert answered < 8, "up answered only after the slow marker"
+    assert answered < 30, "up answered only after the slow marker"   # far from both the 60 s delay and a stalled runner
     assert up.call({"op": "ping"})["pong"] is True
 
 
