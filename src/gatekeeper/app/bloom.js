@@ -22,7 +22,7 @@
   var LINE_W = 1.6;   // the one stroke width of every link
   var SIGNIN_STEP_MS = 350, FILL_MS = 600, PULSE_MS = 1600;
   var NUDGES = [0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16, 20, -20, 25, -25, 30, -30];
-  var SECOND_LINES = ['Not heard yet', 'Cannot hear', 'Not heard for 59 min', 'Heard it, stopped after 59 min', 'Heard it, warned after 59 min', 'Heard it, carried on after 59 min'];
+  var SECOND_LINES = ['Not heard yet', 'Cannot hear', 'Not heard for 99 h 59 min', 'Heard it, stopped after 99 h 59 min', 'Heard it, warned after 99 h 59 min', 'Heard it, carried on after 99 h 59 min'];
   var DOT_W = 13;   // the 8 px dot and its 5 px gap before the second line
   var LABEL_GAP = 9;   // a label starts this far from the edge of its own dot
   var WORK = 0;          // search steps taken so far in this layout; no more arrangements are tried past WORK_LIMIT
@@ -576,8 +576,8 @@
   // another that stood clear without the tags. Each label that still covers another label takes the place (nudge, offset, side) that
   // covers fewer (pairs that overlap in the plan without tags are left: `allowed`), as long as its own overlap cost does not rise; one pass, a few places each. Only runs when some part has pins.
   function plainPairs(graph, version, measure, size) {   // the label pairs that overlap in the same plan with no tags, as `a|b` ids
-    var keep = WORK, keepLimit = LIMIT, m = build(graph, version, measure, size, null), out = {}, sh = labelledOf(m);
-    WORK = keep; LIMIT = keepLimit;
+    var keepLimit = LIMIT, m = build(graph, version, measure, size, null), out = {}, sh = labelledOf(m);
+    LIMIT = keepLimit;   // its steps count in WORK
     for (var i = 0; i < sh.length; i++) for (var j = i + 1; j < sh.length; j++) if (hit(sh[i].label.box, sh[j].label.box, 0)) out[sh[i].id + '|' + sh[j].id] = 1;
     return out;
   }
@@ -1943,7 +1943,7 @@
       if (!strong && !keep) attrs['stroke-opacity'] = 0.4;
       var key = sp.role === 'waiting' ? 'wait:' + sp.key : sp.role === 'late' ? 'late:' + sp.key : sp.key;
       core.push({ key: key, attrs: assign(attrs, who), sp: sp });
-      if (sp.role === 'half') dots.push({ key: 'dot:' + sp.helper, tag: 'circle', attrs: { cx: f1(sp.dot.x), cy: f1(sp.dot.y), r: 3.2, fill: COL.dot } });
+      if (sp.role === 'half') dots.push({ key: 'dot:' + sp.helper, tag: 'circle', attrs: { cx: f1(sp.dot.x), cy: f1(sp.dot.y), r: 3.2, fill: COL.dot, 'data-ends': sp.ends.join(' ') } });
     });
     sync(L.dim, dim, st);
     function hoverWords(el, s) {   // a link tag with no clear place on its curve is a hover text on the curve

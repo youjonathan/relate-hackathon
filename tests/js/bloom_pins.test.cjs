@@ -42,9 +42,9 @@ for (const name of ['graph-example.json', 'graph-short.json', 'graph-large.json'
     const all = {};
     ids.forEach((id, i) => { if (i % 3 === 0) all[id] = (i % 2) + 1; });   // a few parts have pins, as a real team's would
     const plain = lay(g), pinned = lay(g, all);
-    // the dense stress case (20 parts, 12 helpers) has no room to spare: wider labels send more lines through labels there, which
-    // is not counted here; no label covers another label in any of them, nor a mark in the other two (the clean Graph layout's dense
-    // case already has marks under labels without pins, and wider labels add to them)
+    // the dense stress case (20 parts, 12 helpers) has no room to spare: wider labels send more lines through labels there, so the
+    // overlap count and the label-over-mark check below skip it (its dense case already has marks under labels without pins); every
+    // case is held to the label pairs: no pair overlaps that did not overlap without the tag, and no more pairs in all
     if (name !== 'graph-large.json') assert.ok(pinned.overlaps <= plain.overlaps, `overlaps ${pinned.overlaps} against ${plain.overlaps}`);
     // a label pair that already overlaps in the same plan without the tag is allowed; any new pair fails
     const pairs = (lo) => {

@@ -37,7 +37,7 @@ function linesThroughLabels(L, view) {
   }
   return out;
 }
-const SECOND_WIDEST = 'Heard it, carried on after 59 min';
+const SECOND_WIDEST = 'Heard it, carried on after 99 h 59 min';
 
 const memo = new Map();
 function laid(graph) {
