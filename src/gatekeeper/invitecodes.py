@@ -5,7 +5,6 @@ join request. It is offline and never reaches the GitHub code (`githubkeys`, `gi
 import base64
 import binascii
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -21,6 +20,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import copy as copy_mod, keys, release as release_mod, slips, sshkeys
+from . import oscompat
 from .copy import COPY_NAME, Copy
 from .name import PRODUCT_NAME
 from .schema import COPY_NAME_MAX
@@ -145,7 +145,7 @@ def read_small(path: Path) -> bytes | None:
     cannot hang this (opened without blocking, type checked on the open file); a folder, a device or a
     file over 64 KB is a JoinError."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        fd = os.open(path, os.O_RDONLY | oscompat.O_NONBLOCK | getattr(os, "O_BINARY", 0))
     except FileNotFoundError:
         return None
     except OSError as e:
@@ -456,13 +456,13 @@ def save_entry(home: JoinHome, name: str, entry: dict) -> None:
     waited is kept."""
     home.root.mkdir(parents=True, exist_ok=True)
     with open(home.join.with_name(home.join.name + ".lock"), "a") as lock:   # the page server and a waiting `join invite` both write
-        fcntl.flock(lock, fcntl.LOCK_EX)   # released when the file closes
+        oscompat.flock(lock, oscompat.LOCK_EX)   # released when the file closes
         state = read_owner_state(home)
         state["invites"][name] = entry
         tmp = home.join.with_name(f".{home.join.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
         try:
             tmp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-            os.replace(tmp, home.join)
+            oscompat.replace(tmp, home.join)
         except BaseException:
             with contextlib.suppress(OSError):
                 tmp.unlink()
@@ -681,7 +681,7 @@ def publish_invite(shared_dir: Path, code: str, entry: dict, owner_person: str |
     tmp = folder / f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
     try:
         tmp.write_bytes(raw)
-        os.replace(tmp, path)
+        oscompat.replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
             tmp.unlink()
