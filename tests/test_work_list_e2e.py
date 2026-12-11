@@ -153,7 +153,8 @@ def test_two_sign_ins_one_laptop_seven_parts_given_back_and_carried_on(world, up
         got = night.call()
         assert got["part"]["id"] == part and got["carries"] is None and got["by"] == "" and got["took"] is True
         assert got["signin"] == {"id": night.school, "tool": "claude", "label": "school",
-                                 "folder": str(night.kit / "folder-school"), "helpers": 7}
+                                 "folder": str(night.kit / "folder-school"), "helpers": 7,
+                                 "stop_new_at": 85, "give_back_at": 95, "starts": 2}
         night.start_helper(part, night.school)
     held = reading(world.laptop, handout.current)
     assert {p: h["signin"] for p, h in held.items()} == {p: night.school for p in night.ids}
