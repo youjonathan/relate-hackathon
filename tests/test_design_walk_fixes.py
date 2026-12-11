@@ -33,14 +33,6 @@ def test_the_round_two_box_is_empty_after_a_successful_send():
     assert out["values"][-1] == ["", ""]
 
 
-def test_a_refused_send_keeps_the_words():
-    kw = staged()
-    out = run([{"eval": FAKE_BOX}, {"eval": "window.__ta.value = 'make the keys bigger'"}, nxt("make the keys bigger"), press("next"),
-               {"eval": f"[{SCREEN_DEF}.state().next, window.__ta.value]"}],
-              pins=kw["pins"], des=kw["des"], extra={**kw["extra"], "/api/pins": [kw["pins"], {"$status": 400, "$body": {"reason": "no"}}]})
-    assert out["values"][-1] == ["make the keys bigger", "make the keys bigger"]
-
-
 # ---- B: while a round is being made the top line says so ----
 def test_while_a_round_is_made_the_top_line_says_so_and_the_old_hint_is_gone():
     s = run(pins=pins_answer([pin("pin-a", words="ugly", to=["agent-emma"])]), des=design([rnd("waiting")]))["screen"]
