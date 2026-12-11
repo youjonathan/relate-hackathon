@@ -4,8 +4,193 @@
 <title>Set up</title>
 <style>
   body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 36em; margin: 9vh auto; padding: 0 1.5em; color: #222; }
-  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } }
+  code { background: #eee; padding: 0.1em 0.4em; border-radius: 4px; }
+  #installline { display: block; padding: 0.6em 0.8em; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  button { font: inherit; padding: 0.55em 1.1em; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
+  button.main { background: #0b5fd9; border-color: #0b5fd9; color: #fff; }
+  button.wide { display: block; width: 100%; text-align: left; margin: 0.6em 0; }
+  button:disabled { opacity: 0.6; cursor: default; }
+  [hidden] { display: none !important; }
+  h2 { font-size: 18px; margin: 1em 0 0.3em; }
+  .small { font-size: 13px; color: #666; overflow-wrap: anywhere; }
+  .warn { color: #a05a00; }
+  .judge { border: 1px solid #0b5fd9; border-radius: 8px; padding: 0.2em 1em 0.6em; margin: 1em 0; }
+  .judge li { margin: 0.3em 0; }
+  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } code { background: #333; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } .small { color: #aaa; } .warn { color: #ffb347; } }
 </style>
-<!-- A placeholder: piece P1 replaces this page. stand-in words (picks page) -->
-<h1>Set up</h1>
-<p>Setup is not built yet.</p>
+<!-- Every line a person reads on this page is a stand-in words (picks page) line. -->
+<div id="claude" hidden>
+  <h1>First, Claude Code</h1>
+  <p>All-Nighter&rsquo;s AI helpers run on Claude Code, the program that lives on your Mac.</p>
+  <p id="claudeline">Checking Claude Code&hellip;</p>
+  <div id="installbox" hidden>
+    <code id="installline"></code>
+    <p><button id="copy" class="main">Copy this line</button> <span id="copied" class="small" hidden>Copied. Paste it into Terminal and press Return.</span></p>
+  </div>
+  <p class="small">This page looks again every few seconds and moves on by itself once Claude Code is ready.</p>
+  <p><button id="skipclaude">Skip for now</button></p>
+</div>
+<div id="choose" hidden>
+  <h1>Start or join</h1>
+  <div id="judge" class="judge" hidden>
+    <p><button id="judgego" class="main">Try this out if you&rsquo;re a Relate judge</button></p>
+    <p class="small">Makes a copy of Clipboard, the example project, in a folder you pick, plays the example&rsquo;s story into it and opens it with a short tour. Nothing leaves this Mac.</p>
+    <p id="judgebusy" class="small" hidden>Making your Clipboard project&hellip;</p>
+    <p id="judgemsg" class="warn" hidden></p>
+    <ul id="judgefix" hidden></ul>
+  </div>
+  <button id="startproject" class="wide">Start a project</button>
+  <button id="joincode" class="wide">Join with a code</button>
+</div>
+<div id="startway" hidden>
+  <h1>Start a project</h1>
+  <button id="startfolder" class="wide">A folder that already has a project</button>
+  <button id="startempty" class="wide">An empty project, walked through</button>
+  <p id="startbusy" class="small" hidden>Starting your project&hellip;</p>
+  <ul id="startlines" hidden></ul>
+  <p id="startmsg" class="warn" hidden></p>
+  <ul id="startfix" hidden></ul>
+  <div id="judge2" class="judge" hidden>
+    <p><button id="judgego2" class="main">Try this out if you&rsquo;re a Relate judge</button></p>
+    <p id="judgebusy2" class="small" hidden>Making your Clipboard project&hellip;</p>
+    <p id="judgemsg2" class="warn" hidden></p>
+    <ul id="judgefix2" hidden></ul>
+  </div>
+  <p><button id="backchoose">Back</button></p>
+</div>
+<script>
+  const api = window.relateSetup;
+  const $ = (id) => document.getElementById(id);
+  const INSTALL_LINE = 'curl -fsSL https://claude.ai/install.sh | bash';
+  const CHECK_EVERY_MS = 3000;
+  const PROGRESS_EVERY_MS = 1000;
+  // stand-in words (picks page): each entry, until the owner picks the wording.
+  const WORDS = {
+    // stand-in words (picks page)
+    checking: 'Checking Claude Code…',
+    // stand-in words (picks page)
+    judgeStopped: 'The Clipboard project was not made:',
+    // stand-in words (picks page)
+    judgeFix: 'To fix it: ',
+    // stand-in words (picks page)
+    judgeCouldNot: [{ line: 'The app could not make the Clipboard project.', fix: 'Press the button again.' }],
+    // stand-in words (picks page)
+    startStopped: 'Your project was not started:',
+    // stand-in words (picks page)
+    startCouldNot: [{ line: 'The app could not start the project.', fix: 'Try again.' }],
+  };
+  const say = (id, text) => { $(id).textContent = text || ''; $(id).hidden = !text; };
+  const SCREENS = ['claude', 'choose', 'startway'];
+  let current = null;
+  let checking = false;
+  function showScreen(name) {
+    current = name;
+    for (const s of SCREENS) $(s).hidden = s !== name;
+  }
+  function problemsList(listId, msgId, stopped, problems) {
+    const list = $(listId);
+    list.replaceChildren();
+    for (const p of problems) {
+      const li = document.createElement('li');
+      const b = document.createElement('strong'); b.textContent = String(p.line);
+      const f = document.createElement('span'); f.textContent = ' ' + WORDS.judgeFix + String(p.fix);
+      li.append(b, f); list.append(li);
+    }
+    list.hidden = problems.length === 0;
+    say(msgId, problems.length ? stopped : '');
+  }
+  // Step 1: Claude Code. Asks main every 3 seconds; when it is installed and signed in the page moves on by itself.
+  async function checkClaude() {
+    if (current !== 'claude' || checking) return;
+    checking = true;
+    let r = null;
+    try { r = await api.claudeCheck(); } catch (e) { r = null; }
+    checking = false;
+    if (current !== 'claude') return;
+    if (r && r.step === 'ready') { api.setupGo('signin'); return; }   // signed in to GitHub already: main shows 'choose'; else the sign-in page
+    $('claudeline').textContent = r && typeof r.line === 'string' && r.line ? r.line : WORDS.checking;
+    $('installbox').hidden = !(r && r.step === 'install');
+    setTimeout(checkClaude, CHECK_EVERY_MS);
+  }
+  async function startClaude() {
+    $('installline').textContent = INSTALL_LINE;
+    $('copy').onclick = async () => {
+      let r = null;
+      try { r = await api.copyText(INSTALL_LINE); } catch (e) { r = null; }
+      $('copied').hidden = !(r && r.ok === true);
+    };
+    $('skipclaude').onclick = () => api.setupGo('signin');
+    showScreen('claude');
+    checkClaude();
+  }
+  // The judge button (here and again under "Start a project"): the same handler as the no-copy page's.
+  function wireJudge(ids) {
+    $(ids.go).onclick = async () => {
+      $(ids.go).disabled = true; $(ids.busy).hidden = false; problemsList(ids.fix, ids.msg, WORDS.judgeStopped, []);
+      let r = null;
+      try { r = await api.judgeStart(); } catch (e) { r = null; }
+      $(ids.go).disabled = false; $(ids.busy).hidden = true;
+      if (r && r.ok === true) return;               // main opens the project's page
+      if (r && r.cancelled === true) return;        // the picker was closed: nothing to say
+      const problems = r && Array.isArray(r.problems) && r.problems.length ? r.problems : WORDS.judgeCouldNot;
+      problemsList(ids.fix, ids.msg, WORDS.judgeStopped, problems);
+    };
+  }
+  // A project in a folder that already has one: pick it, start it, show the lines `startState()` gives while it runs.
+  let starting = false;
+  async function watchStart() {
+    let s = null;
+    try { s = await api.startState(); } catch (e) { s = null; }
+    const lines = s && Array.isArray(s.lines) ? s.lines : (s && typeof s.line === 'string' && s.line ? [s.line] : []);
+    const list = $('startlines');
+    list.replaceChildren();
+    for (const t of lines.slice(-6)) { const li = document.createElement('li'); li.textContent = String(t); list.append(li); }
+    list.hidden = lines.length === 0;
+    if (starting) setTimeout(watchStart, PROGRESS_EVERY_MS);
+  }
+  async function startFromFolder() {
+    if (starting) return;
+    let picked = null;
+    try { picked = await api.startPick('project'); } catch (e) { picked = null; }
+    const folder = typeof picked === 'string' ? picked : (picked && typeof picked.folder === 'string' ? picked.folder : null);
+    if (!folder) return;                            // the picker was closed: nothing to say
+    starting = true;
+    $('startfolder').disabled = true; $('startempty').disabled = true; $('startbusy').hidden = false;
+    problemsList('startfix', 'startmsg', WORDS.startStopped, []);
+    watchStart();
+    let r = null;
+    try { r = await api.startProject({ way: 'folder', folder }); } catch (e) { r = null; }
+    starting = false;
+    $('startfolder').disabled = false; $('startempty').disabled = false; $('startbusy').hidden = true;
+    if (r && r.ok === true) return;                 // main opens the team page
+    if (r && r.cancelled === true) return;
+    const problems = r && Array.isArray(r.problems) && r.problems.length ? r.problems
+      : r && typeof r.reason === 'string' && r.reason ? [{ line: r.reason, fix: 'Try again.' }] : WORDS.startCouldNot;   // stand-in words (picks page)
+    problemsList('startfix', 'startmsg', WORDS.startStopped, problems);
+  }
+  async function startChoose() {
+    let on = null;
+    try { on = await api.joinSwitches(); } catch (e) { on = null; }
+    const judge = Boolean(on && on.judge_path === true);   // main answers the judge button only while its switch is on
+    $('judge').hidden = !judge; $('judge2').hidden = !judge;
+    wireJudge({ go: 'judgego', busy: 'judgebusy', msg: 'judgemsg', fix: 'judgefix' });
+    wireJudge({ go: 'judgego2', busy: 'judgebusy2', msg: 'judgemsg2', fix: 'judgefix2' });
+    $('startproject').onclick = () => showScreen('startway');
+    $('joincode').onclick = () => api.setupGo('join');
+    $('startfolder').onclick = startFromFolder;
+    $('startempty').onclick = () => api.setupGo('start-empty');
+    $('backchoose').onclick = () => showScreen('choose');
+  }
+  async function begin() {
+    let s = null;
+    try { s = await api.setupState(); } catch (e) { s = null; }
+    const asked = /(^|[?&])step=([a-z-]+)/.exec(String((window.location && window.location.search) || ''));
+    const step = asked ? asked[2] : (s && typeof s.step === 'string' ? s.step : 'claude');
+    await startChoose();
+    if (step === 'join' || step === 'start-empty' || step === 'signin') { api.setupGo(step); return; }
+    if (step === 'choose') showScreen('choose');
+    else if (step === 'start-folder') showScreen('startway');
+    else startClaude();
+  }
+  begin();
+</script>

@@ -530,7 +530,8 @@ main() {
     else
         say "  The app is at $installed."
         say "  macOS will not warn about it, because it was built on this Mac, not downloaded."
-        say "  Next: $DIR/docs/desktop.md, \"After installing\"."
+        # stand-in words (picks page)
+        if [ "${RELATE_NO_BROWSER:-0}" != 1 ]; then say "  Opening the app now."; else say "  Open it from Applications."; fi
         say "  Total time: $(elapsed) s."
     fi
     if [ -n "$JOIN_CODE" ]; then
@@ -544,6 +545,10 @@ main() {
             fi
         fi
         stop_here
+    fi
+    # the installer ends by opening the app (join_team already opened it for a join that signs in with GitHub)
+    if [ "$DRY" != 1 ] && [ "${RELATE_NO_BROWSER:-0}" != 1 ] && [ -n "$installed" ] && ! { [ -n "$JOIN_CODE" ] && [ -n "$JOIN_GITHUB" ]; }; then
+        open "$installed" || true
     fi
 }
 

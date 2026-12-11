@@ -19,8 +19,12 @@
   #found { border: 1px solid #999; border-radius: 8px; padding: 0.2em 1em; margin: 1em 0; }
   @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } code { background: #333; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } input[type=text] { background: #2a2a2c; border-color: #666; } .small { color: #aaa; } .warn { color: #ffb347; } }
 </style>
+<!-- Join-only mode (switch app_setup, ?mode=join): the screen "Join with a code" of the setup. stand-in words (picks page) -->
+<p id="backhome" hidden><button id="back">Back to setup</button></p>
+<div id="top">
 <h1>No team copy on this Mac yet</h1>
 <p id="who" hidden></p>
+</div>
 <!-- The judge's path: shown only when the switch judge_path is on. stand-in words (picks page) for every line in this block. -->
 <div id="judge" hidden>
   <p><button id="judgego" class="main">Try this out if you&rsquo;re a Relate judge</button></p>
@@ -54,8 +58,9 @@
   <p class="small">The project folder is optional: pick it if your AI helpers work in a folder.</p>
   <p><button id="join" class="main">Join</button> <button id="signin" hidden>Sign in with GitHub</button></p>
   <p id="joinmsg" class="warn" hidden></p>
-  <h2>Or use Terminal</h2>
+  <h2 id="terminalh">Or use Terminal</h2>
 </div>
+<div id="terminal">
 <p>This app shows your team&rsquo;s page, but it finds no team copy on this Mac. In Terminal, stand in your team&rsquo;s project folder (the folder your AI helpers work in; type <code>cd </code> and drag the folder onto the window) and paste one of these:</p>
 <ul>
   <li>if you are the one who started the project: <code id="owner">~/All-Nighter/start</code></li>
@@ -65,6 +70,7 @@
 <p>This page looks again every few seconds and moves on by itself once the copy is there.</p>
 <p><button id="check">Check again</button></p>
 <p>The steps for both are in <code>docs/desktop.md</code> in the All-Nighter folder.</p>
+</div>
 <script>
   const api = window.relateSetup;
   const $ = (id) => document.getElementById(id);
@@ -89,6 +95,8 @@
     // stand-in words (picks page)
     pickWhere: 'Pick your project folder or type your team\u2019s repo (OWNER/NAME) first.',
   };
+  // Join-only mode: with app_setup on, `?mode=join` shows only the join ways and a way back to the setup screens.
+  const wantsJoinOnly = (on) => Boolean(on && on.app_setup === true && window.location && /(^|[?&])mode=join(&|$)/.test(String(window.location.search || '')));
   let me = null;
   let lookProject = null;
   let looked = false;       // once the person has looked in a repo or folder, the shared-folder poll stops (it would clear that answer)
@@ -136,6 +144,11 @@
     try { on = await api.joinSwitches(); } catch (e) { on = null; }
     if (!on || on.join_paths !== true) return;     // with the switch off the page is exactly as it was
     $('joinpaths').hidden = false;
+    if (wantsJoinOnly(on)) {
+      $('top').hidden = true; $('terminal').hidden = true; $('terminalh').hidden = true; $('judge').hidden = true;
+      $('backhome').hidden = false;
+      $('back').onclick = () => api.setupGo('choose');
+    }
     $('folder').textContent = WORDS.noFolder;
     $('choose').onclick = async () => { try { const p = await api.joinChooseFolder(); if (typeof p === 'string' && p) { project = p; $('folder').textContent = p; } } catch (e) {} };
     $('join').onclick = submit;
@@ -181,6 +194,7 @@
     let on = null;
     try { on = await api.joinSwitches(); } catch (e) { on = null; }
     if (!on || on.judge_path !== true) return;     // with the switch off the page is exactly as it was
+    if (wantsJoinOnly(on) && on.join_paths === true) return;   // join-only mode has no judge button
     $('judge').hidden = false;
     $('judgego').onclick = async () => {
       $('judgego').disabled = true; $('judgebusy').hidden = false; judgeShow([]);
