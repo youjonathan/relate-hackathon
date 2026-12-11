@@ -882,7 +882,7 @@
     else if (a === 'marks') openMarks();
     else if (a === 'see-toggle') { S.seeOpen = !S.seeOpen; render(); }
     else if (a === 'ed-cancel' || a === 'mk-cancel') leave();
-    else if (a === 'mk-demo') { if (S.mk && !S.mk.busy) { S.wantDemo = true; S.revealed = false; leave(); } }
+    else if (a === 'mk-demo') { if (demoSec() && S.mk && !S.mk.busy) { S.wantDemo = true; S.revealed = false; leave(); } }
     else if (a === 'ed-review') review();
     else if (a === 'ed-sign') signEvent();
     else if (a === 'mk-review') reviewMarks();

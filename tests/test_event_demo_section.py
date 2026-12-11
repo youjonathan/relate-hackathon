@@ -148,8 +148,8 @@ def test_with_no_signer_the_note_stands_once_on_event_with_the_demo_section():
 
 def test_with_no_signer_the_section_keeps_its_note_when_event_shows_none():
     o = run_app(no_signer(event_=None), *SCREENS)   # no event yet: Event's empty page has no such note
-    assert dm.text(o["screen"]).count(NO_ONE) == 1
-    assert NO_ONE in dm.text(slot(o))
+    assert NO_ONE not in dm.text(o["screen"])   # the section's own element is kept apart from Event's html (the slot), so the note shows there only
+    assert dm.text(slot(o)).count(NO_ONE) == 1
 
 
 def test_with_no_signer_and_the_switch_off_each_screen_keeps_its_note():

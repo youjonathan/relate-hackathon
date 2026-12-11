@@ -531,7 +531,7 @@ def test_an_empty_hash_opens_product_once_product_is_built(probe):
 def test_the_screen_gets_every_ctx_key_and_the_util_rules(probe):
     out = run_app({"hash": "#/product", "person": "jonathan"}, probe)
     got = probed(out)
-    assert got["keys"] == ["route", "params", "ver", "versions", "graph", "work", "now", "lateCount", "longestLate",
+    assert got["keys"] == ["route", "params", "section", "ver", "versions", "graph", "work", "now", "lateCount", "longestLate",
                            "copies", "helpers", "person", "thisLaptop"]
     assert got["person"] == "jonathan" and got["thisLaptop"] == "jonathan-desk"
     assert got["names"] == ["Jonathan", "McCoy", "Jonathan", "Jonathan-two", ""]

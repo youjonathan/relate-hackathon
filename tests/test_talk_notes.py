@@ -4,10 +4,12 @@ Only while `tabs_seven` and `notes_writer` are on. The pure parts run on handmad
 real Notes edits, a page server in this process on a port the system gives (never 8770), the model a stand-in."""
 
 from gatekeeper import notesrecords, noteswrites, talkchat, talknext
-from test_always_on import wait_for
+from test_always_on import ups, wait_for  # noqa: F401  (the `ups` fixture `team` uses)
 from test_notes_writes import team  # noqa: F401  (a signed copy with a page server for jonathan)
+from test_talk_records import world  # noqa: F401  (the copies `team` is built on)
 from test_talk_chat import by_id, feed, reply
 from test_talk_chat_fixe import dock_read, patch_news, things
+from test_talk_routes import standin  # noqa: F401  (the stand-in for Anthropic `team` uses)
 
 Q1, Q2 = "Who pays for the cloud?", "Does the clipboard keep images?"
 
