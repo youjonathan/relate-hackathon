@@ -1,7 +1,7 @@
-helper = "emma-helper"
+helper = "matthew-helper"
 version = 1
-key = "5Is9x0Csx0sZJ2B0Wf9x8CxiXdgwPOSxwTXponNjDJc="
-copy = "emma"
+key = "STBCuf8/lQTCDW6kPoE8190f0G4Zeo/zMZtZsqYA5s4="
+copy = "matthew"
 allow = [
   "add Work (title)",
   "add File (path)",
@@ -54,6 +54,9 @@ allow = [
   "link Card CARD_IN ResearchRun",
   "add TestRun (at, result, commit, dirty, seconds, exit_code, output)",
   "link TestRun OF DemoStep",
+  "add NotesEdit (at, by, who, undecided, said, from, seq)",
+  "link Agent WROTE_NOTES NotesEdit",
+  "link NotesEdit NOTES_FROM TalkTurn",
   "add ProductDrawing (at, by, source, frame, hash, ext, regions)",
   "link ProductDrawing DRAWS Version",
   "link ProductDrawing DRAWN_ON Picture",

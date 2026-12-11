@@ -12,7 +12,7 @@ Pins are recorded like a Talk `Message`: through the laptop's running gatekeeper
 the person who clicked (`talkrecords.record_message`). No passkey prompt. A helper never writes a pin; it may write a reply.
 
 Where the code is: `src/gatekeeper/pins.py` holds the names, limits, slip lines, the writes and `owners_of`. Everything is
-behind the switch `pins` (off on main).
+behind the switch `pins` (on in the shipped file).
 
 ## Records and links
 
@@ -52,8 +52,8 @@ The ids are `picture-<copy>-<16 hex>`, `pin-<copy>-<16 hex>`, `pinreply-<copy>-<
 
 ## The switch
 
-`"pins": false` is the last key of `src/gatekeeper/app/switches.json`. Tests set it with `RELATE_SWITCHES_ON=pins`, never by
-editing the file; the `pins_off` fixture (`tests/conftest.py`) is for the off case. With the switch off nothing a person sees
+`"pins": true` is the last key of `src/gatekeeper/app/switches.json`. A test of the off case uses the `pins_off` fixture
+(`tests/conftest.py`) and never edits the file. With the switch off nothing a person sees
 or a helper hears changes, and every pins route answers what an unknown address answers (GET 404, POST 405). The page's
 side bar row and address `#/pins` exist only with it on (`App` reads `/api/switches`).
 

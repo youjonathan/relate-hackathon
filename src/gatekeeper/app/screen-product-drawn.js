@@ -466,7 +466,7 @@
         sel.addEventListener('change', function () { if (cannotRecord(ans)) { sel.value = ans.frame; return; } postFrame(sel.value); });
       }
     }
-    if (!lv || lv.picture) button(W.usePicture, '', function () { if (!cannotRecord(ans)) startPick('ask'); }, acts);
+    if ((!lv || lv.picture) && picturesOn()) button(W.usePicture, '', function () { if (!cannotRecord(ans)) startPick('ask'); }, acts);   // pictures are Pins' routes: no button while `pins` is off
   }
 
   function pickFoot(line, acts, model) {
@@ -530,7 +530,9 @@
     var b = r && r.body;
     return b && (b.reason || b.headline) ? String(b.reason || b.headline) : 'The server answered ' + (r ? r.status : 'nothing') + '.';   // stand-in words (picks page)
   }
-  // The frame menu and "Use a picture" are always there. When a person tries one and nothing can be recorded, the answer's reason
+  // Pictures are saved through Pins' routes, which answer only while the `pins` switch is on: with it off there is no "Use a picture" and paste and drop do nothing.
+  function picturesOn() { return !!(window.App.pins && window.App.switchOn && window.App.switchOn('pins')); }
+  // The frame menu and "Use a picture" are there. When a person tries one and nothing can be recorded, the answer's reason
   // shows as a short line under the drawing, until the next try or NOTICE_MS.
   function cannotRecord(ans) {
     if (!ans || ans.can_record !== false) return false;
@@ -573,7 +575,7 @@
   }
   function takePicture(blob) {
     var st = S;
-    if (!st || !st.answer || st.answer.can_record === false || !window.App.pins) return;
+    if (!st || !st.answer || st.answer.can_record === false || !picturesOn()) return;
     st.pick = { stage: 'uploading', parts: [], index: 0, boxes: [], info: null, picture: null, error: '', hint: '' };
     st.rightKey = null;
     window.App.redraw();
@@ -656,7 +658,7 @@
     }
   }
   function onPaste(e) {
-    if (!alive() || inField(e) || !window.App.pins || !S.answer) return;
+    if (!alive() || inField(e) || !picturesOn() || !S.answer) return;
     var blob = window.App.pins.imageFrom(e);
     if (!blob) return;
     if (e.preventDefault) e.preventDefault();
@@ -692,7 +694,7 @@
     root.addEventListener('click', onClickRoot);
     right.addEventListener('dragover', function (e) { if (e.preventDefault) e.preventDefault(); });
     right.addEventListener('drop', function (e) {
-      if (!window.App.pins || !S.answer) return;
+      if (!picturesOn() || !S.answer) return;
       var blob = window.App.pins.imageFrom(e);
       if (!blob) return;
       if (e.preventDefault) e.preventDefault();

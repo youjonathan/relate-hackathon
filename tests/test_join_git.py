@@ -1,5 +1,5 @@
 """`join` in git mode (docs/join.md, docs/sync.md "Git mode"): the owner runs `start --share git` and `join invite`,
-a teammate runs `join CODE` in a clone of the same repo, and everything between them travels on `relate/<copy>`
+a teammate runs `join CODE` in a clone of the same repo, and everything between them travels on `all-nighter/records/<copy>`
 branches of that repo: here a local bare repository (`file://...`), never the network.
 
 Every run is the real `start` or `join` script under a pseudo-terminal, in temporary folders with a temporary
@@ -121,7 +121,7 @@ def test_start_share_git_then_a_teammates_join_both_slips_travel_by_the_branches
     assert code.startswith("rj2.") and len(code.split(".")) == 6
     parsed = join.parse_code(code)
     assert parsed["transport"] == "git" and parsed["repo"] == world.url and parsed["copy"] == NEW_COPY
-    assert world.url not in code and "Everything else travels on the branches relate/*" in inv.flat()
+    assert world.url not in code and "Everything else travels on the branches all-nighter/records/*" in inv.flat()
 
     # the teammate, in a clone of the same repo: a copy, a request, the bridge, then it waits for its slip
     jn = world.join(code)
@@ -370,7 +370,8 @@ def test_join_with_the_same_owner_and_repo_at_another_host_shows_both_and_goes_o
 
 def test_join_shows_a_copy_name_another_home_claims_and_a_no_makes_nothing(world):
     _private, public = keys.generate_keypair()
-    code = join.make_code(public, join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest(), NEW_COPY, "ab" * 8, world.url)
+    code = join.make_code(public, join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest(), NEW_COPY, "ab" * 8, world.url,
+                          "all-nighter/records/")
     world.plant_branch(NEW_COPY, "relate-home someotherhome1234")
     r = world.join(code)
     r.expect("type yes to carry on:", timeout=90)

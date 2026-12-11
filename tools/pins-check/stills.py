@@ -49,7 +49,7 @@ body{margin:0;width:720px;height:460px;background:#f2f2f7;font:15px -apple-syste
 .paste{position:absolute;left:20px;right:20px;top:366px;height:48px;border-radius:12px;background:#0a84ff;color:#fff;font-weight:600;font-size:18px;display:flex;align-items:center;justify-content:center}
 </style><div class=bar>Clipboard</div>
 <div class=clip>Meeting moved to 3pm<small>Copied 2 minutes ago</small></div>
-<div class=clip>https://example.com/shift-plan<small>Copied 11 minutes ago</small></div>
+<div class=clip>https://example.com/team-plan<small>Copied 11 minutes ago</small></div>
 <div class=clip>Emma: bring the keys<small>Copied an hour ago</small></div>
 <div class=keys><i>Copy</i><i>Cut</i><i>Undo</i><i>Redo</i><i>Clips</i><i>Search</i></div><div class=paste>Paste</div>"""
 

@@ -205,6 +205,16 @@ fields = ["at", "words"]
 [kinds.TalkTurn]
 fields = ["at", "by", "asked", "answered", "answer", "rests_on", "drafted", "version", "kind"]
 
+# one write of the Notes page by the assistant, from what the team said in Talk: when (`at`, UTC), the person whose
+# words it was written from (`by`, or empty), the whole "Who it is for" section after the write (`who`, a text holding a
+# JSON list of at most 8 lines), the whole "Not decided yet" section (`undecided`, the same), the assistant's one or two
+# sentences about what it changed (`said`), what it was written from (`from`, built by the program, not the model) and its
+# place in the line of edits (`seq`, a whole number: one more than the highest the writer read, 1 for the first).
+# A helper's record, written through the gatekeeper by the laptop's talk box Agent (`WROTE_NOTES`) and linked to the Talk
+# turn it came from (`NOTES_FROM`): never a person's signature, and it changes no plan. The state of Notes is the newest one
+[kinds.NotesEdit]
+fields = ["at", "by", "who", "undecided", "said", "from", "seq"]
+
 # one part of the plan handed to one laptop: when (`at`, UTC), the copy name of the laptop it goes to
 # (`laptop`, or empty for "taken back from every laptop"), who asked for it through the talk box (`by`, or
 # empty when the program chose it), one plain line saying why (`why`) and the brief for the helper
@@ -228,6 +238,23 @@ fields = ["tool", "reading", "left", "at"]
 # helper identity: the team's word, not a person's signature
 [kinds.Taking]
 fields = ["at", "until", "helpers", "free"]
+
+# one sign-in to one tool on one laptop (switch `work_list`): `tool` (`claude`, `codex` or `opencode`), `label` (the
+# name the person gave it, such as "personal", at most 40 characters) and `at` (UTC, set by the gatekeeper). Its id is
+# `signin-<copy>-<16 hex worked out from the tool and the label>`, so the laptop is in the id and one sign-in is one item.
+# It never holds a sign-in's token, key or path: the tool's own folder for it stays in the laptop's signins file. A
+# helper's record, written through the gatekeeper by the laptop's helper identity: the team's word, not a person's signature
+[kinds.SignIn]
+fields = ["tool", "label", "at"]
+
+# a part given back to the open list by a helper that could not finish it (switch `work_list`): `at` (UTC, set by the
+# gatekeeper), `reason` (`near`: its sign-in is near its limit; `ended`: its process ended; `cap`: the overnight run
+# stopped it at the cap), `why` (one plain line), `note` (the path, in the repo, of the state note committed on the
+# part's branch), `branch`, `commit` (the branch's last commit), `tests` (the last test results line, or empty) and
+# `by` (`helper` when the helper wrote the note, `program` when the program wrote it from the record). A helper's
+# record, written through the gatekeeper by the laptop's helper identity: the team's word, not a person's signature
+[kinds.GiveBack]
+fields = ["at", "reason", "why", "note", "branch", "commit", "tests", "by"]
 
 # one image the team can pin on: `hash` (the sha256 hex of the file's bytes, which is also its name in the copy's
 # `pictures` folder), `ext` (`png` or `jpg`), `width` and `height` (pixels, digits as text), `source` (`demo-step`, `pasted`,
@@ -345,8 +372,14 @@ ASKED         = [["Agent", "Ask"], ["Person", "TalkTurn"]]
 RESTS_ON      = [["TalkTurn", "Version"], ["TalkTurn", "Choice"], ["TalkTurn", "Agent"], ["TalkTurn", "Work"],
                  ["TalkTurn", "ScoringLine"], ["TalkTurn", "RequiredItem"], ["TalkTurn", "TalkTurn"]]
 HANDS         = [["Handout", "Choice"]]
-READ_ROOM     = [["Agent", "Room"]]
+READ_ROOM     = [["Agent", "Room"], ["SignIn", "Room"]]
 TAKES         = [["Agent", "Taking"]]
+RUNS_UNDER    = [["Agent", "SignIn"]]
+TO_SIGNIN     = [["Handout", "SignIn"]]
+GIVES_BACK    = [["GiveBack", "Choice"]]
+RETURNS       = [["GiveBack", "Handout"]]
+GAVE_BACK     = [["Agent", "GiveBack"]]
+CARRIES       = [["Handout", "GiveBack"]]
 SENT_TO       = [["Message", "Agent"], ["Pin", "Agent"]]
 PINNED_ON     = [["Pin", "Picture"]]
 REPLIED       = [["Agent", "PinReply"]]
@@ -370,6 +403,8 @@ RAISED_ON     = [["Raised", "Work"]]
 ASKED_FROM    = [["Question", "Raised"]]
 LISTED_BY     = [["Agent", "Person"]]
 ENDED_BY      = [["Agent", "Person"]]
+WROTE_NOTES   = [["Agent", "NotesEdit"]]
+NOTES_FROM    = [["NotesEdit", "TalkTurn"]]
 
 # a piece of work added a library (`ADDED`) or made a file (`CREATED`; the File item and its CHANGED
 # link are made as for any changed file), so another helper can hear that it exists

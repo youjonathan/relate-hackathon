@@ -148,7 +148,7 @@ WAKE_START_GRACE = 20.0  # seconds a waiter armed at `SessionStart` leaves the s
 
 
 # the slip lines the laptop's helper needs for everything the hooks record; `hooks.SLIP_LINES` is
-# these followed by `handoutheard.SLIP_LINES`, `research.SLIP_LINES`, `talkrecords.SLIP_LINES`, `demotests.SLIP_LINES`, `alreadybuilt.SLIP_LINES`, `room.SLIP_LINES`, `taking.SLIP_LINES`, `pins.SLIP_LINES` and `productdrawing.SLIP_LINES` (worked out on first use:
+# these followed by `handoutheard.SLIP_LINES`, `research.SLIP_LINES`, `talkrecords.SLIP_LINES`, `demotests.SLIP_LINES`, `alreadybuilt.SLIP_LINES`, `room.SLIP_LINES`, `taking.SLIP_LINES`, `notesrecords.SLIP_LINES`, `pins.SLIP_LINES` and `productdrawing.SLIP_LINES` (worked out on first use:
 # `research` imports this module)
 _HOOK_SLIP_LINES = (
     "add Agent (name, tool)", "add Work (title)", "add File (path)", "add Heard (at)",
@@ -165,11 +165,13 @@ _HOOK_SLIP_LINES = (
 
 def __getattr__(name):
     if name == "SLIP_LINES":
-        from . import alreadybuilt, demotests, giveback, handoutheard, pins, productdrawing, research, room, signins, taking, talkrecords
+        from . import (alreadybuilt, demotests, giveback, handoutheard, notesrecords, pins, productdrawing, research, room,
+                       signins, taking, talkrecords)
         lines = globals()["SLIP_LINES"] = (_HOOK_SLIP_LINES + handoutheard.SLIP_LINES + research.SLIP_LINES
                                            + talkrecords.SLIP_LINES + demotests.SLIP_LINES + alreadybuilt.SLIP_LINES
                                            + room.SLIP_LINES + taking.SLIP_LINES + signins.SLIP_LINES
-                                           + giveback.SLIP_LINES + pins.SLIP_LINES + productdrawing.SLIP_LINES)
+                                           + giveback.SLIP_LINES + notesrecords.SLIP_LINES + pins.SLIP_LINES
+                                           + productdrawing.SLIP_LINES)
         return lines
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
@@ -2499,7 +2501,8 @@ FORM_MAX = 4000
 
 # a command that starts like a claim or say-back but is not the strict form: its own refusal reason
 NEAR_MISS = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back|decide|note-link|note)\b")
-NEAR_MISS_ASK = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:ask-team|pin-reply)\b")
+NEAR_MISS_ASK_TEAM = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+ask-team\b")
+NEAR_MISS_PIN_REPLY = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+pin-reply\b")
 NEAR_MISS_WHY = ("this looks like a claim, say-back, decide, note or note-link command but is not one the hooks pass: it must be "
                  "that one command alone, at most 4000 characters, with each argument a plain word, "
                  "one double-quoted string with no \" $ ` or backslash inside, or one single-quoted "
@@ -2516,7 +2519,8 @@ def near_miss_why(cmd: str, copy_dir=None) -> str | None:
     or None. `ask-team` is named only with the `talk` switch on, and `pin-reply` only with the `pins` switch on; with
     them off the words are what they were."""
     talk, pinned = talk_on(copy_dir), switches.is_on(PINS_SWITCH, copy_dir)
-    if (talk or pinned) and (NEAR_MISS.match(cmd) or NEAR_MISS_ASK.match(cmd)):
+    if (talk or pinned) and (NEAR_MISS.match(cmd) or (talk and NEAR_MISS_ASK_TEAM.match(cmd))
+                             or (pinned and NEAR_MISS_PIN_REPLY.match(cmd))):  # a command whose switch is off is any other command
         return NEAR_MISS_BOTH_WHY if talk and pinned else NEAR_MISS_ASK_WHY if talk else NEAR_MISS_PIN_WHY
     return NEAR_MISS_WHY if NEAR_MISS.match(cmd) else None
 

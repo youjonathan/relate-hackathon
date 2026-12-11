@@ -47,12 +47,12 @@ def no_person(copy, monkeypatch):
     page.stop()
 
 
-def test_the_switch_is_shipped_off_and_before_the_live_one(monkeypatch):
+def test_the_switch_is_shipped_on_and_before_the_live_one(monkeypatch):
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     shipped = json.loads(switches.FILE.read_text(encoding="utf-8"))
     names = list(shipped)
-    assert shipped["product_drawn"] is False and names.index("product_drawn") < names.index("product_live")
-    assert pageserver.switches()["product_drawn"] is False
+    assert shipped["product_drawn"] is True and names.index("product_drawn") < names.index("product_live")
+    assert pageserver.switches()["product_drawn"] is True
 
 
 def test_switched_off_every_drawing_address_answers_like_an_unknown_one(copy, product_drawn_off):

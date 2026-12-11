@@ -205,7 +205,7 @@ def test_the_read_answers_the_contract_shape(world, running):
     drawn = png(world, "drawn")
     pin = make(world, pin_body(pic, x=0.25, y=0.5, w=0.1, h=0.2, drawn=drawn), person="emma")["pin"]
     got = read(world, person="matthew")
-    assert got["switched_on"] is False   # the shipped switch file has pins off; the routes turn it on by the switch
+    assert got["switched_on"] is True   # the shipped switch file has pins on
     assert got["can_record"] is True and got["why"] == ""
     assert set(got) == {"switched_on", "can_record", "why", "pictures", "pins", "counts", "parts", "helpers", "people"}
     assert [p["id"] for p in got["pictures"]] == sorted([pic, missing], key=lambda i: (

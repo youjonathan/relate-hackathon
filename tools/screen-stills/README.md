@@ -9,7 +9,7 @@ From the repo root:
 /opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR [--port N] [--browser PATH] [--helper NAME] [--assistant] [--switch decided] [--drawn] [--size WxH] [--scale N]
 ```
 
-`OUT_DIR` is made if missing. `--port` is the first page server's port (a free one by default). `--browser` is a Chromium headless shell to launch instead of the one found in Playwright's cache. `--drawn` serves every page with the `product_drawn` switch on (`RELATE_SWITCHES_ON`, never the file), so Product shows the example's Clipboard drawing. `--helper` is the helper selected on the AI helpers picture, by the name the page shows (default `matthew-codex-1`; `emma-claude-2` shows its `Said back` line in the side panel). `--size WxH` is the browser window in CSS px (default `1440x900`) and `--scale N` is Playwright's `device_scale_factor` (default 1): a picture is W x N by H x N px (`--size 1440x900 --scale 2` gives 2880 x 1800). `stills.py` keeps the one place for the size; the other two tools reuse it.
+`OUT_DIR` is made if missing. `--port` is the first page server's port (a free one by default). `--browser` is a Chromium headless shell to launch instead of the one found in Playwright's cache. `--drawn` is kept and does nothing new: `product_drawn` is on in the shipped file, so Product shows the example's Clipboard drawing without it. `--helper` is the helper selected on the AI helpers picture, by the name the page shows (default `matthew-codex-1`; `emma-claude-2` shows its `Said back` line in the side panel). `--size WxH` is the browser window in CSS px (default `1440x900`) and `--scale N` is Playwright's `device_scale_factor` (default 1): a picture is W x N by H x N px (`--size 1440x900 --scale 2` gives 2880 x 1800). `stills.py` keeps the one place for the size; the other two tools reuse it.
 
 The third play's wait holds for the whole demo story: the play has ended and `/api/demo` gives the same steps twice running, whatever state each step is in (with `demo_tests` on, step 2 reads "broken (test failed)", not "run it again").
 
@@ -25,7 +25,7 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 | `change.png` | `#/change/<version 2's id>` |
 | `helpers.png` | `#/helpers/<the --helper helper's id>` (matthew-codex-1 selected by default) |
 | `graph.png` | `#/graph` |
-| `notes.png` | `#/notes` |
+| `notes.png` | `#/notes`, Talk's dock hidden |
 | `new.png` | `#/new`, step 1 ("Review the change"), once its Keep/Drop list is drawn; nothing is typed or sent |
 | `product-before.png` | `#/product` with only version 1 |
 | `demo.png` | `#/demo`, the Demo screen at the end of the example (every record played; the deadline line is the same on every run) |
@@ -38,7 +38,8 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 | `event-write-up.png` | `#/event`, scrolled to its "Before the write-up" line (how many questions wait for the team, with the link to Research) |
 | `research-open.png` | `#/research` at 8 hours left (the research server's clock is 2026-12-11 18:00 UTC), the first card's "Evidence" and "How we know" opened on the answered scoring line (with "Change my answer") |
 | `new-research.png` | `#/new`, at 8 hours left: the change in the main column, the passkey prompt and "Based on" in the right column |
-| `notes-research.png` | `#/notes`, at 8 hours left |
+| `notes-research.png` | `#/notes`, at 8 hours left, Talk's dock hidden |
+| `notes-added.png` | `#/notes`, Talk's dock hidden, the same visit as `notes-research.png` (the first, no seen mark): the lines of the example's own newest Notes edit (11:03) as added lines (a plus and a tint), the bar and the panel's log, every time the example's own |
 | `event-research.png` | `#/event`, at 8 hours left: "Where the rules came from" and "About this event" in the right column |
 
 `stills.log` beside them says what was taken, at which session time, and any page console errors.
@@ -49,7 +50,7 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 3. reads version 2, the Background saver part and matthew-codex-1 from `/api/changes`, `/api/graph` and `/api/helpers`, waits until the session clock reaches 11:02:46, and takes each picture once its screen has finished drawing (for Notes: either its "not built" line or more than 40 characters of text is on the page; for the others: its marks are on the page, no "not built" line and no "No change with this id" line; for all: the fonts are loaded and its HTML has not changed for about 0.6 s);
 4. stops that page server and play, starts a second one that holds only version 1 (`instant until 11:01:30, 0.0001x`) and takes `product-before.png`;
 5. stops that page server and play, plays every record at once (`instant`), serves it on the example's clock, and takes `demo.png`, `event.png` and `product-event.png`; then drops Pins on New change, types a sentence and a reason, presses Review and sign (a draft is made; nothing is signed) and takes `newchange-breaks.png`;
-6. serves the same played copy with another page server (at the research clock, 8 hours left) and takes `research.png`, `research-card.png`, `change-based-on.png`, `event-write-up.png`, `research-open.png`, `new-research.png`, `notes-research.png` and `event-research.png`;
+6. serves the same played copy with another page server (at the research clock, 8 hours left) and takes `research.png`, `research-card.png`, `change-based-on.png`, `event-write-up.png`, `research-open.png`, `new-research.png`, `notes-research.png`, `notes-added.png` (a copy of the same Notes visit) and `event-research.png`;
 7. prints the page's console errors, stops everything it started and removes its temporary folders.
 
 The exit code is 0 only when all twenty pictures were taken and the page console had no error.
@@ -63,15 +64,15 @@ Three plays and four page servers (the fourth, at the research clock, serves the
 - It does not check the pictures against the design: someone looks at them.
 
 ## The assistant stills (`--assistant`)
-`stills.py OUT_DIR --assistant` takes only two pictures of the Notes assistant (`docs/assistant.md`), against a **stand-in** for Anthropic, never the real service:
+`stills.py OUT_DIR --assistant` takes only two pictures of Talk (`docs/talk.md`), against a **stand-in** for Anthropic, never the real service:
 
 | File | What it shows |
 | --- | --- |
-| `notes-assistant-standin.png` | `#/notes` with the team's chat (`tests/fixtures/assistant/pasted.txt`) in the paste box, before Send |
-| `new-suggested-standin.png` | `#/new/suggested/<id>` with the ready suggestion: the pasted lines numbered, the quoted words highlighted and numbered, one row accepted (Pins' Keep pressed, "1 of 7 accepted") |
+| `talk-paste-standin.png` | `#/product` with Talk docked on Team: a team chat of nine lines (Jonathan, Matthew and Emma on who Clipboard is for, images and how long copies are kept; the words are in `stills.py`, `TEAM_CHAT`) put in the box with `App.talkDock.open`, sent, and Talk's answer showing |
+| `new-suggested-standin.png` | `#/new/suggested/<id>` with the change Talk drafted from the chat in `tests/fixtures/assistant/pasted.txt`, opened from its "Open in New change" link: "From Talk" in the left column, the quoted words highlighted and numbered, one row accepted (Pins' Keep pressed, "1 of 7 accepted") |
 
-`standin_anthropic.py` is a small server on 127.0.0.1 that answers `POST /v1/messages` in the Messages API shape with one fixed suggestion built from that chat (you paste from the keyboard, not from an app; the laptop link needs no account; the new parts "Keyboard row" and "Copy search"). It reads the product's parts from the request, so the part ids are the ones the page server sent. Drops follow the chat's words (Background saver, Account sign-in); the played example's version 2 has already dropped them, so none of its rows is a drop. The page server runs with `RELATE_ANTHROPIC_URL` pointing at the stand-in and a made-up `ANTHROPIC_API_KEY` (`sk-ant-stand-in-not-a-real-key`; never a real key), plus `--person jonathan`. Nothing is signed: the copy cannot sign and Review and sign is not pressed.
+`standin_anthropic.py` is a small server on 127.0.0.1 that answers `POST /v1/messages` in the Messages API shape: a Talk question with one sentence (and, when the question holds the words of the pasted.txt chat, a drafted change: the laptop link needs no account, the new parts "Paste from keyboard" and "Pairing" (a name the played example already has, such as "Keyboard row", is refused as a copy)), a Notes request with the same Clipboard lines as `tests/talk_standin.py`, the event's paste, and a helper's question with nothing. It reads the product's parts from the request, so the part ids are the ones the page server sent. Drops follow the chat's words (Background saver, Account sign-in); the played example's version 2 has already dropped them, so none of its rows is a drop. The page server runs with `RELATE_ANTHROPIC_URL` pointing at the stand-in and a made-up `ANTHROPIC_API_KEY` (`sk-ant-stand-in-not-a-real-key`; never a real key), plus `--person jonathan`. Nothing is signed: the copy cannot sign and Review and confirm is not pressed.
 
-It starts the stand-in, one play and one page server (each stopped by its printed process id) and one headless browser. The suggestion's words are the stand-in's, not a model's: the pictures show how the screens look, not how a real model answers.
+It plays the whole example at the research clock (8 hours left), runs `tools/talk-check/make_helper.py` on the played copy (a helper slip), starts `up` on it (Talk and Notes record through a running gatekeeper), one page server, the stand-in and one headless browser, and stops each of its own by process id. The words are the stand-in's, not a model's: the pictures show how the screens look, not how a real model answers.
 
 For `newchange-breaks.png` the tool also starts `up` (a gatekeeper that stays running) on the third copy, with an empty temporary shared folder and the helper name `jonathan-helper`, because the review of a draft is asked of a running gatekeeper; nothing is signed, and `up` is stopped by its process id with the rest.

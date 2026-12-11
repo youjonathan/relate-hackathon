@@ -76,7 +76,7 @@ def test_a_pin_on_a_demo_step_names_the_step():
     assert e["line"] == f"Emma pinned a note on the paste step's picture: {WORDS}" and e["parts"] == [("c1", "Paste")]
 
 
-def test_with_the_switch_off_there_are_no_pin_lines(world, ups, monkeypatch):
+def test_with_the_switch_off_there_are_no_pin_lines(world, ups, monkeypatch, pins_off):
     monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "talk")
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk")
     with_agents(world, ups)
@@ -158,7 +158,7 @@ def test_the_take_item_shows_in_the_chat_for_a_real_unowned_pin(world, ups, on):
         page.stop()
 
 
-def test_the_take_item_does_not_show_for_a_pin_with_the_switch_off(world, ups, monkeypatch):
+def test_the_take_item_does_not_show_for_a_pin_with_the_switch_off(world, ups, monkeypatch, pins_off):
     monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "talk")
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk")
     with_agents(world, ups)

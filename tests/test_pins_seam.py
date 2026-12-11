@@ -10,7 +10,7 @@ import sys
 import pytest
 
 import test_changes
-from gatekeeper import giveback, hooks, keys, pins, productdrawing, signins, slips, start
+from gatekeeper import hooks, keys, pins, productdrawing, slips, start
 from gatekeeper import kinds as kinds_mod
 from gatekeeper import kindsupgrade
 from gatekeeper.copy import Copy, install_slip, load_slipbook
@@ -74,8 +74,8 @@ def test_the_slip_lines_are_slip_lines_and_the_hooks_list_ends_with_them():
 def test_the_newer_team_file_only_adds_to_the_one_before_pins():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == {"Picture", "Pin", "PinReply", "PinState", "ProductDrawing", "SignIn", "GiveBack"}   # the work list's two come from the branch that landed first
-    assert set(new.links) - set(old.links) == {"PINNED_ON", "REPLIED", "DRAWS", "DRAWN_ON", "RUNS_UNDER", "TO_SIGNIN", "GIVES_BACK", "RETURNS", "GAVE_BACK", "CARRIES"}
+    assert set(new.fields) - set(old.fields) == {"Picture", "Pin", "PinReply", "PinState", "ProductDrawing"}   # the fixture is main's team file before pins
+    assert set(new.links) - set(old.links) == {"PINNED_ON", "REPLIED", "DRAWS", "DRAWN_ON"}
     assert new.signed_kinds == old.signed_kinds and new.signed_links == old.signed_links
 
 
@@ -230,7 +230,7 @@ def old_world(tmp_path, monkeypatch):
     """A laptop copy on the team's kinds before pins, with the helper slip of the lines it then listed."""
     monkeypatch.setattr(test_changes, "TEAM_FILE", OLD_FILE)
     w = World(tmp_path)
-    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], hooks.SLIP_LINES[:-len(pins.SLIP_LINES) - len(productdrawing.SLIP_LINES) - len(signins.SLIP_LINES) - len(giveback.SLIP_LINES)], 2)
+    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], hooks.SLIP_LINES[:-len(pins.SLIP_LINES) - len(productdrawing.SLIP_LINES)], 2)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
     yield w
     w.close_all()
