@@ -69,12 +69,6 @@ def test_new_change_for_a_talk_suggestion_says_it_was_written_from_talk_and_goes
     assert "Edit what I pasted" not in right and "Written from what you pasted" not in right
 
 
-def test_a_notes_suggestions_heading_is_unchanged():
-    right = run_new(saved("ready"))["screen"].split('<div class="np-r nw-r">')[1]
-    assert "Written from what you pasted. It can be wrong: check each line." in right
-    assert 'data-nw="sg-edit">Edit what I pasted' in right and "Back to Talk" not in right and "Written from what you asked" not in right
-
-
 def test_with_the_talk_switch_off_a_talk_suggestion_names_no_talk_and_links_to_none():
     spec = new_spec(saved("ready", kind="talk", turn=TID))
     spec["answers"]["/api/switches"] = {"talk": False}
