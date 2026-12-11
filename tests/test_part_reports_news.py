@@ -274,3 +274,98 @@ def test_the_chat_opens_a_report_under_its_line_with_plain_text_and_closes_it():
     assert "tc-rtext" in html and "&lt;b&gt;bold&lt;/b&gt;" in html and "<b>" not in html
     assert "Last commit: abc1234. Last test result: 3 passed" in text(html) and "01-cal" in html and "data-tc-rclose" in html
     assert "tc-rtext" not in closed["els"]["scr"] and 'data-tc-report="%s"' % REPORT["id"] in closed["els"]["scr"]
+
+
+# ---- no line is ever skipped: the dock draws reports and other lines from one oldest-first pool ------------------
+
+def fake_events(monkeypatch, n_others, n_reports, last="message"):
+    """`n_others` ordinary events a minute apart from 01:00 and `n_reports` reports likewise; `last` puts one more event
+    ("message") or one more report ("report") at 06:00. Returns (ids of the other lines, ids of the reports)."""
+    def at(i):
+        return f"2026-12-10T{1 + i // 60:02d}:{i % 60:02d}:00Z"
+    others = [{"id": f"message:o{i:03d}", "kind": "Agent", "item": f"o{i:03d}", "line": f"Event {i}.", "at": at(i), "parts": []}
+              for i in range(n_others)]
+    reports = [{"id": f"report:r{i:03d}", "kind": "PartReport", "item": f"r{i:03d}", "line": f"Report {i}.", "at": at(i), "parts": [],
+                "report": f"r{i:03d}"} for i in range(n_reports)]
+    late = "2026-12-10T06:00:00Z"
+    if last == "message":
+        others.append({"id": "message:late", "kind": "Agent", "item": "late", "line": "A late message.", "at": late, "parts": []})
+    else:
+        reports.append({"id": "report:late", "kind": "PartReport", "item": "late", "line": "A late report.", "at": late, "parts": [], "report": "late"})
+    monkeypatch.setattr(talknext, "build_events", lambda *a, **k: list(others))
+    monkeypatch.setattr(talknext, "report_events", lambda data: list(reports))
+    monkeypatch.setattr(talknext, "stale_events", lambda *a, **k: [])
+    return [e["id"] for e in others], [e["id"] for e in reports]
+
+
+NOTES = ("news:more", talkchat.MORE_REPORTS_ID)
+
+
+def read_until_nothing_new(root, rounds=8):
+    """Open the dock and read You again and again, the page sending every news line it drew; returns, for each read, the
+    news ids it newly kept."""
+    page = Live(root, PERSON)
+    got, have = [], set()
+    try:
+        for _ in range(rounds):
+            status, f = page.get("/api/talk/chat")
+            assert status == 200
+            drawn = [m["id"] for m in f["you"]["messages"] if m["id"].startswith("news:") and m["id"] not in NOTES]
+            status, after = page.post("/api/talk/chat/read", {"conversation": "you", "news": drawn})
+            assert status == 200
+            now = [m["id"] for m in after["you"]["messages"] if m["id"].startswith("news:") and m["id"] not in NOTES]
+            new = [i for i in now if i not in have]
+            if not new:
+                break
+            have.update(new)
+            got.append(new)
+    finally:
+        page.stop()
+    return got
+
+
+def test_news_draws_the_oldest_from_one_pool_so_everything_left_out_is_newer_than_everything_drawn(team, monkeypatch):
+    _, root = team
+    fake_events(monkeypatch, 50, 1, last="report")   # 50 events and a report from 01:00, one more report at 06:00
+    found = news_of(root, skip=set())
+    drawn = ids_of(found["lines"])
+    assert "report:late" not in drawn   # the 06:00 report waits behind the events it is newer than
+    assert len([i for i in drawn if not i.startswith("report:")]) == talknext.SECTION["news_lines_max"] and found["reports_more"] == 1
+    assert found["total"] == 50
+    assert max(l["at"] for l in found["lines"]) < "2026-12-10T06:00:00Z"   # a read that moves looked_at to the newest drawn skips nothing
+
+
+def test_case_a_fifty_events_and_a_late_report_every_line_is_shown_once_over_the_reads(team, monkeypatch):
+    _, root = team
+    others, reports = fake_events(monkeypatch, 50, 0, last="report")
+    got = read_until_nothing_new(root)
+    flat = [i for g in got for i in g]
+    assert sorted(flat) == sorted(f"news:{i}" for i in others + reports) and len(flat) == len(set(flat))
+    assert len(got) >= 2   # the 50 events do not fit one read
+
+
+def test_case_b_twenty_five_reports_and_a_late_message_every_line_is_shown_once_over_the_reads(team, monkeypatch):
+    _, root = team
+    others, reports = fake_events(monkeypatch, 0, 25, last="message")
+    got = read_until_nothing_new(root)
+    flat = [i for g in got for i in g]
+    assert sorted(flat) == sorted(f"news:{i}" for i in others + reports) and len(flat) == len(set(flat))
+    assert len(got) >= 2
+
+
+def test_the_dock_says_how_many_reports_it_left_out_right_after_the_reports_shown(team, monkeypatch):
+    _, root = team
+    fake_events(monkeypatch, 3, 25, last="message")
+    page = Live(root, PERSON)
+    try:
+        status, f = page.get("/api/talk/chat")
+        assert status == 200
+        ids = [m["id"] for m in f["you"]["messages"]]
+        shown = [i for i in ids if i.startswith(talkchat.REPORT_ID)]
+        note = [m for m in f["you"]["messages"] if m["id"] == talkchat.MORE_REPORTS_ID]
+        assert len(shown) == talknext.REPORT_LINES_MAX and len(note) == 1
+        assert note[0]["text"] == talkchat.AND_MORE_REPORTS.format(n=25 - len(shown), s="s")
+        assert ids.index(talkchat.MORE_REPORTS_ID) == ids.index(shown[-1]) + 1
+        assert f["you"]["unread"] == len([i for i in ids if i.startswith("news:") and i not in NOTES])
+    finally:
+        page.stop()
