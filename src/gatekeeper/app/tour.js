@@ -16,7 +16,7 @@
   };
   // stand-in words (picks page): one sentence per screen
   var CARDS = [
-    { go: 'product', title: 'Product', text: 'What the team is building right now: the app drawn on the right, and on the left the IN IT list of parts with who builds each.' },
+    { go: 'product', title: 'Product', text: 'What the team is building right now: the app drawn on the right, and on the left what it is and who it is for, with a link to the Product requirements.' },
     { go: 'graph', title: 'Graph', text: 'Every part, helper, file and change, and how one change reached each helper.' },
     { go: 'notes', title: 'Notes', text: 'The team’s notes, and the changes of plan that came out of them.' },
     { go: 'research', title: 'Research', text: 'The shelf of reports the helpers wrote from what they read for the project, each one open to read.', only: 'research' },   // stand-in words (picks page)
@@ -33,7 +33,7 @@
   var SETUP_CARDS = [
     { routes: ['talk'], title: 'Talk', text: 'Ask for what to build next, in plain words. Talk reads this project and answers from it.' },   // stand-in words (picks page)
     { routes: ['event'], title: 'Event', text: 'What the event asks for, and how Clipboard answers each of its scoring lines.' },   // stand-in words (picks page)
-    { routes: ['product'], title: 'Product', text: 'What Clipboard is, drawn on the right, and on the left the IN IT list of parts with who builds each.' },   // stand-in words (picks page)
+    { routes: ['product'], title: 'Product', text: 'What Clipboard is, drawn on the right, and on the left what it is and who it is for, with a link to the Product requirements.' },   // stand-in words (picks page)
     { routes: ['design', 'pins'], title: 'Design', text: 'How Clipboard should look and feel, and the pins the team left on it.' },   // stand-in words (picks page)
     { routes: ['research'], title: 'Research', text: 'What helpers read for Clipboard, and how the event’s scoring lines stand.' },   // stand-in words (picks page)
     { routes: ['agents', 'helpers'], title: 'Agents', text: 'Each coding helper, what it is working on, and whether it has heard the latest change.' },   // stand-in words (picks page)
