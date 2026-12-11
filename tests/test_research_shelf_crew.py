@@ -196,7 +196,10 @@ def test_start_from_talk_starts_a_run_with_the_defaults_and_compare_writeup_make
         wait_for(lambda: prose_of_or_none(world, third), "the comparison's prose", 60)
     except AssertionError:
         logs = "\n".join(p.read_text() for p in sorted((world.tmp / "crew").glob("runner-*.log")))
-        raise AssertionError("the comparison's prose was not written; the runners said:\n" + logs[-3000:]) from None
+        folder = next((world.tmp / "crew").glob("compare-*/editor"), None)
+        files = {f.name: f.read_text()[-1500:] for f in sorted(folder.iterdir()) if f.is_file()} if folder else {}
+        counts = rows(world, "MATCH (w:ReportWriting)-[:WRITES_UP]->(:ResearchReport {id: $r}) RETURN count(w) AS n", r=third)
+        raise AssertionError(f"the comparison's prose was not written (writings {counts}); the runners said:\n" + logs[-3000:] + "\n" + repr(files)) from None
     assert sorted(b for a, b in links(world, "COMPARES", "ResearchReport") if a == third) == sorted([first, second])
     assert (third, turn3) in links(world, "ASKED_IN", "ResearchReport")
     new = [c for c in calls(world) if "argv" in c][before:]
