@@ -27,7 +27,7 @@
   var LABEL_GAP = 9;   // a label starts this far from the edge of its own dot
   var WORK = 0;          // search steps taken so far in this layout; no more arrangements are tried past WORK_LIMIT
   var WORK_LIMIT = 12000;
-  var WORK_SMALL = +(root.__ws || 24000);   // the budget of a plan with WORK_MARKS marks or fewer: all the arrangements may be tried
+  var WORK_SMALL = +(root.__ws || 48000);   // the budget of a plan with WORK_MARKS marks or fewer: all the arrangements may be tried
   var WORK_MARKS = 26;    // a plan with more marks than this gets WORK_LIMIT scaled down by the square of the same ratio (a step costs more the more marks there are)
   var WORK_EACH = 2500;   // the most one arrangement (variant) may use, so a hard first one does not take the budget of the others
   var LIMIT = WORK_LIMIT; // the work count the arrangement being made stops its search at
@@ -1179,8 +1179,8 @@
     (id == null ? model.fur : (model.furOf[id] || [])).forEach(function (f) { placeFurniture(model, f); });
   }
   // how many sampled points of a line fall in a label's box (not counting the stretch beside the label's own mark)
-  function lineHits(sp, box, own) {
-    var bb = sp.bb, g = 1.5, c = 0;
+  function lineHits(sp, box, own, gap) {
+    var bb = sp.bb, g = gap == null ? 1.5 : gap, c = 0;
     if (bb.x1 < box.x - g || bb.x0 > box.x + box.w + g || bb.y1 < box.y - g || bb.y0 > box.y + box.h + g) return 0;
     for (var i = 0; i < sp.pts.length; i++) {
       var p = sp.pts[i];
@@ -1206,9 +1206,9 @@
     var labelled = labelledOf(model), size = model.size, cd = model.card, changed = false, hadBow = false;
     model.specs.forEach(function (sp) { if (sp.bow) { hadBow = true; sp.bow = 0; } });
     if (hadBow) { refreshLines(model); changed = true; }
-    function through(sp) { var c = 0; labelled.forEach(function (n) { c += lineHits(sp, n.label.box, n); }); return c; }
+    function through(sp, gap) { var c = 0; labelled.forEach(function (n) { c += lineHits(sp, n.label.box, n, gap); }); return c; }
     function clear(sp) {
-      if (through(sp)) return false;
+      if (through(sp, 0)) return false;   // a bow is judged on the label's box itself, with no margin, as the tests do
       var i, j, pts = sp.pts;
       for (i = 0; i < pts.length; i++) {
         var pt = pts[i];
