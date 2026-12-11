@@ -289,7 +289,9 @@
 
   function newestKey(c) {
     var m = c && c.messages && c.messages.length ? c.messages[c.messages.length - 1] : null;
-    return m ? m.id + ':' + m.status : '';
+    if (!m) return '';
+    var inside = m.lines || m.acts;   // a group's key also holds its line count and end lines, so a line joining it counts as new
+    return m.id + ':' + m.status + (inside && inside.length ? ':' + inside.length + ':' + inside[0].id + ':' + inside[inside.length - 1].id : '');
   }
 
   function freshCompare(c) {   // a design round's message whose id the dock has not shown before, wherever it sits in the list

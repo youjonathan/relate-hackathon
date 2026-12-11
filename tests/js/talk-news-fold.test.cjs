@@ -18,7 +18,7 @@ const LINES = [
   msg('news:b', 'The live frame moved to Product.', { buttons: [{ id: 'product', label: 'Open the product', kind: 'open', href: '#/product' }, LATER] }),
   msg('news:more', 'and 4 more'),
 ];
-const GROUP = msg('newsgroup:news:a', '6 updates from the team', { kind: 'news', summary: '6 updates from the team', lines: LINES });
+const GROUP = msg('newsgroup:start', '6 updates from the team', { kind: 'news', summary: '6 updates from the team', lines: LINES });
 const FEED = {
   person: 'jonathan', can_ask: true, cannot_ask: '',
   team: { who: 'x', unread: 0, messages: [] }, you: { who: 'Only you see this', unread: 1, messages: [GROUP] },
@@ -35,7 +35,7 @@ function draw(steps) {
   return out.steps.map((s) => s.els.scr);
 }
 
-const OPEN = { click: { attrs: { 'data-tc-line': 'newsgroup:news:a' }, tag: 'BUTTON' } };
+const OPEN = { click: { attrs: { 'data-tc-line': 'newsgroup:start' }, tag: 'BUTTON' } };
 
 test('the folded news is one summary line, shut, with no rows or buttons drawn', () => {
   const [html] = draw();

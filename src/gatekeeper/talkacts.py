@@ -166,8 +166,11 @@ NEWS_SUMMARY = "{n} updates from the team"   # stand-in words (picks page)
 NEWS_SUMMARY_ONE = "1 update from the team"   # stand-in words (picks page)
 
 
-def _news_group(lines: list) -> dict:
-    """One folded run of news lines: a quiet summary of how many updates it holds, the lines kept in order under `lines`."""
+def _news_group(lines: list, after: str) -> dict:
+    """One folded run of news lines: a quiet summary of how many updates it holds, the lines kept in order under `lines`.
+    Its id names the message just before the run (`newsgroup:after:<that id>`), or `newsgroup:start` when the run opens the
+    conversation, so the id stays the same while lines join or leave the run (an open group stays open). Two runs never
+    share an id: a run is always ended by a message that is not a news line, and each such message has its own id."""
     n = 0
     for m in lines:
         if m["id"] in NEWS_REST:
@@ -176,25 +179,26 @@ def _news_group(lines: list) -> dict:
         else:
             n += 1
     text = NEWS_SUMMARY_ONE if n == 1 else NEWS_SUMMARY.format(n=n)
-    return {"id": "newsgroup:" + lines[0]["id"], "from": "agent", "kind": "news", "status": "ready",
+    return {"id": "newsgroup:" + (("after:" + after) if after else "start"), "from": "agent", "kind": "news", "status": "ready",
             "at": max((m.get("at") or "" for m in lines), default=""), "to": "", "text": text, "summary": text, "note": "",
             "buttons": [], "edit": None, "lines": lines}
 
 
 def _fold_news(messages: list) -> list:
-    """Each run of two or more adjacent news lines becomes one group of kind "news" at the run's own place; a news line on
-    its own stays a single line. Any other message ends a run."""
+    """Each run of adjacent news lines, even one line, becomes one group of kind "news" at the run's own place, so the group
+    does not come and go as the count moves between one and two. Any other message ends a run."""
     out, run = [], []
+    before = ""   # the id of the message just before the run
 
     def close():
-        if len(run) > 1:
-            out.append(_news_group(list(run)))
-        else:
-            out.extend(run)
+        if run:
+            out.append(_news_group(list(run), before))
         run.clear()
 
     for m in messages:
         if str(m.get("id") or "").startswith(NEWS_PREFIX):
+            if not run:
+                before = str(out[-1].get("id") or "") if out else ""
             run.append(m)
         else:
             close()

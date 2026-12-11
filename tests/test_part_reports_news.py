@@ -178,7 +178,11 @@ def test_the_dock_lists_the_report_lines_first_newest_first_each_with_its_open_b
         assert [m["id"] for m in news_msgs[:3]] == [f"news:report:{r}" for r in reversed(made)]
         assert all(any(b == {"id": "report", "label": partreport.OPEN_REPORT, "kind": "report"} for b in m["buttons"]) for m in news_msgs[:3])
         assert not any(m["id"].startswith("news:report:") for m in news_msgs[3:]) and news_msgs[3:]
-        assert f["you"]["unread"] == len([m for m in f["you"]["messages"] if m["id"].startswith("news")])   # the lines are folded: each run is one unread message
+        def waiting(feed):   # the top-level messages holding a news line that is still the agent's (not yet kept as the person's own)
+            return [m["id"] for m in feed["you"]["messages"] if any(l["id"].startswith("news:") and l["id"] not in NOTES and l["from"] == "agent" for l in talkacts.flat([m]))]
+        assert waiting(f) and f["you"]["unread"] == len(waiting(f))   # the lines are folded: a group is unread while any line in it is
+        status, part = page.post("/api/talk/chat/read", {"conversation": "you", "news": [m["id"] for m in news_msgs[:1]]})   # read only the first line
+        assert status == 200 and 0 < part["you"]["unread"] == len(waiting(part))
         status, after = page.post("/api/talk/chat/read", {"conversation": "you", "news": [m["id"] for m in news_msgs]})
         assert status == 200 and after["you"]["unread"] == 0
         kept = [m["id"] for m in talkacts.flat(after["you"]["messages"]) if m["id"].startswith("news:")]
