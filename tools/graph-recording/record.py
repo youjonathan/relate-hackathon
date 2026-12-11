@@ -173,7 +173,7 @@ def get_json(port, path):
 PAGE_STATE = """() => {
   const role = (layer, r) => [...document.querySelectorAll('svg[data-bloom="' + layer + '"] [data-helper][data-role="' + r + '"]')]
     .map(e => e.dataset.helper);
-  const lit = role('core', 'heard'), waiting = role('wait', 'waiting'), late = role('late', 'late');
+  const lit = role('core', 'heard'), waiting = role('core', 'waiting'), late = role('core', 'late');
   const tag = document.querySelector('.gcard .tag');
   return { helpers: lit.length + waiting.length + late.length, lit: lit, dark: waiting.concat(late), late: late.length,
            tag: tag ? tag.textContent.trim() : '' };
@@ -189,7 +189,7 @@ LABEL_OVERLAPS = """() => {
   const labels = [...wrap.querySelectorAll('.bl')].map(e => ({ e, r: rect(e) })).filter(x => x.r.width > 0 && x.r.height > 0);
   const marks = [...wrap.querySelectorAll('.bn, .bh')].map(e => ({ e, r: rect(e) }));
   const card = [...wrap.querySelectorAll('.gcard')].map(e => ({ e, r: rect(e) }));
-  const furn = [...wrap.querySelectorAll('.gtag, .gtxt')].map(e => ({ e, r: rect(e) }));
+  const furn = [...wrap.querySelectorAll('.gtag')].map(e => ({ e, r: rect(e) }));
   const out = { labels: labels.length, label: [], mark: [], card: [], furniture: [], line: [], edge: [] };
   labels.forEach((a, i) => {
     const n = nameOf(a.e);
@@ -199,9 +199,9 @@ LABEL_OVERLAPS = """() => {
     furn.forEach(m => { if (hit(a.r, m.r, 0.5)) out.furniture.push(n + ' / ' + nameOf(m.e)); });
     if (a.r.left < W.left || a.r.right > W.right || a.r.top < W.top || a.r.bottom > W.bottom) out.edge.push(n);
   });
-  // lines: every drawn path of the dim, wait, core and late layers, sampled every 3 px; the points within 16 px
+  // lines: every drawn path of the dim and core layers (the waiting and late routes are dashed paths in core), sampled every 3 px; the points within 16 px
   // of the label's own mark (where the line meets it) are skipped
-  const paths = ['dim', 'wait', 'core', 'late'].flatMap(k => [...wrap.querySelectorAll('svg[data-bloom="' + k + '"] path')]);
+  const paths = ['dim', 'core'].flatMap(k => [...wrap.querySelectorAll('svg[data-bloom="' + k + '"] path')]);
   const own = e => { const id = (e.dataset.bloom || '').replace(/^lb:/, 'mk:'); return marks.find(m => m.e.dataset.bloom === id); };
   const pts = paths.map(p => {
     const m = p.getScreenCTM(), len = p.getTotalLength(), list = [];
