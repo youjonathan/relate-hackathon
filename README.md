@@ -48,9 +48,9 @@ On a Mac with macOS 13.5 or newer (13.0 to 13.4 need Node.js 22.12 installed fir
 curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash
 ```
 
-The app opens on its welcome screen. Sign in with GitHub before you press "Try the example", because only a copy made while you are signed in lets you confirm changes. To sign in, press "Start a project", then "Sign in with GitHub", then Back. "Try the example" with no sign-in is for looking around. The app puts the example's Clipboard project in a folder you pick, plays the example team's weekend into a copy of its own, and opens it on Product with a short tour.
+The app opens on its welcome screen. Sign in with GitHub before you press "Try the example", because only a copy made while you are signed in lets you confirm changes. To sign in, press "Start a project", then "Open github.com/login/device", type the code it shows and click Authorize on GitHub; the app comes back to Start a project, where you press Back. "Try the example" with no sign-in is for looking around. The app puts the example's Clipboard project in a folder you pick, plays the example team's weekend into a copy of its own, and opens it on Product with a short tour.
 
-On any Mac or Linux with git, curl, and uv or Python 3.11 to 3.13, `./try` prints in Terminal what the change means for each of the five agents:
+On any Mac or Linux with git, curl and Python 3.11 to 3.13 (uv is optional), `./try` prints in Terminal what the change means for each of the five agents:
 
 ```
 git clone https://github.com/youjonathan/relate-hackathon.git
@@ -98,7 +98,7 @@ Every link kind, two more queries and the checks on Relate itself: [docs/relate-
 
 ## Setup and run
 
-Needs git, `curl`, and either `uv` or a Python from 3.11 to 3.13. No sudo.
+Needs git, `curl` and Python 3.11 to 3.13 (`uv` is optional). No sudo.
 
 ```
 git clone https://github.com/youjonathan/relate-hackathon.git
