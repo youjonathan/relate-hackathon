@@ -44,7 +44,7 @@ def test_the_side_bars_header_shows_the_display_name_and_the_project_name_sits_q
               "at": "2026-11-28T12:00:00Z", "current": True, "replaces": []}
     out = run_app({"hash": "#/product", "answers": {"/api/changes": {"changes": [change]}},
                    "meta": {"display-name": DISPLAY_NAME}}, "screen-product.js")["sb"]
-    head = out.split('class="ws')[1].split('class="ni')[0]
+    head = out.split('<div class="ws">')[1].split('<div class="ni')[0]
     assert f"<b>{DISPLAY_NAME}</b>" in head and f'<span class="wsav">{DISPLAY_NAME[0]}</span>' in head
     assert '<div class="wsp">Clipboard</div>' in head and "<b>Clipboard</b>" not in head
     foot = out.split('class="foot"')[1]

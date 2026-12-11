@@ -63,8 +63,7 @@ button.btn.pri{color:var(--on-fill,#fff)}
 .ws{display:flex;align-items:center;gap:8px;height:44px;padding:0 2px 0 8px;margin-bottom:3px}
 .ws b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .ws .ico,.ws .ib{flex:none}
-.ws.hasp{height:30px;margin-bottom:0}
-.wsp{height:16px;margin-bottom:6px;padding:0 2px 0 36px;font-size:12px;line-height:16px;color:var(--text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wsp{height:16px;margin:-5px 0 6px;padding:0 2px 0 36px;font-size:12px;line-height:16px;color:var(--text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wsav{flex:none;width:20px;height:20px;border-radius:6px;background:#232326;color:var(--text2);font:600 11px/20px var(--font-text);text-align:center}
 .ni{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:6px;color:var(--text2)}
 .ni.act{background:var(--raised);color:var(--text)}

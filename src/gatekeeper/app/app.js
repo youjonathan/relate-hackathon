@@ -808,7 +808,7 @@
       (ctx.graph ? (ctx.graph.paths || []).length : null);
     var dot = ctx.lateCount > 0 ? '<span class="dot attn"></span>' : '';
     var brand = displayName() || appName();   // the product's name top left; the project's own name sits quietly under it
-    var h = '<div class="ws' + (idea ? ' hasp' : '') + '"><span class="wsav">' + esc(first(brand)) + '</span><b>' + esc(brand) + '</b>' +
+    var h = '<div class="ws"><span class="wsav">' + esc(first(brand)) + '</span><b>' + esc(brand) + '</b>' +
       '</div>' + (idea ? '<div class="wsp">' + esc(idea) + '</div>' : '');
     var seven = switchOn('tabs_seven');
     if (seven) {   // seven rows; the rest of the old rows are sections of these screens (Settings has its own gear below)
