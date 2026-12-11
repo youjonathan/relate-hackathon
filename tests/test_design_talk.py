@@ -47,7 +47,7 @@ def test_compare_for_a_ready_round():
     assert [(i["n"], i["label"], i["state"], i["try"]) for i in c["items"]] == [(1, "1", "open", None), (2, "2", "open", None)]
     assert c["items"][0]["url"].endswith(".png") and c["items"][0]["picture"] == "pic-1" and c["items"][0]["files"] == ["a.tsx"]
     assert c["items"][1]["url"] == "" and c["items"][1]["picture"] == "" and c["items"][1]["branch"] == "design/ab12cd34-v2"
-    assert c["advice"] == {"n": 2, "why": "calmer", "by": "a1"} and c["pick"] is None
+    assert c["advice"] == {"n": 2, "why": "calmer", "by": "a1", "who": "emma-claude"} and c["pick"] is None
     assert c["can_pick"] is True and c["pick_url"] == "/api/design/designround-x-1/pick" and c["open"] == "#/compare/designround-x-1"
 
 
@@ -71,7 +71,7 @@ def test_the_three_lines_and_their_words():
     lines = designtalk.messages([a_round_dict()], "emma")
     assert [m["id"].rsplit(":", 1)[1] for m in lines] == ["started", "ready"]
     ready = lines[1]
-    assert ready["text"] == "emma-claude made 2 versions of the step “Paste”. All-Nighter's pick: 2, “calmer”."
+    assert ready["text"] == "emma-claude made 2 versions of the step “Paste”. emma-claude's pick: 2, “calmer”."
     assert ready["at"] == "2026-12-10T10:05:00Z" and ready["compare"]["kind"] == "design" and ready["compare"]["can_pick"] is True
     assert [(b["label"], b["kind"], b["href"]) for b in ready["buttons"]] == [("Open side by side", "open", "#/compare/designround-x-1")]
     pick = {"id": "k", "n": 2, "words": "", "by": "emma", "at": "2026-12-10T10:10:00Z", "message": "m"}
@@ -141,3 +141,11 @@ def test_a_second_session_of_the_same_name_that_the_screen_does_not_name_keeps_t
     both = [{"owner": {"id": "a0", "name": "emma-claude 5a5a5a5a"}, "advice": None}, {"owner": {"id": "a1", "name": "emma-claude 9f9f9f9f"}, "advice": None}]
     design._shown(d, both, {})
     assert [r["owner"]["name"] for r in both] == ["emma-claude 5a5a5a5a", "emma-claude 9f9f9f9f"]
+
+
+def test_the_advice_line_names_the_owner_then_the_advice_helper_then_all_nighter():
+    def line(**kw):
+        return designtalk.messages([a_round_dict(**kw)], "emma")[1]["text"]
+    assert line().endswith("emma-claude's pick: 2, “calmer”.")
+    assert line(owner=None, advice={"n": 2, "why": "calmer", "by": "a1", "who": "kim-claude", "at": ""}).endswith("kim-claude's pick: 2, “calmer”.")
+    assert line(owner=None).endswith("All-Nighter's pick: 2, “calmer”.")

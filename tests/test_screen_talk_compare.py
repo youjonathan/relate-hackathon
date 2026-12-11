@@ -16,7 +16,7 @@ def draw(f, switches):
 
 
 def ready(**over):
-    return msg("m1", "emma-claude made 4 versions of the Paste step. All-Nighter’s pick: 2, “one line of why”.", compare=compare(),
+    return msg("m1", "emma-claude made 4 versions of the Paste step. emma-claude’s pick: 2, “one line of why”.", compare=compare(),
                buttons=[{"id": "b1", "label": "Open side by side", "kind": "open", "href": f"#/compare/{ROUND}"}], **over)
 
 

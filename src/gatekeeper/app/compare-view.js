@@ -23,11 +23,11 @@
     pick: 'Pick this',
     use: 'Use this',
     stagePick: '’s pick: ',
+    fallbackWho: 'All-Nighter',
     note: 'Pin a note',
     files: 'Files',
     noFiles: 'No changed files listed',
-    advised: 'All-Nighter’s pick',
-    advisedLine: 'All-Nighter’s pick: ',
+    advised: '’s pick',
     picked: 'Picked',
     keptOn: 'Kept on ',
     kept: 'Kept',
@@ -77,7 +77,7 @@
     var num = it.label != null && it.label !== '' ? it.label : it.n;
     h += (num !== '' && num != null ? '<span class="cv-badge">' + esc(num) + '</span>' : '') + frame(it.url, it.width, it.height);
     h += '<div class="cv-title">' + esc(it.title) + '</div>';
-    if (ctx.advised === Number(it.n)) h += '<div class="cv-mark s12">' + esc(W.advised) + '</div>';
+    if (ctx.advised === Number(it.n)) h += '<div class="cv-mark s12">' + esc(ctx.who + W.advised) + '</div>';
     if (it.state === 'picked') h += '<div class="cv-state cv-state-picked s12">' + esc(W.picked) + '</div>';
     else if (it.state === 'kept' && spec.pick) h += '<div class="cv-state cv-state-kept s12 t3">' + esc(it.branch && !ctx.stage ? W.keptOn + it.branch : W.kept) + '</div>';
     var acts = '';
@@ -98,20 +98,25 @@
       '<button type="button" class="btn sm cv-send" data-cv-send="' + esc(id) + '" data-cv-id="' + esc(id) + '" data-cv-url="' + esc(spec.pick_url) + '"' + (ctx.busy ? ' disabled' : '') + '>' + esc(ctx.busy ? W.sending : W.send) + '</button></div>';
   }
 
+  // the name of the helper whose pick it is: the part's owner (opts.who), else the advice's own helper, else All-Nighter
+  function whoOf(spec, opts) {
+    return (opts && opts.who) || (spec.advice && spec.advice.who) || W.fallbackWho;
+  }
+
   function html(spec, opts) {
     if (!spec || typeof spec !== 'object') return '';
     var items = list(spec.items), compact = !!(opts && opts.compact), stage = !!(opts && opts.stage);
-    var ctx = { stage: stage, busy: !!busy[spec.id], advised: spec.advice && spec.advice.n != null ? Number(spec.advice.n) : null };
+    var ctx = { stage: stage, busy: !!busy[spec.id], advised: spec.advice && spec.advice.n != null ? Number(spec.advice.n) : null, who: whoOf(spec, opts) };
     var count = items.length;
     var h = '<div class="cv' + (compact ? ' cv-compact' : '') + (stage ? ' cv-stage' : '') + '" data-cv="' + esc(spec.id) + '">';
     if (stage) {
-      if (spec.advice && spec.advice.why) h += '<div class="cv-why cv-why-top"><div class="cv-why-who">' + esc((opts.who ? opts.who + W.stagePick : W.advisedLine) + spec.advice.n) + '</div><div class="cv-why-text">' + esc(spec.advice.why) + '</div></div>';
+      if (spec.advice && spec.advice.why) h += '<div class="cv-why cv-why-top"><div class="cv-why-who">' + esc(ctx.who + W.stagePick + spec.advice.n) + '</div><div class="cv-why-text">' + esc(spec.advice.why) + '</div></div>';
     } else h += '<div class="cv-head">' + esc((count === 1 ? W.versions[0] : count + W.versions[1])) + '</div>';
     h += '<div class="cv-row">';
     if (spec.now && (spec.now.url || spec.now.label)) h += nowTile(spec.now);
     h += items.map(function (it) { return itemTile(spec, it, ctx); }).join('');
     h += '</div>';
-    if (!stage && spec.advice && spec.advice.why) h += '<div class="cv-why s12 t2">' + esc(W.advisedLine + spec.advice.n + ', “' + spec.advice.why + '”') + '</div>';
+    if (!stage && spec.advice && spec.advice.why) h += '<div class="cv-why s12 t2">' + esc(ctx.who + W.stagePick + spec.advice.n + ', “' + spec.advice.why + '”') + '</div>';
     if (spec.pick && spec.pick.n == null && spec.pick.words) h += '<div class="cv-mixed">' + esc(W.mixed + '“' + spec.pick.words + '”') + '</div>';
     if (spec.can_pick && !stage) h += mixBox(spec, ctx);
     if (errs[spec.id]) h += '<div class="cv-err s12 red" role="status">' + esc(errs[spec.id]) + '</div>';

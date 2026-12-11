@@ -175,3 +175,11 @@ def test_the_stage_after_a_pick_outlines_the_used_version_and_keeps_the_others()
 def test_without_the_stage_option_the_view_draws_as_before():
     h = draw(compare())
     assert "cv-stage" not in h and "cv-why-top" not in h and "Use this" not in text(h) and "Pin a note" in text(h) and "Files" in text(h)
+
+
+def test_every_pick_line_and_label_names_the_same_helper():
+    spec = compare(advice={"n": 2, "why": "It keeps the row clear", "by": "agent-emma", "who": "emma-claude"})
+    for h in (draw(spec), draw(spec, {"stage": True}), draw(spec, {"compact": True}), draw(spec, {"stage": True, "who": "emma-claude"})):
+        assert "All-Nighter" not in text(h) and text(h).count("emma-claude’s pick") == 2
+    assert 'class="cv-mark s12">emma-claude’s pick<' in draw(spec)
+    assert "kim-claude’s pick: 2" in text(draw(spec, {"stage": True, "who": "kim-claude"}))

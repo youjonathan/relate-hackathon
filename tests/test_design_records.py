@@ -284,7 +284,7 @@ def test_read_gives_each_round_its_state_versions_advice_and_the_newest_pick(wor
     design.record_advice(world.laptop, round=rnd, agent=LAPTOP_AGENT, n=2, why="the clearest")
     [r] = read(world)["rounds"]
     assert r["state"] == "ready" and r["advice"]["n"] == 2 and r["advice"]["why"] == "the clearest" and r["advice"]["by"] == LAPTOP_AGENT
-    assert set(r["advice"]) == {"n", "why", "by", "at"}
+    assert set(r["advice"]) == {"n", "why", "by", "at", "who"} and r["advice"]["who"] == "laptop helper"
     design.record_pick(world.laptop, round=rnd, by=JONATHAN, n=1)
     time.sleep(1.1)   # `at` is whole seconds: the newer pick must be a second later
     newest = design.record_pick(world.laptop, round=rnd, by=JONATHAN, words="left of 1, right of 2")

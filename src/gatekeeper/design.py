@@ -461,6 +461,8 @@ def _shown(data, rounds, owners) -> None:
     for r in rounds:
         if r.get("owner") and r["owner"]["id"] in labels:
             r["owner"]["name"] = labels[r["owner"]["id"]]
+        if r.get("advice") and r["advice"].get("by") in labels:
+            r["advice"]["who"] = labels[r["advice"]["by"]]
     for row in owners.values():
         for o in row:
             o["name"] = labels.get(o["id"], o["name"])

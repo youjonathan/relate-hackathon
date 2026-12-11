@@ -38,6 +38,7 @@ def about(round: dict) -> str:
 def compare(round: dict, can_pick: bool) -> dict:
     """The compare view's input for one round (`design.read`'s round shape in, the COMPARE shape out)."""
     pick, advice, picture = round.get("pick"), round.get("advice"), round.get("picture")
+    owner_name = (round.get("owner") or {}).get("name") or ""
     items = []
     for v in round.get("versions") or []:
         shot = v.get("picture") or {}
@@ -52,7 +53,7 @@ def compare(round: dict, can_pick: bool) -> dict:
     return {"kind": "design", "id": round["id"], "title": _step(round) or ABOUT_PICTURE,
             "now": {"label": NOW_LABEL, "url": picture["url"], "width": picture.get("width"), "height": picture.get("height")} if picture else None,
             "items": items,
-            "advice": {"n": advice["n"], "why": advice["why"], "by": advice["by"]} if advice else None,
+            "advice": {"n": advice["n"], "why": advice["why"], "by": advice["by"], "who": owner_name or advice.get("who") or ""} if advice else None,
             "pick": {"n": pick.get("n"), "words": pick.get("words", ""), "by": pick.get("by", ""), "at": pick.get("at", "")} if pick else None,
             "can_pick": bool(can_pick), "pick_url": f"/api/design/{round['id']}/pick", "open": f"#/compare/{round['id']}"}
 
@@ -79,7 +80,7 @@ def messages(rounds: list, person) -> list:
         if advice and versions:
             count = f"{len(versions)} version{'' if len(versions) == 1 else 's'}"
             text = READY.format(owner=owner or advice["by"] or DISPLAY_NAME, count=count, about=about(r))
-            text += READY_ADVICE.format(name=DISPLAY_NAME, n=advice["n"], why=advice["why"])
+            text += READY_ADVICE.format(name=owner or advice.get("who") or DISPLAY_NAME, n=advice["n"], why=advice["why"])
             line = msg(f"design:{r['id']}:ready", "agent", text, advice["at"] or r["at"],
                        buttons=[button("open", OPEN_SIDE_BY_SIDE, "open", f"#/compare/{r['id']}")])
             line["compare"] = compare(r, person is not None and r["state"] in ("ready", "picked"))
