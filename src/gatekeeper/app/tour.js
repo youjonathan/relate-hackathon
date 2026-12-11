@@ -42,7 +42,8 @@
     var seven = on('tabs_seven');   // seven side bar rows: no Notes card, and the Demo card is the Event card
     var out = CARDS.filter(function (c) { return (!c.only || c.last || on(c.only)) && !(seven && c.go === 'notes'); }).map(function (c) {
       if (seven && c.go === 'demo') return { go: 'event', title: 'Event', text: EVENT_TEXT, last: false };
-      return { go: c.go, title: c.go === 'helpers' && seven ? 'Agents' : c.title, text: c.text, last: !!c.last };
+      if (seven && c.go === 'helpers') return { go: 'agents', title: 'Agents', text: c.text, last: false };   // the Agents row's address
+      return { go: c.go, title: c.title, text: c.text, last: !!c.last };
     });
     var last = out[out.length - 1];
     if (!on('talk')) last.go = 'product';   // with Talk off the last card opens Product
