@@ -50,7 +50,11 @@ def prompt(world, folder, session=CS):
 
 
 def said(out):
-    return "give-back line" in context(out) if out else False
+    if not out:
+        return False
+    if "hookSpecificOutput" not in out:   # a Stop hook answers {"decision": "block", "reason": ...}: the reason is the helper's next turn
+        return "give-back line" in out.get("reason", "")
+    return "give-back line" in context(out)
 
 
 def opened(world, ups, folder):
