@@ -41,3 +41,4 @@ Expect ($r.Out -match 'code 5, twice' -and $r.Out.Contains($log)) 'fails: messag
 Expect (Test-Path $log) 'fails: the log is kept'
 if ($bad.Count) { throw "$($bad.Count) check(s) failed: $($bad -join '; ')" }
 Write-Host 'Install-Python retry checks passed.'
+exit 0   # the last child run (the always-fails case) leaves $LASTEXITCODE at 1, which would otherwise become this step's result
