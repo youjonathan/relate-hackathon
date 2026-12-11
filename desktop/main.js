@@ -12,7 +12,7 @@ if (process.env.RELATE_DESKTOP_SELFTEST || process.defaultApp) {
   process.on('uncaughtException', crash);
   process.on('unhandledRejection', crash);
 }
-const { app, BrowserWindow, Menu, shell, session, screen, ipcMain, safeStorage, dialog } = require('electron');
+const { app, BrowserWindow, Menu, shell, session, screen, ipcMain, safeStorage, dialog, clipboard } = require('electron');
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -287,6 +287,7 @@ async function doShow() {
   if (choice.kind === 'none') {
     await stopServer();
     win.setTitle(DISPLAY);
+    if ((await switchesNow()).app_setup === true) return showSetup();   // the switch app_setup: setup replaces the no-copy page
     return win.loadFile(path.join(__dirname, 'pages', 'none.html'));
   }
   if (choice.kind === 'pick') {
@@ -463,6 +464,14 @@ async function switchesNow() {
   try { const s = JSON.parse(await python(['-m', 'gatekeeper.desktop', 'switches'])); return s && typeof s === 'object' ? s : {}; } catch { return {}; }
 }
 async function joinPathsOn() { return (await switchesNow()).join_paths === true; }
+// Setup in the app (switch app_setup): `step` is one of 'claude', 'signin', 'choose', 'join', 'start-folder', 'start-empty'.
+// For now every step loads pages/setup.html; piece P1 adds the step handling (relate:setup-go) in setupflow.js.
+async function showSetup(step) {
+  if (!win) return;
+  await stopServer();
+  win.setTitle(DISPLAY);
+  return win.loadFile(path.join(__dirname, 'pages', 'setup.html'), step ? { query: { step } } : undefined);
+}
 function isFolder(p) { try { return fs.statSync(p).isDirectory(); } catch { return false; } }
 // Starts the runner for the kept join; a start that cannot happen ends the join.
 async function runJoin() {
@@ -496,7 +505,7 @@ function joinView() {
 ipcMain.handle('relate:join-switches', async (e) => {
   if (!fromBundledPage(e)) return null;
   const s = await switchesNow();
-  return { join_paths: s.join_paths === true, judge_path: s.judge_path === true };
+  return { join_paths: s.join_paths === true, judge_path: s.judge_path === true, app_setup: s.app_setup === true };
 });
 
 ipcMain.handle('relate:join-choose-folder', async (e) => {
@@ -704,6 +713,7 @@ async function selfTestConfirm() {
 
 // The menu is built again whenever the update state changes: while the team is on another release and the app cannot update by itself
 // (a helper is mid-step, or a join or a confirm is open) the File menu carries "Your team is on X: Update".
+let setupOn = false;   // the switch app_setup, read when the app starts and again before each menu build
 function buildMenu() {
   const behind = follower.state().behind;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -716,39 +726,21 @@ function buildMenu() {
       ...(behind && updaterMode ? [{ label: behind.words, click: () => { follower.press(); } }, { type: 'separator' }] : []),
       { label: 'Choose another team copy…', click: () => { fs.rmSync(CHOICE_FILE, { force: true }); show(); } },
       // stand-in words (picks page)
+      ...(setupOn ? [{ label: 'Start a project…', click: () => showSetup('choose') }, { label: 'Join with a code…', click: () => showSetup('join') }] : []),
       ...(kept ? [{ label: 'Sign out of GitHub…', click: () => showSignOutQueued() }] : []),
       { role: 'close' }] },
     { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
   ]));
 }
 
-// ---- the judge's path (switch judge_path, docs/judge-path.md) ------------------------------------------------
-// The judge's path: "Try this out if you're a Relate judge" on the no-copy page.
-// The Mac's folder picker (a save panel, so the name can be new; default "~/All-Nighter Clipboard"), then
-// `python -m gatekeeper.judgepath make FOLDER`, which copies templates/clipboard/, makes it a git repo and plays the saved
-// example into a team copy; then the app opens that copy on Product. A self-test never opens the picker: an unpackaged
-// run may name the folder in RELATE_DESKTOP_TEST_JUDGE_FOLDER instead. Answers {ok, problems, notes} or {cancelled: true}.
-let judgeBusy = false;
-ipcMain.handle('relate:judge-start', async (e) => {
-  if (!fromBundledPage(e) || judgeBusy) return null;
-  if ((await switchesNow()).judge_path !== true) return null;
-  let folder = null;
-  const testFolder = !app.isPackaged ? process.env.RELATE_DESKTOP_TEST_JUDGE_FOLDER : null;
-  if (testFolder) folder = testFolder;
-  else if (selfTestPath) return { cancelled: true };
-  else {
-    const r = await dialog.showSaveDialog(win, { title: lib.JUDGE_WORDS.pickTitle, buttonLabel: lib.JUDGE_WORDS.pickButton,
-      defaultPath: lib.judgeFolderDefault(os.homedir(), DISPLAY), properties: ['createDirectory'] });
-    if (r.canceled || !r.filePath) return { cancelled: true };
-    folder = r.filePath;
-  }
-  if (!lib.judgeFolderOk(folder)) return lib.judgeVerdict(null);
-  judgeBusy = true;
-  let verdict;
-  try { verdict = lib.judgeVerdict(JSON.parse(await python(['-m', 'gatekeeper.judgepath', 'make', folder], undefined, 300000))); } catch { verdict = lib.judgeVerdict(null); }
-  judgeBusy = false;
-  if (verdict.ok) { writeJson(CHOICE_FILE, { copy_dir: verdict.copy_dir }); show(); }
-  return verdict;
+// ---- setup in the app (switch app_setup, desktop/setupmain.js) and the judge's path (desktop/judgemain.js) --------
+require('./setupmain.js').register({
+  ipcMain, dialog, app, clipboard, BrowserWindow, shell,
+  getWin: () => win, fromBundledPage, fromTeamPage, switchesNow, python,
+  pythonPath: path.join(REPO, '.venv', 'bin', 'python'), repoRoot: REPO, dataDir: DATA, product: PRODUCT, DISPLAY, CHOICE_FILE,
+  selfTestPath: () => selfTestPath, readJson, writeJson, show, showSetup,
+  showTeamHome: (copyDir) => { writeJson(CHOICE_FILE, { copy_dir: copyDir }); return show(); },
+  getIdentity: signedInIdentity,
 });
 
 // ---- start and quit ----------------------------------------------------------------------
@@ -769,6 +761,7 @@ if (!haveLock) {
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
     await stopLeftover();
     app.setAboutPanelOptions({ applicationName: DISPLAY });   // the About panel reads the app's name too
+    setupOn = (await switchesNow()).app_setup === true;
     buildMenu();
     makeWindow();
     if (selfTestPath && !app.isPackaged && process.env.RELATE_DESKTOP_SELFTEST_CONFIRM_PORT) {

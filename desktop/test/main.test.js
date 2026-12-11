@@ -246,7 +246,7 @@ test('main.js: relate:setup-state adds only keep; the sign-out handler answers o
   assert.match(out, /else keptHas = await kept\.has\(\);/);
   const preload = fs.readFileSync(path.join(DESKTOP, 'preload.js'), 'utf8');
   assert.match(preload, /signOut: \(\) => ipcRenderer\.invoke\('relate:setup-signout'\),/);
-  assert.equal([...preload.matchAll(/^    (\w+): \(\) =>/gm)].map((m) => m[1]).join(), 'state,start,openGitHub,continueWithout,recheck,signOut,commands,hasCopy,joinSwitches,joinChooseFolder,joinSignIn,joinInvites,joinState,joinMatch,joinNoMatch,joinOpen,joinWaitAgain,joinBack,updateState,updateRetry,updateBack,joinTestLine,judgeStart');   // the join methods are the join_paths switch's; judgeStart is judge_path's
+  assert.equal([...preload.matchAll(/^    (\w+): \(\) =>/gm)].map((m) => m[1]).join(), 'state,start,openGitHub,continueWithout,recheck,signOut,commands,hasCopy,joinSwitches,joinChooseFolder,joinSignIn,joinInvites,joinState,joinMatch,joinNoMatch,joinOpen,joinWaitAgain,joinBack,updateState,updateRetry,updateBack,joinTestLine,judgeStart,setupState,claudeCheck,startState');   // the join methods are the join_paths switch's; judgeStart is judge_path's
 });
 
 test('main.js: the Sign out menu entry exists only when the permission is kept, and the token goes nowhere', () => {
@@ -330,7 +330,7 @@ test('the app is called by its display name in every new line, never Relate', ()
 
 // The judge's path (switch judge_path): its own section of main.js, one handler, one program, the person check skipped
 // only for a judge's home, and Product opened for it.
-const JUDGE_BLOCK = MAIN.slice(MAIN.indexOf("// ---- the judge's path"), MAIN.indexOf('// ---- start and quit'));
+const JUDGE_BLOCK = fs.readFileSync(path.join(DESKTOP, 'judgemain.js'), 'utf8');   // moved out of main.js by the app_setup seam
 test('main: the judge path runs only `gatekeeper.judgepath make`, answers only the bundled pages, and only with its switch on', () => {
   assert.ok(JUDGE_BLOCK.length > 100);
   const calls = [...JUDGE_BLOCK.matchAll(/python\(\[([^\]]*)\]/g)].map((m) => m[1].replace(/\s/g, ''));

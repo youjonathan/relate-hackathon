@@ -73,6 +73,7 @@ FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-scre
     "fonts/doto/Doto-var.woff2": "font/woff2", "fonts/doto/OFL.txt": "text/plain"}
 APP_FILES = {"index.html": "text/html", "look.css": "text/css", "invite.js": "text/javascript", "invite.css": "text/css",
              "tour.js": "text/javascript",   # the judge's path: the example's mark and the tour (docs/judge-path.md)
+             "screen-firstplan.js": "text/javascript", "screen-firstplan.css": "text/css",   # the first plan after setup (switch app_setup)
              "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES, **CONNECTION_FILES, **SKY_FILES, **FONT_FILES,
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
              **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}  # the only names under /app/

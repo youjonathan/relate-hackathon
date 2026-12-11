@@ -60,7 +60,7 @@ def test_the_environment_turns_a_name_on(file, monkeypatch):
 
 
 def test_the_real_file_has_questions_off_and_keeps_its_order():
-    assert list(json.loads((APP / "switches.json").read_text())) == ["research", "decided", "wake", "sayback_ask", "built", "questions", "talk", "product_lead", "demo_tests", "invite", "invite_talk", "carry_over", "room", "talk_answers", "github_keep", "overnight", "runner_next", "done_checks", "video", "join_paths", "team_calls", "laptop_slots", "work_list", "no_double_take", "judge_path", "notes_writer", "pins", "product_drawn"]
+    assert list(json.loads((APP / "switches.json").read_text())) == ["research", "decided", "wake", "sayback_ask", "built", "questions", "talk", "product_lead", "demo_tests", "invite", "invite_talk", "carry_over", "room", "talk_answers", "github_keep", "overnight", "runner_next", "done_checks", "video", "join_paths", "team_calls", "laptop_slots", "work_list", "no_double_take", "judge_path", "notes_writer", "pins", "product_drawn", "app_setup"]
     assert json.loads((APP / "switches.json").read_text())["questions"] is False
     assert json.loads((APP / "switches.json").read_text())["product_lead"] is False
     assert pageserver.switches() == switches.read()
