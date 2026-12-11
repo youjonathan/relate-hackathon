@@ -160,7 +160,7 @@ const JOIN_WORDS = {
 
 const JOIN_LINE_MAX = 4096;
 const JOIN_WAIT_SECONDS = 1200;
-const JOIN_STATE_KEYS = ['way', 'code', 'github', 'person', 'project', 'home', 'copy', 'file', 'confirmed', 'finished', 'answers', 'wrote', 'refused'];
+const JOIN_STATE_KEYS = ['way', 'code', 'github', 'person', 'owner', 'project', 'home', 'copy', 'file', 'confirmed', 'finished', 'answers', 'wrote', 'refused'];
 const REFUSED_MAX = 200;
 const WROTE_MAX = 10;        // the `wrote` lines kept for one join, each at most WROTE_CHARS characters (as joinrun.js keeps them)
 const WROTE_CHARS = 500;
@@ -179,7 +179,7 @@ const str = (v, max) => (typeof v === 'string' && v.length > 0 && v.length <= ma
 
 // The shape of join-state.json (no secret is ever in it): a missing or damaged file is the empty state.
 function emptyJoinState(refused = []) {
-  return { way: null, code: null, github: null, person: null, project: null, home: null, copy: null, file: null, confirmed: false, finished: true, answers: null, wrote: [], refused };
+  return { way: null, code: null, github: null, person: null, owner: null, project: null, home: null, copy: null, file: null, confirmed: false, finished: true, answers: null, wrote: [], refused };
 }
 function normalizeJoinState(raw) {
   const out = emptyJoinState();
@@ -190,7 +190,7 @@ function normalizeJoinState(raw) {
   const code = str(raw.code, JOIN_LINE_MAX);
   if (!code) return out;
   out.way = raw.way; out.code = code;
-  for (const k of ['github', 'person', 'copy']) out[k] = str(raw[k], 200);
+  for (const k of ['github', 'person', 'owner', 'copy']) out[k] = str(raw[k], 200);
   for (const k of ['project', 'home', 'file']) out[k] = str(raw[k], 4096);
   out.confirmed = raw.confirmed === true;
   out.finished = raw.finished === true;
@@ -256,7 +256,7 @@ function joinLineVerdict(parsed, identity) {
   if (!code || !github || !person) return { ok: false, reason: JOIN_WORDS.needGithub };
   if (!identity || typeof identity.login !== 'string' || !identity.login) return { ok: false, signIn: true, reason: JOIN_WORDS.notSignedIn(github) };
   if (identity.login.toLowerCase() !== github.toLowerCase()) return { ok: false, reason: JOIN_WORDS.otherLogin(github, identity.login) };
-  return { ok: true, code, github: identity.login, person, copy: str(parsed.copy, 200) };
+  return { ok: true, code, github: identity.login, person, copy: str(parsed.copy, 200), owner: str(parsed.owner, 200) };
 }
 
 // The invite the page shows: the newest one whose file the person has not answered "It does not match" for.
@@ -323,12 +323,32 @@ const JUDGE_WORDS = {
   pickTitle: 'Where should the Clipboard project go?',
   // stand-in words (picks page)
   pickButton: 'Make it here',
+  // stand-in words (picks page): with app_setup on, the owner key that makes the copy the judge's own
+  noKeychain: 'This Mac has no Keychain the app can use, so it cannot keep the key that makes the copy yours.',
+  // stand-in words (picks page)
+  lockedKey: 'This Mac already has an owner key locked with a passphrase, and the app never asks for a passphrase.',
+  // stand-in words (picks page)
+  terminalFix: 'Open Terminal and run: ',
+  // stand-in words (picks page)
+  notUnlocked: 'The Mac did not unlock the owner key, so nothing was made.',
+  // stand-in words (picks page)
+  notUnlockedFix: 'Press the button again and accept the Mac’s prompt.',
+  // stand-in words (picks page)
+  unlockReason: 'make your Clipboard project yours',
 };
 const JUDGE_FOLDER_WORD = 'Clipboard';   // the default folder is "<display name> Clipboard" in the home folder
 
 function judgeFolderDefault(homedir, display) {
   return path.join(String(homedir), `${String(display || 'All-Nighter')} ${JUDGE_FOLDER_WORD}`);
 }
+
+// What the app says in place of making anything: {ok: false, problems: [{line, fix}], notes: []}, the fix being the one Terminal line.
+function judgeTerminalVerdict(line, terminalLine) {
+  return { ok: false, problems: [{ line, fix: JUDGE_WORDS.terminalFix + terminalLine }], notes: [] };
+}
+
+// A GitHub login the command line may carry (`--github LOGIN`): letters, digits and hyphens only.
+function judgeLoginOk(login) { return typeof login === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(login); }
 
 // A folder the page or the picker hands over: a full path of plain text, nothing else.
 function judgeFolderOk(p) {
@@ -349,14 +369,24 @@ function judgeVerdict(answer) {
   return { ok: false, problems: problems.length ? problems : [{ line: JUDGE_WORDS.failed, fix: JUDGE_WORDS.failedFix }], notes: items(answer.notes) };
 }
 
-// A judge's home (kind "judge") is a played copy whose person (`judge`) has no slip: the app asks for no sign-in match for it.
+// A judge's home (kind "judge") that is only viewed is a played copy whose person (`judge`) has no slip: the app asks for no
+// sign-in match for it. An OWNED judge home (`owned: true`, switch app_setup) holds the judge's own GitHub person slip
+// (`person`, reported by `gatekeeper.desktop homes`), so it gets the usual check, like any team copy.
+function ownedJudgeWithPerson(home) {
+  return Boolean(home && home.kind === 'judge' && home.owned === true && typeof home.person === 'string' && home.person);
+}
 function needsPersonCheck(home, identity, skipped) {
-  return Boolean(identity && !skipped && !(home && home.kind === 'judge'));
+  return Boolean(identity && !skipped && (!(home && home.kind === 'judge') || ownedJudgeWithPerson(home)));
 }
 
-// Where the app opens a home: a judge's home opens on Product.
-function homeUrl(port, home) {
-  return `http://localhost:${port}/` + (home && home.kind === 'judge' ? '#/product' : '');
+// The only addresses the team page is opened on besides its first page (`showTeamHome(copyDir, hash)`): the first plan after an
+// empty-project walk, and Product.
+const HOME_HASHES = ['#/first-plan', '#/product'];
+const homeHash = (hash) => (HOME_HASHES.includes(hash) ? hash : null);
+
+// Where the app opens a home: a judge's home opens on Product; `hash` (one of HOME_HASHES, else ignored) names the page to open.
+function homeUrl(port, home, hash) {
+  return `http://localhost:${port}/` + (homeHash(hash) || (home && home.kind === 'judge' ? '#/product' : ''));
 }
 
 // A judge's home that its page server already serves, with the window on that page: a second show() (the no-copy page's
@@ -366,5 +396,5 @@ function judgeServerServes(server, home, windowUrl, alive) {
     && String(windowUrl).startsWith(`http://localhost:${server.port}/`));
 }
 
-module.exports = { isRelease, updaterMode, judgeServerServes, JUDGE_WORDS, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
+module.exports = { isRelease, updaterMode, judgeServerServes, JUDGE_WORDS, judgeTerminalVerdict, judgeLoginOk, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, ownedJudgeWithPerson, HOME_HASHES, homeHash, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, kitPython, productNameFrom, displayNameFrom };

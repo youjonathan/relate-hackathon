@@ -190,7 +190,7 @@ def test_way1_the_code_pasted_in_the_app_joins_with_no_terminal_on_the_joining_m
 
     # what the app does with the pasted text: it reads it with `parse-line`, then runs `join` itself
     parsed = w.desktop("parse-line", stdin=line)
-    assert parsed == {"ok": True, "code": code, "github": LOGIN, "person": PERSON, "copy": GH_COPY}, parsed
+    assert parsed == {"ok": True, "code": code, "github": LOGIN, "person": PERSON, "copy": GH_COPY, "owner": None}, parsed
     assert w.desktop("parse-line", stdin=install_line) == parsed
     ev = w.app_run("way1", code=parsed["code"], github=parsed["github"], person=parsed["person"])
     key = ev.wait_event("key_id")

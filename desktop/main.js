@@ -12,7 +12,7 @@ if (process.env.RELATE_DESKTOP_SELFTEST || process.defaultApp) {
   process.on('uncaughtException', crash);
   process.on('unhandledRejection', crash);
 }
-const { app, BrowserWindow, Menu, shell, session, screen, ipcMain, safeStorage, dialog } = require('electron');
+const { app, BrowserWindow, Menu, shell, session, screen, ipcMain, safeStorage, dialog, clipboard } = require('electron');
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -288,8 +288,10 @@ async function doShow() {
   if (!skipped) {
     identity = store.identity();
     await keptRead;
-    if (keep.needsSignIn({ identity, keepOn: Boolean(kept), kept: keptHas })) return showSignIn();
+    // with app_setup on and no team copy yet, setup comes first (Claude Code check, then its 'signin' step asks for the sign-in page)
+    if (keep.needsSignIn({ identity, keepOn: Boolean(kept), kept: keptHas }) && (signInWanted || !(await setupComesFirst()))) return showSignIn();
   }
+  signInWanted = false;
   try {
     const t0 = Date.now();
     homes = JSON.parse(await python(['-m', 'gatekeeper.desktop', 'homes']));
@@ -299,6 +301,7 @@ async function doShow() {
   if (choice.kind === 'none') {
     await stopServer();
     win.setTitle(DISPLAY);
+    if ((await switchesNow()).app_setup === true) return showSetup();   // the switch app_setup: setup replaces the no-copy page
     return win.loadFile(path.join(__dirname, 'pages', 'none.html'));
   }
   if (choice.kind === 'pick') {
@@ -307,6 +310,9 @@ async function doShow() {
     return win.loadFile(path.join(__dirname, 'pages', 'pick.html'), { query: { homes: JSON.stringify(homes) } });
   }
   let home = choice.home;
+  const wanted = homeWanted;   // showTeamHome's page for this copy (one use)
+  homeWanted = null;
+  const hash = wanted && wanted.copy === home.copy_dir ? wanted.hash : null;
   appPerson = null;
   if (lib.needsPersonCheck(home, identity, skipped)) {   // a judge's home is a played copy whose person has no slip
     try {
@@ -324,7 +330,7 @@ async function doShow() {
   try {
     const s = await startServer(home);
     win.setTitle(lib.windowTitle(DISPLAY, home.project));
-    await win.loadURL(lib.homeUrl(s.port, home));
+    await win.loadURL(lib.homeUrl(s.port, home, hash));
     follower.check();   // once when a team shows; then every 5 minutes
   } catch (e) { fail(e.message); }
 }
@@ -338,6 +344,16 @@ async function selfTest() {
   process.stdout.write(`selftest port=${server ? server.port : 'none'} pid=${server ? server.pid : 'none'}\n`);
   app.quit();
 }
+
+// Whether setup (switch app_setup) is the first screen: it is on and this Mac has no team copy yet. Setup's own 'signin' step
+// then asks for the sign-in page (`showSignInFromSetup`), and the sign-in page hands back to show(), which returns to setup's 'choose'.
+async function setupComesFirst() {
+  if ((await switchesNow()).app_setup !== true) return false;
+  try { return !lib.copyAppeared(JSON.parse(await python(['-m', 'gatekeeper.desktop', 'homes']))); } catch { return false; }
+}
+let signInWanted = false;   // setup's 'signin' step asked for the sign-in page: show it even though setup comes first
+let homeWanted = null;      // {copy, hash}: the page showTeamHome asked for on that copy (one of lib.HOME_HASHES), used once by doShow
+function showSignInFromSetup() { skipped = false; signInWanted = true; return show(); }
 
 // ---- GitHub sign-in (once per Mac) ---------------------------------------------------------------------
 async function showSignIn() {
@@ -475,6 +491,14 @@ async function switchesNow() {
   try { const s = JSON.parse(await python(['-m', 'gatekeeper.desktop', 'switches'])); return s && typeof s === 'object' ? s : {}; } catch { return {}; }
 }
 async function joinPathsOn() { return (await switchesNow()).join_paths === true; }
+// Setup in the app (switch app_setup): `step` is one of 'claude', 'signin', 'choose', 'join', 'start-folder', 'start-empty'.
+// Every step loads pages/setup.html; setupflow.js (relate:setup-go) moves between the steps.
+async function showSetup(step) {
+  if (!win) return;
+  await stopServer();
+  win.setTitle(DISPLAY);
+  return win.loadFile(path.join(__dirname, 'pages', 'setup.html'), step ? { query: { step } } : undefined);
+}
 function isFolder(p) { try { return fs.statSync(p).isDirectory(); } catch { return false; } }
 // Starts the runner for the kept join; a start that cannot happen ends the join.
 async function runJoin() {
@@ -486,11 +510,13 @@ async function runJoin() {
     await runner.start({ ...lib.joinRunOptions(joinState), appPermission: permission.appPermission, env: permission.env });
   } catch (e) { joinState = lib.endedJoinState(joinState, false); saveJoin(); throw e; }
 }
+let joinSetupOn = false;   // the switch app_setup, read each time the join page loads; the page's "Waiting for … to confirm" heading is behind it
 async function showJoin() {
   if (!win) return;
   if (win.webContents.getURL().endsWith('/pages/join.html')) return;
   if (follower.active()) return showUpdating();
   await stopServer();
+  joinSetupOn = (await switchesNow()).app_setup === true;
   win.setTitle(DISPLAY);
   if (runner.state().phase === 'idle') {                // a launch with a join left unfinished: it carries on
     try { await runJoin(); } catch { return doShow(); }
@@ -500,15 +526,15 @@ async function showJoin() {
 function joinView() {
   const s = runner.state();
   const step = lib.joinReadyStep(s, joinState);
-  return { way: joinState.way, confirmed: joinState.confirmed, github: joinState.github, person: joinState.person, project: joinState.project,
+  return { way: joinState.way, confirmed: joinState.confirmed, github: joinState.github, person: joinState.person, owner: joinState.owner, project: joinState.project,
     phase: s.phase, keyId: s.keyId, grouped: s.grouped, shared: s.shared, admitted: s.admitted, lines: s.lines.slice(-5), error: s.error,
-    stoppedWaiting: s.stoppedWaiting, offers: step === 'offers' ? s.offers : [], wrote: step === 'wrote' ? lib.keptWrote(joinState, s.wrote) : [], ownFingerprint: identity ? identity.fingerprint : null, notice: joinNotice, release: s.release };
+    stoppedWaiting: s.stoppedWaiting, offers: step === 'offers' ? s.offers : [], wrote: step === 'wrote' ? lib.keptWrote(joinState, s.wrote) : [], ownFingerprint: identity ? identity.fingerprint : null, notice: joinNotice, release: s.release, appSetup: joinSetupOn };
 }
 
 ipcMain.handle('relate:join-switches', async (e) => {
   if (!fromBundledPage(e)) return null;
   const s = await switchesNow();
-  return { join_paths: s.join_paths === true, judge_path: s.judge_path === true };
+  return { join_paths: s.join_paths === true, judge_path: s.judge_path === true, app_setup: s.app_setup === true };
 });
 
 ipcMain.handle('relate:join-choose-folder', async (e) => {
@@ -527,7 +553,7 @@ ipcMain.handle('relate:join-line', async (e, line, project) => {
   if (!verdict.ok) return verdict;
   if (project && !isFolder(project)) return refuseJoin(lib.JOIN_WORDS.badFolder);
   joinNotice = null;
-  joinState = lib.newJoinState(1, { code: verdict.code, github: verdict.github, person: verdict.person, project: project || null, copy: verdict.copy }, joinState.refused);
+  joinState = lib.newJoinState(1, { code: verdict.code, github: verdict.github, person: verdict.person, owner: verdict.owner, project: project || null, copy: verdict.copy }, joinState.refused);
   saveJoin();
   try { await runJoin(); } catch { return refuseJoin(); }
   show();
@@ -569,7 +595,7 @@ ipcMain.handle('relate:join-found', async (e, file) => {
   joinNotice = null;
   // an invite found through a project folder joins with that folder; one found in the shared folder or a repo address joins with no project
   const project = lastInvite.folder && isFolder(lastInvite.folder) ? lastInvite.folder : null;
-  joinState = lib.newJoinState(2, { code: lastInvite.code, github: who.login, person: lastInvite.person, project, copy: lastInvite.copy, file: lastInvite.name }, joinState.refused);
+  joinState = lib.newJoinState(2, { code: lastInvite.code, github: who.login, person: lastInvite.person, owner: typeof lastInvite.owner === 'string' ? lastInvite.owner : null, project, copy: lastInvite.copy, file: lastInvite.name }, joinState.refused);
   saveJoin();
   try { await runJoin(); } catch { return refuseJoin(); }
   show();
@@ -716,6 +742,7 @@ async function selfTestConfirm() {
 
 // The menu is built again whenever the update state changes: while the team is on another release and the app cannot update by itself
 // (a helper is mid-step, or a join or a confirm is open) the File menu carries "Your team is on X: Update".
+let setupOn = false;   // the switch app_setup, read when the app starts and again before each menu build
 function buildMenu() {
   const behind = follower.state().behind;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -729,39 +756,24 @@ function buildMenu() {
       ...(behind && updaterMode ? [{ label: behind.words, click: () => { follower.press(); } }, { type: 'separator' }] : []),
       { label: 'Choose another team copy…', click: () => { fs.rmSync(CHOICE_FILE, { force: true }); show(); } },
       // stand-in words (picks page)
+      ...(setupOn ? [{ label: 'Start a project…', click: () => showSetup('choose') }, { label: 'Join with a code…', click: () => showSetup('join') }] : []),
       ...(kept ? [{ label: 'Sign out of GitHub…', click: () => showSignOutQueued() }] : []),
       { role: 'close' }] },
     { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
   ]));
 }
 
-// ---- the judge's path (switch judge_path, docs/judge-path.md) ------------------------------------------------
-// The judge's path: "Try this out if you're a Relate judge" on the no-copy page.
-// The Mac's folder picker (a save panel, so the name can be new; default "~/All-Nighter Clipboard"), then
-// `python -m gatekeeper.judgepath make FOLDER`, which copies templates/clipboard/, makes it a git repo and plays the saved
-// example into a team copy; then the app opens that copy on Product. A self-test never opens the picker: an unpackaged
-// run may name the folder in RELATE_DESKTOP_TEST_JUDGE_FOLDER instead. Answers {ok, problems, notes} or {cancelled: true}.
-let judgeBusy = false;
-ipcMain.handle('relate:judge-start', async (e) => {
-  if (!fromBundledPage(e) || judgeBusy) return null;
-  if ((await switchesNow()).judge_path !== true) return null;
-  let folder = null;
-  const testFolder = !app.isPackaged ? process.env.RELATE_DESKTOP_TEST_JUDGE_FOLDER : null;
-  if (testFolder) folder = testFolder;
-  else if (selfTestPath) return { cancelled: true };
-  else {
-    const r = await dialog.showSaveDialog(win, { title: lib.JUDGE_WORDS.pickTitle, buttonLabel: lib.JUDGE_WORDS.pickButton,
-      defaultPath: lib.judgeFolderDefault(os.homedir(), DISPLAY), properties: ['createDirectory'] });
-    if (r.canceled || !r.filePath) return { cancelled: true };
-    folder = r.filePath;
-  }
-  if (!lib.judgeFolderOk(folder)) return lib.judgeVerdict(null);
-  judgeBusy = true;
-  let verdict;
-  try { verdict = lib.judgeVerdict(JSON.parse(await python(['-m', 'gatekeeper.judgepath', 'make', folder], undefined, 300000))); } catch { verdict = lib.judgeVerdict(null); }
-  judgeBusy = false;
-  if (verdict.ok) { writeJson(CHOICE_FILE, { copy_dir: verdict.copy_dir }); show(); }
-  return verdict;
+// ---- setup in the app (switch app_setup, desktop/setupmain.js) and the judge's path (desktop/judgemain.js) --------
+require('./setupmain.js').register({
+  ipcMain, dialog, app, clipboard, BrowserWindow, shell,
+  getWin: () => win, fromBundledPage, fromTeamPage, switchesNow, python,
+  pythonPath: path.join(REPO, '.venv', 'bin', 'python'), repoRoot: REPO, dataDir: DATA, product: PRODUCT, DISPLAY, CHOICE_FILE,
+  selfTestPath: () => selfTestPath, readJson, writeJson, show, showSetup,
+  showTeamHome: (copyDir, hash) => { writeJson(CHOICE_FILE, { copy_dir: copyDir }); homeWanted = { copy: copyDir, hash: lib.homeHash(hash) }; return show(); },
+  showSignIn: showSignInFromSetup,
+  // making a private team repository (desktop/repocreate.js): the app's own GitHub client id and addresses
+  githubClientId: selfTestPath && app.isPackaged ? '' : oauth, githubAddresses: GH, fetch,
+  getIdentity: signedInIdentity,
 });
 
 // ---- start and quit ----------------------------------------------------------------------
@@ -782,6 +794,7 @@ if (!haveLock) {
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
     await stopLeftover();
     app.setAboutPanelOptions({ applicationName: DISPLAY });   // the About panel reads the app's name too
+    setupOn = (await switchesNow()).app_setup === true;
     buildMenu();
     makeWindow();
     if (selfTestPath && !app.isPackaged && process.env.RELATE_DESKTOP_SELFTEST_CONFIRM_PORT) {

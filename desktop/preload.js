@@ -24,6 +24,10 @@ contextBridge.exposeInMainWorld('relateDesktop', {
     const s = read();
     return { signedIn: s.signedIn === true, login: typeof s.login === 'string' ? s.login : null, fingerprint: typeof s.fingerprint === 'string' ? s.fingerprint : null };
   },
+  // the team page's Invite control (switch app_setup): makes the invite and confirms the joiner in the app
+  invite: (opts) => ipcRenderer.invoke('relate:invite-make', opts),
+  inviteState: () => ipcRenderer.invoke('relate:invite-state'),
+  inviteCancel: () => ipcRenderer.invoke('relate:invite-cancel'),
   confirm: async (draftId, shownText) => {
     try {
       const answer = await ipcRenderer.invoke('relate:confirm', String(draftId), String(shownText));
@@ -68,5 +72,13 @@ if (location.protocol === 'file:') {
     joinTestLine: () => ipcRenderer.invoke('relate:join-test-line'),
     // the judge's path (switch judge_path): the folder picker, the Clipboard project and the played example
     judgeStart: () => ipcRenderer.invoke('relate:judge-start'),
+    // setup in the app (switch app_setup): main checks the sender and every argument again
+    setupState: () => ipcRenderer.invoke('relate:setup-flow-state'),   // not `relate:setup-state`: the sign-in screens own that name
+    claudeCheck: () => ipcRenderer.invoke('relate:setup-claude-check'),
+    copyText: (text) => ipcRenderer.invoke('relate:setup-copy', String(text)),
+    setupGo: (step) => ipcRenderer.invoke('relate:setup-go', String(step)),
+    startPick: (kind) => ipcRenderer.invoke('relate:setup-start-pick', String(kind)),
+    startProject: (opts) => ipcRenderer.invoke('relate:setup-start-project', opts),   // not `relate:setup-start`: the sign-in screens own that name
+    startState: () => ipcRenderer.invoke('relate:setup-start-state'),
   });
 }

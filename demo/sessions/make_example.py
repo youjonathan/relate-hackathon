@@ -593,12 +593,14 @@ OWNER_OF_AGENT = {"emma-claude-1": "emma", "emma-claude-2": "emma", "matthew-cod
                   "matthew-codex-2": "matthew", "jonathan-opencode": "jonathan", **{key: "jonathan" for key in CREW_KEYS.values()}}
 
 
-def _fixed(label: str) -> bytes:
-    return hashlib.sha256(f"relate example, made for the example only: {label}".encode()).digest()
+def _fixed(label: str, salt: str = "") -> bytes:
+    """The fixed bytes for `label`. A `salt` (the judge's path makes the story again with a fresh random one, so the story's
+    people have keys nobody can know) is added to the words; with none, the bytes are the example's own."""
+    return hashlib.sha256(f"relate example, made for the example only: {label}{salt}".encode()).digest()
 
 
-def fixed_ed25519(label: str):
-    private = Ed25519PrivateKey.from_private_bytes(_fixed(label))
+def fixed_ed25519(label: str, salt: str = ""):
+    private = Ed25519PrivateKey.from_private_bytes(_fixed(label, salt))
     return private, private.public_key()
 
 
@@ -606,10 +608,10 @@ class ExamplePasskey(passkeys.SoftwarePasskey):
     """A software passkey with a fixed key and credential id, and signatures that are the
     same every time (deterministic ECDSA), so the example can be made again byte for byte."""
 
-    def __init__(self, label: str) -> None:
-        number = int.from_bytes(_fixed(label), "big") % (2 ** 255) + 1
+    def __init__(self, label: str, salt: str = "") -> None:
+        number = int.from_bytes(_fixed(label, salt), "big") % (2 ** 255) + 1
         self._private = ec.derive_private_key(number, ec.SECP256R1())
-        self.credential_id = _fixed(label + " credential")[:16]
+        self.credential_id = _fixed(label + " credential", salt)[:16]
         self.counter = 0
 
     def assertion(self, statement: bytes, origin: str, flags: int = 0x05) -> dict:
@@ -672,16 +674,18 @@ def record_drawing(s: "Script", version: str, tree: dict) -> str:
 
 
 class Script:
-    def __init__(self, work: Path):
+    def __init__(self, work: Path, owner=None, salt: str = ""):
+        """`owner` (an Ed25519 private key) and `salt` are for the judge's path (src/gatekeeper/judgepath.py): the story is
+        made again under the judge's own owner key, with throwaway keys for its people. Left out, everything is the example's own."""
         self.work = work
         work.mkdir(parents=True, exist_ok=True)
         self.clock = f"{DAY}T11:00:00Z"
         self.kinds = load_kinds(TEAM_KINDS)
-        self.owner, owner_pub = fixed_ed25519("owner")
+        self.owner, owner_pub = (owner, owner.public_key()) if owner is not None else fixed_ed25519("owner")
         keys.save_public_key(owner_pub, work / "owner.pub")
-        self.passkey = ExamplePasskey("jonathan passkey")
-        self.carrier, carrier_pub = fixed_ed25519("jonathan carrier")
-        self.helper_keys = {c: fixed_ed25519(HELPERS[c]) for c in COPIES}
+        self.passkey = ExamplePasskey("jonathan passkey", salt)
+        self.carrier, carrier_pub = fixed_ed25519("jonathan carrier", salt)
+        self.helper_keys = {c: fixed_ed25519(HELPERS[c], salt) for c in COPIES}
         self.shared = work / "shared"
         self.shared.mkdir()
         self.roots = {c: init_copy(work / c, c, work / "owner.pub", TEAM_KINDS) for c in COPIES}
@@ -1087,9 +1091,10 @@ def record_crew_run(s: "Script", ids: dict, notes: dict, idea: str, version: str
     return cards, _prose(s, "jonathan", notes, CREW_REPORT, SHELF_TITLE, SHELF_SHORT, SHELF_SECTIONS)
 
 
-def build(work: Path, target: Path) -> Path:
-    """Play the weekend on three copies in `work`, then save the three copies as `target`."""
-    s = Script(work)
+def build(work: Path, target: Path, owner=None, salt: str = "", note: str = NOTE) -> Path:
+    """Play the weekend on three copies in `work`, then save the three copies as `target`. `owner`, `salt` and `note` are for
+    the judge's path (see `Script`); the saved example is made with none of them."""
+    s = Script(work, owner, salt) if owner is not None or salt else Script(work)   # the plain call stays as the story maker wraps it
     titles = dict(ex.CHOICES)
     v1, v2, idea = "version-jonathan-1", "version-jonathan-2", "idea-jonathan-clipboardapp"
     try:
@@ -1276,7 +1281,7 @@ def build(work: Path, target: Path) -> Path:
             s.swap()
     finally:
         s.close()
-    return session.save([s.roots[c] for c in COPIES], target, name="example", note=NOTE)
+    return session.save([s.roots[c] for c in COPIES], target, name="example", note=note)
 
 
 def main(argv=None) -> int:
