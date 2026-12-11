@@ -11,6 +11,7 @@ stops anything by name. The page server holds no key and the crew writes through
 """
 
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -25,6 +26,10 @@ from .schema import ITEM_ID
 
 CLAUDE_ENV = "RELATE_CREW_CLAUDE"   # the command that runs `claude`, for tests (the stand-in); default `claude`
 CLAUDE_TTL = 60.0                   # seconds a look at `claude` is kept (it runs two programs)
+MINUTES = (0.05, 720.0)             # the limits `crewchoice` holds the orchestrator's choice to
+CAP_USD = (0.01, 1000.0)
+ROUNDS = (1, 20)
+MODEL = re.compile(r"(sonnet|opus|haiku|claude-[a-z0-9][a-z0-9.\-]{0,60})")
 READING_GAP = 2.0                  # seconds: at most one reading per person per report in this time
 QUESTION_MAX = 1000
 
