@@ -148,7 +148,7 @@ WAKE_START_GRACE = 20.0  # seconds a waiter armed at `SessionStart` leaves the s
 
 
 # the slip lines the laptop's helper needs for everything the hooks record; `hooks.SLIP_LINES` is
-# these followed by `handoutheard.SLIP_LINES`, `research.SLIP_LINES`, `talkrecords.SLIP_LINES`, `demotests.SLIP_LINES`, `alreadybuilt.SLIP_LINES`, `room.SLIP_LINES`, `taking.SLIP_LINES`, `runchange.SLIP_LINES`, `signins.SLIP_LINES`, `giveback.SLIP_LINES`, `notesrecords.SLIP_LINES`, `pins.SLIP_LINES` and `productdrawing.SLIP_LINES` (worked out on first use:
+# these followed by `handoutheard.SLIP_LINES`, `research.SLIP_LINES`, `talkrecords.SLIP_LINES`, `demotests.SLIP_LINES`, `alreadybuilt.SLIP_LINES`, `room.SLIP_LINES`, `taking.SLIP_LINES`, `runchange.SLIP_LINES`, `signins.SLIP_LINES`, `giveback.SLIP_LINES`, `notesrecords.SLIP_LINES`, `pins.SLIP_LINES`, `productdrawing.SLIP_LINES`, `partreport.SLIP_LINES` and `design.SLIP_LINES` (worked out on first use:
 # `research` imports this module)
 _HOOK_SLIP_LINES = (
     "add Agent (name, tool)", "add Work (title)", "add File (path)", "add Heard (at)",
@@ -165,13 +165,13 @@ _HOOK_SLIP_LINES = (
 
 def __getattr__(name):
     if name == "SLIP_LINES":
-        from . import (alreadybuilt, demotests, giveback, handoutheard, notesrecords, partreport, pins, productdrawing,
+        from . import (alreadybuilt, demotests, design, giveback, handoutheard, notesrecords, partreport, pins, productdrawing,
                        research, room, runchange, signins, taking, talkrecords)
         lines = globals()["SLIP_LINES"] = (_HOOK_SLIP_LINES + handoutheard.SLIP_LINES + research.SLIP_LINES
                                            + talkrecords.SLIP_LINES + demotests.SLIP_LINES + alreadybuilt.SLIP_LINES
                                            + room.SLIP_LINES + taking.SLIP_LINES + runchange.SLIP_LINES
                                            + signins.SLIP_LINES + giveback.SLIP_LINES + notesrecords.SLIP_LINES
-                                           + pins.SLIP_LINES + productdrawing.SLIP_LINES + partreport.SLIP_LINES)
+                                           + pins.SLIP_LINES + productdrawing.SLIP_LINES + partreport.SLIP_LINES + design.SLIP_LINES)
         return lines
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
@@ -934,12 +934,14 @@ _PINS_SENT = "MATCH (p:Pin)-[:SENT_TO]->(a:Agent) RETURN p.id AS pin, a.id AS ag
 _PINS_STATES = "MATCH (s:PinState)-[:OF]->(p:Pin) RETURN p.id AS pin, s.id AS id, s.at AS at, s.state AS state"
 _PINS_HEARD = "MATCH (a:Agent {id: $a})-[:HEARD]->(:Heard)-[:OF]->(p:Pin) RETURN DISTINCT p.id AS id"
 _PINS_AGENT = "MATCH (a:Agent {id: $a}) RETURN a.tool AS tool"
+_PINS_ROUNDS = ("MATCH (r:DesignRound)-[:ROUND_ON]->(p:Pin) OPTIONAL MATCH (r)-[:ROUND_FOR]->(a:Agent) "
+                "RETURN p.id AS pin, r.id AS id, r.count AS count, a.id AS owner")
 
 
 def pins_to(conn, agent_id: str, copy_dir=None) -> list[dict]:
     """The open pins this Agent has not heard that are its to hear, oldest first and at most `PINS_VIEW`, each
     `{"id", "at", "by", "n", "x", "y", "w", "h", "words", "drawn", "picture", "hash", "ext", "step", "parts":
-    [{"id", "title"}]}`. A pin is its to hear when it is sent to this Agent, or when it is sent to no one and one of
+    [{"id", "title"}], "round": {"id", "count", "owner"} or None}`. A pin is its to hear when it is sent to this Agent, or when it is sent to no one and one of
     its parts is served by this Agent's current task (`pins.owners_of`, the reading the talk box uses). A pin whose
     newest state (`pins.newest`: the newest `at`, then the change-log order of `copy_dir` when two share a second, then the id) is
     `done` or `wont` is left out. A copy whose kinds lack Pin gives []."""
@@ -970,6 +972,11 @@ def pins_to(conn, agent_id: str, copy_dir=None) -> list[dict]:
         helper = {"id": agent_id, "tool": tool, "works": list(works.values())}
     except Exception:   # a copy that cannot answer tells the helper nothing, and the rest of its view stands
         return []
+    try:   # the design round a pin started: a copy whose kinds have no DesignRound has none
+        rounds = {r["pin"]: {"id": str(r["id"]), "count": str(r.get("count") or ""), "owner": r.get("owner")}
+                  for r in sorting.run(conn, _PINS_ROUNDS)}
+    except Exception:
+        rounds = {}
     out, seen = [], set()
     for r in rows:
         pid = r["id"]
@@ -987,7 +994,7 @@ def pins_to(conn, agent_id: str, copy_dir=None) -> list[dict]:
                     "h": str(r.get("h") or "0"), "words": str(r.get("words") or ""), "drawn": str(r.get("drawn") or ""),
                     "picture": str(r.get("picture") or ""), "hash": str(r.get("hash") or ""), "ext": str(r.get("ext") or ""),
                     "step": str(r.get("step") or ""),
-                    "parts": [{"id": i, "title": t} for i, t in parts.get(pid, {}).items()]})
+                    "parts": [{"id": i, "title": t} for i, t in parts.get(pid, {}).items()], "round": rounds.get(pid)})
         if len(out) == PINS_VIEW:
             break
     return out
@@ -1391,10 +1398,11 @@ def pins_hash_ok(value) -> bool:
     return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
 
-def pin_note(group: list[dict], copy_dir, session: str = "SESSION_ID") -> str:
+def pin_note(group: list[dict], copy_dir, session: str = "SESSION_ID", agent: str | None = None) -> str:
     """One picture's unheard pins as one note in a person's words: who pinned, on what picture and which part, each pin
     numbered as it is on the picture with its spot in words, the path to the picture to open, and the command that
-    replies."""
+    replies. With design options on, each pin whose design round this `agent` owns, or that has no owner yet (the pin's
+    own reading gave it to this agent), adds the round's job lines."""
     group = sorted(group, key=lambda p: (int(p["n"]) if p["n"].isdigit() else 0, p["at"], p["id"]))
     who = list(dict.fromkeys(person_name(p["by"]) if plain(p["by"]) else "Someone" for p in group))
     many = len(group) > 1
@@ -1414,7 +1422,13 @@ def pin_note(group: list[dict], copy_dir, session: str = "SESSION_ID") -> str:
         ask = PIN_ASK_MANY.format(where=where, command=pin_reply_command(copy_dir, "PIN_ID", session))
     else:
         ask = PIN_ASK.format(where=where, command=pin_reply_command(copy_dir, group[0]["id"], session))
-    return "\n".join([head, *lines, seen, ask])
+    jobs = []
+    if agent:
+        from . import design, designhooks
+        if design.switched_on(copy_dir):
+            jobs = [line for p in group if p.get("round") and p["round"].get("owner") in (agent, None)
+                    for line in designhooks.job_lines(copy_dir, p["round"], agent, session, p)]
+    return "\n".join([head, *lines, seen, ask, *jobs])
 
 
 def pin_groups(sent: list[dict], skip: set, limit: int, used: int) -> list[list[dict]]:
@@ -2126,7 +2140,7 @@ class Run:
         limit = CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX
         shown, notes = [], []
         for group in pin_groups(sent, skip, limit, used):
-            note = pin_note(group, self.copy, self.session)
+            note = pin_note(group, self.copy, self.session, self.agent_id)
             if used + len(note) + 2 > limit and (shown or used):
                 break  # the rest follow at the next step
             shown.extend(group)
@@ -2520,12 +2534,27 @@ ASK_TEAM_FORM = lazy_re(_START + rf"ask-team(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 PIN_REPLY_FORM = lazy_re(_START + rf"pin-reply(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 
 
+# one design-start or design-done command and nothing else on the line: the flags `designhooks.job_lines` prints, each with
+# path-safe words or quoted strings (design-done's titles and why may hold commas and apostrophes)
+_DESIGN_FLAG = rf"(?:[ \t]+--(?:copy|round|session|repo|folder)[ \t]+{_LINE_WORD}+)"
+DESIGN_START_FORM = lazy_re(_START + rf"design-start{_DESIGN_FLAG}*[ \t]*\Z")
+DESIGN_DONE_FORM = lazy_re(_START + rf"design-done(?:{_DESIGN_FLAG}|[ \t]+--pick[ \t]+{_LINE_WORD}+|[ \t]+--why[ \t]+{_LINE_WORD}+"
+                           rf"|[ \t]+--title[ \t]+{_LINE_WORD}+[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+
+
+def design_on(copy_dir) -> bool:
+    from . import design
+    return design.switched_on(copy_dir)
+
+
 def helper_form(cmd: str, copy_dir=None) -> bool:
     """Whether the command is exactly one `claim`, `say-back`, `decide`, `note` or `note-link` command (and
-    `ask-team`, with the `talk` switch on, and `pin-reply`, with the `pins` switch on) and nothing else."""
+    `ask-team`, with the `talk` switch on, `pin-reply`, with the `pins` switch on, and `design-start` or `design-done`,
+    with the design options switch on) and nothing else."""
     return bool(CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd) or DECIDE_FORM.match(cmd)
                 or NOTE_FORM.match(cmd) or (ASK_TEAM_FORM.match(cmd) and talk_on(copy_dir))
                 or (PIN_REPLY_FORM.match(cmd) and switches.is_on(PINS_SWITCH, copy_dir))
+                or ((DESIGN_START_FORM.match(cmd) or DESIGN_DONE_FORM.match(cmd)) and design_on(copy_dir))
                 or (GIVE_BACK_FORM.match(cmd) and switches.is_on(SWITCH_WORK_LIST, copy_dir)))
 
 
@@ -2537,6 +2566,7 @@ FORM_MAX = 4000
 NEAR_MISS = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back|decide|note-link|note)\b")
 NEAR_MISS_ASK_TEAM = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+ask-team\b")
 NEAR_MISS_PIN_REPLY = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+pin-reply\b")
+NEAR_MISS_DESIGN = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+design-(?:start|done)\b")
 NEAR_MISS_WHY = ("this looks like a claim, say-back, decide, note or note-link command but is not one the hooks pass: it must be "
                  "that one command alone, at most 4000 characters, with each argument a plain word, "
                  "one double-quoted string with no \" $ ` or backslash inside, or one single-quoted "
@@ -2545,13 +2575,17 @@ NEAR_MISS_WHY = ("this looks like a claim, say-back, decide, note or note-link c
 NEAR_MISS_REST = NEAR_MISS_WHY.split("this looks like a claim, say-back, decide, note or note-link ")[1]
 NEAR_MISS_ASK_WHY = "this looks like a claim, say-back, decide, note, note-link or ask-team " + NEAR_MISS_REST   # the talk switch on
 NEAR_MISS_PIN_WHY = "this looks like a claim, say-back, decide, note, note-link or pin-reply " + NEAR_MISS_REST   # the pins switch on, talk off
+NEAR_MISS_DESIGN_WHY = "this looks like a design-start or design-done " + NEAR_MISS_REST   # the design options switch on
 NEAR_MISS_BOTH_WHY = "this looks like a claim, say-back, decide, note, note-link, ask-team or pin-reply " + NEAR_MISS_REST
 
 
 def near_miss_why(cmd: str, copy_dir=None) -> str | None:
     """The refusal reason for a command that starts like one of the helper's commands but is not the strict form,
-    or None. `ask-team` is named only with the `talk` switch on, and `pin-reply` only with the `pins` switch on; with
-    them off the words are what they were."""
+    or None. `ask-team` is named only with the `talk` switch on, and `pin-reply` only with the `pins` switch on;
+    `design-start` and `design-done` have their own reason, with the design options switch on; with them off the words
+    are what they were."""
+    if NEAR_MISS_DESIGN.match(cmd) and design_on(copy_dir):
+        return NEAR_MISS_DESIGN_WHY
     talk, pinned = talk_on(copy_dir), switches.is_on(PINS_SWITCH, copy_dir)
     if (talk or pinned) and (NEAR_MISS.match(cmd) or (talk and NEAR_MISS_ASK_TEAM.match(cmd))
                              or (pinned and NEAR_MISS_PIN_REPLY.match(cmd))):  # a command whose switch is off is any other command
@@ -5564,6 +5598,8 @@ def main(argv=None) -> int:
     pr.add_argument("--session")
     pr.add_argument("--folder")
     pr.add_argument("line")
+    from . import designhooks
+    designhooks.add_arguments(sub)
     gb = sub.add_parser("give-back", help="give this helper's part back to the open list, with its committed state note (switch work_list)")  # stand-in words (picks page)
     gb.add_argument("--copy", required=True)
     gb.add_argument("--reason", required=True, choices=("near", "ended", "cap"))
@@ -5642,6 +5678,9 @@ def main(argv=None) -> int:
             for out_line in pin_reply(args.copy, args.pin, args.line, args.folder, args.session):
                 print(out_line)
             return 0
+        if args.cmd in ("design-start", "design-done"):
+            from . import designhooks
+            return designhooks.cli(args.cmd, args)
         if args.cmd == "give-back":
             for out_line in give_back(args.copy, args.reason, args.note, args.folder, args.session):
                 print(out_line)

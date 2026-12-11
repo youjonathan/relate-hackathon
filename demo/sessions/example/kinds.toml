@@ -308,6 +308,33 @@ fields = ["at", "by", "state"]
 [kinds.ProductDrawing]
 fields = ["at", "by", "source", "frame", "hash", "ext", "regions"]
 
+# a design round (switch `pins_options`): a person's pin asked for options, so the helper whose task serves the pin's part
+# makes several clearly different versions as real changes to the team's own code. `at` (UTC), `by` (the person who pinned)
+# and `count` (the versions asked, `3` or `4`, digits as text). Its state (waiting, ready, picked) is read, never written.
+# A helper's record, written through the gatekeeper by the laptop's helper identity after a person's click: the team's
+# word, not a person's signature
+[kinds.DesignRound]
+fields = ["at", "by", "count"]
+
+# one version of a design round, written by the helper that made it: `n` (1 up, digits as text), `title` (1 to 120
+# characters), `branch` (the scratch branch's name), `base` and `commit` (40 hex git ids: where it started and where it
+# ended) and `files` (the changed paths as JSON text of a list: at most 50, each at most 300 characters). A helper's
+# record: the team's word, not a person's signature
+[kinds.DesignVersion]
+fields = ["at", "by", "n", "title", "branch", "base", "commit", "files"]
+
+# the maker's own advice for a design round: its pick `n` and one line of why (1 to 300 characters). A helper's record:
+# the team's word, not a person's signature
+[kinds.DesignAdvice]
+fields = ["at", "by", "n", "why"]
+
+# a person's pick in a design round: `n` (the version picked, or empty for a mix in words), `words` (the person's words, 1
+# to 500 characters, or empty for a plain pick) and `message` (the id of the Talk message that carried the brief, or
+# empty). The newest one is in force. A helper's record, written through the gatekeeper by the laptop's helper identity
+# after a person's click: the team's word, not a person's signature
+[kinds.DesignPick]
+fields = ["at", "by", "n", "words", "message"]
+
 # a person's message to one named agent, sent from the talk box after the person's click: when (`at`, UTC),
 # who clicked (`by`) and the words (`words`, 1 to 500 characters). A helper's record, written through the
 # gatekeeper by the laptop's helper identity: the team's word, not a person's signature. It changes no plan
@@ -416,6 +443,15 @@ PINNED_ON     = [["Pin", "Picture"]]
 REPLIED       = [["Agent", "PinReply"]]
 DRAWS         = [["ProductDrawing", "Version"]]
 DRAWN_ON      = [["ProductDrawing", "Picture"]]
+ROUND_ON      = [["DesignRound", "Pin"]]  # the pin that started the round
+ROUND_FOR     = [["DesignRound", "Agent"]]  # the helper that owns the round (none when no helper owns the part)
+ROUND_AFTER   = [["DesignRound", "DesignVersion"]]  # the version this round's pin was pinned on (a further round)
+VERSION_OF    = [["DesignVersion", "DesignRound"]]
+SHOWN_AS      = [["DesignVersion", "Picture"]]  # the version's picture (none when it could not be taken)
+MADE_VERSION  = [["Agent", "DesignVersion"]]
+ADVICE_OF     = [["DesignAdvice", "DesignRound"]]
+ADVISED       = [["Agent", "DesignAdvice"]]
+PICK_IN       = [["DesignPick", "DesignRound"]]
 ASKED_IN      = [["Message", "TalkTurn"]]
 FOR           = [["TalkTurn", "Person"]]
 MENTIONS      = [["TalkTurn", "Choice"]]

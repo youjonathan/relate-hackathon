@@ -25,9 +25,9 @@
   // the room readings are not drawn either (pagedata.ROOM_KINDS, ROOM_LINKS)
   var ROOM_KINDS = ['Room', 'Taking', 'RunChange'];
   var ROOM_LINKS = ['READ_ROOM', 'TAKES', 'CHANGES_RUN'];
-  // nor are the pins or the product drawings (pagedata.PIN_KINDS, PIN_LINKS)
-  var PIN_KINDS = ['Picture', 'Pin', 'PinReply', 'PinState', 'ProductDrawing'];
-  var PIN_LINKS = ['PINNED_ON', 'REPLIED', 'DRAWS', 'DRAWN_ON'];
+  // nor are the pins, the product drawings or the design rounds (pagedata.PIN_KINDS, PIN_LINKS)
+  var PIN_KINDS = ['Picture', 'Pin', 'PinReply', 'PinState', 'ProductDrawing', 'DesignRound', 'DesignVersion', 'DesignAdvice', 'DesignPick'];
+  var PIN_LINKS = ['PINNED_ON', 'REPLIED', 'DRAWS', 'DRAWN_ON', 'ROUND_ON', 'ROUND_FOR', 'ROUND_AFTER', 'VERSION_OF', 'SHOWN_AS', 'MADE_VERSION', 'ADVICE_OF', 'ADVISED', 'PICK_IN'];
   // the open questions are not drawn either (pagedata.QUESTION_KINDS, QUESTION_LINKS)
   var QUESTION_KINDS = ['Question', 'Option', 'Pick', 'Raised'];
   var QUESTION_LINKS = ['ASKS', 'ASKED_UNDER', 'OPTION_OF', 'OFFERS_OPTION', 'PICKS', 'PICK_OF', 'PICKED', 'BECAME', 'RESTED_ON', 'RAISES', 'RAISED_ON', 'ASKED_FROM'];

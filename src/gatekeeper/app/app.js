@@ -319,7 +319,7 @@
   var screens = {};
   var current = { name: null, watches: [] };
   var cameFrom = null;   // the screen shown before the current one (the review of a part names the screen it was opened from)
-  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, agents: 1, review: 1, rights: 1, work: 1, research: 1, talk: 1, question: 1, video: 1, pins: 1, 'first-plan': 1 };
+  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, agents: 1, review: 1, rights: 1, work: 1, research: 1, talk: 1, question: 1, video: 1, pins: 1, compare: 1, 'first-plan': 1 };
 
   function screen(name, def) { screens[name] = def || {}; }
   function screenDef(name) {   // the registered definition, so a screen's plain functions can hang on it and tests reach them
@@ -341,6 +341,7 @@
         (m[1] !== 'review' || switchOn('overnight')) &&   // and the review of a part's
         (m[1] !== 'rights' || switchOn('team_calls')) &&   // and Rights' while the team calls switch is off
         (m[1] !== 'pins' || switchOn('pins')) &&   // and Pins' while the pins switch is off
+        (m[1] !== 'compare' || (switchOn('pins') && switchOn('pins_options'))) &&   // and the compare screen's unless the options switch is on too
         (m[1] !== 'work' || switchOn('work_list')) &&   // and the work list's while its switch is off
         !(screens[m[1]].unknownWhenOff && !screens[m[1]].built)) {   // a screen that is switched off has no address
       try {
