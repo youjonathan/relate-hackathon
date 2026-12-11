@@ -25,16 +25,23 @@
 .pd-nd{display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;border:1.5px solid #F0C978}
 .pd-state{margin-left:8px;font:400 12px/16px var(--font-text);color:var(--text3)}
 .pd-pr.pd-wait .pd-t{color:var(--text2)}
-.pd-quiet{font-size:12.5px;line-height:19px;color:var(--text3);margin-top:auto;padding:14px 0 22px;border-top:1px solid var(--line);flex:none}
-.pd-quiet b{color:var(--text2);font-weight:600}
-.pd-quiet .pd-gapt{font-weight:400}
-.pd-qp{cursor:pointer}
-.pd-qp:hover,.pd-qp.pd-on{color:var(--accent)}
 .pd-dropped{color:var(--text3)}
 .pd-gone{text-decoration:line-through;text-decoration-color:rgba(125,128,138,.7);color:var(--text3)}
+.pd-back{display:inline-block;font-size:12.5px;line-height:18px;margin-bottom:14px}
+.pd-head{font-size:28px;line-height:36px}
+.pd-req{align-self:flex-start;margin-top:26px;padding:9px 14px;border:1px solid var(--line2);border-radius:9px;font:600 13.5px/20px var(--font-text);color:var(--text);cursor:pointer;outline:none}
+.pd-req:hover{background:rgba(255,255,255,.04);border-color:rgba(140,158,255,.5)}
+.pd-req:focus-visible{border-color:var(--accent)}
+.pd-ur,.pd-dr{display:grid;grid-template-columns:1fr auto;column-gap:16px;padding:11px 12px;margin:0 -12px;border-radius:9px;border:1px solid transparent;outline:none}
+.pd-ur{cursor:pointer}
+.pd-ur:hover{background:rgba(255,255,255,.03)}
+.pd-ur.pd-on{background:rgba(91,108,240,.13);border-color:rgba(140,158,255,.45)}
+.pd-ur.pd-gap{border:1px dashed rgba(232,180,79,.6)}
+.pd-dr .pd-t{color:var(--text3)}
+.pd-whyline{font-size:12.5px;line-height:19px;margin-top:4px;padding-bottom:22px}
 .pd-top{flex:none}
 .pd-rows{flex:none}
-.pd-quiet:first-child{margin-top:auto}
+.pd-text>.pd-rows:last-child{padding-bottom:22px}
 
 /* ---- the right half ---- */
 .pd-draw{display:flex;flex-direction:column;min-width:0;min-height:0;border-left:1px solid var(--line);position:relative;
@@ -83,7 +90,7 @@
   .pd-text{padding:28px 22px 0 28px}
   .pd-name{font-size:28px;line-height:34px}
   .pd-sent{font-size:17px;line-height:26px}
-  .pd-pr{grid-template-columns:1fr;row-gap:6px}
+  .pd-pr,.pd-ur,.pd-dr{grid-template-columns:1fr;row-gap:6px}
   .pd-stage{padding:20px 14px 6px}
   .pd-foot{padding:6px 16px 14px;flex-wrap:wrap}
   .pd-np{width:110px}
