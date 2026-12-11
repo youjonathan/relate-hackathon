@@ -239,6 +239,7 @@ def test_invite_script_lines_on_windows_quote_a_path_with_a_space(monkeypatch, t
     assert line.startswith("& \"") and line.endswith("join.cmd\"")
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the POSIX text is built from real filesystem paths (resolve, relative_to), which are Windows paths on Windows")
 def test_invite_script_lines_on_posix_are_the_old_text(monkeypatch, tmp_path):
     from gatekeeper import invitecodes
     monkeypatch.setattr(oscompat, "IS_WINDOWS", False)

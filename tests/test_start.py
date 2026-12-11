@@ -786,7 +786,7 @@ from test_always_on import ups  # noqa: E402,F401  (the `ups` fixture)
 from test_changes import JONATHAN, first  # noqa: E402
 from test_hooks import SESSION, agent_id, cli as hooks_cli, git as hooks_git, rows as hooks_rows, sign as hooks_sign  # noqa: E402
 from test_hooks import start as hooks_start, world as hooks_world  # noqa: E402,F401
-from test_shared_hooks import claude_start, commands, commit_all, repo_with_commit, run_command  # noqa: E402
+from test_shared_hooks import BARE_ENV, claude_start, commands, commit_all, repo_with_commit, run_command  # noqa: E402
 
 
 def test_a_working_folder_made_after_start_and_a_commit_is_covered_and_a_rerun_changes_nothing(hooks_world, ups, capsys):
@@ -828,7 +828,15 @@ def test_a_working_folder_made_after_start_and_a_commit_is_covered_and_a_rerun_c
     assert f"{later.resolve()}: covered by Claude Code: the shared files with this clone's kit file" in status
     assert [r["installed"] for r in start.hook_rows(repo)] == [True, True]
     command = commands(later, hooks.SHARED_SETTINGS)["SessionStart"]
-    ran = run_command(command, later, claude_start(SESSION, later))
+    if os.name == "nt":   # Claude Code runs hook commands through Git Bash on Windows, not cmd.exe
+        git = shutil.which("git")
+        bash = Path(git).resolve().parents[1] / "bin" / "bash.exe" if git else None
+        if not (bash and bash.exists()):
+            pytest.skip("no Git Bash to run the hook command in")
+        ran = subprocess.run([str(bash), "-c", command], input=json.dumps(claude_start(SESSION, later)), capture_output=True, text=True,
+                             cwd=later, env={**BARE_ENV, "CLAUDE_PROJECT_DIR": str(later)}, timeout=120)
+    else:
+        ran = run_command(command, later, claude_start(SESSION, later))
     assert ran.returncode == 0 and ran.stderr == "", ran.stderr
     assert hooks_rows(world, "MATCH (a:Agent {id: $a}) RETURN a.name AS name, a.tool AS tool", a=agent_id(world)) == [
         {"name": f"later {SESSION[:8]}", "tool": "claude-code"}]
