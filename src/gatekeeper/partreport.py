@@ -396,10 +396,16 @@ def exists_since(data, part: str, branch: str, since_at: str) -> bool:
 
 # ---- the words ----------------------------------------------------------------------------------
 
-def line(report: dict) -> str:
+def names_helper(report: dict) -> bool:
+    """Whether `line` names a helper for this report (the program's own report names none)."""
+    return not (str(report.get("agent") or "").endswith("-talkbox") or (report.get("helper") or "").strip() == TALKBOX_NAME)
+
+
+def line(report: dict, name: str | None = None) -> str:
     """The one line a person reads for a report: `<helper or "A helper"> <end word> “<title or part id>” at <at>`, such as
-    `helper 02 finished “Title” at 2026-12-10T03:04:05Z`; no ` at …` when the report has no time."""
-    who = (report.get("helper") or "").strip() or "A helper"   # stand-in words (picks page)
+    `helper 02 finished “Title” at 2026-12-10T03:04:05Z`; no ` at …` when the report has no time. `name` is the helper's
+    name to show in place of the stored one (the news leaves a session id off)."""
+    who = (name or report.get("helper") or "").strip() or "A helper"   # stand-in words (picks page)
     what = _one(report.get("title")) or _one(report.get("part")) or "a part"   # stand-in words (picks page)
     at = _one(report.get("at"))
     if str(report.get("agent") or "").endswith("-talkbox") or who == TALKBOX_NAME:   # the program wrote it, no helper's Agent did

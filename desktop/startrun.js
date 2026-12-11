@@ -97,9 +97,10 @@ const WORDS = {
   // stand-in words (picks page)
   makeFailed: 'The project folder could not be made ({why}). Nothing was started.',
   // stand-in words (picks page)
-  pushFailed: 'The private team repository was made, but this Mac\u2019s git could not push to it. Sign git in to GitHub once with GitHub’s gh tool (https://cli.github.com, then gh auth login), then press Start again.',
+  pushFailed: 'The private team repository was made, but this Mac\u2019s git could not push to it. Sign git in to GitHub once with GitHub\u2019s gh tool (https://cli.github.com, then gh auth login), then press Start again.',
   // stand-in words (picks page)
   repoReused: 'Using the folder and the private repository this app already made for {name}.',
+  folderReused: 'Using the folder this app already made for {name}.',
   // stand-in words (picks page)
   publishNo: 'You chose No, so nothing was made.',
   // stand-in words (picks page)
@@ -172,8 +173,13 @@ function freshState() {
   return { phase: 'idle', way: null, steps: [], lines: [], error: null, repoCode: null, terminalLine: null, ask: null };
 }
 
-// A word for the shell: plain text stays bare, anything else goes in single quotes.
-const shq = (v) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(String(v)) ? String(v) : `'${String(v).replace(/'/g, "'\\''")}'`);
+// A word for the shell. POSIX: plain text stays bare, anything else goes in single quotes. Windows: backslashes and drive letters are
+// ordinary path characters, so those stay bare too; a word with a space or other odd character goes in double quotes (no quote can be in a Windows path).
+const shq = (v, platform = process.platform) => {
+  const s = String(v);
+  if (platform === 'win32') return /^[A-Za-z0-9_@%+=:,.\\/~()-]+$/.test(s) ? s : `"${s.replace(/"/g, '')}"`;
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`;
+};
 const ASK_ANSWERS = ['yes', 'no'];
 const ASK_TIMEOUT_MS = 10 * 60 * 1000;   // a question nobody answers is "No" after this long, so the run does not stay busy for ever
 const ASK_TEXT_MAX = 600;
@@ -190,6 +196,7 @@ function createStartRunner(deps) {
   const execFile = deps.execFile || childProcess.execFile;
   const now = deps.now || Date.now;
   const env = deps.env || process.env;
+  const platform = deps.platform || process.platform;
   const createTeamRepo = deps.createTeamRepo || null;
   let st = freshState();
   let busy = false;
@@ -202,7 +209,7 @@ function createStartRunner(deps) {
   const fail = (text, extra = {}) => { st.phase = 'failed'; st.error = text; Object.assign(st, extra); };
   // The one Terminal line when the app cannot run `start` for the person: cd into the project folder (the folder way; the empty way has
   // made no folder yet) and `start --github LOGIN`, the GitHub path, so Terminal does not fall back to the old passkey one.
-  const startLine = (folder, login) => `${folder ? `cd ${shq(folder)} && ` : ''}${shq(path.join(repoRoot, 'start'))}${login && LOGIN_RE.test(login) ? ` --github ${login}` : ''}`;
+  const startLine = (folder, login) => `${folder ? `cd ${shq(folder, platform)} && ` : ''}${shq(path.join(repoRoot, 'start'), platform)}${login && LOGIN_RE.test(login) ? ` --github ${login}` : ''}`;
 
   function git(args, cwd, extraEnv = {}) {
     return new Promise((resolve, reject) => {
@@ -293,13 +300,13 @@ function createStartRunner(deps) {
         try { parentOk = fsx.statSync(opts.parent).isDirectory(); } catch { parentOk = false; }
         if (!parentOk) return fail(WORDS.badParent);
         // Start again after a failure with the same name: the folder and the repository this app made last time are reused, not made twice.
-        const again = kept && kept.name === opts.name;
-        const sameFolder = again && kept.folder === folder && fsx.existsSync(path.join(folder, '.git'));
+        const again = kept && kept.name === opts.name && kept.folder === folder;
+        const sameFolder = again && fsx.existsSync(path.join(folder, '.git'));
         if (fsx.existsSync(folder) && !sameFolder) return fail(WORDS.folderTaken.replace('{name}', opts.name));
-        if (sameFolder) { tick('folder'); tick('git'); say(WORDS.repoReused.replace('{name}', opts.name)); }
+        if (sameFolder) { tick('folder'); tick('git'); say((opts.makeRepo && kept.repo ? WORDS.repoReused : WORDS.folderReused).replace('{name}', opts.name)); }
         else {
           try { fsx.mkdirSync(folder); created.push(folder); } catch (e) { return fail(WORDS.makeFailed.replace('{why}', e.code || e.message)); }
-          kept = { folder, name: opts.name, repo: again ? kept.repo : null };
+          kept = { folder, name: opts.name, repo: null };
           tick('folder');
           try {
             fsx.writeFileSync(path.join(folder, 'README.md'), readmeText(opts.name, opts.sentence), { flag: 'wx' });
@@ -316,8 +323,7 @@ function createStartRunner(deps) {
         if (opts.makeRepo) {
           if (!createTeamRepo) return fail(WORDS.repoUnavailable);
           let repo = kept.repo;
-          if (repo) { if (!sameFolder) say(WORDS.repoReused.replace('{name}', opts.name)); }
-          else {
+          if (!repo) {
             try {
               repo = await createTeamRepo({ name: opts.name.replace(/ +/g, '-'), description: opts.sentence, onCode: ({ userCode, address }) => { st.repoCode = { userCode: String(userCode), address: String(address) }; } });
             } catch (e) { return fail(WORDS.repoFailed.replace('{why}', (e && e.message) || 'no reason given')); }
@@ -365,8 +371,10 @@ function createStartRunner(deps) {
     } catch (e) {
       fail(WORDS.startFailed.replace('{why}', (e && e.message) || 'unknown'));
     } finally {
-      if (st.phase === 'failed') {   // a folder made here and never started is taken away again (only the folder this run made)
+      if (st.phase === 'failed') {   // a folder made here and never started is taken away again (only the folder this run made), unless its private repository was made and
+        // pushed: folder and repository stay together so Start again reuses both
         for (const f of created) {
+          if (kept && kept.repo && kept.folder === f) continue;
           try { fsx.rmSync(f, { recursive: true, force: true }); if (kept && kept.folder === f) kept.folder = null; } catch { /* left; the person can delete it */ }
         }
       }
@@ -446,4 +454,4 @@ function register(ctx) {
   ipcMain.handle('relate:setup-start-answer', async (e, key, value) => ((await allowed(e)) ? runner.answer(String(key), String(value)) : null));
 }
 
-module.exports = { register, createStartRunner, checkOptions, personFromLogin, readmeText, setupJson, START_STEPS, STEP_TEXT };
+module.exports = { shq, register, createStartRunner, checkOptions, personFromLogin, readmeText, setupJson, START_STEPS, STEP_TEXT };

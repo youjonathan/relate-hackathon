@@ -1,22 +1,10 @@
 <!doctype html>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'unsafe-inline'">
 <title>Set up</title>
+<link rel="stylesheet" href="app.css">
 <style>
-  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 36em; margin: 9vh auto; padding: 0 1.5em; color: #222; }
-  code { background: #eee; padding: 0.1em 0.4em; border-radius: 4px; }
   #installline { display: block; padding: 0.6em 0.8em; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  button { font: inherit; padding: 0.55em 1.1em; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
-  button.main { background: #0b5fd9; border-color: #0b5fd9; color: #fff; }
-  button.wide { display: block; width: 100%; text-align: left; margin: 0.6em 0; }
-  button:disabled { opacity: 0.6; cursor: default; }
-  [hidden] { display: none !important; }
-  h2 { font-size: 18px; margin: 1em 0 0.3em; }
-  .small { font-size: 13px; color: #666; overflow-wrap: anywhere; }
-  .warn { color: #a05a00; }
-  .judge { border: 1px solid #0b5fd9; border-radius: 8px; padding: 0.2em 1em 0.6em; margin: 1em 0; }
-  .judge li { margin: 0.3em 0; }
-  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } code { background: #333; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } .small { color: #aaa; } .warn { color: #ffb347; } }
 </style>
 <!-- Every line a person reads on this page is a stand-in words (picks page) line. -->
 <div id="claude" hidden>

@@ -20,7 +20,7 @@ The flow on `#/design`:
 - `.dz-marker` sits on the spot: `design-working.png`;
 - the stand-in owner hears the pin note, runs `design-start`, makes four versions (four CSS changes to the Clipboard web app, each committed), runs `design-done` with pick 2 and its why;
 - the screen turns into `.dz-stage` with four `.cv-item` tiles, the advised one outlined: `design-options.png`;
-- the right panel (the Talk dock) is switched to its Team tab, where the round's versions message sits, and shows it with its top in view in the list: `design-dock.png`; the tab is switched back after;
+- the right panel (the Talk dock) is switched to its Team tab, where the round's versions message sits, and shows it with its top in view in the list: `design-dock.png`; then switched to its You tab, shown with its top in view: `design-dock-you.png`; the tab is switched back after;
 - `button.cv-pick[data-cv-pick="2"]` ("Use this") is pressed and the pick is read back from `/api/design/<id>`: `design-used.png`.
 
 It prints one `PASS` or `FAIL` line per step, writes `stills.json` and `stills.log` into OUT_DIR, stops everything it started by process id (also on Ctrl-C), removes its folders and exits 1 on any FAIL or page console error. When a step stops the run it also saves `stopped.png`.
