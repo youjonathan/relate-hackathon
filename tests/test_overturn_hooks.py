@@ -95,7 +95,7 @@ def test_an_overturn_is_told_once_at_the_next_step_as_facts(world, ups, kind):
         hook(world, "SessionStart", extra={"source": "resume"})[0])
 
 
-def test_an_overturn_goes_to_the_helper_whose_line_it_is_and_to_no_other(world, ups):
+def test_an_overturn_goes_to_the_helper_whose_line_it_is_and_to_no_other(world, ups, no_double_take_off):
     up = with_task(world, ups)
     out, code, err = hook(world, "SessionStart", extra={"source": "startup"}, session=OTHER)
     assert code == 0, err

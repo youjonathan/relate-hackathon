@@ -31,6 +31,7 @@ HELPER_ENDS = {
     "claim-missing": "did not take its part, so it was stopped",
     "checklist-failed": "finished, but not every 'done when' item passed",
     "checks-failed": "finished, but the run's check of its work failed, so the part was given back",  # stand-in words (picks page)
+    "given-back": "gave its part back to the open list",   # stand-in words (picks page)
 }
 # Why no merge was tried, for each way a helper ended that is not "finished" (its own true words).
 NO_MERGE_WHY = {
@@ -42,6 +43,7 @@ NO_MERGE_WHY = {
     "stop-time": "the helper was stopped at the stop time before it finished, so no merge was tried",
     "dropped": "the helper was stopped because its part left the plan, so no merge was tried",
     "claim-missing": "the helper did not take its part and was stopped, so no merge was tried",
+    "given-back": "the helper gave its part back to the open list, so no merge was tried",   # stand-in words (picks page)
 }
 PROOF_CUT = 160
 NEVER_CAME_UP = "it never came up"
