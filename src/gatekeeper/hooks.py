@@ -162,12 +162,13 @@ _HOOK_SLIP_LINES = (
 
 def __getattr__(name):
     if name == "SLIP_LINES":
-        from . import (alreadybuilt, demotests, giveback, handoutheard, notesrecords, research, room, signins, taking,
-                       talkrecords)
+        from . import (alreadybuilt, demotests, giveback, handoutheard, notesrecords, partreport, research, room, signins,
+                       taking, talkrecords)
         lines = globals()["SLIP_LINES"] = (_HOOK_SLIP_LINES + handoutheard.SLIP_LINES + research.SLIP_LINES
                                            + talkrecords.SLIP_LINES + demotests.SLIP_LINES + alreadybuilt.SLIP_LINES
                                            + room.SLIP_LINES + taking.SLIP_LINES + signins.SLIP_LINES
-                                           + giveback.SLIP_LINES + notesrecords.SLIP_LINES)
+                                           + giveback.SLIP_LINES + notesrecords.SLIP_LINES
+                                           + partreport.SLIP_LINES)
         return lines
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
