@@ -438,3 +438,10 @@ def test_the_code_changes_button_is_in_the_accent_colour_with_hover_and_focus_st
     rules = {m.group(1): m.group(2) for m in re.finditer(r"(\.rv-open[^{]*)\{([^}]*)\}", css)}
     assert "var(--accent-fill)" in rules[".rv-open"] and "var(--on-fill" in rules[".rv-open"]
     assert ".rv-open:hover" in rules and ".rv-open:focus-visible" in rules and "var(--accent)" in rules[".rv-open:focus-visible"]
+
+
+def test_the_code_changes_button_keeps_its_words_and_fill_when_the_sky_marks_it_near_the_moon():
+    css = (Path(__file__).resolve().parents[1] / "src" / "gatekeeper" / "app" / "screen-review.css").read_text()
+    assert re.search(r"\.sky-on \.rv-open\.moonlit[^{]*\{color:var\(--on-fill", css)
+    assert re.search(r"\.sky-on \.rv-open\.near-moon[^{]*\{background-image:none\}", css)
+    assert "box-shadow:0 0 0 3px" not in css
