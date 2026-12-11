@@ -16,14 +16,18 @@ MIXED = "{who} mixed: “{words}”; sent to {owner} as its brief."   # stand-in
 MIXED_UNSENT = "{who} mixed: “{words}”."   # stand-in words (picks page)
 ABOUT_PICTURE = "a picture"   # stand-in words (picks page)
 THIS_PART = "this part"   # stand-in words (picks page)
+STEP_TITLE_MAX = 60
 
 
 def _step(round: dict) -> str:
-    """The step's name as a phrase ("the Paste step"), or "" when the round's picture has no step."""
+    """The step's name as a phrase (`the step “Paste”`, the title cut to `STEP_TITLE_MAX` characters), or "" when the round's picture has no step."""
     title = ((round.get("picture") or {}).get("step_title") or "").strip()
     if not title:
         return ""
-    return f"the {title}" if title.lower().endswith(" step") else f"the {title} step"
+    title = title[:-1].rstrip() if title.endswith(".") else title
+    if len(title) > STEP_TITLE_MAX:
+        title = title[:STEP_TITLE_MAX - 1].rstrip() + "…"
+    return f"the step “{title}”"
 
 
 def about(round: dict) -> str:
@@ -60,7 +64,7 @@ def messages(rounds: list, person) -> list:
     for r in sorted(rounds, key=lambda r: (r["at"], r["id"])):
         by = who(r["by"]) or "Someone"
         owner = (r.get("owner") or {}).get("name") or ""
-        where = f"{about(r)}'s picture" if _step(r) else ABOUT_PICTURE
+        where = f"the picture of {_step(r)}" if _step(r) else ABOUT_PICTURE
         words = r["pin"]["words"]
         if owner:
             text = STARTED.format(who=by, owner=owner, where=where, words=words)

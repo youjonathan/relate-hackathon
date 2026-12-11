@@ -42,7 +42,7 @@ def a_round_dict(**kw):
 
 def test_compare_for_a_ready_round():
     c = designtalk.compare(a_round_dict(), True)
-    assert c["kind"] == "design" and c["id"] == "designround-x-1" and c["title"] == "the Paste step"
+    assert c["kind"] == "design" and c["id"] == "designround-x-1" and c["title"] == "the step “Paste”"
     assert c["now"] == {"label": "Now", "url": "/api/pictures/" + "b" * 64 + ".png", "width": 800, "height": 600}
     assert [(i["n"], i["label"], i["state"], i["try"]) for i in c["items"]] == [(1, "1", "open", None), (2, "2", "open", None)]
     assert c["items"][0]["url"].endswith(".png") and c["items"][0]["picture"] == "pic-1" and c["items"][0]["files"] == ["a.tsx"]
@@ -67,23 +67,23 @@ def test_compare_for_a_round_with_no_picture_and_no_step():
 def test_the_three_lines_and_their_words():
     started, ready = designtalk.messages([a_round_dict(state="waiting", advice=None, versions=[])], "emma"), None
     assert [m["id"] for m in started] == ["design:designround-x-1:started"]
-    assert started[0]["text"] == "Emma asked emma-claude for options on the Paste step's picture: “ugly, show me options”."
+    assert started[0]["text"] == "Emma asked emma-claude for options on the picture of the step “Paste”: “ugly, show me options”."
     lines = designtalk.messages([a_round_dict()], "emma")
     assert [m["id"].rsplit(":", 1)[1] for m in lines] == ["started", "ready"]
     ready = lines[1]
-    assert ready["text"] == "emma-claude made 2 versions of the Paste step. All-Nighter's pick: 2, “calmer”."
+    assert ready["text"] == "emma-claude made 2 versions of the step “Paste”. All-Nighter's pick: 2, “calmer”."
     assert ready["at"] == "2026-12-10T10:05:00Z" and ready["compare"]["kind"] == "design" and ready["compare"]["can_pick"] is True
     assert [(b["label"], b["kind"], b["href"]) for b in ready["buttons"]] == [("Open side by side", "open", "#/compare/designround-x-1")]
     pick = {"id": "k", "n": 2, "words": "", "by": "emma", "at": "2026-12-10T10:10:00Z", "message": "m"}
     texts = {m["id"].rsplit(":", 1)[1]: m for m in designtalk.messages([a_round_dict(state="picked", pick=pick)], "emma")}
-    assert texts["picked"]["text"] == "Emma picked 2 for the Paste step; sent to emma-claude as its brief."
+    assert texts["picked"]["text"] == "Emma picked 2 for the step “Paste”; sent to emma-claude as its brief."
     assert texts["picked"]["at"] == "2026-12-10T10:10:00Z"
     mix = {**pick, "n": None, "words": "left side of 1, right side of 2"}
     texts = {m["id"].rsplit(":", 1)[1]: m for m in designtalk.messages([a_round_dict(state="picked", pick=mix)], "emma")}
     assert texts["picked"]["text"] == "Emma mixed: “left side of 1, right side of 2”; sent to emma-claude as its brief."
     unowned = a_round_dict(state="unowned", owner=None, advice=None, versions=[])
     assert designtalk.messages([unowned], "emma")[0]["text"] == (
-        "Emma asked for options on the Paste step's picture: “ugly, show me options”; no helper works on Keyboard row yet, so they wait for one.")
+        "Emma asked for options on the picture of the step “Paste”: “ugly, show me options”; no helper works on Keyboard row yet, so they wait for one.")
 
 
 def test_the_team_feed_carries_the_lines_only_with_the_switch_on(world, running, on, monkeypatch):
@@ -102,3 +102,11 @@ def test_the_team_feed_carries_the_lines_only_with_the_switch_on(world, running,
         assert team(feed(page), rnd) == {}
     finally:
         page.stop()
+
+
+def test_a_long_step_title_is_cut_and_its_full_stop_dropped():
+    long = a_round_dict(picture={**a_round_dict()["picture"], "step_title": "Someone copies a link and pastes it into a message from the row above the keyboard."})
+    assert designtalk.about(long) == "the step “Someone copies a link and pastes it into a message from the row above the keyboard”"[:0] or designtalk.about(long).endswith("…”")
+    assert len(designtalk.about(long)) <= len("the step “”") + 60
+    short = a_round_dict(picture={**a_round_dict()["picture"], "step_title": "Paste it."})
+    assert designtalk.about(short) == "the step “Paste it”"

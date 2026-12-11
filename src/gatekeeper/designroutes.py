@@ -21,9 +21,9 @@ BAD_WORDS = "the words have to be text of 1 to {max} characters, so nothing was 
 NOT_RECORDED = "the brief went to {helper} but the pick could not be recorded; try again"  # stand-in words (picks page)
 RETRY_WINDOW = timedelta(minutes=10)   # a brief sent this recently with the same words is the one a second try reuses
 BRIEF_MAX = 500
-BRIEF_PICK = ("{who} picked version {n} of {about}'s options (“{title}”, branch {branch}). Build it in your own work on your "
+BRIEF_PICK = ("{who} picked version {n} of the options for {about} (“{title}”, branch {branch}). Build it in your own work on your "
               "branch: take its changes from that branch. The other versions' branches stay as they are.")   # stand-in words (picks page)
-BRIEF_MIX = ("{who}'s pick for {about}'s options, in their words: “{words}”. The versions: {versions}. Build that in your own "
+BRIEF_MIX = ("{who}'s pick for the options on {about}, in their words: “{words}”. The versions: {versions}. Build that in your own "
              "work on your branch. The other versions' branches stay as they are.")   # stand-in words (picks page)
 BRIEF_VERSION = "{n} “{title}” on {branch}"   # stand-in words (picks page)
 BRIEF_BARE = "{n} on {branch}"   # stand-in words (picks page)

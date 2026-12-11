@@ -1,9 +1,9 @@
 /* the shared compare view's own lines (class names start with cv-); colours and type are look.css's variables, both themes */
 .cv{display:flex;flex-direction:column;gap:10px;min-width:0;max-width:100%}
 .cv-head{font:600 12px/16px var(--font-text);color:var(--text3);overflow-wrap:anywhere}
-.cv-row{display:flex;gap:12px;align-items:flex-start;overflow-x:auto;padding-bottom:4px}
+.cv-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;padding-bottom:4px}
 .cv-tile{display:flex;flex-direction:column;gap:6px;min-width:0}
-.cv-item{flex:1 1 0;min-width:160px;padding:6px;border:1px solid transparent;border-radius:10px}
+.cv-item{flex:1 1 110px;min-width:0;padding:6px;border:1px solid transparent;border-radius:10px}
 .cv-now{flex:0 0 auto;width:96px;opacity:.6;filter:grayscale(1)}
 .cv-frame{position:relative;border:1px solid var(--line2);background:var(--raised);border-radius:8px;overflow:hidden;min-width:0}
 .cv-img{display:block;width:100%;height:auto}
@@ -30,11 +30,12 @@
 .cv-mix-t:focus{border-color:var(--accent)}
 .cv-err{text-wrap:pretty;overflow-wrap:anywhere}
 .cv button:disabled{opacity:.5}
-/* the dock's narrow width: the same layout, smaller; the row scrolls sideways rather than overlap */
+/* the dock's narrow width: the same layout, smaller; every version shows at once, two to a row, the "Now" picture as a small strip above */
 .cv-compact{gap:8px}
-.cv-compact .cv-row{gap:8px}
-.cv-compact .cv-item{min-width:112px;padding:4px}
-.cv-compact .cv-now{width:64px}
+.cv-compact .cv-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.cv-compact .cv-item{min-width:0;padding:4px}
+.cv-compact .cv-now{grid-column:1 / -1;flex-direction:row;align-items:center;gap:8px}
+.cv-compact .cv-now .cv-frame{width:56px;flex:0 0 auto}
 .cv-compact .cv-title{font-size:12px;line-height:16px}
 .cv-compact .cv-badge{min-width:18px;height:18px;font-size:10px;line-height:16px}
 .cv-compact .cv-nopic{padding:14px 6px;font-size:11px;line-height:14px}
