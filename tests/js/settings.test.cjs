@@ -49,6 +49,14 @@ test('Settings registers as a built screen lit under settings, with the crumb Se
   assert.match(d.topbar({}), /<div class="crumb"><span>Settings<\/span><\/div>/);
 });
 
+test('the Claude section comes first, above Rights and Sky', async () => {
+  const p = page({ team_calls: true });
+  show(p, 'settings'); await tick(); p.App.redraw();
+  const h = p.scr.innerHTML;
+  const at = (id) => h.indexOf('id="' + id + '"');
+  assert.ok(at('st-claude') > 0 && at('st-claude') < at('st-rights') && at('st-rights') < at('st-sky'), h);
+});
+
 test('with team_calls on, a Rights section holds the Rights lines and the three-way switches', async () => {
   const p = page({ team_calls: true });
   show(p, 'settings'); await tick(); p.App.redraw();

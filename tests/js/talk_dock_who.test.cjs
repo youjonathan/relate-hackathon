@@ -58,12 +58,18 @@ for (const [name, answer, words] of CASES) {
   });
 }
 
-test('with can_ask false the cannot_ask line takes the place and no second none line is drawn', () => {
-  const out = run({ '/api/talk/chat': feed(false), '/api/assistant': { source: 'none', step: 'signin' } });
-  const foot = out.els['td-foot'];
-  assert.ok(foot.includes('td-cant') && text(foot).includes('Talk is not connected on this laptop.'));
-  assert.ok(!foot.includes('td-answer') && !text(foot).includes('None connected'));
-});
+const OR_KEY = 'Or use an Anthropic key. See Settings.';
+for (const [name, answer, shown] of [['none', { source: 'none', step: 'signin' }, true], ['a call that failed', { $fail: true }, true], ['key', { source: 'key' }, false], ['claude', { source: 'claude' }, false]]) {
+  test('with can_ask false and source ' + name + ' the cannot_ask box stays and the key line is ' + (shown ? 'drawn once, linked to Settings' : 'not drawn'), () => {
+    const out = run({ '/api/talk/chat': feed(false), '/api/assistant': answer });
+    const foot = out.els['td-foot'];
+    assert.ok(foot.includes('td-cant') && text(foot).includes('Talk is not connected on this laptop.'));
+    assert.ok(!text(foot).includes('None connected') && !text(foot).includes('Answering:'));
+    assert.equal(text(foot).split(OR_KEY).length - 1, shown ? 1 : 0);
+    if (shown) assert.ok(/<a [^>]*href="#\/settings"[^>]*>See Settings<\/a>/.test(foot), foot);
+    else assert.ok(!foot.includes('#/settings'));
+  });
+}
 
 test('it is read once at the mount and again only when can_ask changes; nothing is stored or posted', () => {
   const steady = run({ '/api/talk/chat': feed(true), '/api/assistant': { source: 'claude' } }, [{ fire: 4000 }, { fire: 4000 }]);

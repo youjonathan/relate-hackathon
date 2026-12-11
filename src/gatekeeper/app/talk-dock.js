@@ -99,9 +99,15 @@
       if (src !== answer.src) { answer.src = src; App.redraw(); }
     });
   }
-  function answerHtml() {   // nothing until the first read is in; nothing under the feed's own cannot_ask line
+  function answerHtml() {   // nothing until the first read is in; under the feed's own cannot_ask line orKeyHtml draws its own
     if (answer.src === null || !ui.feed || ui.feed.can_ask === false) return '';
     return '<div class="td-who td-answer">' + esc(ANSWER_WORDS[answer.src] || ANSWER_NONE) + '</div>';
+  }
+
+  var OR_KEY = ['Or use an Anthropic key. ', 'See Settings', '.'];   // stand-in words (picks page)
+  function orKeyHtml() {   // under the feed's own cannot_ask box: only once the read is in and neither a key nor Claude Code answers
+    if (answer.src === null || answer.src === 'key' || answer.src === 'claude') return '';
+    return '<div class="td-who td-answer td-orkey">' + esc(OR_KEY[0]) + '<a class="td-lk" href="#/settings">' + esc(OR_KEY[1]) + '</a>' + esc(OR_KEY[2]) + '</div>';
   }
 
   // ---- reading ----
@@ -291,9 +297,9 @@
     if (!f) return '';
     var who = f[ui.tab] && f[ui.tab].who ? '<div class="td-who">' + esc(f[ui.tab].who) + '</div>' : '';   // who sees the open conversation, small and grey under the box
     if (f.can_ask === false && ui.step === 'install' && /^Talk needs Claude Code/.test(f.cannot_ask || '')) {
-      return '<div class="td-cant">' + esc(W.installHead) + '<br><code style="font-size:11px">' + ui.line.split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</code><br>' + esc(W.installTail) + '</div>' + who;
+      return '<div class="td-cant">' + esc(W.installHead) + '<br><code style="font-size:11px">' + ui.line.split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</code><br>' + esc(W.installTail) + '</div>' + who + orKeyHtml();
     }
-    if (f.can_ask === false) return '<div class="td-cant">' + (f.cannot_ask || '').split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</div>' + who;
+    if (f.can_ask === false) return '<div class="td-cant">' + (f.cannot_ask || '').split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</div>' + who + orKeyHtml();
     var hint = ui.picked.length ? HINT_PICKED : App.switchOn('research') ? HINT_RESEARCH : HINT;
     return '<div class="td-box">' + quoteHtml() + chipsHtml() + '<div class="td-line"><textarea id="td-in" class="td-in" rows="1" data-td="in" placeholder="' + esc(hint) +
       '" aria-label="' + esc(hint) + '">' + esc(ui.text) + '</textarea><button class="td-ask' + (ui.busy ? ' off' : '') +

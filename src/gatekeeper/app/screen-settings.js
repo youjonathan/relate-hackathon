@@ -1,5 +1,5 @@
 // The Settings screen (#/settings, and #/rights while the switch tabs_seven is on): one plain page with sections.
-// Rights is the first (the Rights screen's own reading, switches and signing, from screen-rights.js's App.rightsSection;
+// Claude (which one answers, and how to connect) is the first, above every other section. Rights is the next (the Rights screen's own reading, switches and signing, from screen-rights.js's App.rightsSection;
 // shown while the switch team_calls is on), "Sky behind the app" the second (its switch is drawn by sky.js and pressed
 // by sky.js's own listener). A route that carries the section 'rights' scrolls Rights into view once, on arrival.
 // A classic script that registers with window.App.
@@ -34,11 +34,11 @@
 
   function html() {
     var h = '<div class="st-wrap"><div class="st-main"><h1 class="st-h1">' + esc(W.heading) + '</h1>';
+    h += claudeHtml();
     if (rightsOn()) {
       h += '<section class="st-sec" id="st-rights" aria-label="' + esc(App.rightsSection.heading()) + '"><h2 class="st-h2">' + esc(App.rightsSection.heading()) + '</h2>' +
         App.rightsSection.html() + '</section>';
     }
-    h += claudeHtml();
     if (window.Sky && window.Sky.switchHtml) {
       h += '<section class="st-sec st-sky" id="st-sky" aria-label="' + esc(W.sky) + '">' + window.Sky.switchHtml() + '</section>';
     }
