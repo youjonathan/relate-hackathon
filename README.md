@@ -105,9 +105,9 @@ The install line builds `All-Nighter.app` on your own Mac, so macOS shows no war
 
 The app's GitHub sign-in asks for one permission, `write:ssh_signing_key`, the right to add a signing key to your account. It gives git no access and cannot read or change your repositories.
 
-On a Mac with no team copy, the app walks you through setup one screen at a time: it checks that Claude Code is installed and signed in (a "Copy this line" button holds the install line), then the GitHub sign-in, then "Start or join", with the judge's button on top. <!-- pending: app_setup -->
+The app opens on "Sign in with GitHub"; "Continue without GitHub" is below it, and the blue judge's button follows. The judge's copy is a viewer of the saved example: nothing can be signed in it.
 
-To use All-Nighter on your own project, the owner starts the project (the app's "Start a project", or `~/All-Nighter/start --github LOGIN` in Terminal) and invites each teammate, and each teammate joins with a code or the team's repo. [docs/start.md](docs/start.md) and [docs/join.md](docs/join.md) have the steps. <!-- pending: app_setup -->
+To use All-Nighter on your own project, the owner starts the team in Terminal: `cd` into the project folder and run `~/All-Nighter/start --github LOGIN` (your GitHub user name) within 30 minutes of signing in to the app. To invite a teammate, run `~/All-Nighter/join invite --github TEAMMATE --person NAME` in the project folder, say yes to the key id, compare the fingerprint with them by voice or video, and type your passphrase. The teammate joins with the owner's line (or the team's repo). The invite is finished in Terminal. [docs/start.md](docs/start.md) and [docs/join.md](docs/join.md) have the steps.
 
 If joining fails, the owner adds the teammate to the repository on GitHub, and the teammate signs in to git on their Mac once, with GitHub Desktop ([desktop.github.com](https://desktop.github.com)) or `gh` ([cli.github.com](https://cli.github.com)). The app's GitHub sign-in only adds a signing key, so it does not do this.
 
@@ -200,6 +200,7 @@ The full table, with where each item is stated: [docs/evidence.md](docs/evidence
 - Two real laptops have never been run together; the tests run several copies on one Mac.
 - No person has clicked through Windows. An Intel Mac and Linux on real hardware were not run.
 - Signing with a real fingerprint reader: only software passkeys and Chromium's virtual authenticator are tested.
+- The owner still finishes starting a team and every invite in Terminal; the app's setup screens are not on.
 - The Mac app has no icon of its own yet.
 - OpenCode's plugin has limits of its own ([docs/limits.md](docs/limits.md)). The switch `wake` (on by default) wakes an idle Codex agent; it was tested only with a stand-in model ([docs/always-on.md](docs/always-on.md)).
 - The relay (a Cloudflare Worker that could hold a key for you) is not deployed, and the app does not use it.
