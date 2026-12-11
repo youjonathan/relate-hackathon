@@ -27,6 +27,7 @@
   var LABEL_GAP = 9;   // a label starts this far from the edge of its own dot
   var WORK = 0;          // search steps taken so far in this layout; no more arrangements are tried past WORK_LIMIT
   var WORK_LIMIT = 12000;
+  var WORK_SMALL = +(root.__ws || 24000);   // the budget of a plan with WORK_MARKS marks or fewer: all the arrangements may be tried
   var WORK_MARKS = 26;    // a plan with more marks than this gets WORK_LIMIT scaled down by the square of the same ratio (a step costs more the more marks there are)
   var WORK_EACH = 2500;   // the most one arrangement (variant) may use, so a hard first one does not take the budget of the others
   var LIMIT = WORK_LIMIT; // the work count the arrangement being made stops its search at
@@ -482,17 +483,18 @@
   function build(graph, version, measure, size, pins) {
     var best = null, cap = WORK_LIMIT, siblings = null;   // siblings: the order the first arrangement gave them, kept by the others
     WORK = 0;
-    function better(m) { return !best || m.cross < best.cross || (m.cross === best.cross && (m.hard < best.hard || (m.hard === best.hard && m.overlaps < best.overlaps))); }
-    function clean() { return best.cross === 0 && best.overlaps === 0; }
+    function lacks(m) { return m.overlaps + m.tagless; }   // a link tag with no place counts as an overlap
+    function better(m) { return !best || m.cross < best.cross || (m.cross === best.cross && (m.hard < best.hard || (m.hard === best.hard && lacks(m) < lacks(best)))); }
+    function clean() { return best.cross === 0 && lacks(best) === 0; }
     for (var v = 0; v < VARIANTS.length; v++) {
       LIMIT = Math.min(cap, WORK + WORK_EACH);
       var m = buildVariant(graph, version, measure, size, VARIANTS[v], siblings, pins);
       if (!siblings) siblings = m.siblings;
       if (better(m)) best = m;
-      cap = Math.round(WORK_LIMIT * Math.pow(Math.min(1, WORK_MARKS / m.list.length), 2));   // a step costs more the more marks there are
+      cap = m.list.length <= WORK_MARKS ? WORK_SMALL : Math.round(WORK_LIMIT * Math.pow(WORK_MARKS / m.list.length, 2));   // a step costs more the more marks there are
       if (clean() || WORK >= cap) break;
     }
-    if (best.hard > 0) { shrink(best); if (best.overlaps) bowLines(best); segments(best); best.cross = best.list.length > 2 ? crossings(best, true) : 0; }
+    if (best.hard > 0) { shrink(best); bowLines(best); segments(best); best.cross = best.list.length > 2 ? crossings(best, true) : 0; }
     recentre(best);
     return best;
   }
@@ -591,7 +593,7 @@
     arrange(model, variant, siblings);
     fitRadii(model);
     solve(model);
-    if (model.overlaps) bowLines(model);
+    bowLines(model);
     segments(model);
     model.cross = model.list.length > 2 ? crossings(model, true) : 0;
     return model;
@@ -723,6 +725,12 @@
           if (hit(boxes[i], boxes[j], 8)) { grow[Math.max(list[i].ring, list[j].ring)] = 1; any = true; }
         }
       }
+      model.fur.forEach(function (f) {   // two marks joined by a link tag stand far enough apart for the pill to sit between them
+        var na = model.nodes[f.a], nb = model.nodes[f.b];
+        if (!na || !nb) return;
+        var mx = (na.x + nb.x) / 2, my = (na.y + nb.y) / 2, pill = { x: mx - f.w / 2, y: my - f.h / 2, w: f.w, h: f.h };
+        if (hit(pill, markBox(na), 6) || hit(pill, markBox(nb), 6)) { grow[Math.max(na.ring, nb.ring)] = 1; any = true; }
+      });
       if (!any || R[K] >= maxR) break;
       var add = 0;
       for (var k = 1; k <= K; k++) { if (grow[k]) add += RING_BUMP; R[k] += add; }
@@ -796,6 +804,15 @@
     var w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) + pad, h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) + pad;
     return w > 0 && h > 0 ? w * h : 0;
   }
+  // a link tag with no clear place on its line (see tagSpot) costs TAG_MISS, so the marks are searched into places where it has one
+  var TAG_MISS = +(root.__tm || 1200);
+  function tagMiss(model, f) {
+    var sp = f.spec || (f.spec = tagLine(model, f));
+    if (!sp) return 0;
+    var obst = [];
+    model.list.forEach(function (m) { obst.push(markBox(m)); if (m.label.show) obst.push(labelBox(m, m.side)); });
+    return tagSpot(model, f, geometry(model, sp).q, sp, obst, []) ? 0 : TAG_MISS;
+  }
   function cost(model, labelled, pad) {
     var t = 0, fu = furniture(model), size = model.size, list = model.list, i, j;
     var boxes = labelled.map(function (n) { return labelBox(n, n.side); });
@@ -817,6 +834,7 @@
       t += inter(marks[i], card, 0) * 3;
       for (j = i + 1; j < list.length; j++) t += inter(marks[i], marks[j], 2) * 3;
     }
+    for (i = 0; i < fu.length; i++) t += tagMiss(model, fu[i]);
     return t;
   }
 
@@ -858,6 +876,7 @@
     }
     var tags = model.furOf[n.id] || [];
     for (j = 0; j < tags.length; j++) {
+      t += tagMiss(model, tags[j]);
       for (var q = 0; q < list.length; q++) if (list[q] !== n && list[q].label.show) t += inter(labelBox(list[q], list[q].side), tags[j], pad - 1) * 2;
     }
     return t;
@@ -1110,17 +1129,12 @@
     function pos(id) { return id === D.vid ? { x: C.x, y: C.y } : { x: nodes[id].x, y: nodes[id].y }; }
     var pa = pos(sp.a), pb = pos(sp.b);
     if (sp.a === D.vid) pa = cardEdge(model, pb);
-    if (sp.file) {
-      var fq = needsCurve(model, pa, pb);
-      return { q: fq, bend: curveAt(fq, 0.5) };
-    }
-    if (sp.link === 'NEEDS') return { q: needsCurve(model, pa, pb) };
-    var q = fanCurve(model, pa, pb);
-    if (sp.bow) {   // a line bowed to clear a label (see bowLines): its control point pushed sideways
+    var q = sp.file || sp.link === 'NEEDS' ? needsCurve(model, pa, pb) : fanCurve(model, pa, pb);
+    if (sp.bow) {   // a line bowed to clear a label or to make room for its tag (see bowLines): its control point pushed sideways
       var dx = pb.x - pa.x, dy = pb.y - pa.y, len = Math.hypot(dx, dy) || 1;
       q = { a: q.a, c: { x: q.c.x - dy / len * sp.bow, y: q.c.y + dx / len * sp.bow }, b: q.b };
     }
-    return { q: q };
+    return sp.file ? { q: q, bend: curveAt(q, 0.5) } : { q: q };
   }
   // an ordinary step: a slight curve; when the two ends are more than FAN_DEG round the centre from each other (a wide fan from a part)
   // the control point is pushed out until the curve stays as far from the centre (in the outer ring's own units) as its inner end
@@ -1186,7 +1200,9 @@
     return t > 0 && t < 1 && u > 0 && u < 1;
   }
   function bowLines(model) {
-    var labelled = labelledOf(model), size = model.size, cd = model.card, changed = false;
+    var labelled = labelledOf(model), size = model.size, cd = model.card, changed = false, hadBow = false;
+    model.specs.forEach(function (sp) { if (sp.bow) { hadBow = true; sp.bow = 0; } });
+    if (hadBow) { refreshLines(model); changed = true; }
     function through(sp) { var c = 0; labelled.forEach(function (n) { c += lineHits(sp, n.label.box, n); }); return c; }
     function clear(sp) {
       if (through(sp)) return false;
@@ -1211,12 +1227,26 @@
       return true;
     }
     model.specs.forEach(function (sp) {
-      if (sp.file || sp.link === 'NEEDS' || !through(sp)) return;
+      if (!through(sp)) return;
       for (var b = 0; b < BOWS.length; b++) {
         sp.bow = BOWS[b]; sample(sp, geometry(model, sp).q);
         if (clear(sp)) { changed = true; return; }
       }
       sp.bow = 0; sample(sp, geometry(model, sp).q);
+    });
+    // a tag with no clear place on its line: the line is bowed until the tag has one (the line itself clearing everything as above)
+    var obst = tagObstacles(model), placed = [];
+    model.fur.forEach(function (f) {
+      var sp = tagLine(model, f);
+      if (!sp) return;
+      if (tagSpot(model, f, geometry(model, sp).q, sp, obst, placed)) { placed.push(tagSpot(model, f, geometry(model, sp).q, sp, obst, placed)); return; }
+      var keep = sp.bow || 0;
+      for (var b = 0; b < BOWS.length; b++) {
+        sp.bow = BOWS[b]; sample(sp, geometry(model, sp).q);
+        var spot = clear(sp) && tagSpot(model, f, geometry(model, sp).q, sp, obst, placed);
+        if (spot) { placed.push(spot); changed = true; return; }
+      }
+      sp.bow = keep; sample(sp, geometry(model, sp).q);
     });
     if (changed) {
       var placed = labelled.map(function (n) { return { node: n, box: n.label.box, side: n.label.side }; });
@@ -1239,11 +1269,48 @@
   // way along it, on either side, is scored by its distance to every other line, and a place is clear only when it is TAG_LINE from
   // every other line, TAG_CARD from the card, off every label and mark and every tag already placed, and inside the frame. A tag with
   // no clear place is not drawn: its words become the `title` of its own curve.
-  function settleTags(model) {
-    var shown = [], placed = [], obst = [], size = model.size, cd = model.card, hidden = {};
-    var cardBox = { x: cd.x - TAG_CARD, y: cd.y - TAG_CARD, w: cd.w + 2 * TAG_CARD, h: cd.h + 2 * TAG_CARD };
+  function tagObstacles(model) {
+    var obst = [];
     model.list.forEach(function (n) { obst.push(markBox(n)); if (n.label.show) obst.push(n.label.box); });
+    return obst;
+  }
+  function tagLine(model, f) {   // the line a tag sits on: the step on the way, else (a helper's last step) its own line
+    var own = null;
+    model.specs.forEach(function (sp) {
+      if (sp.dim || [sp.a, sp.b].sort().join('|') !== f.key) return;
+      if (!own || (own.last && !sp.last)) own = sp;
+    });
+    return own;
+  }
+  // the clearest place on the curve q (of spec `own`) for tag f: the pill's box, or null
+  function tagSpot(model, f, q, own, obst, placed) {
+    var size = model.size, cd = model.card, best = null, i, g;
+    var cardBox = { x: cd.x - TAG_CARD, y: cd.y - TAG_CARD, w: cd.w + 2 * TAG_CARD, h: cd.h + 2 * TAG_CARD };
     function gap(p, b) { var dx = Math.max(b.x - p.x, 0, p.x - b.x - b.w), dy = Math.max(b.y - p.y, 0, p.y - b.y - b.h); return Math.hypot(dx, dy); }
+    for (var ti = 0; ti <= 14; ti++) {   // a tag is a small pill sitting on its own curve, at the clearest of fifteen points along it
+      var t = 0.15 + ti * 0.05, P = curveAt(q, t);
+      var box = { x: P.x - f.w / 2, y: P.y - f.h / 2, w: f.w, h: f.h };
+      if (outside(box, size) || hit(box, cardBox, 0)) continue;
+      var bad = false;
+      for (i = 0; i < obst.length && !bad; i++) if (hit(box, obst[i], 3)) bad = true;
+      for (i = 0; i < placed.length && !bad; i++) if (hit(box, placed[i], 3)) bad = true;
+      if (bad) continue;
+      var near = 1e9;
+      for (i = 0; i < model.specs.length && near >= TAG_LINE; i++) {
+        var sp = model.specs[i];
+        if (sp === own || (sp.dim && sp.key === 'dim:' + f.key)) continue;
+        var bb = sp.bb;
+        if (bb.x1 < box.x - TAG_LINE || bb.x0 > box.x + box.w + TAG_LINE || bb.y1 < box.y - TAG_LINE || bb.y0 > box.y + box.h + TAG_LINE) continue;
+        for (var j = 0; j < sp.pts.length; j++) { g = gap(sp.pts[j], box); if (g < near) near = g; }
+      }
+      if (near < TAG_LINE) continue;
+      var sc = Math.min(near, 40) - 30 * Math.abs(t - 0.5);
+      if (!best || sc > best.sc) best = { sc: sc, x: box.x, y: box.y, w: box.w, h: box.h };
+    }
+    return best;
+  }
+  function settleTags(model) {
+    var shown = [], placed = [], obst = tagObstacles(model), hidden = {};
     model.fur.forEach(function (f) {
       var own = null;
       Object.keys(model.segs).forEach(function (k) {   // the curve of a step on the way, else (a helper's last step) its own line
@@ -1252,31 +1319,11 @@
       });
       if (!own) { f.own = null; shown.push(f); return; }
       f.own = own.key;
-      var best = null;
-      for (var ti = 0; ti <= 14; ti++) {   // a tag is a small pill sitting on its own curve, at the clearest of fifteen points along it
-        var t = 0.15 + ti * 0.05, P = curveAt(own.q, t);
-        var box = { x: P.x - f.w / 2, y: P.y - f.h / 2, w: f.w, h: f.h };
-        if (outside(box, size) || hit(box, cardBox, 0)) continue;
-        var bad = false, i;
-        for (i = 0; i < obst.length && !bad; i++) if (hit(box, obst[i], 3)) bad = true;
-        for (i = 0; i < placed.length && !bad; i++) if (hit(box, placed[i], 3)) bad = true;
-        if (bad) continue;
-        var near = 1e9, g;
-        for (i = 0; i < model.specs.length && near >= TAG_LINE; i++) {
-          var sp = model.specs[i];
-          if (sp.key === own.key || (sp.dim && sp.key === 'dim:' + f.key)) continue;
-          var bb = sp.bb;
-          if (bb.x1 < box.x - TAG_LINE || bb.x0 > box.x + box.w + TAG_LINE || bb.y1 < box.y - TAG_LINE || bb.y0 > box.y + box.h + TAG_LINE) continue;
-          for (var j = 0; j < sp.pts.length; j++) { g = gap(sp.pts[j], box); if (g < near) near = g; }
-        }
-        if (near < TAG_LINE) continue;
-        var sc = Math.min(near, 40) - 30 * Math.abs(t - 0.5);
-        if (!best || sc > best.sc) best = { sc: sc, box: box };
-      }
-      if (best) { f.x = best.box.x; f.y = best.box.y; placed.push(best.box); shown.push(f); }
+      var sp = tagLine(model, f), best = tagSpot(model, f, own.q, sp, obst, placed);
+      if (best) { f.x = best.x; f.y = best.y; placed.push(best); shown.push(f); }
       else { own.title = f.text; hidden[f.key] = 1; }
     });
-    model.furniture = shown;
+    model.furniture = shown; model.tagless = model.fur.length - shown.length;
   }
 
   // what each line is, given what each helper has heard: the pure part the tests read. Every line has `tone`, the colour family of what
