@@ -38,7 +38,8 @@
     sending: 'Sending…',
     notSent: 'That did not go through: ',
     unreached: 'The server could not be reached.',
-    server: 'The server answered '
+    server: 'The server answered ',
+    look: 'Look closer at version '
   };
 
   var MIX_MAX = 500;
@@ -73,7 +74,7 @@
 
   function itemTile(spec, it, ctx) {
     var cls = 'cv-tile cv-item cv-' + (it.state === 'picked' ? 'picked' : it.state === 'kept' ? 'kept' : 'open') + (ctx.advised === Number(it.n) ? ' cv-advised' : '');
-    var h = '<div class="' + cls + '" data-cv-n="' + esc(it.n) + '">';
+    var h = '<div class="' + cls + '" data-cv-n="' + esc(it.n) + '"' + (ctx.stage ? ' tabindex="0" role="button" aria-label="' + esc(W.look + it.n + ': ' + it.title) + '"' : '') + '>';   // the stage's tile opens the large view (design-zoom.js)
     var num = it.label != null && it.label !== '' ? it.label : it.n;
     h += (num !== '' && num != null ? '<span class="cv-badge">' + esc(num) + '</span>' : '') + frame(it.url, it.width, it.height);
     h += '<div class="cv-title">' + esc(it.title) + '</div>';
