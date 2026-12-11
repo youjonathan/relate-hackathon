@@ -1,4 +1,4 @@
-// Bloom's pure layout, read on the example's real answer and on a larger graph (node's own test runner: node --test tests/js/bloom.test.cjs)
+// Bloom's pure layout ("fitted rings"), read on the example's real answer and on a larger graph (node's own test runner: node --test tests/js/bloom.test.cjs)
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -16,7 +16,7 @@ const SENTENCE = 'You paste earlier copies from the keyboard, not from an app.';
 const cases = [['example', fixture('graph-example.json')], ['short', fixture('graph-short.json')], ['large', fixture('graph-large.json')]];
 const DENSE = new Set(['large']);
 const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-const markBox = (m) => { const r = m.type === 'helper' ? 12 : 8; return { x: m.x - r, y: m.y - r, w: 2 * r, h: 2 * r }; };
+const markBox = (m) => { const r = m.r; return { x: m.x - r, y: m.y - r, w: 2 * r, h: 2 * r }; };
 const KINDS = ['stop', 'warned', 'go', 'soon', 'late'];
 
 // lines through labels, counted from the line strings the page draws (every kind of line, a point every 2 px), except the
@@ -37,7 +37,7 @@ function linesThroughLabels(L, view) {
   }
   return out;
 }
-const SECOND_WIDEST = 'Heard it, carried on after 99 h 59 min';
+const SECOND_WIDEST = 'Heard it, carried on after 59 min';
 
 const memo = new Map();
 function laid(graph) {
@@ -51,15 +51,13 @@ function viewFor(L) {
 }
 
 for (const [name, graph] of cases) {
-  test(`${name}: every helper is on the outer ring`, () => {
+  test(`${name}: every helper is on the outer ring, a circle round the card`, () => {
     const L = laid(graph), c = L.center, s = L.scale;
     const helpers = L.marks.filter((m) => m.type === 'helper');
     assert.equal(helpers.length, graph.items.filter((i) => i.kind === 'Agent').length);
-    const rx = 372 * s, ry = 318 * s;
-    for (const h of helpers) {
-      const e = ((h.x - c.x) / rx) ** 2 + ((h.y - c.y) / ry) ** 2;
-      assert.ok(Math.abs(e - 1) < 0.01, `${h.name} is off the ring: ${e}`);
-    }
+    for (const h of helpers) assert.ok(Math.abs(Math.hypot(h.x - c.x, h.y - c.y) - c.rx * s) < 1, `${h.name} is off the ring`);
+    assert.equal(c.rx, c.ry, 'the rings are circles');
+    for (const m of L.marks.filter((x) => x.type !== 'helper')) assert.ok(Math.hypot(m.x - c.x, m.y - c.y) < c.rx * s - 1, `${m.name} is outside the helpers' ring`);
   });
 
   test(`${name}: every item on every path is placed`, () => {
@@ -355,7 +353,7 @@ test('render: each helper line carries data-helper and data-role, one heard line
     const helpers = Object.fromEntries(ids.map((h, i) => [h, { kind: kinds[i % 5], line: 'x' }]));
     const out = Bloom.render(wrap, { graph: g, version: { id: g.version, sentence: SENTENCE }, view: { helpers, focus: null, cardSelected: false, justSigned: false }, reducedMotion: true });
     const layer = (name, role) => wrap.querySelector(`svg[data-bloom="${name}"]`).all().filter((n) => n.attrs['data-role'] === role).map((n) => n.attrs['data-helper']);
-    const heard = layer('core', 'heard'), waiting = layer('wait', 'waiting'), late = layer('late', 'late');
+    const heard = layer('core', 'heard'), waiting = layer('core', 'waiting'), late = layer('core', 'late');
     assert.equal(heard.length, out.lit);
     assert.equal(waiting.length + late.length, out.dark);
     assert.equal(late.length, out.late);
@@ -378,15 +376,15 @@ test('render: with a helper that has not heard in focus, the lines to helpers th
     };
     const lines = (wrap, layerName) => wrap.querySelector(`svg[data-bloom="${layerName}"]`).all().filter((n) => n.attrs['data-role'] === 'heard');
     const wrap = run(lateId);
-    const core = lines(wrap, 'core'), glow = wrap.querySelector('svg[data-bloom="glow"]').all().filter((n) => n.attrs.stroke);
+    const core = lines(wrap, 'core');
     assert.equal(core.length, ids.length - 1);
     for (const c of core) assert.equal(c.attrs['stroke-opacity'], undefined, 'a heard helper\'s line is at full strength');
-    assert.ok(glow.length >= ids.length - 1, 'heard lines keep a glow');
-    assert.equal(wrap.querySelector('svg[data-bloom="late"]').all().filter((n) => n.attrs['data-role'] === 'late').length, 1);
+    assert.equal(wrap.querySelector('svg[data-bloom="glow"]'), null, 'there is no glow layer');
+    assert.equal(wrap.querySelector('svg[data-bloom="core"]').all().filter((n) => n.attrs['data-role'] === 'late').length, 1);
     assert.equal(wrap.all().filter((n) => /\bdim\b/.test(n.className || '') && /\bbh\b/.test(n.className)).length, 0);
     // a focus on a helper that has heard still quiets the others
     const wrap2 = run(ids[1]);
-    for (const c of lines(wrap2, 'core')) if (c.attrs['data-helper'] !== ids[1]) assert.equal(String(c.attrs['stroke-opacity']), '0.5');
+    for (const c of lines(wrap2, 'core')) if (c.attrs['data-helper'] !== ids[1]) assert.equal(String(c.attrs['stroke-opacity']), '0.4');
   } finally { delete global.document; }
 });
 
@@ -521,7 +519,7 @@ function crossingPairs(L, view) {
 // for each path: the normalised distance from the centre of each stop and the turn (degrees round the centre) of each step
 function pathMoves(L, graph) {
   const at = new Map(L.marks.map((m) => [m.id, m])), c = L.center, s = L.scale, out = [];
-  const dist = (p) => Math.sqrt(((p.x - c.x) / (372 * s * L.size.w / 912)) ** 2 + ((p.y - c.y) / (318 * s * L.size.h / 840)) ** 2);
+  const dist = (p) => Math.hypot(p.x - c.x, p.y - c.y) / (c.rx * s);
   for (const p of graph.paths) {
     const stops = p.path.items.filter((i) => i.kind !== 'File' && (i.id === graph.version || at.has(i.id)));
     const pos = stops.map((i) => (i.id === graph.version ? { x: c.x, y: c.y, card: true } : at.get(i.id)));
@@ -665,12 +663,11 @@ test('adding a helper with its own path keeps the order of the existing marks on
   assert.equal(swapped.size, KNOWN_SWAPS.length, 'a listed swap no longer happens: take it off the list');
 });
 
-test('a plan with parts on no path puts every part and task on a ring in its own order, helpers on the full ellipse', () => {
+test('a plan with parts on no path puts every part and task on a ring in its own order, helpers on the outer ring', () => {
   for (const [name, graph] of Object.entries(SHAPES)) {
     const L = Bloom.layout(graph, { id: graph.version, sentence: SENTENCE }, measure, SIZE), c = L.center;
     for (const m of L.marks.filter((x) => x.type === 'helper')) {
-      const e = ((m.x - c.x) / (372 * L.scale)) ** 2 + ((m.y - c.y) / (318 * L.scale)) ** 2;
-      assert.ok(Math.abs(e - 1) < 0.01, `${name}: ${m.name} is off the ring`);
+      assert.ok(Math.abs(Math.hypot(m.x - c.x, m.y - c.y) - c.rx * L.scale) < 1, `${name}: ${m.name} is off the ring`);
     }
     assert.ok(L.marks.every((m) => Number.isFinite(m.x) && Number.isFinite(m.y)), name);
   }
@@ -710,6 +707,163 @@ test('a link tag that has no clear place is not drawn and its words are the titl
   for (const size of [{ w: 1280, h: 840 }, { w: 700, h: 1200 }, SIZE]) {
     const L = S.layoutOf(Bloom, g, size), view = S.viewFor(L), drawn = new Set(L.furniture.map((f) => f.text));
     const titled = L.lines(view).filter((l) => l.title).map((l) => l.title);
-    for (const t of ['shares a file', 'needs']) assert.ok(drawn.has(t) !== titled.includes(t), `${t}: drawn or titled, not both and not neither`);
+    for (const t of ['shares clipboard.py', 'needs']) assert.ok(drawn.has(t) !== titled.includes(t), `${t}: drawn or titled, not both and not neither`);
   }
+});
+
+// ---------- fitted rings: what the new look promises (docs/bloom.md) ----------
+
+function withDom(fn) {
+  const dom = fakeDom();
+  global.document = dom.document;
+  global.document.createElement = (t) => { const n = new dom.Node(t); if (t === 'canvas') n.getContext = () => ({ measureText: (s) => ({ width: s.length * 6 }) }); return n; };
+  try { return fn(dom); } finally { delete global.document; }
+}
+function drawExample(dom, kinds) {
+  const g = fixture('graph-example.json'), wrap = new dom.Node('div'), ids = g.paths.map((p) => p.helper);
+  const helpers = Object.fromEntries(ids.map((h, i) => [h, { kind: kinds[i % kinds.length], line: 'x' }]));
+  const out = Bloom.render(wrap, { graph: g, version: { id: g.version, sentence: SENTENCE }, view: { helpers, focus: null, cardSelected: false, justSigned: false }, reducedMotion: true });
+  return { g, wrap, out, ids, helpers };
+}
+const OUTCOME = { stop: Bloom.colours.stop, warned: Bloom.colours.warned, go: Bloom.colours.go, soon: Bloom.colours.wait, late: Bloom.colours.late };
+const smallPlan = () => plan({ parts: [['p', 'A part']], tasks: [['t', 'A task', 'p']], helpers: [['h', 'a-helper']], paths: [['h', ['p', 't']]] });
+
+test('ring radius follows what sits on the ring: a small plan has small rings, whatever the room, and no ring is empty', () => {
+  const small = smallPlan(), ex = fixture('graph-example.json');
+  const radii = (g, size) => Bloom.layout(g, { id: g.version, sentence: SENTENCE }, measure, size).center.rx;
+  const a = radii(small, { w: 700, h: 840 }), b = radii(small, { w: 1280, h: 840 }), c = radii(small, { w: 1280, h: 1200 });
+  assert.equal(Math.round(a), Math.round(b), 'the same plan has the same rings in a wider room');
+  assert.equal(Math.round(b), Math.round(c), 'and in a taller one');
+  assert.ok(a < radii(ex, SIZE) - 20, `the small plan's outer ring (${a}) is smaller than the example's (${radii(ex, SIZE)})`);
+  assert.ok(a < 260, `the small plan's outer ring is ${a}`);
+  for (const [name, g] of [['example', ex], ['small', small], ['large', fixture('graph-large.json')]]) {
+    const L = Bloom.layout(g, { id: g.version, sentence: SENTENCE }, measure, SIZE), used = new Set(L.marks.map((m) => m.ring));
+    for (let k = 1; k <= L.model.rings; k++) assert.ok(used.has(k), `${name}: ring ${k} holds no mark`);
+    assert.ok(L.model.R[1] < L.model.R[L.model.rings], name);
+  }
+  withDom((dom) => {
+    const { wrap, g } = drawExample(dom, ['go']);
+    const guides = wrap.querySelector('svg[data-bloom="ring"]').all();
+    const kinds = new Set(Bloom.layout(g, { id: g.version, sentence: SENTENCE }, (t) => t.length * 6, { w: 880, h: 840 }).marks.map((m) => m.type));
+    assert.equal(guides.length, kinds.size, 'one faint guide for each kind of mark that has marks');
+  });
+});
+
+test('a label sits right beside its own dot, the same place every time: right of it on the right half, left of it on the left half', () => {
+  for (const [name, graph] of cases) {
+    const L = laid(graph), c = L.center;
+    for (const m of L.marks.filter((x) => x.label)) {
+      const b = m.label;
+      assert.ok(Math.abs(b.y + b.h / 2 - m.y) < 0.01, `${name}: ${m.name} is not centred on its dot`);
+      if (m.x >= c.x) { assert.equal(b.side, 'R', m.name); assert.ok(Math.abs(b.x - (m.x + m.r + 9)) < 0.01, `${name}: ${m.name} is ${b.x - m.x - m.r} px from its dot`); }
+      else { assert.equal(b.side, 'L', m.name); assert.ok(Math.abs(b.x + b.w - (m.x - m.r - 9)) < 0.01, `${name}: ${m.name} is not beside its dot`); }
+    }
+  }
+  // the second line of a helper stands under its name: the box is two lines high
+  const L = laid(cases[0][1]);
+  for (const m of L.marks.filter((x) => x.type === 'helper')) assert.equal(m.label.h, 34);
+});
+
+test('dots are sized by how connected they are, in a few steps', () => {
+  const L = laid(fixture('graph-example.json')), g = fixture('graph-example.json');
+  const degree = (id) => new Set(g.links.filter((l) => (l.from === id || l.to === id)).map((l) => [l.from, l.to].sort().join())).size;
+  const sizes = new Set(L.marks.filter((m) => m.type === 'part').map((m) => m.r));
+  assert.ok(sizes.size >= 2 && sizes.size <= 4, [...sizes].join());
+  for (const m of L.marks.filter((x) => x.type === 'part')) assert.ok([5, 6, 7, 8].includes(m.r), m.name);
+  for (const m of L.marks.filter((x) => x.type === 'task')) assert.ok([4, 5, 6].includes(m.r), m.name);
+  for (const m of L.marks.filter((x) => x.type === 'helper')) assert.equal(m.r, 12);
+  const parts = L.marks.filter((x) => x.type === 'part').sort((a, b) => a.r - b.r);
+  assert.ok(degree(parts[parts.length - 1].id) >= degree(parts[0].id), 'the more connected part is not the smaller dot');
+});
+
+test('every link is one thin line style; colour is the outcome of the helpers on its route', () => {
+  const kinds = ['stop', 'warned', 'go', 'soon', 'late'];
+  withDom((dom) => {
+    const { wrap, g, ids } = drawExample(dom, kinds);
+    const paths = ['dim', 'core'].flatMap((n) => wrap.querySelector(`svg[data-bloom="${n}"]`).all().filter((x) => x.attrs.d));
+    assert.ok(paths.length > 10);
+    assert.deepEqual([...new Set(paths.map((n) => n.attrs['stroke-width']))], [String(1.6)], 'one stroke width');
+    assert.equal(wrap.all().filter((n) => n.attrs.filter || /blur/.test(n.attrs.style || '')).length, 0, 'no glow');
+    for (const n of wrap.querySelector('svg[data-bloom="dim"]').all().filter((x) => x.attrs.d)) assert.equal(n.attrs.stroke, Bloom.colours.dim);
+    const lastOf = (id) => wrap.querySelector('svg[data-bloom="core"]').all().find((n) => n.attrs['data-helper'] === id && ['heard', 'waiting', 'late'].includes(n.attrs['data-role']));
+    ids.forEach((id, i) => {
+      const k = kinds[i], n = lastOf(id);
+      assert.equal(n.attrs.stroke, OUTCOME[k], `${id} (${k})`);
+      assert.equal(n.attrs['stroke-dasharray'] !== undefined, k === 'soon' || k === 'late', `${id}: dashed only when it cannot hear or is late`);
+    });
+    // a step several helpers share takes the strongest colour: the card to Account sign-in is walked by a stopped and a warned helper
+    const step = wrap.querySelector('svg[data-bloom="core"]').all().find((n) => n.attrs['data-ends'] && n.attrs['data-ends'].startsWith('card ') && n.attrs['data-ends'].endsWith('choice-jonathan-accountsignin'));
+    assert.equal(step.attrs.stroke, Bloom.colours.stop);
+    void g;
+  });
+});
+
+test('every mark group, label and line carries data-node and data-ends for the neighbour lighting', () => {
+  withDom((dom) => {
+    const { wrap, g } = drawExample(dom, ['stop', 'warned', 'go', 'soon', 'late']);
+    const ids = new Set(g.items.filter((i) => ['Choice', 'Work', 'Agent'].includes(i.kind)).map((i) => i.id)), all = wrap.all();
+    const nodes = all.filter((n) => n.attrs['data-node']);
+    for (const id of ids) {
+      const mine = nodes.filter((n) => n.attrs['data-node'] === id).map((n) => n.attrs['data-bloom']);
+      assert.ok(mine.includes('mk:' + id), `${id} has no mark with data-node`);
+      const labelled = all.some((n) => n.attrs['data-bloom'] === 'lb:' + id);
+      assert.equal(mine.includes('lb:' + id), labelled, `${id}: its label carries data-node`);
+    }
+    assert.ok(nodes.some((n) => n.attrs['data-node'] === 'card' && /gcard/.test(n.className)), 'the card is data-node="card"');
+    for (const id of g.paths.map((p) => p.helper)) assert.ok(nodes.filter((n) => n.attrs['data-node'] === id && n.attrs['data-helper'] === id).length >= 2, `${id}: dot and label keep data-helper`);
+    const valid = new Set([...ids, 'card']);
+    const lines = ['dim', 'core'].flatMap((n) => wrap.querySelector(`svg[data-bloom="${n}"]`).all().filter((x) => x.attrs.d));
+    for (const l of lines) {
+      const ends = String(l.attrs['data-ends']).split(' ');
+      assert.equal(ends.length, 2, l.attrs.d);
+      for (const e of ends) assert.ok(valid.has(e), `${l.attrs['data-ends']}`);
+    }
+    const tags = all.filter((n) => /\bgtag\b/.test(n.className || ''));
+    assert.ok(tags.length >= 1);
+    for (const t of tags) assert.ok(lines.some((l) => l.attrs['data-ends'] === t.attrs['data-ends']), `${t.attrs['data-ends']}: a tag carries the data-ends of its own line`);
+  });
+});
+
+test('link tags are small pills on their own line, words "shares <file>" and "needs"', () => {
+  const g = fixture('graph-example.json'), L = S.layoutOf(Bloom, g, SIZE);
+  const texts = L.furniture.map((f) => f.text).sort();
+  assert.deepEqual(texts, ['needs', 'shares clipboard.py']);
+  for (const f of L.furniture) {
+    assert.equal(f.h, 18);
+    assert.ok(f.own, `${f.text} has a line`);
+    const q = L.model.segs[f.own].q, cx = f.x + f.w / 2, cy = f.y + f.h / 2;
+    let best = 1e9;
+    for (let i = 0; i <= 400; i++) { const t = i / 400, u = 1 - t, x = u * u * q.a.x + 2 * u * t * q.c.x + t * t * q.b.x, y = u * u * q.a.y + 2 * u * t * q.c.y + t * t * q.b.y; best = Math.min(best, Math.hypot(x - cx, y - cy)); }
+    assert.ok(best < 1.5, `${f.text} is ${best.toFixed(1)} px off its own line`);
+  }
+});
+
+test('the example at 912 x 840: no lit paths crossing, none doubling back, no tag on a crossing or touching the card, no label overlap, nothing out of frame', () => {
+  const g = fixture('graph-example.json');
+  for (const em of [0.5, 0.6]) {
+    const m = (text, font) => text.length * em * parseFloat(/(\d+(?:\.\d+)?)px/.exec(font)[1]);
+    const L = Bloom.layout(g, { id: g.version, sentence: SENTENCE }, m, SIZE), view = S.viewFor(L);
+    assert.equal(L.overlaps, 0, `overlaps at ${em} em`);
+    assert.equal(S.crossings(L, view).all, 0, `crossings at ${em} em`);
+    assert.deepEqual(S.doublesBack(L, g), [], `doubling back at ${em} em`);
+    assert.deepEqual(S.labelProblems(L, view), [], `labels at ${em} em`);
+    assert.deepEqual(S.tagProblems(L, view), [], `tags at ${em} em`);
+    assert.deepEqual(S.outOfFrame(L, SIZE), [], `out of frame at ${em} em`);
+    for (const f of L.furniture) assert.ok(!hit(f, { x: L.card.x - 17, y: L.card.y - 17, w: L.card.w + 34, h: L.card.h + 34 }), `${f.text} touches the card`);
+  }
+});
+
+test('the drawing is centred by its content and nothing in it is wider than its marks need', () => {
+  const g = fixture('graph-example.json'), L = laid(g);
+  const boxes = [L.card, ...L.marks.flatMap((m) => [markBox(m), m.label].filter(Boolean)), ...L.furniture];
+  const x0 = Math.min(...boxes.map((b) => b.x)), x1 = Math.max(...boxes.map((b) => b.x + b.w)), y0 = Math.min(...boxes.map((b) => b.y)), y1 = Math.max(...boxes.map((b) => b.y + b.h));
+  assert.ok(Math.abs((x0 + x1) / 2 - SIZE.w / 2) < 2, `the drawing's middle is ${(x0 + x1) / 2}`);
+  assert.ok(Math.abs((y0 + y1) / 2 - (52 + SIZE.h - 56) / 2) < 2, `the drawing's middle is ${(y0 + y1) / 2} high`);
+  assert.ok(x1 - x0 < SIZE.w - 12 && y1 - y0 < SIZE.h - 108);
+});
+
+test('the neighbour lighting style: g-focus on the drawing drops what is not g-near to 0.18 over 180 ms', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'gatekeeper', 'app', 'look.css'), 'utf8');
+  assert.match(css, /\.gwrap\.g-focus[^{]*:not\(\.g-near\)\s*\{opacity:\.18\}/);
+  assert.match(css, /transition:opacity 180ms/);
 });

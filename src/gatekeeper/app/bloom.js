@@ -39,7 +39,8 @@
   var VARIANTS = [
     { grow: -40, turn: 0, relaxed: false, hw: 1 }, { grow: -28, turn: 0, relaxed: true, hw: 1.2 },
     { grow: -16, turn: 0, relaxed: true, hw: 1.2 }, { grow: -4, turn: 0, relaxed: true, hw: 1.4 },
-    { grow: 10, turn: 0, relaxed: true, hw: 1.4 }, { grow: 24, turn: 0, relaxed: true, hw: 2 }
+    { grow: -28, turn: -10, relaxed: true, hw: 1.2 }, { grow: -28, turn: 10, relaxed: true, hw: 1.2 },
+    { grow: 10, turn: 0, relaxed: true, hw: 1.4 }
   ];
   var TAG_LINE = 13, TAG_CARD = 17;   // a link tag stands this far (px) from every other line and from the card
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
@@ -146,9 +147,8 @@
   var ORPHAN = 1e6;      // the first appearance of a mark on no path is this plus its place in the data
   var SECTOR_EDGE = 1;    // a mark stays this far inside its sector, in degrees
   var RING_STEP = 76, RING_NEAR = 18, RING_STEP_MIN = 14, RING_BUMP = 6;   // the gap between rings of different kinds and of one kind (px), the least a gap is squeezed to, and how much a ring that does not fit grows each time
-  var CURVE_PAST = 0.08;  // how far past its outer mark a bend or needs curve may bulge, as a fraction of the ellipse
     var FAN_DEG = 15;       // a step between marks further than this round the centre is drawn as a fan (see fanCurve)
-  var FAN_PAST = 0.25;    // how far past its outer end a fan's control point may stand, as a fraction of the ellipse
+  var FAN_PAST = 0.25;    // how far past its outer end a fan's control point may stand, as a fraction of the outer ring
     var NAME_MAX = 168;     // a mark's name label is at most this wide (px, at its font); a longer name is cut with an ellipsis
   var CROSS_NEAR = 6;     // crossings this close to an end of either line do not count
 
@@ -197,7 +197,7 @@
   }
 
   // the ring of each part and task: one further out than anything before it on any path or hanging link, so every path moves
-  // strictly outward; tasks stand beyond the parts; helpers are on the full ellipse
+  // strictly outward; tasks stand beyond the parts; helpers have the outermost ring
   function ringsOf(model, variant) {
     var D = model.D, nodes = model.nodes, list = model.list, tree = model.tree, preds = {};
     function edge(a, b) {
@@ -248,7 +248,7 @@
     model.list.forEach(function (n) { n.f = R[n.ring] / unit; });
   }
 
-  // how many pairs of drawn lines cross, with every mark at its place on the full-size ellipse (crossings within CROSS_NEAR px of an
+  // how many pairs of drawn lines cross, with every mark at its place on the full-size rings (crossings within CROSS_NEAR px of an
   // end of either line do not count)
   function crossings(model, final, upto) {
     if (!final) model.list.forEach(function (n) { n.da = 0; n.df = 0; place(model, n, 1); });
@@ -675,19 +675,6 @@
   function outward(model, p) {
     var dx = p.x - model.C.x, dy = p.y - model.C.y, d = Math.hypot(dx, dy) || 1;
     return { x: dx / d, y: dy / d };
-  }
-  // a control point kept between the two marks' angles round the centre and no nearer the centre than the inner mark (outward of the
-  // parent), and no further out than a little past the outer mark, so a curve stays in its own sector and never swings round a neighbour
-  function within(model, a, b, p) {
-    var C = model.C;
-    function pol(q) { var u = (q.x - C.x) / C.rx, v = (q.y - C.y) / C.ry; return { r: Math.hypot(u, v), t: Math.atan2(v, u) }; }
-    function turn(d) { while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }
-    var pa = pol(a), pb = pol(b), pp = pol(p);
-    if (pa.r < 1e-6) pa.t = pb.t;
-    if (pb.r < 1e-6) pb.t = pa.t;
-    var d = turn(pb.t - pa.t), e = Math.max(Math.min(0, d), Math.min(Math.max(0, d), turn(pp.t - pa.t)));
-    var r = Math.max(Math.min(pa.r, pb.r), Math.min(Math.max(pa.r, pb.r) + CURVE_PAST, pp.r)), t = pa.t + e;
-    return { x: C.x + r * Math.cos(t) * C.rx, y: C.y + r * Math.sin(t) * C.ry };
   }
   // a curve between two marks that follows the rings: its control point stands where the tangents of the two ends meet (on the mean ring,
   // half way round between them), so the curve runs along the ring beside its ends' labels, never nearer the centre than its inner end
@@ -1130,7 +1117,7 @@
     return { q: fanCurve(model, pa, pb) };
   }
   // an ordinary step: a slight curve; when the two ends are more than FAN_DEG round the centre from each other (a wide fan from a part)
-  // the control point is pushed out until the curve stays as far from the centre (in the ellipse's own distance) as its inner end
+  // the control point is pushed out until the curve stays as far from the centre (in the outer ring's own units) as its inner end
   function fanCurve(model, a, b) {
     var q = curveD(a, b, 0.07), C = model.C;
     function pol(p) { var u = (p.x - C.x) / C.rx, v = (p.y - C.y) / C.ry; return { r: Math.hypot(u, v), t: Math.atan2(v, u) }; }
