@@ -151,3 +151,27 @@ test('go: signin-now is the person\'s own press and always shows the sign-in pag
   assert.equal(signed.log.signIn, 0);
   assert.ok(flow.STEPS.includes('signin-now'));
 });
+
+test('setup opens on the first screen, choose; claude is a side step that comes back to it', async () => {
+  delete require.cache[require.resolve('../setupflow.js')];
+  const fresh = require('../setupflow.js');
+  assert.equal(fresh.flow.step, 'choose');
+  const { ctx, log } = makeCtx();
+  assert.deepEqual(await fresh.go(ctx, 'claude'), { ok: true, step: 'claude' });
+  assert.deepEqual(log.showSetup, ['claude']);
+  assert.equal(fresh.flow.step, 'choose');
+});
+
+test('go: signin-start is Start a project pressed while nobody is signed in: the sign-in page, then back to Start a project', async () => {
+  const c = makeCtx({ identity: null });
+  c.ctx.isSkipped = () => true;   // the person's own press: a remembered skip does not hold
+  flow.flow.step = 'choose';
+  assert.deepEqual(await flow.go(c.ctx, 'signin-start'), { ok: true, step: 'signin' });
+  assert.deepEqual([c.log.showSetup, c.log.signIn], [[], 1]);
+  assert.equal(flow.flow.step, 'start-folder');
+  assert.equal((await flow.flowState(c.ctx)).step, 'start-folder');
+  const signed = makeCtx({ identity: { login: 'emma-gh' } });
+  assert.deepEqual(await flow.go(signed.ctx, 'signin-start'), { ok: true, step: 'start-folder' });
+  assert.deepEqual([signed.log.showSetup, signed.log.signIn], [['start-folder'], 0]);
+  assert.ok(flow.STEPS.includes('signin-start'));
+});

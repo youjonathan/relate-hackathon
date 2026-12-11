@@ -5,46 +5,89 @@
 <link rel="stylesheet" href="app.css">
 <style>
   #installline { display: block; padding: 0.6em 0.8em; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  /* each screen has one main button: the judge's when it shows, else the next move */
-  #claude:has(#installbox[hidden]) #skipclaude, #choose:has(#judge[hidden]):has(#signinbox[hidden]) #startproject,
-  #choose:has(#judge[hidden]) #signinbtn, #startway:has(#signinbox2[hidden]) #startempty, #startway:has(#signinbox2:not([hidden])) #signinbtn2 { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
-  #choose:has(#judge:not([hidden])) #signinbtn { background: var(--raised); border-color: var(--line2); color: var(--text); }
+  /* the first screen: a wide two-part card, the app's mark and name on the left, the three ways in on the right */
+  body.sheet:has(#choose:not([hidden])) { max-width: 880px; width: 100%; padding: 0; overflow: hidden; }
+  .welcome { display: grid; grid-template-columns: 330px 1fr; min-height: 460px; }
+  .hero { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px 32px;
+    background: radial-gradient(120% 80% at 50% 0%, rgba(143,227,255,.07), transparent 60%), rgba(7,11,21,.38); border-right: 1px solid var(--line2); }
+  .mark { width: 112px; height: 112px; margin: 0 0 22px; filter: drop-shadow(0 14px 28px rgba(3,6,14,.6)); }
+  .appname { font-size: 40px; line-height: 46px; margin: 0 0 12px; }
+  .tagline { color: var(--text2); font-size: 16px; line-height: 24px; margin: 0; max-width: 17em; text-wrap: balance; }
+  .ways { display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 40px 40px 24px; }
+  #choose #judge { background: none; border: 0; padding: 0; margin: 0; }
+  #choose #judge p, #choose #judge ul { margin: 6px 4px 2px; }
+  button.action { display: grid; grid-template-columns: 44px 1fr; column-gap: 16px; align-items: center; width: 100%; text-align: left;
+    padding: 14px 16px; border-radius: 12px; border: 1px solid transparent; background: transparent; font-weight: 400; }
+  button.action:hover { background: rgba(25,34,58,.7); border-color: var(--line2); }
+  button.action:active { background: var(--panel); }
+  .action .icon { grid-row: span 2; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px;
+    background: var(--raised); border: 1px solid var(--line2); color: var(--text2); }
+  .action .icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .action .t { font: 600 17px/22px var(--font-text); color: var(--text); }
+  .action .d { font-size: 14px; line-height: 20px; color: var(--text3); }
+  /* one main way on the first screen: the example while it shows, else Start a project; its icon is lit and its edge glows */
+  #choose:has(#judge:not([hidden])) #judgego, #choose:has(#judge[hidden]) #startproject { border-color: var(--lit-edge); background: rgba(19,26,45,.72); }
+  #choose:has(#judge:not([hidden])) #judgego .icon, #choose:has(#judge[hidden]) #startproject .icon { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
+  .quiet { display: flex; align-items: center; gap: 10px; margin: 8px 4px 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; line-height: 20px; color: var(--text3); }
+  .quiet .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text3); }
+  .quiet[data-state="ready"] .dot { background: var(--light); box-shadow: 0 0 8px rgba(143,227,255,.6); }
+  .quiet[data-state="needed"] .dot { background: var(--attn); }
+  button.link { min-height: 0; padding: 0; border: 0; background: none; font: 600 14px/20px var(--font-text); color: var(--text2); text-decoration: underline; text-underline-offset: 3px; }
+  button.link:hover { background: none; color: var(--text); }
+  @media (max-width: 760px) { .welcome { grid-template-columns: 1fr; } .hero { border-right: 0; border-bottom: 1px solid var(--line2); padding: 28px 24px; } .mark { width: 80px; height: 80px; margin-bottom: 14px; } .ways { padding: 24px; } }
+  /* the later screens: one main button each */
+  #claude:has(#installbox[hidden]) #skipclaude, #startway:has(#signinbox2[hidden]) #startempty, #startway:has(#signinbox2:not([hidden])) #signinbtn2 { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
   /* "Start a project": the empty project is the main button when signed in, Sign in with GitHub when nobody is; while the publish question shows or the start buttons are off, Yes, go on is the only one */
   #startway:has(#startask:not([hidden])) #startempty, #startway:has(#startfolder:disabled) #startempty,
   #startway:has(#startask:not([hidden])) #signinbtn2, #startway:has(#startfolder:disabled) #signinbtn2 { background: var(--raised); border-color: var(--line2); color: var(--text); }
 </style>
+<body class="sheet">
 <!-- Every line a person reads on this page is a stand-in words (picks page) line. -->
 <div id="claude" hidden>
-  <!-- stand-in words (picks page) -->
-  <p class="brand">All-Nighter</p>
-  <p class="brandline">Keeps every AI agent on your team working from the latest plan.</p>
-  <p class="stepno" id="stepclaude"></p>
-  <h1>First, Claude Code</h1>
-  <p>All-Nighter&rsquo;s agents run on Claude Code, the program that lives on your Mac.</p>
+  <p class="stepno" id="stepclaude" hidden></p>
+  <h1>Claude Code</h1>
+  <p>All-Nighter&rsquo;s agents run on Claude Code, the program that lives on your Mac. Talk needs it.</p>
   <p id="claudeline">Checking Claude Code&hellip;</p>
   <div id="installbox" hidden>
     <code id="installline"></code>
     <p><button id="copy" class="main">Copy this line</button> <span id="copied" class="small" hidden>Copied. Paste it into Terminal and press Return.</span></p>
   </div>
-  <p class="small">This page looks again every few seconds and moves on by itself once Claude Code is ready.</p>
-  <p><button id="skipclaude">Skip for now</button></p>
+  <p class="small">This page looks again every few seconds and goes back by itself once Claude Code is ready.</p>
+  <p><button id="skipclaude">Back</button></p>
 </div>
 <div id="choose" hidden>
-  <p class="stepno" id="stepchoose"></p>
-  <h1>Start or join</h1>
-  <div id="judge" class="judge" hidden>
-    <p><button id="judgego" class="main">Try this out if you&rsquo;re a Relate judge</button></p>
-    <p class="small">Makes a copy of Clipboard, the example project, in a folder you pick, plays the example&rsquo;s story into it and opens it with a short tour. Nothing leaves this Mac.</p>
-    <p id="judgebusy" class="small" hidden>Making your Clipboard project&hellip;</p>
-    <p id="judgemsg" class="warn" hidden></p>
-    <ul id="judgefix" hidden></ul>
+  <div class="welcome">
+    <section class="hero">
+      <svg class="mark" viewBox="0 0 112 112" aria-hidden="true">
+        <defs>
+          <linearGradient id="marksky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1B2647"/><stop offset="1" stop-color="#0A1020"/></linearGradient>
+          <mask id="markmoon"><rect width="112" height="112" fill="#fff"/><circle cx="66" cy="38" r="20" fill="#000"/></mask>
+        </defs>
+        <rect x="4" y="4" width="104" height="104" rx="26" fill="url(#marksky)" stroke="#3A4870" stroke-width="1.5"/>
+        <circle cx="54" cy="48" r="23" fill="#EEF2FA" mask="url(#markmoon)"/>
+        <path d="M84 24l1.6 4.4 4.4 1.6-4.4 1.6L84 36l-1.6-4.4L78 30l4.4-1.6z" fill="#8FE3FF"/>
+        <path d="M24 86c9-7 19-10.5 32-10.5S79 79 88 86" fill="none" stroke="#28324F" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="38" cy="80" r="4" fill="#97A3BC"/><circle cx="56" cy="75.5" r="4" fill="#8FE3FF"/><circle cx="74" cy="80" r="4" fill="#97A3BC"/>
+      </svg>
+      <h1 class="appname">All-Nighter</h1>
+      <p class="tagline">Keeps every AI agent on your team working from the latest plan.</p>
+      <p class="stepno" id="stepchoose" hidden></p>
+    </section>
+    <section class="ways">
+      <div id="judge" class="judge" hidden>
+        <button id="judgego" class="action"><span class="icon"><svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16.5" rx="2"/><path d="M9.5 3h5v3h-5z"/><path d="M8.5 11h7M8.5 14.5h7M8.5 18h4"/></svg></span><span class="t">Try the example</span><span class="d">Clipboard, a finished project, opens with a short tour. No sign-in.</span></button>
+        <p id="judgebusy" class="small" hidden>Making your Clipboard project&hellip;</p>
+        <p id="judgemsg" class="warn" hidden></p>
+        <ul id="judgefix" hidden></ul>
+      </div>
+      <div id="signinbox" hidden>
+        <button id="signinbtn" class="wide">Sign in with GitHub</button>
+      </div>
+      <button id="startproject" class="action"><span class="icon"><svg viewBox="0 0 24 24"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10.5v6M9 13.5h6"/></svg></span><span class="t">Start a project</span><span class="d">From a folder you have, or a new one. Needs GitHub.</span></button>
+      <button id="joincode" class="action"><span class="icon"><svg viewBox="0 0 24 24"><circle cx="7.5" cy="12" r="3.5"/><path d="M11 12h10M17.5 12v3.5M20.5 12v2.5"/></svg></span><span class="t">Join with a code</span><span class="d">Your team&rsquo;s owner sends you one.</span></button>
+      <p class="quiet" id="claudequietrow" data-state="checking"><span class="dot"></span><span id="claudequiet">Checking Claude Code&hellip;</span> <button id="claudehow" class="link" hidden>Set it up</button></p>
+    </section>
   </div>
-  <div id="signinbox" hidden>
-    <button id="signinbtn" class="wide">Sign in with GitHub</button>
-    <p class="small">Starting a project needs a GitHub sign-in. Joining with a code does not.</p>
-  </div>
-  <button id="startproject" class="wide">Start a project</button>
-  <button id="joincode" class="wide">Join with a code</button>
 </div>
 <div id="startway" hidden>
   <p class="stepno" id="stepstartway"></p>
@@ -59,7 +102,7 @@
   </div>
   <p id="startmsg" class="warn" hidden></p>
   <ul id="startfix" hidden></ul>
-  <p id="signinbox2" hidden><button id="signinbtn2">Sign in with GitHub</button></p>
+  <p id="signinbox2" hidden><button id="signinbtn2">Sign in with GitHub</button> <span class="small">Starting a project needs a GitHub sign-in.</span></p>
   <p><button id="backchoose">Back</button></p>
 </div>
 <script>
@@ -84,18 +127,43 @@
     startCouldNot: [{ line: 'The app could not start the project.', fix: 'Try again.' }],
     // stand-in words (picks page)
     startTryAgain: 'Try again.',
+    // stand-in words (picks page): the quiet Claude Code line on the first screen
+    quietReady: 'Claude Code is ready for Talk.',
+    // stand-in words (picks page)
+    quietInstall: 'Talk needs Claude Code. It is not on this Mac yet.',
+    // stand-in words (picks page)
+    quietSignin: 'Talk needs Claude Code signed in.',
+    // stand-in words (picks page)
+    startStep: 'Step 2 of 2',
   };
   const PUBLISH = 'publish';
   const say = (id, text) => { $(id).textContent = text || ''; $(id).hidden = !text; };
   const SCREENS = ['claude', 'choose', 'startway'];
   let current = null;
   let checking = false;
-  // "Step N of 3": 1 Claude Code, 2 GitHub sign-in (pages/signin.html says its own number), 3 Start or join. Always three, whatever was skipped.
-  const TOTAL = 3;
+  // The first screen (choose) and the Claude Code side step carry no number. Starting a project is two steps: 1 GitHub sign-in
+  // (pages/signin.html says its own number), 2 Start a project; it says "Step 2 of 2" even when the sign-in was done before.
+  let signedIn = false;
   function showScreen(name) {
     current = name;
     for (const s of SCREENS) $(s).hidden = s !== name;
-    $('step' + name).textContent = 'Step ' + (name === 'claude' ? 1 : 3) + ' of ' + TOTAL;
+    $('step' + name).textContent = name === 'startway' ? WORDS.startStep : '';
+    $('step' + name).hidden = name !== 'startway';
+    if (name === 'choose') quietCheck();
+  }
+  // The quiet Claude Code line on the first screen: one check each time the screen shows; "Set it up" opens the Claude Code step.
+  let quietAsked = false;
+  async function quietCheck() {
+    if (quietAsked) return;
+    quietAsked = true;
+    let r = null;
+    try { r = await api.claudeCheck(); } catch (e) { r = null; }
+    quietAsked = false;
+    const step = r && typeof r.step === 'string' ? r.step : 'unknown';
+    const row = $('claudequietrow');
+    if (row.dataset) row.dataset.state = step === 'ready' ? 'ready' : step === 'unknown' ? 'checking' : 'needed';
+    $('claudequiet').textContent = step === 'ready' ? WORDS.quietReady : step === 'install' ? WORDS.quietInstall : step === 'signin' ? WORDS.quietSignin : WORDS.checking;
+    $('claudehow').hidden = step === 'ready';
   }
   function problemsList(listId, msgId, stopped, problems) {
     const list = $(listId);
@@ -117,7 +185,7 @@
     try { r = await api.claudeCheck(); } catch (e) { r = null; }
     checking = false;
     if (current !== 'claude') return;
-    if (r && r.step === 'ready') { api.setupGo('signin'); return; }   // signed in to GitHub already: main shows 'choose'; else the sign-in page
+    if (r && r.step === 'ready') { showScreen('choose'); return; }   // ready: back to the first screen
     $('claudeline').textContent = r && typeof r.line === 'string' && r.line ? r.line : WORDS.checking;
     $('installbox').hidden = !(r && r.step === 'install');
     setTimeout(checkClaude, CHECK_EVERY_MS);
@@ -129,7 +197,7 @@
       try { r = await api.copyText(INSTALL_LINE); } catch (e) { r = null; }
       $('copied').hidden = !(r && r.ok === true);
     };
-    $('skipclaude').onclick = () => api.setupGo('signin');
+    $('skipclaude').onclick = () => showScreen('choose');
     showScreen('claude');
     checkClaude();
   }
@@ -190,8 +258,10 @@
     startEnded();
     problemsList('startfix', 'startmsg', WORDS.startStopped, [r && typeof r.reason === 'string' && r.reason ? { line: r.reason, fix: WORDS.startTryAgain } : WORDS.startCouldNot[0]]);
   }
-  async function startChoose(signedIn) {
-    $('signinbox').hidden = signedIn; $('signinbox2').hidden = signedIn;   // sign-in is always reachable while nobody is signed in
+  async function startChoose(signed) {
+    signedIn = signed;
+    // the first screen asks for no sign-in: Start a project leads to it; Start a project keeps its own button while nobody is signed in
+    $('signinbox').hidden = true; $('signinbox2').hidden = signed;
     let on = null;
     try { on = await api.joinSwitches(); } catch (e) { on = null; }
     const judge = Boolean(on && on.judge_path === true);   // main answers the judge button only while its switch is on
@@ -201,7 +271,8 @@
     $('askno').onclick = () => answerAsk('no');
     $('signinbtn').onclick = () => api.setupGo('signin-now');
     $('signinbtn2').onclick = () => api.setupGo('signin-now');
-    $('startproject').onclick = () => showScreen('startway');
+    $('startproject').onclick = () => (signedIn ? showScreen('startway') : api.setupGo('signin-start'));
+    $('claudehow').onclick = startClaude;
     $('joincode').onclick = () => api.setupGo('join');
     $('startfolder').onclick = startFromFolder;
     $('startempty').onclick = () => api.setupGo('start-empty');
@@ -211,12 +282,12 @@
     let s = null;
     try { s = await api.setupState(); } catch (e) { s = null; }
     const asked = /(^|[?&])step=([a-z-]+)/.exec(String((window.location && window.location.search) || ''));
-    const step = asked ? asked[2] : (s && typeof s.step === 'string' ? s.step : 'claude');
+    const step = asked ? asked[2] : (s && typeof s.step === 'string' ? s.step : 'choose');
     await startChoose(Boolean(s && s.signedIn === true));
     if (step === 'join' || step === 'start-empty' || step === 'signin') { api.setupGo(step); return; }
-    if (step === 'choose') showScreen('choose');
+    if (step === 'claude') startClaude();
     else if (step === 'start-folder') showScreen('startway');
-    else startClaude();
+    else showScreen('choose');
   }
   begin();
 </script>

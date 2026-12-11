@@ -1,6 +1,6 @@
 'use strict';
-// The step count on the setup path (switch app_setup): always three steps, Claude Code, GitHub sign-in, Start or join.
-// pages/setup.html says "Step 1 of 3" and "Step 3 of 3"; pages/signin.html says "Step 2 of 3" only where setup comes first.
+// The step count on the setup path (switch app_setup): the first screen has no number; starting a project is two steps,
+// GitHub sign-in (pages/signin.html, "Step 1 of 2") and Start a project (pages/setup.html, "Step 2 of 2").
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -33,41 +33,47 @@ function makePage(file, api, search = '') {
   }));
   return { els };
 }
-const SETUP = (signedIn) => ({ setupState: async () => ({ step: 'claude', signedIn }), joinSwitches: async () => ({ app_setup: true, judge_path: false }),
-  claudeCheck: async () => ({ step: 'install', line: 'x' }) });
+const SETUP = (signedIn, step = 'choose') => ({ setupState: async () => ({ step, signedIn }), joinSwitches: async () => ({ app_setup: true, judge_path: false }),
+  claudeCheck: async () => ({ step: 'install', line: 'x' }), setupGo: async () => ({ ok: true }) });
 
-test('setup.html counts three steps: Claude Code is 1 of 3, Start or join and Start a project are 3 of 3', async () => {
+test('setup.html: the first screen and the Claude Code step carry no number; Start a project is Step 2 of 2', async () => {
   const page = makePage('setup.html', SETUP(false));
   await settle();
-  assert.equal(page.els.stepclaude.textContent, 'Step 1 of 3');
-  const choose = makePage('setup.html', SETUP(false), '?step=choose');
+  assert.equal(page.els.choose.hidden, false);
+  assert.equal(page.els.stepchoose.textContent, '');
+  assert.equal(page.els.stepchoose.hidden, true);
+  const claude = makePage('setup.html', SETUP(false), '?step=claude');
   await settle();
-  assert.equal(choose.els.stepchoose.textContent, 'Step 3 of 3');
-  choose.els.startproject.onclick();
-  assert.equal(choose.els.stepstartway.textContent, 'Step 3 of 3');
+  assert.equal(claude.els.stepclaude.textContent, '');
+  assert.equal(claude.els.stepclaude.hidden, true);
+  const start = makePage('setup.html', SETUP(false), '?step=start-folder');
+  await settle();
+  assert.equal(start.els.stepstartway.textContent, 'Step 2 of 2');
+  assert.equal(start.els.stepstartway.hidden, false);
 });
 
-test('signed in already: the count still says 3, and Start or join is 3 of 3 (never 2 of 2)', async () => {
-  const first = makePage('setup.html', SETUP(true));
-  await settle();
-  assert.equal(first.els.stepclaude.textContent, 'Step 1 of 3');
+test('signed in already: Start a project opens at once and still says Step 2 of 2', async () => {
   const choose = makePage('setup.html', SETUP(true), '?step=choose');
   await settle();
-  assert.equal(choose.els.stepchoose.textContent, 'Step 3 of 3');
+  assert.equal(choose.els.stepchoose.textContent, '');
+  choose.els.startproject.onclick();
+  assert.equal(choose.els.startway.hidden, false);
+  assert.equal(choose.els.stepstartway.textContent, 'Step 2 of 2');
 });
 
-test('signin.html says Step 2 of 3 only with app_setup on and no team copy yet', async () => {
+test('signin.html says Step 1 of 2 only on setup\'s way to Start a project: app_setup on, no team copy yet, setup waiting on start-folder', async () => {
   const BASE = { state: async () => ({ phase: 'code', code: 'ABCD-1234', identity: null }) };
   const cases = [
-    [{ app_setup: true }, false, 'Step 2 of 3'],
-    [{ app_setup: true }, true, ''],
-    [{ app_setup: false }, false, ''],
-    [null, false, ''],
+    [{ app_setup: true }, false, 'start-folder', 'Step 1 of 2'],
+    [{ app_setup: true }, false, 'choose', ''],
+    [{ app_setup: true }, true, 'start-folder', ''],
+    [{ app_setup: false }, false, 'start-folder', ''],
+    [null, false, 'start-folder', ''],
   ];
-  for (const [sw, copy, want] of cases) {
-    const page = makePage('signin.html', { ...BASE, joinSwitches: async () => sw, hasCopy: async () => copy });
+  for (const [sw, copy, step, want] of cases) {
+    const page = makePage('signin.html', { ...BASE, joinSwitches: async () => sw, hasCopy: async () => copy, setupState: async () => ({ step, signedIn: false }) });
     await settle();
-    assert.equal(page.els.stepsignin.textContent, want, JSON.stringify([sw, copy]));
+    assert.equal(page.els.stepsignin.textContent, want, JSON.stringify([sw, copy, step]));
     assert.equal(page.els.stepsignin.hidden, want === '');
   }
 });

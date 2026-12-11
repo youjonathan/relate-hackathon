@@ -14,6 +14,7 @@
   body:not(:has(#judge:not([hidden]))):has(#again:not([hidden])) #again,
   body:not(:has(#judge:not([hidden]))):has(#open[hidden]):has(#again[hidden]) #skip { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
 </style>
+<body class="sheet">
 <!-- stand-in words (picks page) -->
 <p class="brand">All-Nighter</p>
 <p class="brandline">Keeps every AI agent on your team working from the latest plan.</p>
@@ -117,15 +118,18 @@
       judgeShow(r && Array.isArray(r.problems) && r.problems.length ? r.problems : [JUDGE.failed]);
     };
   }
-  // "Step 2 of 3", only where setup comes first: the switch app_setup is on and this Mac has no team copy yet (the same test main uses);
-  // the setup screens say "Step 1 of 3" and "Step 3 of 3". Anywhere else the page shows no number.
+  // "Step 1 of 2", only on setup's way to Start a project: the switch app_setup is on, this Mac has no team copy yet (the same test
+  // main uses) and setup sent the person here from Start a project (setupflow's step 'start-folder' waits behind this page); setup's
+  // Start a project screen says "Step 2 of 2". Anywhere else the page shows no number.
   // stand-in words (picks page)
   async function startStep() {
-    let on = null, copy = true;
+    let on = null, copy = true, flow = null;
     try { on = await api.joinSwitches(); } catch (e) { on = null; }
     try { copy = await api.hasCopy(); } catch (e) { copy = true; }
     if (!on || on.app_setup !== true || copy !== false) return;
-    $('stepsignin').textContent = 'Step 2 of 3'; show('stepsignin', true);
+    try { flow = await api.setupState(); } catch (e) { flow = null; }
+    if (!flow || flow.step !== 'start-folder') return;
+    $('stepsignin').textContent = 'Step 1 of 2'; show('stepsignin', true);
   }
   startStep();
   startJudge();
