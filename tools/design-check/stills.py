@@ -357,9 +357,9 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context
          "GET /api/pins lists the new pin on version %d's picture; options were asked, as round %s was started from it" % (P.PICK, second["id"]))
     step(second["after"] == picked["id"] and second["state"] == "waiting" and second["owner"] is not None,
          "round 2 follows version %d (ROUND_AFTER) and is waiting, owned by %s" % (P.PICK, (second["owner"] or {}).get("name")))
-    S.wait_until(lambda: page.query_selector(".dz-marker") is not None and page.query_selector(".dz-working") is not None,
+    S.wait_until(lambda: page.query_selector(".dz-marker") is not None and page.query_selector(".dz-hint-work") is not None,
                  "the marker and the working line of round 2", 30, 0.3)
-    working = page.inner_text(".dz-working")
+    working = page.inner_text(".dz-hint-work")
     step(page.locator(".dz-marker").count() >= 1 and OWNER in working and "making" in working,
          "the screen shows the marker on the spot and the working line while round 2 is made (%r)" % working)
     shot(page, out, "design-round2.png")
