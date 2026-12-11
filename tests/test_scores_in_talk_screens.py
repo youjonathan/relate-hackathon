@@ -84,9 +84,9 @@ def test_beside_each_line_the_crew_check_with_proof_and_every_persons_answer_in_
     answered = dict(USE_LINE, id="line-1", waiting=False, judgment=YES, answers=[dict(YES, by="jonathan"), emma])
     s = event_run([answered, line("line-2", "Creativity", "checkable")])["screen"]
     t = text(s)
-    assert "The crew has not checked this line yet." in t
+    assert "Not checked yet." in t
     t2 = text(event_run([line("line-1", "Usefulness", "checkable", check=CHECK)])["screen"])
-    assert "The crew checked it. 15 of 20 points. Found: The demo runs end to end." in t2 and "Show proof" in t2 and "x.example/run/1" not in t2
+    assert "15 of 20 points. The demo runs end to end." in t2 and "The crew checked" not in t2 and "Show proof" in t2 and "x.example/run/1" not in t2
     assert "Jonathan" in t and "Emma" in t and "People would use it." in t and "Too slow to start." in t
     assert "Yes" in t and "No" in t
     assert 'style="background:var(--person-' in s and s.count('class="ev-pc"') == 2   # a colour with the name and the word beside it, never alone
