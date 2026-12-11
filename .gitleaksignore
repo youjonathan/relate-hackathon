@@ -346,3 +346,7 @@ f592524d5fcf6a108d03140be53eb4b413c06a67:web/sessions/example/replay.json:generi
 612922b72c2537944e062d4dba91bbde3b239faa:web/sessions/try/story.json:generic-api-key:1
 612922b72c2537944e062d4dba91bbde3b239faa:web/sessions/try/story.json:generic-api-key:1
 5fead458662ee14812d9a3968bc351370a4c3230:desktop/test/ownerkey.test.js:private-key:14
+aa13194ea06bad5f136f640a245f7461d85a6e40:demo/sessions/example/records/jonathan.jsonl:generic-api-key:5
+aa13194ea06bad5f136f640a245f7461d85a6e40:demo/sessions/example/records/jonathan.jsonl:generic-api-key:8
+aa13194ea06bad5f136f640a245f7461d85a6e40:web/sessions/example/replay.json:generic-api-key:1
+ac6c372e3a34a30dd741a5b1fbfb94b37d96bd41:web/sessions/try/story.json:generic-api-key:1
