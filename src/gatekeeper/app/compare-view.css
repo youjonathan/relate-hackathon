@@ -26,8 +26,7 @@
 .cv-mixed{padding:8px 10px;border:1px solid var(--accent);border-radius:8px;background:var(--accentbg);overflow-wrap:anywhere;text-wrap:pretty}
 .cv-mix{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
 .cv-mix-l{display:flex;flex-direction:column;gap:4px;flex:1 1 200px;min-width:0}
-.cv-mix-t{width:100%;min-width:0;resize:vertical;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 13px/18px var(--font-text);outline:none;padding:6px 8px}
-.cv-mix-t:focus{border-color:var(--accent)}
+.cv-mix-t{width:100%;min-width:0;resize:vertical}
 .cv-err{text-wrap:pretty;overflow-wrap:anywhere}
 .cv button:disabled{opacity:.5}
 /* a narrow container (Talk's dock, any column under 480px): every version shows at once, two to a row, the "Now" picture as a small strip above */
