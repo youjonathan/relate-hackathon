@@ -277,5 +277,5 @@ def test_start_from_talk_says_why_before_starting_for_a_missing_turn_a_run_going
 def test_a_job_row_has_a_topic_in_plain_words_never_the_internal_name():
     for name in crew.JOBS:
         topic = researchstate.job_topic(name)
-        assert topic and name not in topic and topic != "the idea", name
+        assert topic and topic != name and not re.search(r"[-_]|\d", topic) and topic != "the idea", name   # "rules" is an ordinary word in "the event's rules"; an internal name is a bare name, a dash or a number
     assert researchstate.job_topic("something-new") == "the idea"
