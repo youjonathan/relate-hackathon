@@ -9,3 +9,4 @@ templates/** -text
 desktop/** text eol=lf
 *.woff2 binary
 *.png binary
+*.icns binary

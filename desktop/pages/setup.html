@@ -10,8 +10,9 @@
   .welcome { display: grid; grid-template-columns: 330px 1fr; min-height: 460px; }
   .hero { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px 32px;
     background: radial-gradient(120% 80% at 50% 0%, rgba(143,227,255,.07), transparent 60%), rgba(7,11,21,.38); border-right: 1px solid var(--line2); }
-  .mark { width: 112px; height: 112px; margin: 0 0 22px; filter: drop-shadow(0 14px 28px rgba(3,6,14,.6)); }
-  .appname { font-size: 40px; line-height: 46px; margin: 0 0 12px; }
+  .mark { width: 112px; height: 112px; margin: 0 0 25.2px; filter: drop-shadow(0 14px 28px rgba(3,6,14,.6)); }
+  /* the end card's lockup: the name is 0.384 of the mark's height (112 x 0.384 = 43.008px), the gap 0.225 of it (112 x 0.225 = 25.2px) */
+  .appname { font-family: "PT Serif Caption", Georgia, serif; font-size: 43.008px; line-height: 1; margin: 0 0 16px; color: #E8E9EC; }
   .tagline { color: var(--text2); font-size: 16px; line-height: 24px; margin: 0; max-width: 17em; text-wrap: balance; }
   .ways { display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 40px 40px 24px; }
   #choose #judge { background: none; border: 0; padding: 0; margin: 0; }

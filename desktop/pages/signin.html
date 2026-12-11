@@ -9,7 +9,10 @@
   #notice { color: var(--attn); }
   /* on setup's way to Start a project the first screen already showed the name: the step number leads instead; the why is the quiet print */
   body:has(#stepsignin:not([hidden])) .brand, body:has(#stepsignin:not([hidden])) .brandline { display: none; }
-  .brandmark { width: 20px; height: 20px; vertical-align: -5px; margin-right: 8px; }
+  /* the end card's lockup, name under the mark: mark 56px, name 0.384 of it (21.504px), gap 0.225 of it (12.6px) */
+  .brand { display: flex; flex-direction: column; align-items: flex-start; gap: 12.6px; margin: 0 0 1em;
+    font: 400 21.504px/1 "PT Serif Caption", Georgia, serif; letter-spacing: 0; text-transform: none; color: #E8E9EC; }
+  .brandmark { display: block; width: 56px; height: 56px; }
   #why { font-size: 14px; line-height: 21px; color: var(--text3); }
   /* with the judge's block showing, its button is the page's one main button; the GitHub button takes the quiet look */
   body:has(#judge:not([hidden])) #github button.main { background: var(--raised); border-color: var(--line2); color: var(--text); }

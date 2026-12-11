@@ -33,3 +33,45 @@ def test_the_page_server_serves_the_mark_from_itself(server):
     status, headers, body = call_full(port, f"/app/{BRAND_MARK}")
     assert status == 200 and headers["content-type"].startswith(BRAND_MARK_KIND) and body == (APP / BRAND_MARK).read_bytes()
     assert "img-src 'self'" in headers["content-security-policy"]
+
+
+REAL_VIEWBOX = 'viewBox="151.6 147.9 1280 1280"'
+
+
+def test_both_copies_are_the_real_mark_not_a_placeholder():
+    for path in (APP / BRAND_MARK, PAGES / BRAND_MARK):
+        svg = path.read_text(encoding="utf-8")
+        assert REAL_VIEWBOX in svg and "#E8E9EC" in svg, path
+    assert (APP / BRAND_MARK).read_text(encoding="utf-8") == (PAGES / BRAND_MARK).read_text(encoding="utf-8")
+
+
+def _px(css: str, selector: str, prop: str) -> float:
+    block = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", css).group(1)
+    return float(re.search(prop + r":\s*(?:\d+ )?([\d.]+)px", block).group(1))
+
+
+def test_the_welcome_lockup_keeps_the_end_cards_ratios():
+    css = (PAGES / "setup.html").read_text(encoding="utf-8")
+    mark = _px(css, ".mark", "width")
+    assert _px(css, ".mark", "height") == mark
+    assert abs(_px(css, ".appname", "font-size") - 0.384 * mark) < 0.01
+    block = re.search(r"\.mark\s*\{([^}]*)\}", css).group(1)
+    assert abs(float(re.search(r"margin:\s*0 0 ([\d.]+)px", block).group(1)) - 0.225 * mark) < 0.01
+    assert 'font-family: "PT Serif Caption"' in css and "#E8E9EC" in css
+
+
+def test_the_sign_in_lockup_keeps_the_end_cards_ratios():
+    css = (PAGES / "signin.html").read_text(encoding="utf-8")
+    mark = _px(css, ".brandmark", "width")
+    block = re.search(r"\.brand\s*\{([^}]*)\}", css).group(1)
+    assert abs(float(re.search(r"gap:\s*([\d.]+)px", block).group(1)) - 0.225 * mark) < 0.01
+    assert abs(float(re.search(r"font:\s*400 ([\d.]+)px", block).group(1)) - 0.384 * mark) < 0.01
+    assert "PT Serif Caption" in block and "#E8E9EC" in block and "flex-direction: column" in block
+
+
+def test_the_mac_icon_is_made_from_the_real_mark_and_given_to_the_packager():
+    build = ROOT / "desktop" / "build"
+    assert (build / "icon-1024.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert (build / "icon.icns").read_bytes()[:4] == b"icns"
+    js = (ROOT / "desktop" / "build.js").read_text(encoding="utf-8")
+    assert "icon: path.join(HERE, 'build', 'icon.icns')," in js
