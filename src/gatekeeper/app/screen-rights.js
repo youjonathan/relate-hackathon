@@ -80,11 +80,9 @@
       (foot ? '<div class="rt-foot s12' + (S.busy[line.key] ? ' t3' : ' red') + '" role="status">' + esc(foot) + '</div>' : '') +
       '</div></li>';
   }
-  function html() {
-    if (!S.loaded) return S.bad ? '<div class="rt-wrap"><div class="rt-main"><div class="note">' + esc(W.unreadable) + '</div></div></div>' : '';
+  function body() {   // the lead, the record's line, the 14 lines and the classes: the Rights screen and the Settings section draw the same
     var a = S.ans;
-    var h = '<div class="rt-wrap"><div class="rt-main"><h1 class="rt-h1">' + esc(W.heading) + '</h1>' +
-      '<div class="rt-lead t2">' + esc(W.lead) + '</div>' +
+    var h = '<div class="rt-lead t2">' + esc(W.lead) + '</div>' +
       '<div class="rt-src s12 t3">' + esc(sourceLine(a)) + '</div><ul class="rt-lines">';
     (a.lines || []).forEach(function (l) { h += row(l); });
     h += '</ul><h2 class="rt-h2">' + esc(W.classes) + '</h2><ul class="rt-classes">';
@@ -92,7 +90,22 @@
       h += '<li class="rt-class" data-class="' + esc(c.key) + '"><span class="rt-ckey">' + esc(c.key) + '</span>' +
         '<span class="rt-cwho t2">' + esc(W.classWho[c.who] || c.who) + '</span></li>';
     });
-    return h + '</ul></div></div>';
+    return h + '</ul>';
+  }
+  function html() {
+    if (!S.loaded) return S.bad ? '<div class="rt-wrap"><div class="rt-main"><div class="note">' + esc(W.unreadable) + '</div></div></div>' : '';
+    return '<div class="rt-wrap"><div class="rt-main"><h1 class="rt-h1">' + esc(W.heading) + '</h1>' + body() + '</div></div>';
+  }
+  function sectionHtml() {   // inside Settings: no heading (Settings draws its own), nothing until the rights are read
+    if (!S.loaded) return S.bad ? '<div class="note">' + esc(W.unreadable) + '</div>' : '';
+    return '<div class="rt-in">' + body() + '</div>';
+  }
+  function keepFocus(el) {   // the press's button is focused again when its row is drawn again
+    if (S.focus && !S.busy[S.focus[0]] && el.querySelector) {
+      var b = el.querySelector('[data-line="' + S.focus[0] + '"][data-who="' + S.focus[1] + '"]');
+      S.focus = null;
+      if (b && !b.disabled && b.focus) b.focus();
+    }
   }
 
   // ---- a press: the draft, then the signing ----
@@ -138,29 +151,35 @@
   }
 
   var listeners = null;
+  function start() {
+    S = fresh();
+    listeners = [['click', onClick]];
+    listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
+    poll(S);
+  }
+  function stop() {
+    (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
+    listeners = null;
+    S = null;
+  }
+  // Rights as a section of the Settings screen (screen-settings.js): the same reading, switches and signing, drawn into
+  // a host element the page gives; Settings calls mount and unmount with its own and draw (the html) on each of its draws.
+  App.rightsSection = {
+    mount: start,
+    html: function () { return S ? sectionHtml() : ''; },
+    after: function (el) { if (S) keepFocus(el); },
+    unmount: stop
+  };
   var def = {
     built: true, nav: 'rights',
     topbar: function () { return '<div class="crumb"><span>' + esc(W.heading) + '</span></div><span class="grow"></span>'; },
-    mount: function (el) {
-      S = fresh();
-      listeners = [['click', onClick]];
-      listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
-      poll(S);
-    },
+    mount: function (el) { start(); },
     draw: function (el) {
       if (!S) return;
       U.setHtml(el, html());
-      if (S.focus && !S.busy[S.focus[0]] && el.querySelector) {
-        var b = el.querySelector('[data-line="' + S.focus[0] + '"][data-who="' + S.focus[1] + '"]');
-        S.focus = null;
-        if (b && !b.disabled && b.focus) b.focus();
-      }
+      keepFocus(el);
     },
-    unmount: function () {
-      (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
-      listeners = null;
-      S = null;
-    },
+    unmount: stop,
     // the plain functions, so tests can call them
     state: function () { return S; },
     choose: choose
