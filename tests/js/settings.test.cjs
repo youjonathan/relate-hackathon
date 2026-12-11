@@ -123,7 +123,7 @@ test('leaving Settings stops the Rights reading; the Rights screen alone still d
   p.App.screens.settings.unmount();
   assert.equal(p.listeners.length, 0);
   show(p, 'rights'); await tick(); p.App.redraw();
-  assert.match(p.scr.innerHTML, /<h1 class="rt-h1">Rights<\/h1>/);
+  assert.match(p.scr.innerHTML, /<h1 class="rt-h1">What AI helpers may do<\/h1>/);
   assert.match(p.scr.innerHTML, /Choose the idea/);
   p.App.screens.rights.unmount();
   assert.equal(p.listeners.length, 0);
