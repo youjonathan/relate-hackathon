@@ -1101,7 +1101,7 @@ def follow_kit(up, started: str | None) -> bool:
 
 def reexec() -> None:
     """Starts this same command again in this process (same process id), so new code is read."""
-    os.execv(sys.executable, [sys.orig_argv[0], *sys.orig_argv[1:]])
+    os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
 
 
 def run(copy_dir, shared, helper: str, every: float, project=None, push_marker=None) -> int:
