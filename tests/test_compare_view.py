@@ -151,3 +151,26 @@ def test_a_pick_on_its_way_shows_the_buttons_disabled():
     assert h.count(" disabled") == 5 and "Sending…" in h   # four Pick this and Send
     again = run(attach_steps() + [{"eval": js}, pick_btn(1), pick_btn(2), {"eval": "window.__c"}])
     assert again["values"][-1] == 1   # the second press while the first is on its way is ignored
+
+
+def test_the_stage_draws_the_versions_big_with_the_pick_outlined_and_use_this():
+    h = draw(compare(), {"stage": True, "who": "emma-claude"})
+    t = text(h)
+    assert 'class="cv cv-stage"' in h and "cv-head" not in h and "4 versions" not in t and h.count("cv-now") == 1
+    assert h.index("cv-why-top") < h.index('class="cv-row"') and "emma-claude pick: 2 — It keeps the row clear" in t
+    assert h.count('class="cv-tile cv-item cv-open cv-advised"') == 1 and 'cv-advised" data-cv-n="2"' in h
+    assert h.count(">Use this</button>") == 4 and "Pick this" not in t and "Pin a note" not in t and "Files" not in t and "Mix them in words" not in t
+    assert "emma-claude" in text(draw(compare(), {"stage": True, "who": "emma-claude"}))
+    assert "All-Nighter’s pick: 2 — It keeps the row clear" in text(draw(compare(), {"stage": True}))
+
+
+def test_the_stage_after_a_pick_outlines_the_used_version_and_keeps_the_others():
+    spec = compare(items=[item(1, state="kept"), item(2, state="picked"), item(3, state="kept"), item(4, state="kept")],
+                   pick={"n": 2, "words": "", "by": "emma", "at": "x"})
+    h = draw(spec, {"stage": True})
+    assert "Use this" not in text(h) and "Kept on design/ab12cd34-v1" in text(h) and "cv-picked" in h
+
+
+def test_without_the_stage_option_the_view_draws_as_before():
+    h = draw(compare())
+    assert "cv-stage" not in h and "cv-why-top" not in h and "Use this" not in text(h) and "Pin a note" in text(h) and "Files" in text(h)

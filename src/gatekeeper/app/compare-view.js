@@ -4,7 +4,9 @@
 // title, "Pick this" while a pick is open, "Pin a note" (a link to the version's picture on the Pins screen) and its changed
 // files folded. The advised version carries a quiet mark and its why is one line under the row. A box "Mix them in words"
 // sends a mix. After a pick the picked version is outlined and the others are dimmed with "Kept on <branch>"; a mix shows
-// its words. opts.compact draws the same layout smaller (the Talk dock). App.compare.attach(root) puts one delegated click
+// its words. opts.compact draws the same layout smaller (the Talk dock). opts.stage draws the Design screen's stage: no heading,
+// the versions in one row as large as fits, the advised one outlined with its why above the row (opts.who names the helper),
+// "Use this" on each tile, no "Pin a note", no files and no mix box. App.compare.attach(root) puts one delegated click
 // and input listener on root (once): a press posts {n} or {words} to the spec's pick_url, the buttons wait while it runs,
 // a refusal shows its plain reason, a success redraws the app and tells whoever asked through onPicked. Every text from the
 // server is set through esc, never as markup. A classic script that registers with window.App.
@@ -19,6 +21,8 @@
     now: 'Now',
     none: 'No picture was taken; the changed files are below.',
     pick: 'Pick this',
+    use: 'Use this',
+    stagePick: ' pick: ',
     note: 'Pin a note',
     files: 'Files',
     noFiles: 'No changed files listed',
@@ -78,11 +82,11 @@
     else if (it.state === 'kept' && spec.pick) h += '<div class="cv-state cv-state-kept s12 t3">' + esc(it.branch ? W.keptOn + it.branch : W.kept) + '</div>';
     var acts = '';
     if (spec.can_pick && !spec.pick) {
-      acts += '<button type="button" class="btn sm pri cv-pick" data-cv-pick="' + esc(it.n) + '" data-cv-id="' + esc(spec.id) + '" data-cv-url="' + esc(spec.pick_url) + '"' + (ctx.busy ? ' disabled' : '') + '>' + esc(W.pick) + '</button>';
+      acts += '<button type="button" class="btn sm pri cv-pick" data-cv-pick="' + esc(it.n) + '" data-cv-id="' + esc(spec.id) + '" data-cv-url="' + esc(spec.pick_url) + '"' + (ctx.busy ? ' disabled' : '') + '>' + esc(ctx.stage ? W.use : W.pick) + '</button>';
     }
-    if (it.picture) acts += '<a class="cv-note s12" href="#/pins/' + esc(encodeURIComponent(it.picture)) + '">' + esc(W.note) + '</a>';
+    if (it.picture && !ctx.stage) acts += '<a class="cv-note s12" href="#/pins/' + esc(encodeURIComponent(it.picture)) + '">' + esc(W.note) + '</a>';
     if (acts) h += '<div class="cv-acts">' + acts + '</div>';
-    h += filesFold(it.files);
+    if (!ctx.stage) h += filesFold(it.files);
     return h + '</div>';
   }
 
@@ -95,18 +99,20 @@
 
   function html(spec, opts) {
     if (!spec || typeof spec !== 'object') return '';
-    var items = list(spec.items), compact = !!(opts && opts.compact);
-    var ctx = { busy: !!busy[spec.id], advised: spec.advice && spec.advice.n != null ? Number(spec.advice.n) : null };
+    var items = list(spec.items), compact = !!(opts && opts.compact), stage = !!(opts && opts.stage);
+    var ctx = { stage: stage, busy: !!busy[spec.id], advised: spec.advice && spec.advice.n != null ? Number(spec.advice.n) : null };
     var count = items.length;
-    var h = '<div class="cv' + (compact ? ' cv-compact' : '') + '" data-cv="' + esc(spec.id) + '">';
-    h += '<div class="cv-head">' + esc((count === 1 ? W.versions[0] : count + W.versions[1])) + '</div>';
+    var h = '<div class="cv' + (compact ? ' cv-compact' : '') + (stage ? ' cv-stage' : '') + '" data-cv="' + esc(spec.id) + '">';
+    if (stage) {
+      if (spec.advice && spec.advice.why) h += '<div class="cv-why cv-why-top">' + esc((opts.who ? opts.who + W.stagePick : W.advisedLine) + spec.advice.n + ' — ' + spec.advice.why) + '</div>';
+    } else h += '<div class="cv-head">' + esc((count === 1 ? W.versions[0] : count + W.versions[1])) + '</div>';
     h += '<div class="cv-row">';
     if (spec.now && (spec.now.url || spec.now.label)) h += nowTile(spec.now);
     h += items.map(function (it) { return itemTile(spec, it, ctx); }).join('');
     h += '</div>';
-    if (spec.advice && spec.advice.why) h += '<div class="cv-why s12 t2">' + esc(W.advisedLine + spec.advice.n + ', “' + spec.advice.why + '”') + '</div>';
+    if (!stage && spec.advice && spec.advice.why) h += '<div class="cv-why s12 t2">' + esc(W.advisedLine + spec.advice.n + ', “' + spec.advice.why + '”') + '</div>';
     if (spec.pick && spec.pick.n == null && spec.pick.words) h += '<div class="cv-mixed">' + esc(W.mixed + '“' + spec.pick.words + '”') + '</div>';
-    if (spec.can_pick) h += mixBox(spec, ctx);
+    if (spec.can_pick && !stage) h += mixBox(spec, ctx);
     if (errs[spec.id]) h += '<div class="cv-err s12 red" role="status">' + esc(errs[spec.id]) + '</div>';
     return h + '</div>';
   }

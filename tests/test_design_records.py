@@ -258,7 +258,7 @@ def test_a_pin_on_a_version_picture_starts_the_next_round_after_that_version_wit
 
 def test_read_gives_each_round_its_state_versions_advice_and_the_newest_pick(world, running, on):
     empty = read(world)
-    assert empty == {"switched_on": True, "can_record": True, "why": "", "rounds": []}
+    assert empty == {"switched_on": True, "can_record": True, "why": "", "rounds": [], "owners": {}}
     pic = a_picture(world)
     pin = make(world, pin_body(pic, words="ugly, show me options"))
     rnd = pin["round"]   # make_pin started the round for the pin that asks
@@ -313,3 +313,16 @@ def test_read_says_when_the_switch_is_off_but_still_gives_the_records(world, run
     assert answer["switched_on"] is False and answer["can_record"] is True and answer["why"] == ""
     assert [r["id"] for r in answer["rounds"]] == [rnd]   # records arrive and are read whatever the switch says
     assert pageserver.switches(world.laptop).get("pins_options") is False
+
+
+def test_owners_map_each_live_part_to_the_helpers_serving_it(monkeypatch):
+    from gatekeeper import handout
+
+    class Data:
+        def helpers(self):
+            return {"helpers": [
+                {"id": "a1", "name": "emma-claude", "tool": "claude-code", "works": [{"id": "w1", "at": "2026-12-10T10:00:00Z", "choices": [{"id": "p1"}]}]},
+                {"id": "a2", "name": "", "tool": "claude-code", "works": [{"id": "w2", "at": "2026-12-10T10:00:00Z", "choices": [{"id": "p1"}, {"id": "gone"}]}]},
+                {"id": "a3", "name": "idle", "tool": "claude-code", "works": []}]}
+    monkeypatch.setattr(handout, "_plan", lambda data: {"p1", "p2"})
+    assert design._owners(Data()) == {"p1": [{"id": "a1", "name": "emma-claude"}, {"id": "a2", "name": "a2"}]}

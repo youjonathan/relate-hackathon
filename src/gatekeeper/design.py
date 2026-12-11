@@ -521,12 +521,28 @@ def _rounds(copy: Path, data) -> list[dict]:
 
 
 def read(copy_dir, data, person) -> dict:
-    """`GET /api/design`: `{"switched_on", "can_record", "why", "rounds": [ROUND, ...]}`, newest round first (the round's
-    shape is in docs/pins.md). `data` is the page server's `PageData`. A copy whose kinds have no design rounds yet answers
+    """`GET /api/design`: `{"switched_on", "can_record", "why", "rounds": [ROUND, ...], "owners": {part id: [{id, name}]}}`,
+    newest round first (the round's shape is in docs/pins.md). `data` is the page server's `PageData`. A copy whose kinds have no design rounds yet answers
     with none."""
     copy = Path(copy_dir)
     can, why = may_record(copy)
-    return {"switched_on": switched_on(copy), "can_record": can, "why": why, "rounds": _rounds(copy, data)}
+    return {"switched_on": switched_on(copy), "can_record": can, "why": why, "rounds": _rounds(copy, data),
+            "owners": _owners(data)}
+
+
+def _owners(data) -> dict:
+    """`{part id: [{"id", "name"}, ...]}`: for each live part of the plan, the helpers whose current task serves it
+    (`pins.owners_of`); a part no helper serves is left out."""
+    from . import handout
+    helpers = data.helpers()["helpers"]
+    live = handout._plan(data)
+    names = {h["id"]: _s(h.get("name")) or h["id"] for h in helpers}
+    out = {}
+    for part in sorted(live):
+        ids = pins.owners_of(helpers, live, [part])
+        if ids:
+            out[part] = [{"id": i, "name": names.get(i, i)} for i in ids]
+    return out
 
 
 def read_round(copy_dir, data, person, round_id) -> dict | None:
