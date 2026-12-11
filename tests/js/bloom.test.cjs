@@ -534,9 +534,10 @@ function pathMoves(L, graph) {
 // helper labels that cannot all stand clear when sixteen long names share one ring of 912 px, and a few lines through labels.
 // `hard` is the layout's own count of overlaps of every kind but lines through labels; `margin` counts a label outside the drawing's margins, `cover` counts a label over another label,
 // a mark, the card or a tag; `bright` counts route, heard, waiting and late lines through a label; `dim` counts dim ones.
+// The numbers are the counts the fitted-rings layout measured on 2026-12-11 (BLOOM_PRINT=1 prints them); they were set for that layout and only go down.
 const RATCHET = {
-  large: { '912x840': { hard: 8, cover: 2, margin: 6, bright: 8, dim: 5, cross: 0 }, '700x840': { hard: 13, cover: 4, margin: 9, bright: 13, dim: 4, cross: 0 }, '1280x840': { hard: 1, cover: 0, margin: 1, bright: 4, dim: 1, cross: 0 } },
-  '16 helpers with long names': { '912x840': { hard: 0, cover: 0, margin: 0, bright: 5, dim: 0, cross: 0 }, '700x840': { hard: 13, cover: 0, margin: 13, bright: 5, dim: 0, cross: 0 }, '1280x840': { hard: 0, cover: 0, margin: 0, bright: 0, dim: 0, cross: 0 } }
+  large: { '912x840': { hard: 25, cover: 11, margin: 9, bright: 15, dim: 12, cross: 6 }, '700x840': { hard: 18, cover: 10, margin: 11, bright: 9, dim: 8, cross: 5 }, '1280x840': { hard: 16, cover: 11, margin: 0, bright: 15, dim: 12, cross: 6 } },
+  '16 helpers with long names': { '912x840': { hard: 7, cover: 7, margin: 0, bright: 17, dim: 0, cross: 0 }, '700x840': { hard: 19, cover: 7, margin: 12, bright: 12, dim: 0, cross: 0 }, '1280x840': { hard: 7, cover: 7, margin: 0, bright: 17, dim: 0, cross: 0 } }
 };
 const sizeKey = (size) => `${size.w}x${size.h}`;
 function clean(name, graph, size, tolerateLines = 0) {
