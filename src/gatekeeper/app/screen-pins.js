@@ -84,8 +84,17 @@
     replyFailed: 'The reply was not sent: ',
     unreached: 'The server could not be reached.',
     source: { pasted: 'Pasted picture', 'demo-step': 'Demo step', 'video-frame': 'Video frame', capture: 'Captured screen' },
-    notAPicture: 'Only a PNG or JPEG picture can be pinned.'
+    notAPicture: 'Only a PNG or JPEG picture can be pinned.',
+    optionsLabel: 'Show me options',
+    optionsAgain: 'Pin for another round of options',
+    optionsHead: 'Options for this picture',
+    optionsFor: 'Options for pin ',
+    optionsWaiting: 'The versions are being made.',
+    optionsUnowned: 'No helper works on this part yet, so the versions wait for one.'
   };
+
+  // the words that tick "Show me options" while the person has not touched the box (design.LOOK_WORDS and design.OPTION_WORDS)
+  var OPTION_RE = /\b(?:look|looks|ugly|design|layout|colour|color|spacing|font|style|cramped|cluttered|align|prettier|options)\b/i;
 
   var NONE = 'none';   // the explicit "not about one part" choice
 
@@ -93,7 +102,7 @@
 
   function fresh() {
     return { ans: null, loaded: false, bad: false, filter: { part: '', person: '' }, vals: {}, unrouted: {}, bigId: null, mark: null, selected: null,
-      saving: false, err: '', draft: null, cap: null, busy: {}, foot: {}, layers: {} };
+      saving: false, err: '', draft: null, cap: null, busy: {}, foot: {}, layers: {}, design: null, compares: {} };
   }
 
   function reason(r) {
@@ -103,6 +112,12 @@
   function domId(s) { return String(s).replace(/[^A-Za-z0-9_-]/g, '_'); }
   function list(x) { return Array.isArray(x) ? x : []; }
   function canRecord() { return !!(S && S.ans && S.ans.can_record); }
+  function optionsOn() { return App.switchOn('pins_options') && !!App.compare; }   // "Show me options" and the compare strip exist only with this switch on
+  function isVersion(pic) { return !!pic && pic.source === 'design-version'; }
+  function optionsTicked(pic) {   // fixed on a version's picture; else the person's own tick, else the words decide
+    if (isVersion(pic)) return true;
+    return S.vals.options !== undefined ? !!S.vals.options : OPTION_RE.test(String(S.vals.words || ''));
+  }
 
   // ---- reading ----
   function read(mounted) {
@@ -110,9 +125,23 @@
       if (S !== mounted) return;
       mounted.ans = a; mounted.loaded = true; mounted.bad = false;
       App.redraw();
+      readDesign(mounted);
     }, function () {
       if (S === mounted && !mounted.loaded) { mounted.bad = true; App.redraw(); }   // later failures keep the last good answer
     });
+  }
+
+  // the design rounds started by a pin on the big picture, each with its compare (GET /api/design, then GET /api/design/<id>)
+  function readDesign(mounted) {
+    if (S !== mounted || !mounted.bigId || !optionsOn()) return Promise.resolve();
+    return App.get('/api/design').then(function (d) {
+      if (S !== mounted) return null;
+      mounted.design = d;
+      var rs = list(d && d.rounds).filter(function (r) { return r.pin && r.pin.picture === mounted.bigId && (r.state === 'ready' || r.state === 'picked'); });
+      return Promise.all(rs.map(function (r) {
+        return App.get('/api/design/' + encodeURIComponent(r.id)).then(function (a) { if (S === mounted && a && a.compare) mounted.compares[r.id] = a.compare; }, function () { /* the next read tries again */ });
+      }));
+    }).then(function () { if (S === mounted) App.redraw(); }, function () { /* keep the last good answer */ });
   }
 
   function poll(mounted) {
@@ -329,11 +358,27 @@
         pickOptions(cardPart(pic)) + '</select></label>' +
         '<label class="pn-fl s12 t2">' + esc(W.helperLabel) + '<select class="pn-sel" data-pn-sel="helper" aria-label="' + esc(W.helperLabel) + '">' +
         options(list(S.ans.helpers).map(function (x) { return { id: x.id, title: x.name }; }), S.vals.helper || '', W.helperNone) + '</select></label>' +
+        (optionsOn() ? '<label class="pn-fl s12 t2 pn-opt"><input type="checkbox" data-pn-chk="options"' + (optionsTicked(pic) ? ' checked' : '') + (isVersion(pic) ? ' disabled' : '') + '> ' +
+          esc(isVersion(pic) ? W.optionsAgain : W.optionsLabel) + '</label>' : '') +
         '<div class="pn-acts">' + btn(S.saving ? W.saving : W.save, 'data-pn="save-pin"' + (S.saving ? ' disabled' : ''), 'pri') +
         btn(W.cancel, 'data-pn="cancel-mark"' + (S.saving ? ' disabled' : '')) + '<span class="s12 t3">' + esc(W.cardHint) + '</span></div>' +
         (S.err ? '<div class="pn-foot s12 red" role="status">' + esc(S.err) + '</div>' : '') + '</div>';
     }
-    return h + '</div><div class="pn-hint s12 t3">' + esc(add ? W.bigHint : W.bigHintView) + '</div></div>';
+    return h + '</div><div class="pn-hint s12 t3">' + esc(add ? W.bigHint : W.bigHintView) + '</div>' + optionsStrip() + '</div>';
+  }
+
+  // under the big picture: the compare of each round a pin on this picture started
+  function optionsStrip() {
+    if (!optionsOn() || !S.design) return '';
+    var rs = list(S.design.rounds).filter(function (r) { return r.pin && r.pin.picture === S.bigId; });
+    if (!rs.length) return '';
+    var h = '<div class="pn-opts"><h2 class="pn-h2" style="font-family:var(--font-heading);font-weight:var(--weight-heading)">' + esc(W.optionsHead) + '</h2>';
+    rs.forEach(function (r) {
+      var cmp = S.compares[r.id];
+      h += '<div class="pn-round" data-round="' + esc(r.id) + '"><div class="pn-roundtop s12 t2">' + esc(W.optionsFor + r.pin.n + ': “' + r.pin.words + '”') + '</div>' +
+        ((cmp && (r.state === 'ready' || r.state === 'picked')) ? App.compare.html(cmp, { compact: true }) : '<div class="note">' + esc(r.state === 'unowned' ? W.optionsUnowned : W.optionsWaiting) + '</div>') + '</div>';
+    });
+    return h + '</div>';
   }
 
   function html() {
@@ -491,6 +536,7 @@
     if (!part) { S.err = W.needPart; App.redraw(); return; }
     var mounted = S, m = S.mark;
     var body = { picture: pic.id, x: m.x, y: m.y, w: m.w, h: m.h, words: words, parts: part === NONE ? [] : [part] };
+    if (optionsOn()) body.options = optionsTicked(pic);
     if (S.vals.helper) body.to = [S.vals.helper];
     var marks = marksOf(pinsOn(pic.id)).concat([{ id: 'new', n: nextN(pic.id), x: m.x, y: m.y, w: m.w, h: m.h, words: words, state: 'open' }]);
     S.saving = true; S.err = '';
@@ -504,8 +550,9 @@
       if (S !== mounted) return null;
       mounted.saving = false;
       if (r.status === 200) {
-        mounted.mark = null; mounted.vals.words = ''; mounted.vals.helper = ''; delete mounted.vals.cardPart;
+        mounted.mark = null; mounted.vals.words = ''; mounted.vals.helper = ''; delete mounted.vals.cardPart; delete mounted.vals.options;
         if (r.body && r.body.pin && (r.body.unrouted === true || part === NONE)) mounted.unrouted[r.body.pin] = true;
+        if (r.body && r.body.pin && r.body.round_error) mounted.foot[r.body.pin] = String(r.body.round_error);   // the server's own words: the pin stands, the round was not started
         return read(mounted);
       }
       mounted.err = W.notSaved + reason(r);
@@ -588,7 +635,7 @@
     if (what === 'state') setState(n.getAttribute('data-pin'), n.getAttribute('data-state'));
     else if (what === 'reply') sendReply(n.getAttribute('data-pin'));
     else if (what === 'save-pin') savePin();
-    else if (what === 'cancel-mark') { S.mark = null; S.err = ''; S.vals.words = ''; delete S.vals.cardPart; App.redraw(); }
+    else if (what === 'cancel-mark') { S.mark = null; S.err = ''; S.vals.words = ''; delete S.vals.cardPart; delete S.vals.options; App.redraw(); }
     else if (what === 'draft-open') openDraft();
     else if (what === 'draft-drop') { S.draft = null; App.redraw(); }
     else if (what === 'capture') startCapture();
@@ -596,7 +643,18 @@
   function onInput(e) {
     if (!S || !e.target || !e.target.getAttribute) return;
     var field = e.target.getAttribute('data-field');
-    if (field) { S.vals[field] = e.target.value; return; }   // no redraw: the page keeps what is typed
+    if (field) {   // no redraw: the page keeps what is typed
+      S.vals[field] = e.target.value;
+      if (field === 'words' && optionsOn() && S.vals.options === undefined && document.querySelector) {   // the box ticks itself on the look and option words until it is touched
+        var box = document.querySelector('[data-pn-chk="options"]');
+        if (box && !box.disabled) box.checked = OPTION_RE.test(String(e.target.value || ''));
+      }
+      return;
+    }
+    if (e.target.getAttribute('data-pn-chk') === 'options') {
+      S.vals.options = typeof e.target.checked === 'boolean' ? e.target.checked : e.target.value === 'true';
+      return;
+    }
     var sel = e.target.getAttribute('data-pn-sel');
     if (!sel) return;
     var v = e.target.value;
@@ -612,7 +670,7 @@
     if (!S || !e.target || !e.target.getAttribute) return;
     var field = e.target.getAttribute('data-field');
     if (field === 'words' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); savePin(); }
-    else if (field === 'words' && e.key === 'Escape') { S.mark = null; S.vals.words = ''; delete S.vals.cardPart; App.redraw(); }
+    else if (field === 'words' && e.key === 'Escape') { S.mark = null; S.vals.words = ''; delete S.vals.cardPart; delete S.vals.options; App.redraw(); }
     else if (field && field.indexOf('reply:') === 0 && e.key === 'Enter') { e.preventDefault(); sendReply(field.slice(6)); }
     else if (field === 'address' && e.key === 'Enter') { e.preventDefault(); startCapture(); }
   }
@@ -634,7 +692,7 @@
     if (blob) take(blob);
   }
 
-  var listeners = null;
+  var listeners = null, off = null;
   function param(ctx) { return ctx && ctx.params && ctx.params[0] ? ctx.params[0] : null; }
 
   var def = {
@@ -649,12 +707,14 @@
       S.bigId = param(ctx);
       listeners = [['click', onClick], ['input', onInput], ['keydown', onKey], ['paste', onPaste], ['dragover', onDragOver], ['drop', onDrop]];
       listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
+      off = App.compare ? App.compare.onPicked(function () { if (S) readDesign(S); }) : null;
       poll(S);
     },
     draw: function (el, ctx) {
       if (!S) return;
       var id = param(ctx);
-      if (id !== S.bigId) { S.bigId = id; S.mark = null; S.selected = null; S.err = ''; S.vals.words = ''; delete S.vals.cardPart; }
+      if (id !== S.bigId) { S.bigId = id; S.mark = null; S.selected = null; S.err = ''; S.vals.words = ''; delete S.vals.cardPart; delete S.vals.options; readDesign(S); }
+      if (optionsOn()) App.compare.attach(el);
       var h = html();
       var changed = el._html !== h;
       var focused = changed ? focusedField() : null;
@@ -666,6 +726,8 @@
     unmount: function () {
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
       listeners = null;
+      if (off) off();
+      off = null;
       if (S) Object.keys(S.layers).forEach(function (k) { S.layers[k].layer.destroy(); });
       S = null;
     },

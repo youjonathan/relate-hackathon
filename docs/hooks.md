@@ -135,6 +135,14 @@ With the switch `pins` on (as shipped), a pin sent to a helper is told at its ne
 
 **The command.** `python -m gatekeeper.hooks pin-reply --copy DIR --pin PIN_ID [--session S] [--folder F] "what you did"` records a reply (1 to 500 characters) as the session's Agent (`pins.record_reply` with the Agent: a `PinReply` `OF` the pin and a `REPLIED` link from the Agent). It first asks `up` (`pin_heard`) whether this Agent has heard that pin and refuses, with one plain line and nothing recorded, when it has not, when the switch is off, when the reply is empty or too long, or when `up` is not running. In `record` mode it says nothing is shown back. `PIN_REPLY_FORM` is one more exact form for the guard, only with `pins` on, and Codex's hook runs it itself, like `ask-team`. A helper never writes a pin or a picture.
 
+## Design rounds
+
+With the switch `pins_options` on (and `pins`), a pin that started a design round tells its owner helper the design job after the pin's own lines (`designhooks.job_lines`, added by `pin_note`): who asked for options on the picture and in what words, how many versions to make, that each is a real change to the team's own code and never a mock-up, the `design-start` command and the `design-done` command, filled in with the copy, the round and the session, and that its own branch stays as it is until a person picks. A person's pick comes to the helper as a Talk message, which the hooks already deliver.
+
+**The commands.** `python -m gatekeeper.hooks design-start --copy DIR --round R --session S [--repo PATH]` makes the round's scratch branches and folders in the helper's project checkout; `python -m gatekeeper.hooks design-done --copy DIR --round R --session S --pick N --why "one line" --title 1 "…" --title 2 "…" [--repo PATH]` takes each version's picture and records the versions and the advice. Each refuses with one plain line, exit 1 and nothing recorded, when the switch is off, the round is unknown, the session's Agent is not the round's owner or the folder is not a git checkout with a commit (`docs/pins-options.md`).
+
+**The guard.** `DESIGN_START_FORM` and `DESIGN_DONE_FORM` are two more exact forms, only with `pins_options` on: one command and nothing else on the line, with the flags `--copy`, `--round`, `--session`, `--repo` and `--folder` (and for `design-done` `--pick`, `--why` and `--title N "…"`, whose quoted titles and why may hold commas and apostrophes). A near miss gets its own reason (`NEAR_MISS_DESIGN_WHY`). Codex's hook runs them itself, like `ask-team`.
+
 ## The team's rights: the action classes and the asks
 The before-a-tool-call hook applies four action classes (`publish`, `send`, `spend`, `delete`) in every mode, for Claude Code (local and shared installs) and for Codex. The spec is `docs/rights.md`; this is what the hooks do.
 
