@@ -438,7 +438,7 @@ test('a passphrase-locked key with the folder way: cd into the folder, start --g
   w.runner.startProject({ way: 'folder', folder: spaced });
   const s = await finish(w.runner);
   assert.equal(s.phase, 'failed');
-  const q = (v) => `'${v.replace(/'/g, "'\\''")}'`;
+  const q = (v) => (process.platform === 'win32' ? `"${v}"` : `'${v.replace(/'/g, "'\\''")}'`);
   assert.equal(s.terminalLine, `cd ${q(spaced)} && ${path.join('/fake/repo', 'start')} --github Jonathan-GH`);
   assert.ok(s.error.endsWith(s.terminalLine));
   assert.equal(w.spawn.calls.length, 0);
@@ -604,4 +604,14 @@ test('the first push worked, then the key was refused: folder and repo stay toge
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);
   }
+});
+
+test('the Terminal line quotes for the platform it is for, on any OS', () => {
+  const { shq } = require('../startrun');
+  assert.equal(shq('/fake/repo/start', 'darwin'), '/fake/repo/start');
+  assert.equal(shq("/My Birds' Site", 'darwin'), "'/My Birds'\\'' Site'");
+  assert.equal(shq('\\fake\\repo\\start', 'darwin'), "'\\fake\\repo\\start'");
+  assert.equal(shq('\\fake\\repo\\start', 'win32'), '\\fake\\repo\\start');
+  assert.equal(shq('C:\\Users\\me\\start', 'win32'), 'C:\\Users\\me\\start');
+  assert.equal(shq("C:\\Users\\me\\My Birds' Site", 'win32'), `"C:\\Users\\me\\My Birds' Site"`);
 });

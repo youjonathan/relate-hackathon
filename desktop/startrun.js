@@ -173,8 +173,13 @@ function freshState() {
   return { phase: 'idle', way: null, steps: [], lines: [], error: null, repoCode: null, terminalLine: null, ask: null };
 }
 
-// A word for the shell: plain text stays bare, anything else goes in single quotes.
-const shq = (v) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(String(v)) ? String(v) : `'${String(v).replace(/'/g, "'\\''")}'`);
+// A word for the shell. POSIX: plain text stays bare, anything else goes in single quotes. Windows: backslashes and drive letters are
+// ordinary path characters, so those stay bare too; a word with a space or other odd character goes in double quotes (no quote can be in a Windows path).
+const shq = (v, platform = process.platform) => {
+  const s = String(v);
+  if (platform === 'win32') return /^[A-Za-z0-9_@%+=:,.\\/~()-]+$/.test(s) ? s : `"${s.replace(/"/g, '')}"`;
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`;
+};
 const ASK_ANSWERS = ['yes', 'no'];
 const ASK_TIMEOUT_MS = 10 * 60 * 1000;   // a question nobody answers is "No" after this long, so the run does not stay busy for ever
 const ASK_TEXT_MAX = 600;
@@ -191,6 +196,7 @@ function createStartRunner(deps) {
   const execFile = deps.execFile || childProcess.execFile;
   const now = deps.now || Date.now;
   const env = deps.env || process.env;
+  const platform = deps.platform || process.platform;
   const createTeamRepo = deps.createTeamRepo || null;
   let st = freshState();
   let busy = false;
@@ -203,7 +209,7 @@ function createStartRunner(deps) {
   const fail = (text, extra = {}) => { st.phase = 'failed'; st.error = text; Object.assign(st, extra); };
   // The one Terminal line when the app cannot run `start` for the person: cd into the project folder (the folder way; the empty way has
   // made no folder yet) and `start --github LOGIN`, the GitHub path, so Terminal does not fall back to the old passkey one.
-  const startLine = (folder, login) => `${folder ? `cd ${shq(folder)} && ` : ''}${shq(path.join(repoRoot, 'start'))}${login && LOGIN_RE.test(login) ? ` --github ${login}` : ''}`;
+  const startLine = (folder, login) => `${folder ? `cd ${shq(folder, platform)} && ` : ''}${shq(path.join(repoRoot, 'start'), platform)}${login && LOGIN_RE.test(login) ? ` --github ${login}` : ''}`;
 
   function git(args, cwd, extraEnv = {}) {
     return new Promise((resolve, reject) => {
@@ -448,4 +454,4 @@ function register(ctx) {
   ipcMain.handle('relate:setup-start-answer', async (e, key, value) => ((await allowed(e)) ? runner.answer(String(key), String(value)) : null));
 }
 
-module.exports = { register, createStartRunner, checkOptions, personFromLogin, readmeText, setupJson, START_STEPS, STEP_TEXT };
+module.exports = { shq, register, createStartRunner, checkOptions, personFromLogin, readmeText, setupJson, START_STEPS, STEP_TEXT };
