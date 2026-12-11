@@ -492,6 +492,10 @@
     var t = ((q.x - p.x) * d2y - (q.y - p.y) * d2x) / den, u = ((q.x - p.x) * d1y - (q.y - p.y) * d1x) / den;
     return t > 0 && t < 1 && u > 0 && u < 1 ? { x: p.x + t * d1x, y: p.y + t * d1y } : null;
   }
+  function nearEnds(p, sp, o) {   // within 7 px of an end of either line
+    var e = [sp.pts[0], sp.pts[sp.pts.length - 1], o.pts[0], o.pts[o.pts.length - 1]];
+    return e.some(function (q) { return Math.hypot(p.x - q.x, p.y - q.y) <= 7; });
+  }
   function knots(model) {
     if (model.knots != null) return model.knots;
     var cd = model.card, near = { x: cd.x - 12, y: cd.y - 12, w: cd.w + 24, h: cd.h + 24 }, ls = [], n = 0, i, j, s, t;
@@ -1271,9 +1275,13 @@
       }
       for (j = 0; j < model.specs.length; j++) {
         var o = model.specs[j];
-        if (o === sp || o.a === sp.a || o.a === sp.b || o.b === sp.a || o.b === sp.b) continue;
+        if (o === sp) continue;
+        var shared = o.a === sp.a || o.a === sp.b || o.b === sp.a || o.b === sp.b;   // lines that meet at a mark may touch beside it, but not cross away from it
         if (o.bb.x1 < sp.bb.x0 || o.bb.x0 > sp.bb.x1 || o.bb.y1 < sp.bb.y0 || o.bb.y0 > sp.bb.y1) continue;
-        for (i = 0; i + 1 < pts.length; i++) for (var k = 0; k + 1 < o.pts.length; k++) if (segCross(pts[i], pts[i + 1], o.pts[k], o.pts[k + 1])) return false;
+        for (i = 0; i + 1 < pts.length; i++) for (var k = 0; k + 1 < o.pts.length; k++) {
+          var xp = crossAt(pts[i], pts[i + 1], o.pts[k], o.pts[k + 1]);
+          if (xp && !(shared && nearEnds(xp, sp, o))) return false;
+        }
       }
       return true;
     }
