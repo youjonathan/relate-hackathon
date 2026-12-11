@@ -719,12 +719,11 @@ async function selfTestConfirm() {
 function buildMenu() {
   const behind = follower.state().behind;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: DISPLAY, submenu: WIN ? [   // Windows has no Services or Hide: the same menu without them
+    { label: DISPLAY, submenu: [   // written out: the ready-made appMenu reads the app's name, which is the code name
       { role: 'about', label: `About ${DISPLAY}` }, { type: 'separator' },
-      { role: 'quit', label: `Quit ${DISPLAY}` }] : [   // written out: the ready-made appMenu reads the app's name, which is the code name
-      { role: 'about', label: `About ${DISPLAY}` }, { type: 'separator' },
-      { role: 'services' }, { type: 'separator' },
-      { role: 'hide', label: `Hide ${DISPLAY}` }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' },
+      // Windows has no Services or Hide: the same menu without them
+      ...(WIN ? [] : [{ role: 'services' }, { type: 'separator' },
+        { role: 'hide', label: `Hide ${DISPLAY}` }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }]),
       { role: 'quit', label: `Quit ${DISPLAY}` }] },
     { label: 'File', submenu: [
       ...(behind && updaterMode ? [{ label: behind.words, click: () => { follower.press(); } }, { type: 'separator' }] : []),

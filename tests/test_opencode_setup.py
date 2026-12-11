@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from gatekeeper import hooks, join, passkeys, start
+from gatekeeper import hooks, join, launcher_win, passkeys, start
 from gatekeeper.invitecodes import JoinHome
 from test_start import PASSPHRASE, World
 
@@ -123,7 +123,7 @@ def test_yes_installs_the_plugin_names_it_in_the_commit_note_and_is_not_asked_ag
     assert hooks.opencode_plugin_current(project) and not (second / PLUGIN).exists()
     assert [r["installed"] for r in rows] == [True, False]
     out = capsys.readouterr().out
-    assert f"{LAUNCHER}, {CLAUDE}, {PLUGIN}." in out
+    assert f"{LAUNCHER}, {CLAUDE}, {PLUGIN}, {launcher_win.ATTRIBUTES}." in out
     assert out.count(hooks.OPENCODE_NOTE.format(plugin=PLUGIN)) == 1
     start.hooks_step(project, home, dict(state), "jonathan", "tell")
     assert len(asked) == 1 and capsys.readouterr().out == ""
