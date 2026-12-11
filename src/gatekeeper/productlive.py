@@ -118,7 +118,7 @@ def live_root() -> Path:
         root.parent.mkdir(parents=True, exist_ok=True)
         if override:
             root.mkdir(parents=True, exist_ok=True, mode=0o700)
-            if root.stat().st_uid == os.getuid():
+            if not hasattr(os, "getuid") or root.stat().st_uid == os.getuid():   # Windows has no uid
                 root.chmod(0o700)
         else:
             os.close(demotests._open_lock_folder(root))   # made 0700; refused when a symlink, not ours or open to others
