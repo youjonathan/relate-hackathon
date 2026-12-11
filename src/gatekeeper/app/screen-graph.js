@@ -423,16 +423,28 @@
   }
 
   // The drawing is as big as Bloom laid it out (look.css says 912 x 840); in a room smaller than that it is shrunk as a whole, in a bigger one centred.
+  // While the toast shows, Bloom.fitInRoom keeps the drawn content 8 px below it (docs/bloom.md, "The area's size").
+  function toastBox() {   // the toast's box in the canvas's own px, or null with no toast
+    var t = els.toastbox && els.toastbox.querySelector && els.toastbox.querySelector('.toast');
+    if (!t || !t.getBoundingClientRect || !els.canvas.getBoundingClientRect) return null;
+    var a = t.getBoundingClientRect(), c = els.canvas.getBoundingClientRect();
+    return { x: a.left - c.left, y: a.top - c.top, w: a.width, h: a.height, bottom: a.bottom - c.top };
+  }
   function fitDrawing(out, size) {
     var g = els.gwrap;
     if (!g || !g.style || !size || !out || !out.size) return;
-    var sc = out.scale > 0 ? out.scale : 1;
+    var fit;
+    try { fit = window.Bloom.fitInRoom(out, size, toastBox()); } catch (e) { fit = null; }
+    if (!fit) {   // the old centring
+      var sc = out.scale > 0 ? out.scale : 1;
+      fit = { left: Math.max(0, Math.round((size.w - out.size.w * sc) / 2)), top: Math.max(0, Math.round((size.h - out.size.h * sc) / 2)), scale: sc };
+    }
     g.style.width = out.size.w + 'px';
     g.style.height = out.size.h + 'px';
     g.style.transformOrigin = '0 0';
-    g.style.transform = sc < 1 ? 'scale(' + Math.round(sc * 1000) / 1000 + ')' : '';
-    g.style.left = Math.max(0, Math.round((size.w - out.size.w * sc) / 2)) + 'px';
-    g.style.top = Math.max(0, Math.round((size.h - out.size.h * sc) / 2)) + 'px';
+    g.style.transform = fit.scale < 1 ? 'scale(' + Math.round(fit.scale * 1000) / 1000 + ')' : '';
+    g.style.left = fit.left + 'px';
+    g.style.top = fit.top + 'px';
   }
 
   function draw(el, ctx) {
