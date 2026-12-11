@@ -19,7 +19,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 
 COPY_NAME = re.compile(r"[a-z][a-z0-9-]{0,63}")
@@ -292,7 +291,7 @@ class Bridge:
         self.last_error = None
         self.offset = 0.0
         self.last_clock = None
-        self.stop = threading.Event()
+        self.stop = StopFlag()
 
     def warn(self, key, msg):
         if key not in self.warned:
@@ -457,6 +456,7 @@ MAX_INVITE = HASH_LIMIT  # an invites/ file over this is not carried (the folder
 MAX_INVITES = 400  # invite files read from one branch, and carried from the local folder
 IDLE_EVERY = 30.0  # git mode: seconds between looks at the remote when no record was sent or received for ACTIVE_WINDOW
 ACTIVE_WINDOW = 600.0  # git mode: the team is active for this many seconds after a record was sent or received (10 minutes)
+KILL_AFTER = 3.0  # seconds from a stop request to the SIGKILL of a child that is still there
 MARKER_POLL = 0.25  # git mode: how often the wait between rounds looks for a new push marker
 MAX_PICTURES = 1000  # picture files read from one branch, and put into one of this home's branches
 PUSH_PACE = 10.0  # seconds a laptop waits between its pushes, times the number of laptops (GitHub recommends at most 6 pushes a minute)
@@ -622,6 +622,31 @@ def shown(name):
     return json.dumps(name)[:90]
 
 
+class StopFlag:
+    """The stop request, safe to set from a signal handler. `threading.Event.set` takes the Event's own lock; a handler that runs
+    while the main thread is inside `Event.wait` (holding that lock) waits for it forever, and the process never ends. This takes
+    no lock: `set` is one assignment, and `wait` sleeps in short slices, so a stop is seen within `SLICE` seconds."""
+    SLICE = 0.05
+
+    def __init__(self):
+        self.flag = False
+
+    def set(self):
+        self.flag = True
+
+    def is_set(self):
+        return self.flag
+
+    def wait(self, timeout=None):
+        end = None if timeout is None else time.monotonic() + timeout
+        while not self.flag:
+            left = self.SLICE if end is None else end - time.monotonic()
+            if left <= 0:
+                break
+            time.sleep(min(self.SLICE, left))
+        return self.flag
+
+
 class Stopped(Exception):
     """A stop request (SIGTERM or SIGINT) arrived while a step was running."""
 
@@ -667,7 +692,8 @@ class GitBridge:
         self.paced = 0  # pushes held back by the wait in this round
         self.tried = False  # a push of our own was tried in this round
         self.laptop_cache = {}  # slip blob id -> the copy a machine slip names (or None)
-        self.stop = threading.Event()
+        self.stop = StopFlag()
+        self.stop_at = None   # when the stop request came (monotonic)
         self.child = None
         self.env = {k: v for k, v in os.environ.items() if k not in _GIT_DROP}
         # a home that uses the app's kept GitHub permission has the credential helper in its settings (paths only)
@@ -708,33 +734,45 @@ class GitBridge:
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, env=env or self.env, cwd=cwd, **_group_kwargs())
         self.child = p
+        if self.stop.is_set():   # the stop request came while Popen ran, when the handler found no child yet: end it now, not at its end
+            self.end_child(p)
+        end = time.monotonic() + timeout
         try:
-            out, err = p.communicate(input, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            self.end_child(p, wait=0)
-            p.communicate()
-            raise
+            while True:
+                try:   # in short turns, so the hard kill after a stop request needs no timer thread (a thread cannot be started safely in a handler)
+                    out, err = p.communicate(input, timeout=max(0.01, min(0.5, end - time.monotonic())))
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() >= end:
+                        self.end_child(p, kill=True)
+                        p.communicate()
+                        raise
+                    if self.stop_at is not None and time.monotonic() - self.stop_at >= KILL_AFTER:
+                        self.end_child(p, kill=True)
+                input = None
         finally:
             self.child = None
+            if self.stop.is_set():   # whatever of the group ignored the SIGTERM and kept no pipe open does not outlive the stop
+                self.end_child(p, kill=True)
         if self.stop.is_set():
             raise Stopped()
         return subprocess.CompletedProcess(cmd, p.returncode, out, err)
 
     @staticmethod
-    def end_child(p, wait=3.0):
-        """SIGTERM to the child's group (git then removes its own lock files); SIGKILL after `wait` seconds if it is still there."""
-        if _IS_WINDOWS:   # no SIGTERM to a group there: the whole tree is ended at once
+    def end_child(p, kill=False):
+        """SIGTERM to the child's group (git then removes its own lock files); with `kill`, SIGKILL to it. On Windows there is no SIGTERM
+        to a group, so the whole tree is ended at once."""
+        if _IS_WINDOWS:
             _kill_tree(p)
             return
-        _kill_tree(p, hard=False)
-        if wait:
-            threading.Timer(wait, lambda: _kill_tree(p)).start()
-        else:
-            _kill_tree(p)
+        _kill_tree(p, hard=kill)
 
     def request_stop(self):
-        """On SIGTERM or SIGINT: stop between steps, and end any running child now."""
+        """On SIGTERM or SIGINT: stop between steps, and end any running child now (`run` kills it for good KILL_AFTER seconds on, if it is still
+        there). Runs inside a signal handler: it takes no lock and starts no thread."""
         self.stop.set()
+        if self.stop_at is None:
+            self.stop_at = time.monotonic()
         p = self.child
         if p is not None and p.poll() is None:
             self.end_child(p)
