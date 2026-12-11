@@ -4,6 +4,7 @@ as an address the server does not know (GET 404, POST 405). A refusal is a `Writ
 POST needs the page server to have a `--person`; without one it answers 503."""
 
 import re
+from datetime import datetime, timedelta, timezone
 
 from . import design, designtalk, talkrecords
 from .appwrites import WriteError
@@ -17,6 +18,8 @@ NEITHER = "a pick names a version or gives words, and this has neither, so nothi
 NO_VERSION = "version {n} is not one of that round's versions, so nothing was recorded"  # stand-in words (picks page)
 BAD_N = "the version picked has to be a whole number, so nothing was recorded"  # stand-in words (picks page)
 BAD_WORDS = "the words have to be text of 1 to {max} characters, so nothing was recorded"  # stand-in words (picks page)
+NOT_RECORDED = "the brief went to {helper} but the pick could not be recorded; try again"  # stand-in words (picks page)
+RETRY_WINDOW = timedelta(minutes=10)   # a brief sent this recently with the same words is the one a second try reuses
 BRIEF_MAX = 500
 BRIEF_PICK = ("{who} picked version {n} of {about}'s options (“{title}”, branch {branch}). Build it in your own work on your "
               "branch: take its changes from that branch. The other versions' branches stay as they are.")   # stand-in words (picks page)
@@ -129,13 +132,42 @@ class DesignRoutes:
         owner = (found.get("owner") or {}).get("id")
         if owner:
             from .talkchat import who
-            try:
-                message = talkrecords.record_message(self.copy, owner, brief(found, who(person) or person, n, words), by=person)
-            except talkrecords.TalkRecordError as e:
-                raise WriteError(409, str(e)) from None
+            text = brief(found, who(person) or person, n, words)
+            message = self._sent_before(data, owner, text)   # a second try after a failed pick does not send a second brief
+            if not message:
+                try:
+                    message = talkrecords.record_message(self.copy, owner, text, by=person)
+                except talkrecords.TalkRecordError as e:
+                    raise WriteError(409, str(e)) from None
         try:
-            pick = design.record_pick(self.copy, round=found["id"], by=person, n=n, words=words, message=message)
+            pick = self._record_pick(found["id"], person, n, words, message, retry=bool(message))
         except design.DesignError as e:
             text = str(e)
+            if message:
+                helper = (found.get("owner") or {}).get("name") or owner
+                return 502, {"ok": False, "reason": NOT_RECORDED.format(helper=helper), "message": message}
             raise WriteError(409 if text in (design.NO_KINDS, design.NO_SLIP, design.NOT_UP) else 422, text) from None
         return 200, {"pick": pick, "message": message}
+
+    def _record_pick(self, round_id, person, n, words, message, retry: bool) -> str:
+        """Record the pick; once more when it failed after the brief went."""
+        try:
+            return design.record_pick(self.copy, round=round_id, by=person, n=n, words=words, message=message)
+        except design.DesignError:
+            if not retry:
+                raise
+            return design.record_pick(self.copy, round=round_id, by=person, n=n, words=words, message=message)
+
+    def _sent_before(self, data, owner, text) -> str:
+        """The id of a message to `owner` with these very words sent in the last ten minutes, or empty."""
+        try:
+            now = datetime.now(timezone.utc)
+            for m in reversed(talkrecords.messages_sent(data)):
+                if m["agent"] != owner or m["words"] != text:
+                    continue
+                at = datetime.strptime(m["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+                if now - at <= RETRY_WINDOW:
+                    return m["id"]
+        except Exception:
+            return ""
+        return ""

@@ -369,35 +369,44 @@ def record_pick(copy_dir, *, round, by, n=None, words="", message="") -> str:
 
 # ---- a pin starts a round ----------------------------------------------------------------------
 
-_PIN_FACTS = ("MATCH (n:Pin {id: $id})-[:PINNED_ON]->(p:Picture) OPTIONAL MATCH (v:DesignVersion)-[:SHOWN_AS]->(p) "
-              "RETURN p.id AS picture, p.source AS source, v.id AS version LIMIT 1")
 _VERSION_OWNER = ("MATCH (v:DesignVersion {id: $id})-[:VERSION_OF]->(r:DesignRound)-[:ROUND_FOR]->(a:Agent) "
                   f"WHERE {{crew}} RETURN a.id AS owner")
 
 
-def on_pin(copy_dir, data, person, pin_id, body, answer) -> None:
-    """Called by `pinwrites.make_pin` after a pin is recorded. When design options are on and the pin asks for options (its
-    words or its `options`) or sits on a version's picture, records a round for it: the owner is the helper that owned the
-    version's round when it is still a helper, else the first helper the pin went to (`answer["to"]`), else none; `after`
-    is that version. Sets `answer["round"]` to the round's id. A refusal sets `answer["round_error"]` to its line; the pin
-    itself always stands."""
+def asks(copy_dir, body, picture_source) -> bool:
+    """Whether a pin starts a design round: design options are on, and an explicit `options` (true or false) decides alone;
+    with `options` absent a pin on a version's picture always starts one and any other pin starts one when its words ask."""
     if not switched_on(copy_dir):
-        return
+        return False
     body = body if isinstance(body, dict) else {}
-    try:
-        facts = data._read(lambda: data._rows(_PIN_FACTS, {"id": pin_id}))
-        fact = facts[0] if facts else {}
-        version = fact.get("version") if fact.get("source") == SOURCE else None
-        if not (wants_options(body.get("words"), body.get("options")) or fact.get("source") == SOURCE):
-            return
+    options = body.get("options")
+    if isinstance(options, bool):
+        return options
+    return picture_source == SOURCE or wants_options(body.get("words"), None)
+
+
+def owner_for(data, picture_source, version_id, sent) -> str | None:
+    """The helper that owns the round a pin starts: for a pin on a version's picture the helper that owned that version's round
+    while it is still a helper in the plan, else the first of `sent` (the helpers the pin goes to), else None."""
+    if picture_source == SOURCE and version_id:
         from . import sorting
-        owner = None
-        if version:
-            rows = data._read(lambda: data._rows(_VERSION_OWNER.replace("{crew}", sorting.NOT_CREW), {"id": version}))
-            owner = rows[0]["owner"] if rows else None
-        if owner is None:
-            to = answer.get("to") if isinstance(answer, dict) else None
-            owner = to[0] if to else None
+        rows = data._read(lambda: data._rows(_VERSION_OWNER.replace("{crew}", sorting.NOT_CREW), {"id": version_id}))
+        if rows:
+            return rows[0]["owner"]
+    return sent[0] if sent else None
+
+
+def on_pin(copy_dir, data, person, pin_id, body, answer, picture_source="", version_id="") -> None:
+    """Called by `pinwrites.make_pin` after a pin is recorded. `picture_source` and `version_id` (the version the picture
+    shows, or empty) come from the picture's own read made before the pin was recorded. When the pin asks for a round
+    (`asks`), records one: the owner is `owner_for` (which `make_pin` already added to the pin's helpers), `after` is the
+    version. Sets `answer["round"]` to the round's id. A refusal sets `answer["round_error"]` to its line; the pin itself
+    always stands."""
+    if not asks(copy_dir, body, picture_source):
+        return
+    try:
+        version = version_id if picture_source == SOURCE and version_id else None
+        owner = owner_for(data, picture_source, version, answer.get("to") or [])
         answer["round"] = start_round(copy_dir, pin=pin_id, by=person, owner=owner, after=version)
     except DesignError as e:
         answer["round_error"] = str(e)
@@ -460,8 +469,7 @@ def _rounds(copy: Path, data) -> list[dict]:
 
     def ask():
         run = data._rows
-        return {"pictures": run(_PICTURES), "picture_parts": run(pinstate._PICTURE_PARTS), "step_parts": run(pinstate._STEP_PARTS),
-                "rounds": run(_ROUNDS), "round_parts": run(_ROUND_PARTS), "owners": run(_OWNERS), "after": run(_AFTER),
+        return {"pictures": run(_PICTURES), "rounds": run(_ROUNDS), "round_parts": run(_ROUND_PARTS), "owners": run(_OWNERS), "after": run(_AFTER),
                 "versions": run(_VERSIONS), "advice": run(_ADVICE),
                 "picks": run(_PICKS)}   # last: a version, advice or pick seen here has its round in the reads before it
     r = data._read(ask)

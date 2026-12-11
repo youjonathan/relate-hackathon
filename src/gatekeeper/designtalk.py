@@ -4,7 +4,7 @@ the Team conversation (`messages`): started, ready (the versions side by side) a
 
 from .name import DISPLAY_NAME
 
-NOW_LABEL = "Now"
+NOW_LABEL = "Now"  # stand-in words (picks page)
 OPEN_SIDE_BY_SIDE = "Open side by side"   # stand-in words (picks page)
 STARTED = "{who} asked {owner} for options on {where}: “{words}”."   # stand-in words (picks page)
 STARTED_UNOWNED = ("{who} asked for options on {where}: “{words}”; no helper works on {part} yet, so they wait for one.")   # stand-in words (picks page)
