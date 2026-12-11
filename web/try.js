@@ -256,6 +256,8 @@ export async function startTry(api) {
     ui.tab = 'team';
     ui.text = said;
     app.redraw();
+    const body = $('td-body');   // the hand-out line is the newest one: show it
+    if (body) setTimeout(() => { body.scrollTop = body.scrollHeight; }, 50);
   }
 
   // ---- the confirm card ----
