@@ -27,6 +27,8 @@ const confirm = require('./confirm.js');
 const { createSignIn } = require('./signin.js');
 const { createJoinRunner, permissionJoin } = require('./joinrun.js');
 const keep = require('./keep.js');
+const keepwin = require('./keepwin.js');
+const winproc = require('./winproc.js');
 const follow = require('./follow.js');
 const { createUpdater } = require('./update.js');
 
@@ -54,6 +56,7 @@ app.setName(PRODUCT);
 const REPO = info.repo;
 
 // ---- the data folder: from os.homedir() (follows HOME), never Electron's default ---------
+const WIN = process.platform === 'win32';
 const DATA = lib.dataDir(os.homedir(), PRODUCT);
 fs.mkdirSync(DATA, { recursive: true });
 for (const name of ['userData', 'sessionData', 'logs', 'crashDumps', 'cache']) {
@@ -76,12 +79,19 @@ const oauth = (() => {
 // The Keychain program is the real one only for a person's run; a self-test or the plain test store gets the stand-in
 // (unpackaged RELATE_DESKTOP_TEST_SECURITY) or none at all, and with none the app behaves as with the switch off.
 const KEEP_ON = keep.switchOn('github_keep', { env: process.env, file: keep.switchesFile(REPO, process.env, app.isPackaged) });
-const KEEP_PROGRAM = keep.securityProgram(process.env, app.isPackaged, Boolean(TEST_STORE || process.env.RELATE_DESKTOP_SELFTEST));
+// On Windows the permission is kept by the kit's Python and its key-store command line (keepwin.js), with RELATE_SECRETSTORE as the test stand-in's variable.
+const KEEP_REAL = WIN ? lib.kitPython(REPO) : keep.REAL_SECURITY;
+const KEEP_PROGRAM = WIN
+  ? keepwin.storeProgram({ env: process.env, isPackaged: app.isPackaged, testRun: Boolean(TEST_STORE || process.env.RELATE_DESKTOP_SELFTEST), kitPython: KEEP_REAL })
+  : keep.securityProgram(process.env, app.isPackaged, Boolean(TEST_STORE || process.env.RELATE_DESKTOP_SELFTEST));
 const KEEP_ENV = {};   // the stand-in's own variables, only when the program is the test override
-if (KEEP_PROGRAM && KEEP_PROGRAM !== keep.REAL_SECURITY) {
-  for (const name of ['RELATE_STANDIN_KEYCHAIN', 'RELATE_STANDIN_KEYCHAIN_LOCKED']) if (process.env[name]) KEEP_ENV[name] = process.env[name];
+if (KEEP_PROGRAM && KEEP_PROGRAM !== KEEP_REAL) {
+  for (const name of WIN ? [keepwin.SECRETSTORE_VAR, 'RELATE_STANDIN_STORE_DOWN'] : ['RELATE_STANDIN_KEYCHAIN', 'RELATE_STANDIN_KEYCHAIN_LOCKED']) if (process.env[name]) KEEP_ENV[name] = process.env[name];
 }
-const kept = KEEP_ON && KEEP_PROGRAM ? keep.createKeptPermission({ service: keep.serviceName(PRODUCT), program: KEEP_PROGRAM, env: KEEP_ENV }) : null;
+const kept = KEEP_ON && KEEP_PROGRAM
+  ? (WIN ? keepwin.createKeptPermission({ program: KEEP_PROGRAM, repo: REPO, env: KEEP_ENV })
+    : keep.createKeptPermission({ service: keep.serviceName(PRODUCT), program: KEEP_PROGRAM, env: KEEP_ENV }))
+  : null;
 let keptHas = false;   // whether the Keychain item is there (read once at start, then set by a sign-in and a sign-out); never the token
 const keptRead = kept ? kept.has().then((v) => { keptHas = v; }) : Promise.resolve();
 const SERVER_FILE = path.join(DATA, 'server.json');
@@ -129,7 +139,7 @@ const writeJson = (file, data) => { fs.writeFileSync(file + '.tmp', JSON.stringi
 
 function python(args, input, timeout = 60000) {
   return new Promise((resolve, reject) => {
-    const child = execFile(path.join(REPO, '.venv', 'bin', 'python'), args, { cwd: REPO, timeout,
+    const child = execFile(lib.kitPython(REPO), args, { cwd: REPO, timeout, ...(WIN ? { windowsHide: true } : {}),
       env: { ...process.env, PYTHONPATH: path.join(REPO, 'src'), DO_NOT_TRACK: '1' } },
     (err, stdout, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve(stdout)));
     if (input !== undefined) child.stdin.end(input);   // only `parse-line` reads its text from stdin
@@ -137,6 +147,7 @@ function python(args, input, timeout = 60000) {
 }
 
 function commandOf(pid) {
+  if (WIN) return winproc.commandOf(pid);
   try {
     const out = require('node:child_process').execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' }).trim();
     return out || null;
@@ -149,7 +160,8 @@ function alive(pid) {
 }
 
 async function stopPid(pid) {
-  try { process.kill(pid, 'SIGTERM'); } catch { return true; }
+  if (WIN) await winproc.killTree(pid);   // there is no SIGTERM to catch on Windows: the page server and what it started end together
+  else try { process.kill(pid, 'SIGTERM'); } catch { return true; }
   for (let i = 0; i < 50; i++) {
     if (!alive(pid)) return true;
     await sleep(100);
@@ -194,7 +206,7 @@ async function startServer(home) {
   const args = ['-u', '-m', 'gatekeeper.pageserver', home.copy_dir, '--port', String(port), '--claude-code'];
   if (home.person) args.push('--person', home.person);
   if (home.project) args.push('--project', home.project);
-  const child = spawn(path.join(REPO, '.venv', 'bin', 'python'), args, { cwd: REPO, stdio: ['ignore', log, log],
+  const child = spawn(lib.kitPython(REPO), args, { cwd: REPO, stdio: ['ignore', log, log], ...(WIN ? { windowsHide: true } : {}),
     env: { ...process.env, PYTHONPATH: path.join(REPO, 'src'), DO_NOT_TRACK: '1' } });
   fs.closeSync(log);
   server = { child, pid: child.pid, port, copy: home.copy_dir };
@@ -386,7 +398,7 @@ ipcMain.handle('relate:setup-has-copy', async (e) => {
 // The runner runs `python -m gatekeeper.join` and nothing else; the four other calls below are `gatekeeper.desktop` subcommands
 // (switches, parse-line, invites, set-aside). Every relate:join-* handler answers bundled pages only and checks its arguments.
 const joinProgram = (() => {
-  const python3 = path.join(REPO, '.venv', 'bin', 'python');
+  const python3 = lib.kitPython(REPO);
   const script = lib.testJoinScript(process.env, app.isPackaged);
   if (!process.env.RELATE_DESKTOP_TEST_JOIN) return { program: python3, spawn };
   if (!script) { process.stderr.write('selftest: RELATE_DESKTOP_TEST_JOIN is ignored: it needs an unpackaged run and an absolute path to a .js file\n'); return { program: python3, spawn }; }
@@ -470,7 +482,7 @@ async function runJoin() {
   try {
     await runner.stop(); await keptRead;
     const permission = permissionJoin({ env: process.env, isPackaged: app.isPackaged, keepOn: KEEP_ON, program: KEEP_PROGRAM,
-      testProgram: Boolean(KEEP_PROGRAM && KEEP_PROGRAM !== keep.REAL_SECURITY), has: keptHas, repo: REPO });
+      testProgram: Boolean(KEEP_PROGRAM && KEEP_PROGRAM !== KEEP_REAL), has: keptHas, repo: REPO, platform: process.platform });
     await runner.start({ ...lib.joinRunOptions(joinState), appPermission: permission.appPermission, env: permission.env });
   } catch (e) { joinState = lib.endedJoinState(joinState, false); saveJoin(); throw e; }
 }
@@ -707,7 +719,9 @@ async function selfTestConfirm() {
 function buildMenu() {
   const behind = follower.state().behind;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: DISPLAY, submenu: [   // written out: the ready-made appMenu reads the app's name, which is the code name
+    { label: DISPLAY, submenu: WIN ? [   // Windows has no Services or Hide: the same menu without them
+      { role: 'about', label: `About ${DISPLAY}` }, { type: 'separator' },
+      { role: 'quit', label: `Quit ${DISPLAY}` }] : [   // written out: the ready-made appMenu reads the app's name, which is the code name
       { role: 'about', label: `About ${DISPLAY}` }, { type: 'separator' },
       { role: 'services' }, { type: 'separator' },
       { role: 'hide', label: `Hide ${DISPLAY}` }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' },
