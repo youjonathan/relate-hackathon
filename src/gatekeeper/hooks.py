@@ -3798,6 +3798,10 @@ def handle(run: Run) -> dict | None:
         news = rights_news(run, ev in ("SessionStart", "UserPromptSubmit", "PostToolUse"))
         if news:
             text = "\n\n".join(filter(None, [text, *news]))
+    if not woken:
+        line = signin_line_news(run)
+        if line:
+            text = "\n\n".join(filter(None, [text, line]))
     with contextlib.suppress(Abandon):
         run.register_session(run.st.agent(run.key))
     if woken:
@@ -3815,6 +3819,49 @@ def handle(run: Run) -> dict | None:
     if not text:
         return None
     return {"hookSpecificOutput": {"hookEventName": ev, "additionalContext": text}}
+
+
+SIGNIN_READ_EVERY = 60  # seconds: a helper's own sign-in is read at most this often in one session (docs/work-list.md "Lines per sign-in")
+SIGNIN_GIVE_BACK_TOLD = ("This sign-in is past its give-back line ({line}%): finish the step you are on, commit your state note at "   # stand-in words (picks page)
+                         "{path} and give the part back with --reason near (the command is in your opening facts).")   # stand-in words (picks page)
+
+
+def signin_line_news(run: Run) -> str | None:
+    """With the switches `signin_lines`, `work_list` and `room` on, the one line a helper hears once its own sign-in is at or
+    above its give-back line: the sign-in the helper's tool folder matches in the laptop's `signins.json`, read at most once
+    in `SIGNIN_READ_EVERY` seconds for a session (kept in the session's state), told once for each crossing (again only after
+    a reading below the line). None for an inner helper, a mode that tells nothing, no match, a reading that is not there or
+    that is below the line; nothing is read with a switch off, and it never raises."""
+    try:
+        if run.inner or run.mode == "record" or run.program not in SIGNIN_TOOL:
+            return None
+        from . import signins
+        if not signins.readings_on(run.copy):
+            return None
+        ag = run.st.agent(run.key)
+        at = time.time()
+        if at - ag.get("signin_read_at", 0) < SIGNIN_READ_EVERY and at >= ag.get("signin_read_at", 0):
+            return None
+        ag["signin_read_at"] = at
+        home = Path(run.copy).parent
+        tool = SIGNIN_TOOL[run.program]
+        entry = signins.find(home, tool, os.environ)
+        if entry is None:
+            return None
+        only_claude = sum(1 for e in signins.load(home) if e["tool"] == "claude") == 1
+        reading = signins.read_now(entry, run.copy, run.folder, datetime.now(timezone.utc), only_claude)
+        if signins.line_state(reading, entry) != "give_back":
+            ag["signin_told"] = False
+            return None
+        if ag.get("signin_told"):
+            return None
+        ag["signin_told"] = True
+        from . import giveback
+        choice = (run.st.data.get("work") or {}).get("choice")
+        part = choice if isinstance(choice, str) and choice.startswith("choice-") else "PART_ID"
+        return SIGNIN_GIVE_BACK_TOLD.format(line=entry.get("give_back_at", signins.GIVE_BACK_AT), path=giveback.note_path(part))
+    except Exception:  # a failed reading is silent
+        return None
 
 
 def mark_moment(run: Run, st: State, out: dict | None, before: bool) -> None:
