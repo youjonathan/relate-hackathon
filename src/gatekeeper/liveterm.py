@@ -572,10 +572,7 @@ class Session:
     def ready(self):
         """Look at what is found; True when the terminal can run it."""
         try:
-            try:   # Run looks at the project again at once (the runner's own cache is up to 10 s old)
-                found = self.runner.found(fresh=True)
-            except TypeError:   # a runner without the fresh flag
-                found = self.runner.found()
+            found = self.runner.found(fresh=True)   # Run looks at the project again at once (the runner's own cache is up to 10 s old)
         except Exception:
             found = None
         if found is None or found.kind != "cli":

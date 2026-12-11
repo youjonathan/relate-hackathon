@@ -35,12 +35,13 @@ class FakeRunner:
     """What `productlive.LiveRunner` answers, with the calls kept."""
 
     def __init__(self, found=None, running=False, url="http://127.0.0.1:5173/", since=SINCE, fail=""):
-        self._found, self.fail, self.calls = found, fail, []
+        self._found, self.fail, self.calls, self.fresh = found, fail, [], []
         self._state = {"running": running, "starting": False, "url": url if running else None, "error": "", "elsewhere": False,
                        "since": since if running else None}
         self.url, self.since = url, since
 
     def found(self, fresh=False):
+        self.fresh.append(fresh)
         return self._found
 
     def state(self):
@@ -193,6 +194,14 @@ def test_the_writes_call_the_runner_and_answer_its_state(page):
     assert page.request("POST", "/api/product/live/touch", {})[2] == {"ok": True}
     assert page.request("POST", "/api/product/live/stop", {})[2] == {"ok": True}
     assert runner.calls == ["start", "touch", ("stop", "stopped")] and runner.state()["running"] is False
+
+
+def test_run_asks_for_a_fresh_find(page):
+    runner = page.live.runner
+    runner._found = found()
+    runner.fresh.clear()
+    assert page.request("POST", "/api/product/live/run", {})[0] == 200
+    assert runner.fresh and all(runner.fresh)
 
 
 def test_run_is_refused_with_a_plain_reason_when_there_is_nothing_to_run(page):
@@ -416,7 +425,8 @@ def test_a_running_web_product_is_measured_once_for_its_run(copy, monkeypatch):
         assert got["measure"] == "done" and len(seen) == 1 and seen[0] == ("http://127.0.0.1:5173/", (1280, 800))
         by = {r["part"]: r for r in got["regions"]}
         assert by["history"] == {"part": "history", "x": 0.0, "y": 0.125, "w": 0.5, "h": 0.1, "by": "step"}
-        assert got["not_placed"] == ["groundwork", "keyboard-row", "laptop-link", "pins"]   # only top-level parts, no assistant here
+        # only top-level IN IT parts, no assistant here; groundwork is an underneath part (productdrawing.is_underneath), so it is never measured
+        assert got["not_placed"] == ["keyboard-row", "laptop-link", "pins"]
         assert got["picture"]["width"] == 1280 and got["regions"] == [by["history"]]
         page.live.runner.run_now(since="2026-12-10T21:00:00Z")   # a new run is measured again
         read(page)
@@ -502,7 +512,7 @@ def test_the_assistant_places_the_rest_through_the_stand_in(copy, monkeypatch, s
         got = read(page)
         by = {r["part"]: r["by"] for r in got["regions"]}
         assert by == {"history": "step", "keyboard-row": "assistant"} and standin.calls == 1
-        assert got["not_placed"] == ["groundwork", "laptop-link", "pins"]
+        assert got["not_placed"] == ["laptop-link", "pins"]   # groundwork is an underneath part: never measured
         content = standin.seen[0][2]["messages"][0]["content"]
         assert 'Tap "History"' not in content and "PNG" not in content   # no step words, no picture: parts and elements only
         standin.reply = {"placements": [{"part": "pins", "element": 99}]}   # refused whole: the exact box stays, nothing else

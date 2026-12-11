@@ -65,8 +65,10 @@ class Runner:
         self.work.mkdir()
         (self.work / "tool.py").write_text(TOOL)
         self.value = found
+        self.fresh = []
 
-    def found(self):
+    def found(self, fresh=False):
+        self.fresh.append(fresh)
         if self.value == "ok":
             return productlive.Found(kind="cli", how="tool", argv=(sys.executable, "tool.py"), static_dir="", build=(),
                                      subdir="", source="test", name="clip", native_bridge=False, missing="")
@@ -332,6 +334,11 @@ def test_nothing_found_or_not_a_tool_is_one_error_line_then_close(world):
     assert c.closed()
 
 
+def test_the_ready_step_asks_for_a_fresh_find(world):
+    world.ready()
+    assert world.runner.fresh and all(world.runner.fresh)
+
+
 def test_missing_is_the_error_line(world):
     world.runner.value = productlive.Found(kind="cli", how="tool", argv=("x",), static_dir="", build=(), subdir="",
                                            source="s", name="n", native_bridge=False,
@@ -381,7 +388,7 @@ def test_an_unbalanced_quote_runs_nothing(world):
 
 
 def test_make_takes_no_arguments(world):
-    world.runner.found = lambda: productlive.Found(kind="cli", how="tool", argv=("make", "run"), static_dir="", build=(),
+    world.runner.found = lambda fresh=False: productlive.Found(kind="cli", how="tool", argv=("make", "run"), static_dir="", build=(),
                                                   subdir="", source="s", name="run", native_bridge=False, missing="")
     c = world.ready()
     got = c.run("something")
@@ -389,7 +396,7 @@ def test_make_takes_no_arguments(world):
 
 
 def test_a_missing_program_is_an_error_line(world):
-    world.runner.found = lambda: productlive.Found(kind="cli", how="tool", argv=("no-such-program-xyz",), static_dir="",
+    world.runner.found = lambda fresh=False: productlive.Found(kind="cli", how="tool", argv=("no-such-program-xyz",), static_dir="",
                                                   build=(), subdir="", source="s", name="n", native_bridge=False, missing="")
     c = world.ready()
     assert c.run("")[0]["t"] == "error"
