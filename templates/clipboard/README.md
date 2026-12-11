@@ -55,4 +55,4 @@ Each part of the product, and where it lives.
 | History | Where copies are kept, with when and where each was copied. | `store.py` |
 | Groundwork | The project's setup. | `requirements.txt`, `package.json`, `app.json`, `conftest.py`, `demo-tests/` |
 
-In the web build the keyboard row and the laptop link are stand-ins, labelled as such on screen. A web page cannot sit above a phone's keyboard or read a laptop's clipboard, so the row is drawn inside the page and a button plays the part of a copy arriving from the laptop. The real keyboard row needs a native keyboard extension on the phone, and the real laptop link needs `clipboard.py` running on the laptop.
+In the web build the keyboard row and the laptop link are stand-ins inside the page. A web page cannot sit above a phone's keyboard or read a laptop's clipboard, so the row is drawn inside the page and a button plays the part of a copy arriving from the laptop. The real keyboard row needs a native keyboard extension on the phone, and the real laptop link needs `clipboard.py` running on the laptop.

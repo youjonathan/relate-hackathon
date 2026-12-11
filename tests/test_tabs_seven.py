@@ -142,3 +142,19 @@ def test_the_off_fixture_turns_only_tabs_seven_off_and_the_app_draws_main(stubs,
     for hash_, name in (("#/settings", "product"), ("#/design", "product"), ("#/comments", "product")):
         got, _ = shown(stubs, sw, hash_)
         assert got["shown"]["name"] == name and got["section"] is None   # unknown: the default route
+
+
+def test_design_opens_its_own_screen_when_pins_and_pins_options_are_on(stubs, tmp_path):
+    withdesign = tmp_path / "withdesign.js"
+    withdesign.write_text(STUBS + "\nApp.screen('design', { built: true, nav: 'design', topbar: function () { return ''; }, mount: function () {},"
+                          " draw: function (el, ctx) { window.shown = { name: 'design', section: ctx.section, params: ctx.params }; } });\n", encoding="utf-8")
+    both = dict(ON, pins_options=True)
+    got, sb = shown(withdesign, both, "#/design")
+    assert got["shown"]["name"] == "design"   # the Design screen, not Pins
+    assert re.search(r'class="ni act" data-go="#/design"', sb)
+    got, sb = shown(withdesign, both, "#/comments")
+    assert got["shown"]["name"] == "pins"   # Comments stay on Pins
+    got, _ = shown(withdesign, dict(ON, pins_options=False), "#/design")
+    assert got["shown"]["name"] == "pins"
+    got, _ = shown(withdesign, dict(OFF, pins_options=True), "#/design")   # tabs_seven off: the address still opens the Design screen
+    assert got["shown"]["name"] == "design"

@@ -75,6 +75,7 @@ def test_the_reads_give_the_rounds_and_one_round_with_its_compare(world, running
     try:
         status, body = page.get("/api/design")
         assert status == 200 and body["switched_on"] is True and [r["id"] for r in body["rounds"]] == [rnd]
+        assert isinstance(body["owners"], dict)
         status, body = page.get(f"/api/design/{rnd}")
         assert status == 200 and set(body) == {"round", "compare"} and body["round"]["id"] == rnd and body["round"]["state"] == "ready"
         c = body["compare"]

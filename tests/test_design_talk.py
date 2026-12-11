@@ -47,7 +47,7 @@ def test_compare_for_a_ready_round():
     assert [(i["n"], i["label"], i["state"], i["try"]) for i in c["items"]] == [(1, "1", "open", None), (2, "2", "open", None)]
     assert c["items"][0]["url"].endswith(".png") and c["items"][0]["picture"] == "pic-1" and c["items"][0]["files"] == ["a.tsx"]
     assert c["items"][1]["url"] == "" and c["items"][1]["picture"] == "" and c["items"][1]["branch"] == "design/ab12cd34-v2"
-    assert c["advice"] == {"n": 2, "why": "calmer", "by": "a1"} and c["pick"] is None
+    assert c["advice"] == {"n": 2, "why": "calmer", "by": "a1", "who": "emma-claude"} and c["pick"] is None
     assert c["can_pick"] is True and c["pick_url"] == "/api/design/designround-x-1/pick" and c["open"] == "#/compare/designround-x-1"
 
 
@@ -71,7 +71,7 @@ def test_the_three_lines_and_their_words():
     lines = designtalk.messages([a_round_dict()], "emma")
     assert [m["id"].rsplit(":", 1)[1] for m in lines] == ["started", "ready"]
     ready = lines[1]
-    assert ready["text"] == "emma-claude made 2 versions of the step “Paste”. All-Nighter's pick: 2, “calmer”."
+    assert ready["text"] == "emma-claude made 2 versions of the step “Paste”. emma-claude's pick: 2, “calmer”."
     assert ready["at"] == "2026-12-10T10:05:00Z" and ready["compare"]["kind"] == "design" and ready["compare"]["can_pick"] is True
     assert [(b["label"], b["kind"], b["href"]) for b in ready["buttons"]] == [("Open side by side", "open", "#/compare/designround-x-1")]
     pick = {"id": "k", "n": 2, "words": "", "by": "emma", "at": "2026-12-10T10:10:00Z", "message": "m"}
@@ -114,3 +114,46 @@ def test_a_long_step_title_is_cut_and_its_full_stop_dropped():
     assert len(designtalk.about(long)) <= len("the step “”") + 60
     short = a_round_dict(picture={**a_round_dict()["picture"], "step_title": "Paste it."})
     assert designtalk.about(short) == "the step “Paste it”"
+
+
+class Data:
+    def __init__(self, names):
+        self._h = [{"id": f"a{i}", "name": n} for i, n in enumerate(names)]
+
+    def helpers(self):
+        return {"helpers": self._h}
+
+
+def test_a_hook_session_name_loses_its_id_unless_two_named_helpers_would_read_the_same():
+    d = Data(["emma-claude 5a5a5a5a", "matthew-claude 1b2c3d4e", "jonathan-opencode", "relate 1a2b3c4d (Explore)"])
+    assert design._labels(d, {"a0", "a1", "a2", "a3"}) == {"a0": "emma-claude", "a1": "matthew-claude", "a2": "jonathan-opencode",
+                                                          "a3": "relate 1a2b3c4d (Explore)"}
+    d = Data(["emma-claude 5a5a5a5a", "emma-claude 9f9f9f9f", "matthew-claude 1b2c3d4e"])
+    assert design._labels(d, {"a0", "a1", "a2"}) == {"a0": "emma-claude 5a5a5a5a", "a1": "emma-claude 9f9f9f9f", "a2": "matthew-claude"}
+
+
+def test_a_second_session_of_the_same_name_that_the_screen_does_not_name_keeps_the_first_ones_id_off():
+    d = Data(["emma-claude 5a5a5a5a", "emma-claude 9f9f9f9f"])   # two sessions in the graph; only a0 is on the screen
+    rounds = [{"owner": {"id": "a0", "name": "emma-claude 5a5a5a5a"}, "advice": {"by": "a0"}}]
+    owners = {"c1": [{"id": "a0", "name": "emma-claude 5a5a5a5a"}]}
+    design._shown(d, rounds, owners)
+    assert rounds[0]["owner"]["name"] == "emma-claude" and owners["c1"][0]["name"] == "emma-claude"
+    both = [{"owner": {"id": "a0", "name": "emma-claude 5a5a5a5a"}, "advice": None}, {"owner": {"id": "a1", "name": "emma-claude 9f9f9f9f"}, "advice": None}]
+    design._shown(d, both, {})
+    assert [r["owner"]["name"] for r in both] == ["emma-claude 5a5a5a5a", "emma-claude 9f9f9f9f"]
+
+
+def test_the_advice_line_names_the_owner_then_the_advice_helper_then_all_nighter():
+    def line(**kw):
+        return designtalk.messages([a_round_dict(**kw)], "emma")[1]["text"]
+    assert line().endswith("emma-claude's pick: 2, “calmer”.")
+    assert line(owner=None, advice={"n": 2, "why": "calmer", "by": "a1", "who": "kim-claude", "at": ""}).endswith("kim-claude's pick: 2, “calmer”.")
+    assert line(owner=None).endswith("All-Nighter's pick: 2, “calmer”.")
+
+
+def test_the_versions_line_names_the_owner_then_the_advice_helper_then_the_id():
+    def line(**kw):
+        return designtalk.messages([a_round_dict(**kw)], "emma")[1]["text"]
+    assert line().startswith("emma-claude made 2 versions")
+    assert line(owner=None, advice={"n": 2, "why": "calmer", "by": "a1", "who": "kim-claude", "at": ""}).startswith("kim-claude made")
+    assert line(owner=None, advice={"n": 2, "why": "calmer", "by": "a1", "at": ""}).startswith("a1 made")
