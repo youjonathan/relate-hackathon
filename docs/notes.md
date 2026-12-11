@@ -6,15 +6,16 @@ The code is `src/gatekeeper/notesrecords.py` (the record), `src/gatekeeper/notes
 
 ## The record
 
-A `NotesEdit` (`docs/kinds.md`, "Notes edits") has the fields `at`, `by`, `who`, `undecided`, `said` and `from`.
+A `NotesEdit` (`docs/kinds.md`, "Notes edits") has the fields `at`, `by`, `who`, `undecided`, `said`, `from` and `seq`.
 
 - `at`: set by the gatekeeper (UTC), as for a Talk turn.
+- `seq`: the edit's place in the line of edits, a whole number: one more than the highest `seq` the writer read when it wrote (1 for the first). `at` has whole seconds only, so two edits in one second tie on it; `seq` puts them in order. Edits written without seeing each other (two laptops offline) can share a `seq`; then `at` and id decide, and either is a fair answer. An edit whose `seq` is not a whole number counts as 0.
 - `by`: the person whose words it was written from, or empty.
 - `who` and `undecided`: each a text holding a JSON list of strings, the WHOLE section after the edit, not a change: at most 8 lines, each 1 to 200 characters after the repo's text cleaner, no control character, none repeated. Each section, as the JSON text of its list, must fit the store's 2,000 characters a field (the two are checked one at a time, not added together); a section that does not is refused, never cut.
 - `said`: the assistant's one or two sentences about what it changed, 1 to 300 characters.
 - `from`: what it was written from, built by the program and never by the model: "a pasted chat, N lines" for a long (over 140 characters) or many-lined question, else the question on one line cut to 140 characters.
 
-Two links: `WROTE_NOTES` from the laptop's talk box Agent (`agent-<copy>-talkbox`, added once, the Agent a line of the choice log is written by) to the edit, and `NOTES_FROM` from the edit to the Talk turn it was written from (left out when that turn is not in the graph). An edit is written through the running gatekeeper by the laptop's one helper identity under its slip (`notesrecords.SLIP_LINES`), a helper's record that no person signs and that changes no plan. The state of Notes is the newest edit, by `at` and then id. Edits travel with sync like any record, so every laptop shows the same page.
+Two links: `WROTE_NOTES` from the laptop's talk box Agent (`agent-<copy>-talkbox`, added once, the Agent a line of the choice log is written by) to the edit, and `NOTES_FROM` from the edit to the Talk turn it was written from (left out when that turn is not in the graph). An edit is written through the running gatekeeper by the laptop's one helper identity under its slip (`notesrecords.SLIP_LINES`), a helper's record that no person signs and that changes no plan. The state of Notes is the newest edit: the highest `seq`, then `at`, then id. Edits travel with sync like any record, so every laptop shows the same page.
 
 A copy whose kinds lack the kind takes the newer kinds file as an upgrade (`./start` offers it) and records no edit until it has, with one plain line ("This copy's kinds have no Notes edits yet; ./start offers the upgrade."); a helper slip without the lines is refused with another ("This laptop's helper slip does not allow Notes edits yet; ./start offers a newer one.").
 

@@ -83,15 +83,24 @@ def test_the_answers_equal_the_page_servers_before_between_and_after_the_edits(h
 
 def _edit(i, who, undecided, turn=""):
     return {"id": f"notesedit-jonathan-{i:016x}", "at": f"2026-11-28T11:{i % 60:02d}:00Z", "by": "jonathan" if i % 2 else "",
-            "who": who, "undecided": undecided, "said": f"Edit {i}.", "from": f"from {i}", "turn": turn}
+            "who": who, "undecided": undecided, "said": f"Edit {i}.", "from": f"from {i}", "seq": i, "turn": turn}
 
 
 def _rows(edits):
     rows = []
     for e in edits:
         rows.append({"id": e["id"], "at": e["at"], "by": e["by"], "who": json.dumps(e["who"]), "undecided": json.dumps(e["undecided"]),
-                     "said": e["said"], "from": e["from"], "turn": e["turn"] or None})
+                     "said": e["said"], "from": e["from"], "seq": e["seq"], "turn": e["turn"] or None})
     return rows
+
+
+def _same_second():
+    """Edits 2 and 3 share `at` with edit 1, and the ids sort the other way round from `seq`: only `seq` puts them in order."""
+    edits = [_edit(1, ["a"], ["b"]), _edit(2, ["a", "b"], ["b"]), _edit(3, ["a", "b", "c"], ["b"])]
+    for e, tail in zip(edits, ("ccc", "bbb", "aaa")):
+        e["at"] = "2026-11-28T11:00:00Z"
+        e["id"] = f"notesedit-jonathan-{tail:0>16}"
+    return edits
 
 
 RULES = [
@@ -102,20 +111,34 @@ RULES = [
     ("everything replaced", [_edit(1, ["a"], ["b"]), _edit(2, ["c"], ["d"])]),
     ("no change in a section", [_edit(1, ["a"], ["b"]), _edit(2, ["a"], ["b", "e"])]),
     ("a turn link", [_edit(1, ["a"], [], "talkturn-jonathan-aaaa"), _edit(2, ["a", "z"], ["q"], "talkturn-jonathan-bbbb")]),
+    ("two edits in one second, the later one's id first", _same_second()),
     ("more edits than the log keeps", [_edit(i, ["a", f"w{i}"], [f"u{i}"]) for i in range(1, 26)]),
 ]
 
 
 @pytest.mark.parametrize("name,edits", RULES, ids=[n for n, _ in RULES])
 def test_made_up_edits_compose_as_the_page_server_composes(tmp_path, name, edits):
-    # the page server reads the edits ordered by `at`, then id, and composes them with no seen mark
-    py = noteswrites.compose(sorted(edits, key=lambda e: (e["at"], e["id"])), None)
+    # the page server reads the edits ordered by `seq`, then `at`, then id, and composes them with no seen mark
+    py = noteswrites.compose(sorted(edits, key=notesrecords.order_key), None)
     kinds = {"fields": {k: list(v) for k, v in KINDS.fields.items()}, "links": {k: [list(p) for p in v] for k, v in KINDS.links.items()}}
     shuffled = _rows(edits)[::-1]   # the answer sorts them itself
     js = _node("rows", _write(tmp_path, shuffled, kinds))["answer"]
     assert {k: js[k] for k in ("sections", "removed", "sources", "log", "newest")} == py
     assert js["seen"] is None and js["pending"] == []
     assert len(js["log"]) == min(len(edits), noteswrites.LOG_MAX)
+    assert js["newest"] == max(edits, key=notesrecords.order_key)["id"] == max(edits, key=lambda e: e["seq"])["id"]
+
+
+def test_two_edits_in_one_second_the_one_with_the_higher_seq_wins_in_both(tmp_path):
+    edits = _same_second()
+    assert len({e["at"] for e in edits}) == 1 and sorted(e["id"] for e in edits)[0] == edits[-1]["id"]   # `at`, id: the oldest wins
+    kinds = {"fields": {k: list(v) for k, v in KINDS.fields.items()}, "links": {k: [list(p) for p in v] for k, v in KINDS.links.items()}}
+    js = _node("rows", _write(tmp_path, _rows(edits), kinds))["answer"]
+    assert js["newest"] == edits[-1]["id"] == noteswrites.compose(sorted(edits, key=notesrecords.order_key), None)["newest"]
+    assert [l["text"] for l in js["sections"]["who"]] == ["a", "b", "c"]
+    assert [e["edit"] for e in js["log"]] == [e["id"] for e in edits]
+    assert [l["text"] for l in js["sections"]["who"]] == [
+        l["text"] for l in noteswrites.compose(sorted(edits, key=notesrecords.order_key), None)["sections"]["who"]]
 
 
 def _write(tmp_path, rows, kinds):

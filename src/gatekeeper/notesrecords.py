@@ -6,9 +6,13 @@ signed by a person.
 An edit as a dict (`record_edit` takes it, `read_edits` gives it back):
     {"by": "jonathan", "who": ["People who copy several things on a phone."], "undecided": ["How long a copy is kept."],
      "said": "Wrote who it is for and one open question.", "from": "a pasted chat, 9 lines"}
-`who` and `undecided` are each the WHOLE section after the edit (not a change): at most 8 lines of 1 to 200 characters. The
-state of Notes is the newest edit (by `at`, then id). `at` is the time the gatekeeper signs the record. `read_edits` also
-gives each edit's `id` and `turn` (the Talk turn it was written from, or "").
+`who` and `undecided` are each the WHOLE section after the edit (not a change): at most 8 lines of 1 to 200 characters. `seq`
+is the edit's place in the line of edits: one more than the highest `seq` the writer read when it wrote (1 for the first), a
+whole number. The state of Notes is the newest edit: the highest `seq`, then the latest `at`, then the id (`order_key`). `at`
+is the time the gatekeeper signs the record, whole seconds, so two edits in one second tie on `at`; `seq` is what orders them.
+Edits written without seeing each other (two laptops offline) can share a `seq`; then `at` and id decide, and either is a fair
+answer. An edit with no `seq` (one that is not a whole number) counts as 0. `read_edits` also gives each edit's `id` and `turn`
+(the Talk turn it was written from, or "").
 
 This module imports nothing heavy at load: a hook run imports `hooks`, which reads `SLIP_LINES` from here
 (tests/test_fast_hooks.py). The graph is read only through a `PageData`'s own read-only connection."""
@@ -23,7 +27,7 @@ from .name import DISPLAY_NAME
 from .schema import ITEM_ID, MAX_TEXT
 
 KIND = "NotesEdit"
-FIELDS = ("at", "by", "who", "undecided", "said", "from")
+FIELDS = ("at", "by", "who", "undecided", "said", "from", "seq")
 WROTE = "WROTE_NOTES"
 FROM_LINK = "NOTES_FROM"
 SECTIONS = ("who", "undecided")
@@ -34,6 +38,7 @@ SAID_MAX = 300
 BY_MAX = 100
 FROM_MAX = 200     # the record's cap; the writer cuts what it builds to FROM_CUT
 FROM_CUT = 140
+SEQ_MAX = 1_000_000_000   # far above what a team writes; keeps `seq` a small whole number
 
 # the slip lines the laptop's helper needs to record an edit
 SLIP_LINES = (
@@ -88,21 +93,40 @@ def clean_lines(value, what: str) -> list[str]:
     return out
 
 
+def _seq(value) -> int:
+    """An edit's `seq` as a whole number; anything that is not one (a missing field, text, a bool) counts as 0."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+
+
+def order_key(edit: dict) -> tuple:
+    """Where an edit sits in the line of edits, oldest first: `seq`, then `at`, then id. The last one is the state of Notes.
+    `web/answers/notes.js` orders the same way."""
+    return (_seq(edit.get("seq")), edit.get("at") or "", edit.get("id") or "")
+
+
+def next_seq(edits: list[dict]) -> int:
+    """The `seq` of an edit written after reading `edits`: one more than the highest."""
+    return max((_seq(e.get("seq")) for e in edits), default=0) + 1
+
+
 def _dumps(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
 def fields_of(edit: dict) -> dict:
-    """The record's text fields (all but `at`, which the gatekeeper sets) for an edit dict. Raises NotesRecordError with a
-    plain line for an edit that breaks a cap."""
+    """The record's fields (all but `at`, which the gatekeeper sets; `seq` a whole number, the rest text) for an edit dict.
+    Raises NotesRecordError with a plain line for an edit that breaks a cap or has no `seq` from 1 to SEQ_MAX."""
     if not isinstance(edit, dict):
         raise NotesRecordError("the edit is not a set of fields, so it was not recorded")
+    seq = edit.get("seq")
+    if not isinstance(seq, int) or isinstance(seq, bool) or not 1 <= seq <= SEQ_MAX:
+        raise NotesRecordError("the edit has no place in the line of edits, so it was not recorded")
     by = edit.get("by", "")
     by = _line(by, "name of who it was written from", BY_MAX) if by else ""
     fields = {"by": by, "who": _dumps(clean_lines(edit.get("who"), "who it is for")),
               "undecided": _dumps(clean_lines(edit.get("undecided"), "not decided yet")),
               "said": _line(edit.get("said"), "sentence about the change", SAID_MAX),
-              "from": _line(edit.get("from"), "note of what it was written from", FROM_MAX)}
+              "from": _line(edit.get("from"), "note of what it was written from", FROM_MAX), "seq": seq}
     for name in ("who", "undecided"):
         if len(fields[name]) > MAX_TEXT:
             raise NotesRecordError(f"the {name} section is too long to keep, so the edit was not recorded")
@@ -163,11 +187,20 @@ def may_record(copy_dir) -> tuple[bool, str]:
 def record_edit(copy_dir, edit: dict, person: str = "", turn_id: str | None = None) -> str:
     """Record an edit through the running gatekeeper as the laptop's helper: the NotesEdit item, `WROTE_NOTES` from the talk
     box's Agent (added once) and, when `turn_id` names a TalkTurn that is in the graph, `NOTES_FROM` it. `person` is the
-    person whose words it was written from (the edit's `by`, unless the dict has one). Returns the new edit's id; raises
+    person whose words it was written from (the edit's `by`, unless the dict has one). The dict's `seq` is the edit's place in
+    the line of edits; without one it is one more than the highest in the graph now. Returns the new edit's id; raises
     NotesRecordError with one plain line, recording nothing, when it cannot be."""
     from . import client, decided, hooks, research, talkrecords
     copy = Path(copy_dir)
-    fields = fields_of({**edit, "by": edit.get("by") or person or ""})
+    seq_now = edit.get("seq")
+    if seq_now is None:
+        from .pagedata import PageData
+        data = PageData(copy)
+        try:
+            seq_now = next_seq(read_edits(data))
+        finally:
+            data.close()
+    fields = fields_of({**edit, "by": edit.get("by") or person or "", "seq": seq_now})
     if turn_id is not None and (not isinstance(turn_id, str) or not ITEM_ID.fullmatch(turn_id)):
         raise NotesRecordError("the turn's id is not a valid id, so the edit was not recorded")
     name = client.copy_name(copy)
@@ -210,7 +243,7 @@ def record_edit(copy_dir, edit: dict, person: str = "", turn_id: str | None = No
 
 _EDITS = ("MATCH (e:NotesEdit) OPTIONAL MATCH (e)-[:NOTES_FROM]->(t:TalkTurn) "
           "RETURN e.id AS id, e.at AS at, e.by AS by, e.who AS who, e.undecided AS undecided, e.said AS said, "
-          "e.from AS from, t.id AS turn ORDER BY e.at, e.id, t.id")
+          "e.from AS from, e.seq AS seq, t.id AS turn ORDER BY e.seq, e.at, e.id, t.id")
 
 
 def _str(value) -> str:
@@ -218,8 +251,8 @@ def _str(value) -> str:
 
 
 def read_edits(data) -> list[dict]:
-    """Every Notes edit in the graph, oldest first (by `at`, then id), each `{"id", "at", "by", "who", "undecided", "said",
-    "from", "turn"}` (`who` and `undecided` as lists of lines, `turn` the id of the Talk turn it was written from or ""). Read
+    """Every Notes edit in the graph, oldest first (`order_key`), each `{"id", "at", "by", "who", "undecided", "said",
+    "from", "seq", "turn"}` (`who` and `undecided` as lists of lines, `turn` the id of the Talk turn it was written from or ""). Read
     through `data`'s own read-only connection. A copy whose kinds have no NotesEdit gives `[]`."""
     from . import research
     if not _kinds_allow(research._kinds_in_force(Path(data.root))):
@@ -231,6 +264,6 @@ def read_edits(data) -> list[dict]:
         if edit is None:
             out[eid] = edit = {"id": eid, "at": _str(r.get("at")), "by": _str(r.get("by")),
                                "who": parse_lines(r.get("who")), "undecided": parse_lines(r.get("undecided")),
-                               "said": _str(r.get("said")), "from": _str(r.get("from")), "turn": ""}
+                               "said": _str(r.get("said")), "from": _str(r.get("from")), "seq": _seq(r.get("seq")), "turn": ""}
         edit["turn"] = max(edit["turn"], _str(r.get("turn")))
-    return sorted(out.values(), key=lambda e: (e["at"], e["id"]))
+    return sorted(out.values(), key=order_key)

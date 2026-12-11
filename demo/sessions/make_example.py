@@ -229,7 +229,7 @@ def record_notes_edits(s: "Script", until: str, after: str) -> None:
             continue
         s.at(hms)
         fields = notesrecords.fields_of({"by": "jonathan", "who": who, "undecided": undecided, "said": said,
-                                         "from": source})
+                                         "from": source, "seq": int(n)})
         eid = f"{actions.id_prefix(notesrecords.KIND, 'jonathan')}{hooks.sha16('notes', n)}"
         s.do("jonathan", {"action": "add_item", "kind": notesrecords.KIND, "item_id": eid, "fields": fields})
         s.do("jonathan", {"action": "add_link", "link": notesrecords.WROTE, "from_id": agent, "to_id": eid})

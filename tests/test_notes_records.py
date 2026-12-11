@@ -27,7 +27,7 @@ UNDECIDED = ["How long a copy is kept.", "Whether images are saved."]
 
 def an_edit(**over) -> dict:
     return {"by": JONATHAN, "who": WHO, "undecided": UNDECIDED, "said": "Wrote who it is for and two open questions.",
-            "from": "a pasted chat, 9 lines"} | over
+            "from": "a pasted chat, 9 lines", "seq": 1} | over
 
 
 def refused(edit, *words):
@@ -51,7 +51,7 @@ def edits_of(root):
 
 def test_the_slip_lines_are_the_design_lines_and_every_one_is_a_line_a_slip_may_hold():
     assert notesrecords.SLIP_LINES == (
-        "add NotesEdit (at, by, who, undecided, said, from)", "link Agent WROTE_NOTES NotesEdit",
+        "add NotesEdit (at, by, who, undecided, said, from, seq)", "link Agent WROTE_NOTES NotesEdit",
         "link NotesEdit NOTES_FROM TalkTurn")
     kinds = kinds_mod.load(TEAM_FILE)
     for line in notesrecords.SLIP_LINES:
@@ -67,7 +67,8 @@ def test_an_edit_id_starts_as_a_team_copy_wants_and_never_repeats():
 
 def test_fields_round_trip_and_the_lists_are_the_whole_section():
     fields = notesrecords.fields_of(an_edit())
-    assert set(fields) == set(notesrecords.FIELDS) - {"at"} and all(isinstance(v, str) for v in fields.values())
+    assert set(fields) == set(notesrecords.FIELDS) - {"at"} and fields["seq"] == 1
+    assert all(isinstance(v, str) for k, v in fields.items() if k != "seq")
     assert notesrecords.parse_lines(fields["who"]) == WHO and notesrecords.parse_lines(fields["undecided"]) == UNDECIDED
     assert fields["by"] == JONATHAN and fields["from"] == "a pasted chat, 9 lines"
     empty = notesrecords.fields_of(an_edit(who=[], undecided=[], by=""))
@@ -133,9 +134,8 @@ def test_an_edit_is_recorded_by_the_talk_boxs_agent_and_read_back(world, ups):  
 
 def test_an_edit_with_no_turn_is_allowed_and_a_turn_not_in_the_graph_is_left_unlinked(world, ups):  # noqa: F811
     sign(world, ups(world.laptop, world.shared, L, every="0.3").ready(), first())
-    notesrecords.record_edit(world.laptop, an_edit(who=["First."]))
-    time.sleep(1.1)   # a team copy sets `at` to the second
-    notesrecords.record_edit(world.laptop, an_edit(who=["Second."]), person=JONATHAN, turn_id="talkturn-laptop-0123456789abcdef")
+    notesrecords.record_edit(world.laptop, an_edit(who=["First."], seq=None))
+    notesrecords.record_edit(world.laptop, an_edit(who=["Second."], seq=None), person=JONATHAN, turn_id="talkturn-laptop-0123456789abcdef")
     first_, second = edits_of(world.laptop)
     assert first_["turn"] == "" and second["turn"] == "" and [e["who"] for e in (first_, second)] == [["First."], ["Second."]]
 
@@ -147,19 +147,38 @@ def test_the_person_given_is_the_by_unless_the_edit_has_one(world, ups):  # noqa
     assert edit["by"] == "matthew"
 
 
-def test_the_newest_edit_is_the_last_by_time_then_id(world, ups):  # noqa: F811
+def test_edits_recorded_in_one_second_are_ordered_by_seq_one_higher_each_time(world, ups):  # noqa: F811
     sign(world, ups(world.laptop, world.shared, L, every="0.3").ready(), first())
-    ids = []
-    for i in range(2):
-        ids.append(notesrecords.record_edit(world.laptop, an_edit(who=[f"Edit {i}."])))
-        time.sleep(1.1)   # a team copy sets `at` to the second
+    ids = [notesrecords.record_edit(world.laptop, an_edit(who=[f"Edit {i}."], seq=None)) for i in range(3)]
     got = edits_of(world.laptop)
-    assert [e["id"] for e in got] == ids and [e["at"] for e in got] == sorted(e["at"] for e in got)
+    assert [e["id"] for e in got] == ids and [e["seq"] for e in got] == [1, 2, 3]
+    assert [e["at"] for e in got] == sorted(e["at"] for e in got)
+
+
+def test_the_highest_seq_is_newest_whatever_the_second_or_the_id(world, ups):  # noqa: F811
+    sign(world, ups(world.laptop, world.shared, L, every="0.3").ready(), first())
+    # saved with a high seq first, then with a lower one: each is as its writer numbered it, so the first stays newest
+    high = notesrecords.record_edit(world.laptop, an_edit(who=["High."], seq=5))
+    low = notesrecords.record_edit(world.laptop, an_edit(who=["Low."], seq=4))
+    assert [e["id"] for e in edits_of(world.laptop)] == [low, high]
+
+
+def test_the_order_is_seq_then_at_then_id_and_a_missing_seq_is_zero():
+    key = notesrecords.order_key
+    old = {"id": "b", "at": "2026-01-01T00:00:09Z"}
+    same_second = [{"id": "z", "at": "2026-01-01T00:00:10Z", "seq": 2}, {"id": "a", "at": "2026-01-01T00:00:10Z", "seq": 3},
+                   {"id": "m", "at": "2026-01-01T00:00:10Z", "seq": 1}]
+    assert [e["id"] for e in sorted([*same_second, old], key=key)] == ["b", "m", "z", "a"]
+    tied = [{"id": "q", "at": "2026-01-01T00:00:11Z", "seq": 2}, {"id": "p", "at": "2026-01-01T00:00:10Z", "seq": 2}]
+    assert [e["id"] for e in sorted(tied, key=key)] == ["p", "q"]   # equal seq: the later `at`, then the id, decide
+    assert notesrecords.next_seq([]) == 1 and notesrecords.next_seq([old, *same_second]) == 4
+    for bad in (None, True, -1, "3", 1.5):
+        assert notesrecords.order_key({"id": "x", "at": "", "seq": bad})[0] == 0
 
 
 def test_a_bad_edit_records_nothing(world, ups):  # noqa: F811
     sign(world, ups(world.laptop, world.shared, L, every="0.3").ready(), first())
-    for bad in (an_edit(who=["x" * 201]), an_edit(said=""), an_edit(who="x")):
+    for bad in (an_edit(who=["x" * 201]), an_edit(said=""), an_edit(who="x"), an_edit(seq=0), an_edit(seq="1"), an_edit(seq=True)):
         with pytest.raises(notesrecords.NotesRecordError):
             notesrecords.record_edit(world.laptop, bad)
     with pytest.raises(notesrecords.NotesRecordError) as e:

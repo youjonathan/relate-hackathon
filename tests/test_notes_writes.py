@@ -26,7 +26,7 @@ from test_talk_routes import FAKE_KEY, WHO, Live, graph_rows, standin  # noqa: F
 CHAT = "We are building a clipboard app.\nYou paste earlier copies from the keyboard.\n- Keyboard row\n- Copy alerts"
 EDITS = ("MATCH (e:NotesEdit) OPTIONAL MATCH (a:Agent)-[:WROTE_NOTES]->(e) OPTIONAL MATCH (e)-[:NOTES_FROM]->(t:TalkTurn) "
          "RETURN e.id AS id, e.at AS at, e.by AS by, e.who AS who, e.undecided AS undecided, e.said AS said, "
-         "e.from AS from, a.id AS agent, a.name AS agent_name, t.id AS turn ORDER BY e.at, e.id")
+         "e.from AS from, e.seq AS seq, a.id AS agent, a.name AS agent_name, t.id AS turn ORDER BY e.seq, e.at, e.id")
 STAND_IN_CLAUDE = Path(__file__).resolve().parent / "claude_standin.py"
 
 
@@ -466,7 +466,6 @@ def test_an_edit_that_synced_in_while_the_model_worked_keeps_its_lines(team):
 
     def slow(body):
         from gatekeeper.pagedata import PageData
-        time.sleep(1.1)   # the other laptop's edit is later than the first by the clock, whole seconds
         eid = notesrecords.record_edit(world.laptop, {"by": "matthew", "who": other_who, "undecided": NOTES_UNDECIDED,
                                                       "said": "Added a person.", "from": "elsewhere"}, "matthew", None)
         data = PageData(world.laptop)
@@ -481,7 +480,35 @@ def test_an_edit_that_synced_in_while_the_model_worked_keeps_its_lines(team):
     notes = settled(page, 3)
     assert [l["text"] for l in notes["sections"]["who"]] == [*other_who, "From the model."]
     assert [l["text"] for l in notes["sections"]["undecided"]] == NOTES_UNDECIDED[1:]
-    assert len(edits(world.laptop)) == 3
+    assert [e["seq"] for e in edits(world.laptop)] == [1, 2, 3]   # the model's edit came after the one that synced in
+
+
+def test_two_edits_in_one_second_are_ordered_by_seq_not_by_a_random_id(team, monkeypatch):
+    world, page, standin = team
+    for attempt in range(5):   # the two are written a few milliseconds apart; try again if a second ends between them
+        ids = iter([f"notesedit-laptop-ffffffffffff{attempt:04x}", f"notesedit-laptop-000000000000{attempt:04x}"])
+        monkeypatch.setattr(notesrecords, "edit_id", lambda name: next(ids))   # the later edit's id sorts first
+        base = notesrecords.next_seq(edits(world.laptop))
+        older = notesrecords.record_edit(world.laptop, {"by": "matthew", "who": ["Older."], "undecided": [], "said": "x",
+                                                        "from": "elsewhere"}, "matthew", None)
+        wait_for(lambda: any(e["id"] == older for e in edits(world.laptop)) or None, "the first edit to show")
+        newer = notesrecords.record_edit(world.laptop, {"by": "matthew", "who": ["Newer."], "undecided": [], "said": "x",
+                                                        "from": "elsewhere"}, "matthew", None)
+        got = {e["id"]: e for e in edits(world.laptop)}
+        if got[older]["at"] == got[newer]["at"]:
+            break
+    else:
+        pytest.fail("no two edits fell in the same second in five tries")
+    assert (got[older]["seq"], got[newer]["seq"]) == (base, base + 1) and newer < older   # `at`, then id, would put it first
+    assert [e["id"] for e in edits(world.laptop)][-2:] == [older, newer]
+    from gatekeeper.pagedata import PageData
+    data = PageData(world.laptop)
+    try:
+        assert [e["id"] for e in notesrecords.read_edits(data)][-2:] == [older, newer]
+        view = noteswrites.compose(notesrecords.read_edits(data), None)
+    finally:
+        data.close()
+    assert view["newest"] == newer and [l["text"] for l in view["sections"]["who"]] == ["Newer."]
 
 
 def test_a_model_change_over_a_newer_edit_that_leaves_it_as_it_is_records_nothing(team):
@@ -491,7 +518,6 @@ def test_a_model_change_over_a_newer_edit_that_leaves_it_as_it_is_records_nothin
 
     def slow(body):
         from gatekeeper.pagedata import PageData
-        time.sleep(1.1)
         eid = notesrecords.record_edit(world.laptop, {"by": "matthew", "who": [*NOTES_WHO, "Same line."],
                                                       "undecided": NOTES_UNDECIDED, "said": "x", "from": "elsewhere"},
                                        "matthew", None)

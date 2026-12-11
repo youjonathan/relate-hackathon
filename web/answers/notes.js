@@ -11,7 +11,7 @@
 
   // `notesrecords` (KIND, FIELDS, WROTE, FROM_LINK, SECTIONS) and `noteswrites.LOG_MAX`
   var KIND = 'NotesEdit';
-  var FIELDS = ['at', 'by', 'who', 'undecided', 'said', 'from'];
+  var FIELDS = ['at', 'by', 'who', 'undecided', 'said', 'from', 'seq'];
   var WROTE = 'WROTE_NOTES';
   var FROM_LINK = 'NOTES_FROM';
   var SECTIONS = ['who', 'undecided'];
@@ -21,7 +21,7 @@
   // `notesrecords._EDITS`, and the parity test (tests/test_web_notes.py) holds it equal.
   var EDITS = 'MATCH (e:NotesEdit) OPTIONAL MATCH (e)-[:NOTES_FROM]->(t:TalkTurn) ' +
     'RETURN e.id AS id, e.at AS at, e.by AS by, e.who AS who, e.undecided AS undecided, e.said AS said, ' +
-    'e.from AS from, t.id AS turn ORDER BY e.at, e.id, t.id';
+    'e.from AS from, e.seq AS seq, t.id AS turn ORDER BY e.seq, e.at, e.id, t.id';
 
   function str(v) { return typeof v === 'string' ? v : ''; }
 
@@ -45,7 +45,10 @@
 
   function less(a, b) { return a < b ? -1 : (a > b ? 1 : 0); }
 
-  // `notesrecords.read_edits`: oldest first, by `at` then id
+  // `notesrecords._seq`: a whole number from 0 up, anything else counts as 0
+  function seqOf(v) { return typeof v === 'number' && isFinite(v) && Math.floor(v) === v && v >= 0 ? v : 0; }
+
+  // `notesrecords.read_edits`: oldest first, by `seq`, then `at`, then id (`notesrecords.order_key`)
   function readEdits(ctx) {
     if (!kindsAllow(ctx.kinds)) return [];
     var out = {};
@@ -54,12 +57,12 @@
       var e = out[id];
       if (!e) {
         out[id] = e = { id: id, at: str(r.at), by: str(r.by), who: parseLines(r.who), undecided: parseLines(r.undecided),
-                        said: str(r.said), 'from': str(r['from']), turn: '' };
+                        said: str(r.said), 'from': str(r['from']), seq: seqOf(r.seq), turn: '' };
       }
       if (str(r.turn) > e.turn) e.turn = str(r.turn);
     });
     return Object.keys(out).map(function (k) { return out[k]; })
-      .sort(function (a, b) { return less(a.at, b.at) || less(a.id, b.id); });
+      .sort(function (a, b) { return less(a.seq, b.seq) || less(a.at, b.at) || less(a.id, b.id); });
   }
 
   // `noteswrites.compose` with no seen mark

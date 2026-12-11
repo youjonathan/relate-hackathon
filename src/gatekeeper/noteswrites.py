@@ -296,7 +296,7 @@ class NotesWrites:
         edits = notesrecords.read_edits(data)
         with self._lock:
             shown = {e["id"] for e in edits}
-            merged = sorted(edits + [e for i, e in self._given.items() if i not in shown], key=lambda e: (e["at"], e["id"]))
+            merged = sorted(edits + [e for i, e in self._given.items() if i not in shown], key=notesrecords.order_key)
             newest = merged[-1]["id"] if merged else ""
             now = time.monotonic()
             done = set()
@@ -401,7 +401,7 @@ class NotesWrites:
                 return None
         last = turns[-1]
         edit = {"by": last["by"], "who": answer["who"], "undecided": answer["undecided"], "said": answer["said"],
-                "from": notesrecords.from_words(last["asked"])}
+                "from": notesrecords.from_words(last["asked"]), "seq": notesrecords.next_seq(fresh)}
         try:
             eid = notesrecords.record_edit(self.root, edit, last["by"], last["id"])
         except notesrecords.NotesRecordError as e:
@@ -411,7 +411,7 @@ class NotesWrites:
             self._given_at[eid] = time.monotonic()
             self._given[eid] = {"id": eid, "at": _now(), "by": last["by"], "who": answer["who"],
                                 "undecided": answer["undecided"], "said": answer["said"], "from": edit["from"],
-                                "turn": last["id"]}
+                                "seq": edit["seq"], "turn": last["id"]}
         self._error = ("", "")
         return eid
 

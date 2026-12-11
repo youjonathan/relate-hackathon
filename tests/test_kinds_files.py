@@ -127,7 +127,7 @@ TEAM_KINDS = {
     "Ask": ["action", "match", "what", "at"],
     "AskAnswer": ["at", "answer", "words"],
     "TalkTurn": ["at", "by", "asked", "answered", "answer", "rests_on", "drafted", "version", "kind"],
-    "NotesEdit": ["at", "by", "who", "undecided", "said", "from"],
+    "NotesEdit": ["at", "by", "who", "undecided", "said", "from", "seq"],
     "Handout": ["at", "laptop", "by", "why", "brief"],
     "Message": ["at", "by", "words"],
     "Question": ["title", "at"],
