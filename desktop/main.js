@@ -298,7 +298,7 @@ async function doShow() {
   if (!skipped) {
     identity = store.identity();
     await keptRead;
-    // with app_setup on and no team copy yet, setup comes first (Claude Code check, then its 'signin' step asks for the sign-in page)
+    // with app_setup on and no team copy yet, setup comes first (its first screen; Start a project asks for the sign-in page)
     if (keep.needsSignIn({ identity, keepOn: Boolean(kept), kept: keptHas }) && (signInWanted || !(await setupComesFirst()))) return showSignIn();
   }
   signInWanted = false;
