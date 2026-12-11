@@ -206,7 +206,7 @@ def test_every_refusal_is_one_plain_line_and_records_nothing(world, ups):  # noq
 
 def test_on_pin_starts_a_round_only_with_the_switch_on_and_a_pin_that_asks(world, running, on, monkeypatch):
     pic = a_picture(world)
-    asked = make(world, pin_body(pic, words="ugly, show me options"))
+    asked = make(world, pin_body(pic, words="move it up"))
     plain = make(world, pin_body(pic, words="move it up"))
     ticked = make(world, pin_body(pic, words="move it up"))
     answer = {"pin": asked["pin"], "to": asked["to"]}
@@ -226,14 +226,14 @@ def test_on_pin_starts_a_round_only_with_the_switch_on_and_a_pin_that_asks(world
     assert row == {"a": LAPTOP_AGENT}
     assert query(world.laptop, "MATCH (r:DesignRound) RETURN count(r) AS n") == [{"n": 2}]
     # no helper owns the part: a round with no owner
-    other = make(world, pin_body(a_picture(world, "b", part=CHOICE_DRAG), words="show me options"))
+    other = make(world, pin_body(a_picture(world, "b", part=CHOICE_DRAG), words="move it up"))
     answer = {"to": other["to"]}
     with PageData(world.laptop) as data:
         design.on_pin(world.laptop, data, JONATHAN, other["pin"], {"words": "show me options"}, answer)
     assert query(world.laptop, "MATCH (r:DesignRound {id: $i})-[:ROUND_FOR]->(a) RETURN count(a) AS n", i=answer["round"]) == [{"n": 0}]
     # switched off: nothing, whatever the pin says
     monkeypatch.setenv("RELATE_SWITCHES_ON", "pins")
-    off = make(world, pin_body(pic, words="show me options"))
+    off = make(world, pin_body(pic, words="move it up"))
     answer = {"to": off["to"]}
     with PageData(world.laptop) as data:
         design.on_pin(world.laptop, data, JONATHAN, off["pin"], {"words": "show me options", "options": True}, answer)
@@ -264,7 +264,7 @@ def test_read_gives_each_round_its_state_versions_advice_and_the_newest_pick(wor
     assert empty == {"switched_on": True, "can_record": True, "why": "", "rounds": []}
     pic = a_picture(world)
     pin = make(world, pin_body(pic, words="ugly, show me options"))
-    rnd = design.start_round(world.laptop, pin=pin["pin"], by=JONATHAN, owner=LAPTOP_AGENT)
+    rnd = pin["round"]   # make_pin started the round for the pin that asks
     [r] = read(world)["rounds"]
     assert r["id"] == rnd and r["state"] == "waiting" and r["count"] == 4 and r["by"] == JONATHAN and r["at"].endswith("Z")
     assert r["pin"] == {"id": pin["pin"], "n": 1, "words": "ugly, show me options", "picture": pic, "x": 0.25, "y": 0.5, "w": 0.0, "h": 0.0}
@@ -298,7 +298,7 @@ def test_read_gives_each_round_its_state_versions_advice_and_the_newest_pick(wor
 
 def test_a_round_with_no_owner_is_unowned_until_advice_arrives_and_read_round_finds_one(world, running, on):
     pin = make(world, pin_body(a_picture(world, "b", part=CHOICE_DRAG), words="options"))
-    rnd = design.start_round(world.laptop, pin=pin["pin"], by=JONATHAN)
+    rnd = pin["round"]   # make_pin started the round for the pin that asks
     other = a_round(world)
     rounds = {r["id"]: r for r in read(world)["rounds"]}
     assert rounds[rnd]["state"] == "unowned" and rounds[rnd]["owner"] is None and rounds[other]["state"] == "waiting"
