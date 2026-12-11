@@ -6,7 +6,13 @@
 .dz-box{position:relative;display:flex;justify-content:center}
 /* the phone (product-kit.js draws it into .dz-phone): the holder has a size, the kit scales the 424 x 896 device to it */
 .dz-phone{flex:none;min-width:0;min-height:0}
-.pk-root .dz-phone .pk-device .pk-screen{background:#1c1c20}   /* the status bar and home bar bands read as glass inside the black bezel, so the rounded screen shows */
+/* the status bar and home bar bands take the picture's light page colours, so the picture and the bands read as one rounded screen in the bezel (the product pictures are light iPhone pages) */
+.pk-root .dz-phone .pk-device .pk-screen{background:linear-gradient(#fbfbfd 0 54px,#d4d6dc calc(100% - 21px))}
+.pk-root .dz-phone .pk-device .pk-time,.pk-root .dz-phone .pk-device .pk-wifi{color:#111114}
+.pk-root .dz-phone .pk-device .pk-sig,.pk-root .dz-phone .pk-device .pk-batt-fill{background:#111114}
+.pk-root .dz-phone .pk-device .pk-batt{border-color:rgba(0,0,0,.4)}
+.pk-root .dz-phone .pk-device .pk-batt::after{background:rgba(0,0,0,.4)}
+.pk-root .dz-phone .pk-device .pk-home{background:#111114}
 .dz-ph-base{height:clamp(420px,calc(100vh - 150px),1000px);aspect-ratio:424 / 896}
 .dz-ph-ver{width:100%;aspect-ratio:424 / 896;max-height:calc(100vh - 330px)}   /* as wide as its tile, in the phone's own shape */
 .pk-root .dz-ph-in{flex:1;min-height:0;margin-bottom:21px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:var(--pk-bg,#0c0c0f);line-height:0}
