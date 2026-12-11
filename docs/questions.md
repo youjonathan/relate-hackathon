@@ -128,7 +128,7 @@ The one thing the switch cannot hide: `./start` offers the kinds upgrade and a n
 - Starting a helper on each option from the page. `POST /api/questions/<id>/build` and the commands `build` and `branches` (`src/gatekeeper/questionbranches.py`) are a stub: the route answers 501 `not built yet`, the commands say so, `GET /api/questions` says `can_build` false, and the question page shows each option's `claim` line, the command a person gives a helper started by hand in its own folder on its own branch, in place of a build button. A later step makes one branch and one folder for each option and starts a helper in each.
 - Merging the picked option's branch. The team does that itself (the overnight run and "Combine as you go" combine work).
 - A description on a question or an option, and reopening a settled question: a new question is asked instead.
-- A question in the saved example, `./try` or the judges' page: none is in the example.
+- A question in the saved example, or `./try`: none is in the example.
 
 ## Tests
 
