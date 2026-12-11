@@ -25,7 +25,7 @@ deliver, and emma-claude builds it on its real branch. The other versions' branc
 `RELATE_SWITCHES_ON=pins,pins_options` and never edit the file; a test of the off case sets only this switch false. With it
 off nothing a person sees or a helper hears changes: no "Show me options" on the pin card, no design lines in Talk, no compare
 strip on the Pins screen, `#/compare/...` is an unknown address, every `/api/design` route answers what an unknown address
-answers (GET 404, POST 405), `POST /api/pins` ignores `options` and starts no round, the hook note has no design job, and
+answers (GET 404, POST 405), `#/design` is an unknown address, `POST /api/pins` ignores `options` and starts no round, the hook note has no design job, and
 `design-start` and `design-done` refuse with one line: "design options are switched off on this laptop: switches.json". Records
 still arrive and are checked whatever the switch says, so copies agree.
 
@@ -83,7 +83,7 @@ the session's helper is not the round's owner, the folder is not a git checkout 
 
 | Route | Answer |
 | --- | --- |
-| `GET /api/design` | `design.read`: `{"switched_on", "can_record", "why", "rounds": [ROUND…]}` |
+| `GET /api/design` | `design.read`: `{"switched_on", "can_record", "why", "rounds": [ROUND…], "owners"}`; `owners` is `{part id: [{id, name}]}`, from `pins.owners_of` (`docs/page-data.md`) |
 | `GET /api/design/<round id>` | `{"round": ROUND, "compare": COMPARE}`; 404 "there is no such round" |
 | `POST /api/design/<round id>/pick` `{"n"?, "words"?}` | `{"pick": id, "message": id or ""}`; 409 when the round has no versions yet; 422 for a version that is not in the round or neither `n` nor `words`; 503 without `--person` |
 
@@ -102,6 +102,16 @@ step; sent to emma-claude as its brief." or "Emma mixed: “…”; sent to emma
 sits under a folded grey line (`acts:design:<round id>:picked`) until that line is opened; the check in `tools/pins-options-check`
 opens it. Both the dock and `#/talk` draw the COMPARE through `App.compare`.
 
+## The view
+
+`#/design` is the Design screen (`screen-design.js`, `screen-design.css`, prefix `dz-`), known only while `pins` and `pins_options`
+are both on. It is the product's picture, big, and a click on a spot opens a card with the part there, the agent that owns it and
+the two buttons "Change it" (a pin with `options: false`) and "Show me options" (`options: true`). While a round is making its
+versions a numbered marker stays on the spot. When the round's versions are ready the picture is replaced by the versions side
+by side (the compare view with its `stage` option, below), the agent's pick outlined: "Use this" posts the pick, and a box under
+the row starts round 2 as a new options pin on the version's picture. "Back to the product" shows the product again. The screen
+lists no comments. Its full description is `docs/app-screens.md`, "Design".
+
 ## The compare view
 
 `compare-view.js` and `compare-view.css` (prefix `cv-`) define `App.compare = { html(spec, opts), attach(rootEl) }`. `html`
@@ -113,6 +123,10 @@ the picked item is marked and the others dimmed "Kept on <branch>"; after a mix 
 `opts.compact` draws the same layout smaller for Talk's dock. `attach` puts one delegated click listener on the root, which posts
 `{"n"}` or `{"words"}` to `pick_url`, shows the server's plain reason on failure and redraws on success. Every server text is
 set as text.
+
+`opts.stage` draws the stage of the Design screen: no heading, the versions in one row as large as fits, the advised version outlined
+with its why above the row (`opts.who`, the helper's name, makes that line "emma-claude's pick: 2 — …"), "Use this" on each tile
+in place of "Pick this", and no "Pin a note", no changed files and no mix box. The "Now" tile still shows when the COMPARE has one.
 
 The view's input is the COMPARE shape, made by `designtalk.compare(round, can_pick)`; a later build-options view reuses the view
 by giving the same shape (items with a `try` of their own):
@@ -138,10 +152,17 @@ pin started.
 `tests/test_design_guard.py`, `tests/test_design_shot.py`, `tests/test_design_routes.py`, `tests/test_design_talk.py`,
 `tests/test_design_round_e2e.py` (a stand-in owner session makes four versions in a real temporary git project and the round
 reads `ready`), and the screens through node: `tests/test_compare_view.py`, `tests/test_screen_compare.py`,
-`tests/test_screen_pins_options.py`, `tests/test_screen_talk_compare.py`, `tests/test_screen_redesign.py`.
+`tests/test_screen_pins_options.py`, `tests/test_screen_talk_compare.py`, `tests/test_screen_redesign.py` and
+`tests/test_screen_design.py` (the Design screen and the compare view's stage).
 
 ## The stills tool
 
 `tools/pins-options-check/stills.py` (`tools/pins-options-check/README.md`) runs the whole story in a real browser with stand-in
 tools only and takes the pictures of it: the pin card, Talk's dock and `#/talk` with the four versions, `#/compare/<id>`, the
 Pins screen's strip, a mix sent as the brief and the built mix.
+
+`tools/design-check/stills.py` (`tools/design-check/README.md`) takes the Design screen's pictures in the same way: the product
+picture with a click on the Keyboard row, the card, the marker, the stage with the four versions and the pick used
+(`design-point.png`, `design-card.png`, `design-working.png`, `design-options.png`, `design-used.png`). It writes `stills.json`
+and `stills.log`, prints one PASS or FAIL line per step and exits 1 on any FAIL. `tools/design-check/modal_check.py` runs the same
+flow as a cloud job on Modal.

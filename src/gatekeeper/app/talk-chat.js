@@ -164,7 +164,7 @@
       out = '<div class="tc-row tc-' + (m.from === 'me' ? 'me' : 'other') + '"><div class="tc-col">' +
         (m.from === 'person' && m.by ? byName(m.by) : '') + body + '</div></div>';
     } else {
-      out = '<div class="tc-row tc-agent"><div class="tc-col">' + body + (m.card ? card(m.card) : '') + '</div></div>';
+      out = '<div class="tc-row tc-agent"' + (cmp ? ' data-tc-cmp="1"' : '') + '><div class="tc-col">' + body + (m.card ? card(m.card) : '') + '</div></div>';
     }
     if (pend) out += '<div class="tc-row tc-me"><div class="tc-col"><div class="tc-b">' + nb(pend.label) + '</div></div></div>';
     return out;
