@@ -33,14 +33,13 @@
   var SHRINKS = [0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.6];   // the scales the whole drawing is tried at when the full size leaves labels off the area or over marks
   var SHRINK_WORK = 2000;   // the most work the last-resort shrink may use
   var ANNEAL_STEPS = 1500;   // the random search's steps, when the first arrangements leave an overlap
-  // the arrangements tried in turn (see build): extra px between rings, a turn in degrees, whether marks may leave their sector for a
+  // the arrangements tried in turn (see build): px added to (or taken from) the wide ring gaps, a turn in degrees, whether marks may leave their sector for a
   // label (relaxed: only ring neighbours bound them) and how much of the outer ring a helper's slot takes (more room for the wide
   // labels); none of them changes the order of the marks round the centre
   var VARIANTS = [
-    { grow: 0, turn: 0, relaxed: false, hw: 1 }, { grow: 0, turn: 0, relaxed: true, hw: 1 },
-    { grow: 10, turn: -12, relaxed: true, hw: 1.4 }, { grow: 10, turn: 0, relaxed: false, hw: 1 },
-    { grow: 20, turn: 0, relaxed: true, hw: 1 }, { grow: 0, turn: -12, relaxed: true, hw: 2 },
-    { grow: 0, turn: 12, relaxed: true, hw: 1.4 }, { grow: 0, turn: 132, relaxed: true, hw: 1 }
+    { grow: -40, turn: 0, relaxed: false, hw: 1 }, { grow: -28, turn: 0, relaxed: true, hw: 1.2 },
+    { grow: -16, turn: 0, relaxed: true, hw: 1.2 }, { grow: -4, turn: 0, relaxed: true, hw: 1.4 },
+    { grow: 10, turn: 0, relaxed: true, hw: 1.4 }, { grow: 24, turn: 0, relaxed: true, hw: 2 }
   ];
   var TAG_LINE = 13, TAG_CARD = 17;   // a link tag stands this far (px) from every other line and from the card
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
@@ -146,12 +145,11 @@
   var SWEEP_UNIT = 400;
   var ORPHAN = 1e6;      // the first appearance of a mark on no path is this plus its place in the data
   var SECTOR_EDGE = 1;    // a mark stays this far inside its sector, in degrees
-  var RING_STEP = 92, RING_STEP_MIN = 34, RING_BUMP = 6;   // the gap between rings (px), the least it is squeezed to, and how much a ring that does not fit grows each time
+  var RING_STEP = 76, RING_NEAR = 18, RING_STEP_MIN = 14, RING_BUMP = 6;   // the gap between rings of different kinds and of one kind (px), the least a gap is squeezed to, and how much a ring that does not fit grows each time
   var CURVE_PAST = 0.08;  // how far past its outer mark a bend or needs curve may bulge, as a fraction of the ellipse
     var FAN_DEG = 15;       // a step between marks further than this round the centre is drawn as a fan (see fanCurve)
   var FAN_PAST = 0.25;    // how far past its outer end a fan's control point may stand, as a fraction of the ellipse
-  var SPIN_FROM = 1;      // the drawing is turned for helper label room only when this many helpers lack it
-  var NAME_MAX = 168;     // a mark's name label is at most this wide (px, at its font); a longer name is cut with an ellipsis
+    var NAME_MAX = 168;     // a mark's name label is at most this wide (px, at its font); a longer name is cut with an ellipsis
   var CROSS_NEAR = 6;     // crossings this close to an end of either line do not count
 
 
@@ -229,9 +227,15 @@
     list.forEach(function (n) { if (n.type !== 'helper') L = Math.max(L, ring[n.id]); else anyHelper = true; });
     list.forEach(function (n) { n.ring = n.type === 'helper' ? L + 1 : ring[n.id]; n.dlo = 0; n.dhi = 0; n.df = 0; });
     model.rings = L + (anyHelper ? 1 : 0);
-    var R1 = Math.hypot(model.card.w / 2, model.card.h / 2) + 34;   // the first ring clears the card
-    var step = Math.max(RING_STEP_MIN, Math.min(RING_STEP + variant.grow, (ringLimit(model) - R1) / Math.max(1, model.rings - 1))), R = [0];
-    for (var k = 1; k <= Math.max(1, model.rings); k++) R.push(R1 + (k - 1) * step);
+    var R1 = Math.hypot(model.card.w / 2, model.card.h / 2) + 26;   // the first ring clears the card
+    // the gap to the next ring is wide where the kind of mark changes (parts, tasks, helpers) and narrow between rings of one kind (a part
+    // under a part); all gaps shrink together, down to RING_STEP_MIN, when the outer ring would pass the frame
+    var kindAt = {};
+    list.forEach(function (n) { kindAt[n.ring] = n.type; });
+    var K = Math.max(1, model.rings), gaps = [], sum = 0, k;
+    for (k = 2; k <= K; k++) { var g = kindAt[k] === kindAt[k - 1] ? RING_NEAR : RING_STEP + variant.grow; gaps.push(g); sum += g; }
+    var fit = sum ? Math.min(1, (ringLimit(model) - R1) / sum) : 1, R = [0, R1];
+    for (k = 2; k <= K; k++) R.push(R[k - 1] + Math.max(RING_STEP_MIN, gaps[k - 2] * fit));
     setRadii(model, R);
   }
 
@@ -326,24 +330,24 @@
     });
   }
 
-  // whether a helper's label fits the frame, with its mark at angle a (degrees): to the right of the mark on the right half, to its left on the left
-  function roomAt(model, n, a) {
-    var C = model.C, W = model.size.w, x = C.x + C.rx * Math.cos(rad(a)), w = n.label.w, g = n.r + LABEL_GAP;
-    return x >= C.x ? x + g + w <= W - SAFE.x : x - g - w >= SAFE.x;
+  // how far the drawing, turned by t degrees, is wider or taller than the frame: the box of every mark and its label (a label stands
+  // to the right of its dot on the right half and to the left of it on the left half), the card in the middle
+  function overflowAt(model, t) {
+    var C = model.C, cd = model.card, x0 = -cd.w / 2, x1 = cd.w / 2, y0 = -cd.h / 2, y1 = cd.h / 2;
+    model.list.forEach(function (n) {
+      var a = rad(n.angle + t), dx = n.f * C.rx * Math.cos(a), dy = n.f * C.ry * Math.sin(a), g = n.r + LABEL_GAP, w = n.label.show ? g + n.label.w : n.r;
+      var l = Math.cos(a) >= 0 ? dx - n.r : dx - w, r = Math.cos(a) >= 0 ? dx + w : dx + n.r, h = n.label.show ? n.label.h / 2 : n.r;
+      x0 = Math.min(x0, l); x1 = Math.max(x1, r); y0 = Math.min(y0, dy - Math.max(h, n.r)); y1 = Math.max(y1, dy + Math.max(h, n.r));
+    });
+    return Math.max(0, (x1 - x0) - (model.size.w - 2 * SAFE.x)) + Math.max(0, (y1 - y0) - (model.size.h - SAFE.top - SAFE.bottom));
   }
-  // the turn (degrees, in steps of 5) that gives the helper labels the most room inside the frame, 0 unless a turn clearly helps
+  // the turn (degrees, in steps of 5) that leaves the least of the drawing outside the frame, 0 unless a turn clearly helps
   function frameSpin(model) {
-    var hs = model.list.filter(function (n) { return n.type === 'helper' && n.label.show; });
-    function pen(t) {
-      var sum = 0;
-      hs.forEach(function (n) { if (!roomAt(model, n, n.angle + t)) sum += 1; });
-      return sum;
-    }
-    var base = pen(0), best = 0, bp = base;
-    if (base < SPIN_FROM) return 0;
+    var base = overflowAt(model, 0), best = 0, bp = base;
+    if (base <= 0) return 0;
     for (var t = -180; t < 180; t += 5) {
-      var v = pen(t) + Math.abs(t) * 0.0005;
-      if (v < bp - 0.4) { bp = v; best = t; }
+      var v = overflowAt(model, t) + Math.abs(t) * 0.02;
+      if (v < bp - 1) { bp = v; best = t; }
     }
     return best;
   }
@@ -657,7 +661,7 @@
     var C = model.C;
     var pa = f.a === model.D.vid ? { x: C.x, y: C.y } : model.nodes[f.a], pb = model.nodes[f.b];
     if (f.kind === 'tag') {
-      var bend = bendPoint(model, pa, pb, 40);
+      var bend = bendPoint(model, pa, pb);
       f.x = bend.x - f.w / 2; f.y = bend.y - f.h / 2;
     } else {
       var mid = curveAt(needsCurve(model, pa, pb), 0.5);
@@ -685,14 +689,30 @@
     var r = Math.max(Math.min(pa.r, pb.r), Math.min(Math.max(pa.r, pb.r) + CURVE_PAST, pp.r)), t = pa.t + e;
     return { x: C.x + r * Math.cos(t) * C.rx, y: C.y + r * Math.sin(t) * C.ry };
   }
-  function bendPoint(model, a, b, h) {
-    var mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, o = outward(model, mid);
-    return within(model, a, b, { x: mid.x + o.x * h, y: mid.y + o.y * h });
+  // a curve between two marks that follows the rings: its control point stands where the tangents of the two ends meet (on the mean ring,
+  // half way round between them), so the curve runs along the ring beside its ends' labels, never nearer the centre than its inner end
+  function arcControl(model, a, b) {
+    var C = model.C;
+    function pol(q) { var u = (q.x - C.x) / C.rx, v = (q.y - C.y) / C.ry; return { r: Math.hypot(u, v), t: Math.atan2(v, u) }; }
+    var pa = pol(a), pb = pol(b), turn = pb.t - pa.t;
+    if (pa.r < 1e-6) pa.t = pb.t;
+    if (pb.r < 1e-6) pb.t = pa.t;
+    turn = pb.t - pa.t;
+    while (turn > Math.PI) turn -= 2 * Math.PI;
+    while (turn < -Math.PI) turn += 2 * Math.PI;
+    var half = Math.min(Math.abs(turn) / 2, 1.2), mean = (pa.r + pb.r) / 2, rc = Math.min(mean / Math.cos(half), Math.max(pa.r, pb.r) + FAN_PAST), t = pa.t + turn / 2;
+    function at(r) { return { x: C.x + r * Math.cos(t) * C.rx, y: C.y + r * Math.sin(t) * C.ry }; }
+    var c = at(rc), inner = Math.min(pa.r, pb.r);
+    for (var k = 0; k < 40; k++) {   // never dips nearer the centre than the inner end
+      var low = 1e9;
+      for (var i = 1; i < 10; i++) { var pp = pol(curveAt({ a: a, c: c, b: b }, i / 10)); if (pp.r < low) low = pp.r; }
+      if (low >= inner - 0.004) break;
+      rc += 0.01; c = at(rc);
+    }
+    return c;
   }
-  function needsCurve(model, a, b) {
-    var mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, o = outward(model, mid);
-    return { a: a, c: within(model, a, b, { x: mid.x + o.x * 44, y: mid.y + o.y * 44 }), b: b };
-  }
+  function bendPoint(model, a, b) { return curveAt({ a: a, c: arcControl(model, a, b), b: b }, 0.5); }
+  function needsCurve(model, a, b) { return { a: a, c: arcControl(model, a, b), b: b }; }
   function curveAt(q, t) {
     var u = 1 - t;
     return { x: u * u * q.a.x + 2 * u * t * q.c.x + t * t * q.b.x, y: u * u * q.a.y + 2 * u * t * q.c.y + t * t * q.b.y };
@@ -712,11 +732,11 @@
     var cardBox = { x: cd.x - 12, y: cd.y - 12, w: cd.w + 24, h: cd.h + 24 };
     for (var it = 0; it < 150; it++) {
       list.forEach(function (n) { n.da = 0; n.df = 0; place(model, n, 1); });
-      var grow = {}, any = false, boxes = list.map(footBox), i, j;
+      var grow = {}, any = false, boxes = list.map(markBox), i, j;
       for (i = 0; i < list.length; i++) {
-        if (hit(markBox(list[i]), cardBox, 0)) { grow[list[i].ring] = 1; any = true; }
+        if (hit(boxes[i], cardBox, 0)) { grow[list[i].ring] = 1; any = true; }
         for (j = i + 1; j < list.length; j++) {
-          if (hit(boxes[i], boxes[j], 4)) { grow[Math.max(list[i].ring, list[j].ring)] = 1; any = true; }
+          if (hit(boxes[i], boxes[j], 8)) { grow[Math.max(list[i].ring, list[j].ring)] = 1; any = true; }
         }
       }
       if (!any || R[K] >= maxR) break;
@@ -1103,8 +1123,8 @@
     var pa = pos(sp.a), pb = pos(sp.b);
     if (sp.a === D.vid) pa = cardEdge(model, pb);
     if (sp.file) {
-      var bend = bendPoint(model, pa, pb, 40), mid = { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 };
-      return { q: { a: pa, c: { x: 2 * bend.x - mid.x, y: 2 * bend.y - mid.y }, b: pb }, bend: bend };
+      var fq = needsCurve(model, pa, pb);
+      return { q: fq, bend: curveAt(fq, 0.5) };
     }
     if (sp.link === 'NEEDS') return { q: needsCurve(model, pa, pb) };
     return { q: fanCurve(model, pa, pb) };
@@ -1692,10 +1712,10 @@
       ring: svgLayer(wrap, 'ring', size, 'pointer-events:none'), dim: svgLayer(wrap, 'dim', size, 'pointer-events:none'),
       core: svgLayer(wrap, 'core', size, 'pointer-events:none'), dot: svgLayer(wrap, 'dot', size, 'pointer-events:none')
     };
-    var onRing = {};
-    m.list.forEach(function (n) { onRing[n.ring] = 1; });
-    var rings = Object.keys(onRing).map(Number).sort(function (a, b) { return a - b; }).map(function (k) {
-      return { key: 'ring' + k, tag: 'circle', attrs: { cx: f1(m.C.x), cy: f1(m.C.y), r: Math.round(m.R[k] * m.scale), stroke: COL.ring, 'stroke-width': 1 } };
+    var onRing = {};   // one faint guide for each kind of mark that has marks, at the first ring of that kind
+    m.list.forEach(function (n) { if (!(n.type in onRing) || n.ring < onRing[n.type]) onRing[n.type] = n.ring; });
+    var rings = Object.keys(onRing).map(function (t) {
+      return { key: 'ring:' + t, tag: 'circle', attrs: { cx: f1(m.C.x), cy: f1(m.C.y), r: Math.round(m.R[onRing[t]] * m.scale), stroke: COL.ring, 'stroke-width': 1 } };
     });
     sync(L.ring, rings, st);
     var dim = [], core = [], dots = [];
