@@ -66,7 +66,8 @@ BAD_STOP_NEW = "A sign-in's stop-new line is a whole number from 1 to 100, below
 BAD_GIVE_BACK = "A sign-in's give-back line is a whole number from 1 to 100, above its stop-new line."   # stand-in words (picks page)
 BAD_STARTS = "A sign-in's starts is a whole number from 1 to 8."   # stand-in words (picks page)
 NO_READING_LINE = ("{tool} {label} has no room reading, so its lines do not apply; "   # stand-in words (picks page)
-                   "the run's cap of helper-hours holds it instead.")
+                   "the run's cap holds it instead.")
+LINES_OFF = "The sign-in lines are switched off (switch signin_lines), so nothing was changed."   # stand-in words (picks page)
 HELPERS_MAX = 8
 STARTS_MAX = 8
 STOP_NEW_AT = 85
@@ -533,19 +534,22 @@ def main(argv=None) -> int:
         args = parser.parse_args(argv)
     except SystemExit as e:
         return 0 if e.code == 0 else 1
+    on = lines_on(None)   # no copy folder on the command line: the file and the environment decide
     try:
         if args.command == "list":
             entries = load(args.home)
             for e in entries:
-                print(f"{e['tool']} {e['label']}: {e['folder']} ({e['helpers']} helpers; {lines_text(e)})")   # stand-in words (picks page)
+                print(f"{e['tool']} {e['label']}: {e['folder']} ({e['helpers']} helpers{'; ' + lines_text(e) if on else ''})")   # stand-in words (picks page)
             if not entries:
                 print("This laptop has no sign-ins.")   # stand-in words (picks page)
         elif args.command == "add":
             lines = {k: v for k, v in (("stop_new_at", args.stop_new_at), ("give_back_at", args.give_back_at),
                                        ("starts", args.starts)) if v is not None}
             e = add(args.home, args.tool, args.label, args.folder or folder_of(args.tool), args.helpers, **lines)
-            print(f"Added {e['tool']} {e['label']}: {e['folder']} ({e['helpers']} helpers; {lines_text(e)}).")   # stand-in words (picks page)
+            print(f"Added {e['tool']} {e['label']}: {e['folder']} ({e['helpers']} helpers{'; ' + lines_text(e) if on else ''}).")   # stand-in words (picks page)
         elif args.command == "set":
+            if not on:
+                raise SignInError(LINES_OFF)
             e = change(args.home, args.tool, args.label, stop_new_at=args.stop_new_at, give_back_at=args.give_back_at,
                        starts=args.starts)
             print(f"Changed {e['tool']} {e['label']}: {lines_text(e)}, {e['starts']} new starts in {STAGGER_MINUTES} minutes.")   # stand-in words (picks page)

@@ -198,3 +198,28 @@ def test_with_the_lines_off_the_reading_is_as_before(world, readers, tmp_path, m
     monkeypatch.setenv("RELATE_SWITCHES_ON", "work_list,signin_lines")   # room off: no reading is written at all
     assert signins.readings_on(world.laptop) is False
     assert folders
+
+
+# ---- the command line with the switch off or on ---------------------------------------------------------
+
+def test_with_the_switch_off_add_and_list_say_what_they_said_before_and_set_refuses(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
+    home = str(tmp_path / "home")
+    assert signins.main(["add", "--home", home, "--tool", "claude", "--label", "school", "--folder", str(tmp_path)]) == 0
+    assert capsys.readouterr().out == f"Added claude school: {tmp_path} (1 helpers).\n"
+    assert signins.main(["list", "--home", home]) == 0
+    assert capsys.readouterr().out == f"claude school: {tmp_path} (1 helpers)\n"
+    assert signins.main(["set", "--home", home, "--tool", "claude", "--label", "school", "--starts", "3"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == f"error: {signins.LINES_OFF}\n"
+    assert "signin_lines" in signins.LINES_OFF and signins.load(home)[0]["starts"] == signins.STARTS   # nothing changed
+
+
+def test_with_the_switch_on_the_lines_are_shown_and_set_works(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "signin_lines,work_list")
+    home = str(tmp_path / "home")
+    assert signins.main(["add", "--home", home, "--tool", "claude", "--label", "school", "--folder", str(tmp_path)]) == 0
+    assert "takes nothing new at 85%, gives back at 95%" in capsys.readouterr().out
+    assert signins.main(["set", "--home", home, "--tool", "claude", "--label", "school", "--starts", "3"]) == 0
+    assert signins.main(["list", "--home", home]) == 0
+    assert "gives back at 95%" in capsys.readouterr().out

@@ -23,6 +23,7 @@ import pytest
 
 from gatekeeper import client, giveback, handout, hooks, room, signins, sorting
 from gatekeeper.always_on import AlwaysOn
+from gatekeeper import gatekeeper as gatekeeper_mod
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.overnight import runner as runner_mod
 from gatekeeper.overnight import takenext
@@ -38,6 +39,7 @@ PARTS = [(f"choice-laptop-part{n}", "version-laptop-v1", f"Part {n}") for n in r
 SLUGS = ["calendar", "signin", "drag", "matching", "texts", "alerts", "export"]
 HELPER_NAME = "emma-claude"
 LATER = timedelta(minutes=signins.STAGGER_MINUTES + 1)   # eleven minutes on: every Handout so far is out of the window
+SKEW = {"by": timedelta(0)}   # how far the night's clock has moved on: the gatekeeper's stamps and the runner's `now` move together
 
 
 @pytest.fixture
@@ -46,6 +48,8 @@ def lines(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))   # never the real ~/.claude or ~/.codex
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "home" / ".claude"))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "home" / ".codex"))
+    monkeypatch.setitem(SKEW, "by", timedelta(0))
+    monkeypatch.setattr(gatekeeper_mod, "_now", lambda: (datetime.now(timezone.utc) + SKEW["by"]).strftime("%Y-%m-%dT%H:%M:%SZ"))
     monkeypatch.setattr(room, "EVERY_SECONDS", 3600)   # the room thread makes no look of its own
     monkeypatch.setattr(runner_mod, "SIGNIN_READ_EVERY", 0)   # the runner reads the rollouts afresh each round
 
@@ -56,7 +60,13 @@ def ok(answer):
 
 def clock():
     """A moment just after the Handouts made so far (the gatekeeper stamps them with the real time)."""
-    return datetime.now(timezone.utc) + timedelta(seconds=2)
+    return datetime.now(timezone.utc) + SKEW["by"] + timedelta(seconds=2)
+
+
+def move_on(minutes):
+    """The night's clock moves on by `minutes` (the stamps of every later record move with it); the new moment."""
+    SKEW["by"] += timedelta(minutes=minutes)
+    return clock()
 
 
 class Up:
@@ -192,8 +202,9 @@ class Night:
         else:
             text = giveback.program_note(title, part, "near", branch, git(self.tree[part], "rev-parse", "HEAD"), "2 passed", HELPER_NAME)
             commit = giveback.write_note(self.tree[part], part, text, f"{title}: the program's note", branch)
+        # the runner's program give-back has no helper (`by="program"`, `agent=None`); a helper's own names its Agent
         return giveback.record(self.root, part=part, reason="near", note=giveback.note_path(part), branch=branch, commit=commit,
-                               tests="2 passed", by=by, agent=self.helper[part])
+                               tests="2 passed", by=by, agent=self.helper[part] if by == "helper" else None)
 
 
 def run_of(night, up, now):
@@ -232,14 +243,15 @@ def test_the_night_of_the_9th_with_lines_per_sign_in(world, lines, tmp_path, pla
         assert len(handed) == 4 and {s: len(p) for s, p in by.items()} == {night.school: 2, night.personal: 2}, by
         assert night.call(now) is None   # the two sign-ins have each been handed `starts` parts in ten minutes
         assert night.call(now + timedelta(minutes=signins.STAGGER_MINUTES - 2)) is None
-        fifth = night.take(now + LATER, True)
+        later = move_on(signins.STAGGER_MINUTES + 1)
+        fifth = night.take(later, True)
         assert fifth is not None and fifth["part"]["id"] not in {p for ps in by.values() for p in ps}   # eleven minutes on, a fifth part
 
         # Step 2: school climbs to 90 percent used: `up` writes it near; school is handed nothing new, personal still takes a part.
         night.use("school", 90)
         night.look()
         assert night.rooms()["school"][0] == "near" and night.rooms()["personal"] == ("room", 80)
-        sixth = night.take(now + LATER, True)
+        sixth = night.take(later, True)
         assert sixth is not None and sixth["part"]["id"] not in {p for ps in by.values() for p in ps} and sixth["signin"]["id"] == night.personal
         held = {p: s for p, s in night.under.items()}
         assert sum(1 for s in held.values() if s == night.school) == 2 + (fifth["signin"]["id"] == night.school)
@@ -257,6 +269,7 @@ def test_the_night_of_the_9th_with_lines_per_sign_in(world, lines, tmp_path, pla
         records = [{"n": night.ids.index(p) + 1, "pid": 4000 + night.ids.index(p), "program": "codex",
                     "signin": {"id": night.under[p], "label": "school" if night.under[p] == night.school else "personal"}}
                    for p in night.ids if p in night.under]
+        at3 = move_on(signins.STAGGER_MINUTES + 1)   # the give-back happens a window later still
         stood = run_of(night, up, None)
         at = datetime.now(timezone.utc)
         assert runner_mod.Night.keep_signin_lines(stood, records, at) is False
@@ -276,11 +289,15 @@ def test_the_night_of_the_9th_with_lines_per_sign_in(world, lines, tmp_path, pla
         assert set(reading(world.laptop, giveback.open_givebacks)) == set(school_parts)
         assert all(p["taken_by"] is None for p in make_plan(world.laptop)["parts"] if p["id"] in school_parts)
         # personal, with room, carries them on up to its 5 helpers (its first cut of a part holds a place too); school, near, takes none
-        carried = night.take_all(now + LATER, False)
+        # a real night cannot hand one sign-in more than `starts` parts in a window: the carry-on is staggered too
+        carried = night.take_all(at3, False)
+        assert {g["signin"]["id"] for g in carried} == {night.personal} and 0 < len(carried) <= signins.STARTS
+        assert night.call(at3) is None
+        carried += night.take_all(move_on(signins.STAGGER_MINUTES + 1), False)
         assert {g["signin"]["id"] for g in carried} == {night.personal}
         assert len(personal_parts) + len(carried) == 5
         assert all(g["carries"] == gids[g["part"]["id"]] for g in carried)
-        assert night.call(now + LATER) is None   # personal holds 5 of 5; school is near
+        assert night.call(clock()) is None   # personal holds 5 of 5; school is near
         left_over = [p for p in school_parts if p not in {g["part"]["id"] for g in carried}] + open_one
         assert len(left_over) == 2, left_over
         assert set(reading(world.laptop, handout.current)) == set(night.ids) - set(left_over)
@@ -290,7 +307,8 @@ def test_the_night_of_the_9th_with_lines_per_sign_in(world, lines, tmp_path, pla
         night.use("school", 3)
         night.look()
         assert night.rooms()["school"][0] == "room"
-        back = night.take_all(now + LATER, False)
+        reset_at = move_on(signins.STAGGER_MINUTES + 1)
+        back = night.take_all(reset_at, False)
         assert {g["part"]["id"] for g in back} == set(left_over) and {g["signin"]["id"] for g in back} == {night.school}
         for g in back:
             title = g["part"]["title"]
@@ -300,7 +318,7 @@ def test_the_night_of_the_9th_with_lines_per_sign_in(world, lines, tmp_path, pla
             else:
                 assert "has room again after its reset" not in g["why"]   # never started: no give-back, no return line
         assert any(g["why"].startswith("school has room again after its reset") for g in back)
-        assert night.call(now + LATER) is None
+        assert night.call(reset_at) is None
         # the record: every Handout's why in the plan; the return line only on the parts school itself gave back
         conn = ReadOnlyConnection(world.laptop / "graph")
         try:
@@ -308,6 +326,12 @@ def test_the_night_of_the_9th_with_lines_per_sign_in(world, lines, tmp_path, pla
                                      "RETURN h.id AS h, s.id AS s, c.id AS c, h.why AS why", {})
         finally:
             conn.close()
+        stamps = reading(world.laptop, lambda d: d._read(lambda: d._rows(
+            "MATCH (h:Handout)-[:TO_SIGNIN]->(s:SignIn) RETURN s.id AS s, h.at AS at ORDER BY h.at")))
+        for sid in (night.school, night.personal):   # the stagger held through the whole night, the carry-on and the return too
+            times = sorted(datetime.strptime(r["at"], "%Y-%m-%dT%H:%M:%SZ") for r in stamps if r["s"] == sid)
+            assert all(times[i + signins.STARTS] - times[i] >= timedelta(minutes=signins.STAGGER_MINUTES)
+                       for i in range(len(times) - signins.STARTS)), (sid, times)
         returned = {r["c"] for r in rows if "has room again after its reset" in (r["why"] or "")}
         assert returned == {p for p in left_over if p in gids}
         assert all(r["s"] == night.school for r in rows if r["c"] in returned)
