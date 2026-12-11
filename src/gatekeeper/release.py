@@ -1,6 +1,6 @@
 """Release names: which release a kit folder is at, which release a remote has newest, and how to say either in words.
 
-A release is a git tag `vMAJOR.MINOR.PATCH` (for example `v1.2.0`), ordered as version numbers. A kit at a commit with no such tag is "a development copy" and is named by its full commit id. Offline except `newest_tag`, which asks a remote with `git ls-remote --tags`; there is no GitHub API and no token. `docs/releases.md` is the guide."""
+A release is a git tag `vMAJOR.MINOR.PATCH` (for example `v1.2.0`), ordered as version numbers. A kit at a commit with no such tag is "a development copy" and is named by its full commit id. Local git reads, except `newest_tag`, which asks a remote with `git ls-remote --tags`, and `resolve`, which fetches one release tag from `origin` when the kit does not have it; there is no GitHub API and no token. `docs/releases.md` is the guide."""
 
 from __future__ import annotations
 

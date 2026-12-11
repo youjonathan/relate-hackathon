@@ -1084,16 +1084,37 @@ class AlwaysOn:
 RELEASE_LOOK = 60.0   # seconds between looks at which commit this kit is at
 
 
-def follow_kit(up, started: str | None) -> bool:
-    """When this kit's release name is not the one `up` started with (the kit was moved to another commit, for example by
-    the app's update), writes the new release marker and returns True so `run` starts itself again on the new code. False
-    when nothing changed, or the kit cannot be named."""
-    from . import release, teamrelease
+def kit_ready(kit: Path, timeout: float = 30.0) -> bool:
+    """Whether the kit's own Python can run this code and its packages are the ones `requirements.txt` pins (the stamp
+    `.venv/.requirements-sha256` that `setup` writes is the sha256 of that file). False while an update has the kit half
+    installed (no `.venv`, or packages not yet put in)."""
+    import hashlib
+    py = kit / ".venv" / "bin" / "python"
     try:
-        now = release.ref_of()
+        want = hashlib.sha256((kit / "requirements.txt").read_bytes()).hexdigest()
+        if (kit / ".venv" / ".requirements-sha256").read_text().strip() != want:
+            return False
+        r = subprocess.run([str(py), "-c", "import gatekeeper.always_on"], cwd=str(kit), capture_output=True,
+                           timeout=timeout, env={**os.environ, "PYTHONPATH": str(kit / "src")})
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0
+
+
+def follow_kit(up, started: str | None, kit: Path | None = None) -> bool:
+    """When this kit is at another release than the one `up` started with (the kit was moved to another commit, for example
+    by the app's update; `release.same`, so a new tag on the same commit is no move) and the kit is ready to run
+    (`kit_ready`), writes the new release marker and returns True so `run` starts itself again on the new code. False
+    when nothing changed, the kit cannot be named, or the kit is not ready yet (it is looked at again next time)."""
+    from . import release, teamrelease
+    kit = release.REPO if kit is None else kit
+    try:
+        now = release.ref_of(kit)
     except RuntimeError:
         return False
-    if started is None or now == started:
+    if started is None or release.same(now, started, kit):
+        return False
+    if not kit_ready(kit):
         return False
     teamrelease.write_marker(up.copy, up.helper, up.shared, now)
     return True
@@ -1140,5 +1161,10 @@ def run(copy_dir, shared, helper: str, every: float, project=None, push_marker=N
     print(f"up: copy {gk.copy.name} closed cleanly", file=sys.stderr, flush=True)
     if moved:
         print("up: the kit moved to another release; starting again on it", file=sys.stderr, flush=True)
-        reexec()
+        try:
+            reexec()
+        except OSError as e:
+            print(f"up: could not start again on the new release ({e}); carrying on with the code already loaded",
+                  file=sys.stderr, flush=True)
+            return run(copy_dir, shared, helper, every, project, push_marker)
     return 0

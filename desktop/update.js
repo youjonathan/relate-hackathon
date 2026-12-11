@@ -31,6 +31,8 @@ const REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 const STEP_PATTERN = /^Step (\d+) of (\d+)(?: \([^)]*\))?: (.+)$/;
 const DONE_PATTERN = /^UPDATE DONE (\S+) (.+)$/;
 const GIT_ENV = { GIT_TERMINAL_PROMPT: '0' };
+// What install.sh gives ./setup: uv lives in ~/.local/bin, which a Finder-launched app's PATH lacks
+const setupEnv = (kitDir) => ({ ...process.env, RELATE_DIR: kitDir, PATH: `${path.join(os.homedir(), '.local', 'bin')}${path.delimiter}${process.env.PATH || ''}`, UV_CACHE_DIR: path.join(kitDir, '.tools', 'uv-cache') });
 const DEFAULT_EVERY_MS = 30000;
 
 // `later`: a later update of a team already open (not a join), whose words never say "Joining"
@@ -115,6 +117,10 @@ function createUpdater(deps) {
     const checkedOut = await git(['checkout', '--quiet', '--detach', target.out.trim()]);
     if (checkedOut.code !== 0) { await restore(); return { ok: false, words: `Could not switch All-Nighter to ${ref}. ${lastLine(checkedOut.err)}`.trim() }; }
 
+    // the person may have gone back while the kit moved: the old checkout is put back and nothing else runs; after this line Back is no longer offered (follow.js canGoBack)
+    if (signal && signal.aborted) { await restore(); return stopped; }
+    say('Putting the new version in place');
+
     let done = null;
     let step = 0;   // the furthest install step announced: from 2 on, ./setup may have put the new packages in .venv and .tools
     const installed = await run('bash', [path.join(kitDir, 'install.sh'), '--update'], {
@@ -133,7 +139,7 @@ function createUpdater(deps) {
       const head = `Could not get All-Nighter ${ref}${why ? `: ${why}` : '.'}`;
       // the old checkout is back; its own packages are put back too (the kit's ./setup only installs the pinned packages, it never rebuilds the app)
       if (step >= 2) {
-        const again = await run(path.join(kitDir, 'setup'), [], { cwd: kitDir, env: { ...process.env, RELATE_DIR: kitDir } });
+        const again = await run(path.join(kitDir, 'setup'), [], { cwd: kitDir, env: setupEnv(kitDir) });
         if (again.code !== 0) return { ok: false, words: `${head} The All-Nighter folder (${kitDir}) is half changed: paste the install line again to put it right.` };
       }
       return { ok: false, words: `${head} Your earlier version is still in place.` };

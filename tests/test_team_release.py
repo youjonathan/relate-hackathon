@@ -196,6 +196,12 @@ def make_home(team, root, kind, project=None):
     return root
 
 
+@pytest.fixture(autouse=True)
+def no_real_github(monkeypatch):
+    """`release.same` on the real repo would fetch a tag from its origin: names are compared as text here."""
+    monkeypatch.setattr(release, "same", lambda a, b, kit=release.REPO: a == b)
+
+
 def test_release_says_behind_when_the_owners_marker_names_another_release(team, tmp_path, monkeypatch):
     monkeypatch.setattr(release, "ref_of", lambda kit=release.REPO: TAG)
     home = make_home(team, tmp_path / "home", "join")

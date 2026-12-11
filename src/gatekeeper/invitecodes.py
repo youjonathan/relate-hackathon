@@ -209,8 +209,8 @@ def parse_code(text: str) -> dict:
     if len(parts) != 6 or not parts[0].startswith("rj"):
         raise bad
     if parts[0] not in (CODE_PREFIX, GIT_CODE_PREFIX):
-        raise JoinError("this code is from a different version of join; ask the owner for a new code made by "
-                        "the same commit as this repo. Nothing was made")
+        raise JoinError("this code is from a different version of join; ask the owner for a new code made on "
+                        "the same All-Nighter release as this one. Nothing was made")
     if parts[5] != _checksum(".".join(parts[:5])):
         raise JoinError("the code does not check out (a character is wrong or missing); copy it again from the "
                         "owner. Nothing was made")

@@ -29,6 +29,7 @@ echo "UPDATE DONE $(git -C "$RELATE_DIR" describe --tags --always) $RELATE_DIR/o
 // The stub ./setup: records the commit it ran at in <kit>/.git/setup-ran; fails when <kit>/.git/setup-mode says 'fail'.
 const STUB_SETUP = `#!/bin/sh
 git -C "$RELATE_DIR" rev-parse HEAD >> "$RELATE_DIR/.git/setup-ran"
+printf '%s\n%s\n' "$PATH" "$UV_CACHE_DIR" > "$RELATE_DIR/.git/setup-env"
 [ "$(cat "$RELATE_DIR/.git/setup-mode" 2>/dev/null)" = fail ] && { echo "setup stopped: no network" >&2; exit 1; }
 exit 0
 `;
@@ -63,7 +64,7 @@ test('update to the newer release: says what it does, passes the steps on, relau
   assert.equal(r.ok, true); assert.equal(r.relaunch, true);
   assert.match(r.app, /All-Nighter\.app$/);
   assert.equal(k.head(), k.at('v2.0.0'));
-  assert.deepEqual(k.lines, ['Getting All-Nighter v2.0.0, the version your team uses', 'Step 1 of 2: Getting the pinned packages', 'Step 2 of 3: Running ./setup', 'Step 3 of 3: Building the app']);
+  assert.deepEqual(k.lines, ['Getting All-Nighter v2.0.0, the version your team uses', 'Putting the new version in place', 'Step 1 of 2: Getting the pinned packages', 'Step 2 of 3: Running ./setup', 'Step 3 of 3: Building the app']);
 });
 
 test('update to an older release works the same', async () => {
@@ -228,4 +229,29 @@ test('Windows: no answer is offline, a missing asset or a failing installer is a
   assert.equal(missing.ok, false); assert.equal(missing.offline, undefined); assert.match(missing.words, /no Windows download/);
   const bad = await mk(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(2) }), async () => ({ code: 5, out: '', err: '' })).update('v2.0.0');
   assert.equal(bad.ok, false); assert.match(bad.words, /earlier version is still in place/);
+});
+
+test('the packages are put back with the PATH and uv cache that install.sh gives ./setup', async () => {
+  const k = makeKit(); k.mode('fail-late'); git(k.kit, 'checkout', '-q', '--detach', 'v2.0.0');
+  const oldPath = process.env.PATH; process.env.PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
+  try { await updaterFor(k).update('v1.0.0'); } finally { process.env.PATH = oldPath; }
+  const [seenPath, seenCache] = fs.readFileSync(path.join(k.kit, '.git', 'setup-env'), 'utf8').trim().split('\n');
+  assert.equal(seenPath, `${path.join(os.homedir(), '.local', 'bin')}:/usr/bin:/bin:/usr/sbin:/sbin`);
+  assert.equal(seenCache, path.join(k.kit, '.tools', 'uv-cache'));
+});
+
+test('Back pressed while the kit moved: the old checkout is put back, the installer never runs', async () => {
+  const k = makeKit(); git(k.kit, 'checkout', '-q', '--detach', 'v1.0.0');
+  const ac = new AbortController();
+  const { spawnSync } = require('node:child_process');
+  const run = (file, args, opts = {}) => new Promise((resolve) => {
+    const r = spawnSync(file, args, { cwd: opts.cwd, env: opts.env || process.env, encoding: 'utf8' });
+    if (file === 'git' && args.includes('checkout') && args.includes('--detach') && args.includes(k.at('v2.0.0'))) ac.abort();
+    resolve({ code: r.status === null ? 1 : r.status, out: r.stdout, err: r.stderr });
+  });
+  const r = await updaterFor(k, { run }).update('v2.0.0', { signal: ac.signal });
+  assert.deepEqual([r.ok, r.aborted], [false, true]);
+  assert.equal(k.head(), k.at('v1.0.0'));
+  assert.equal(fs.existsSync(path.join(k.kit, '.git', 'ran')), false);
+  assert.ok(!k.lines.includes('Putting the new version in place'));
 });

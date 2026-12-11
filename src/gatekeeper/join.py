@@ -442,8 +442,8 @@ def cmd_invite(args) -> int:
     if person_only:
         say(f"{name} is already admitted as a machine; its request now also asks to admit a person.")
     else:
-        say(f"To add the machine {name}, run this on that machine, in the project's folder (its code must be at "
-            "the same commit as this machine's):")
+        say(f"To add the machine {name}, run this on that machine, in the project's folder (its All-Nighter must be on "
+            "the same release as this machine's):")
         say("")
         say(f"  {invite_line(code, name, entry)}")
         say("")

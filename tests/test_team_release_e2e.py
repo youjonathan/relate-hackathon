@@ -229,9 +229,10 @@ def test_an_owners_marker_follows_the_kit_and_only_the_teammate_is_behind(kits, 
 
     teamrelease.write_marker(up.copy, up.helper, up.shared)   # `up` starts at v1.0.0
     started = release.ref_of()
-    assert started == OLD and always_on.follow_kit(up, started) is False
+    monkeypatch.setattr(always_on, "kit_ready", lambda kit, timeout=30.0: True)
+    assert started == OLD and always_on.follow_kit(up, started, owner_kit) is False
     kits.checkout(owner_kit, NEW)   # the owner moves the project to v1.1.0 (no marker written by hand)
-    assert always_on.follow_kit(up, started) is True
+    assert always_on.follow_kit(up, started, owner_kit) is True
     owner = teamrelease.status(owner_home)
     assert owner["team"] == NEW and owner["have"] == NEW and owner["owner"] is True and owner["behind"] is False
     # the owner's kit and marker disagree: still not behind, it is the owner
@@ -241,3 +242,80 @@ def test_an_owners_marker_follows_the_kit_and_only_the_teammate_is_behind(kits, 
     mate = teamrelease.status(mate_home)
     assert mate["team"] == NEW and mate["have"] == OLD and mate["owner"] is False and mate["behind"] is True
 
+
+
+def make_ready_kit(root, python_body="exit 0", stamp=True):
+    """A folder shaped like a set-up kit: requirements.txt, and a `.venv/bin/python` that is a small script."""
+    import hashlib
+    (root / ".venv" / "bin").mkdir(parents=True)
+    (root / "requirements.txt").write_text("pinned==1.0\n")
+    py = root / ".venv" / "bin" / "python"
+    py.write_text(f"#!/bin/sh\n{python_body}\n")
+    py.chmod(0o755)
+    if stamp:
+        (root / ".venv" / ".requirements-sha256").write_text(hashlib.sha256(b"pinned==1.0\n").hexdigest() + "\n")
+    return root
+
+
+def test_a_kit_is_ready_only_with_its_python_running_the_code_and_the_pinned_packages(tmp_path):
+    from gatekeeper import always_on
+    assert always_on.kit_ready(make_ready_kit(tmp_path / "ready")) is True
+    assert always_on.kit_ready(tmp_path / "no-venv-at-all") is False
+    (tmp_path / "half").mkdir()
+    (tmp_path / "half" / "requirements.txt").write_text("pinned==1.0\n")
+    assert always_on.kit_ready(tmp_path / "half") is False   # .venv deleted by ./setup, not made yet
+    assert always_on.kit_ready(make_ready_kit(tmp_path / "unstamped", stamp=False)) is False
+    stale = make_ready_kit(tmp_path / "stale")
+    (stale / "requirements.txt").write_text("pinned==2.0\n")
+    assert always_on.kit_ready(stale) is False   # requirements changed, packages not yet installed
+    assert always_on.kit_ready(make_ready_kit(tmp_path / "broken", python_body="exit 1")) is False   # import fails
+
+
+def test_up_does_not_follow_a_kit_that_is_not_ready_and_does_not_follow_a_rename(kits, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from gatekeeper import always_on
+    kit = kits.kit("kit", OLD)
+    (tmp_path / "team").mkdir()
+    team = Team(tmp_path / "team")
+    up = SimpleNamespace(copy=team.copy("jonathan-laptop"), helper="jonathan-laptop-helper", shared=team.shared)
+    seen = []
+    monkeypatch.setattr(teamrelease, "write_marker", lambda *a, **k: seen.append(a))
+    commit = git(kit, "rev-parse", f"{OLD}^{{commit}}", env=kits.env)
+    # a new tag on the same commit, or the commit id for the tag, is no move, even with a kit that is ready
+    monkeypatch.setattr(always_on, "kit_ready", lambda kit, timeout=30.0: True)
+    assert always_on.follow_kit(up, OLD, kit) is False
+    assert always_on.follow_kit(up, commit, kit) is False
+    git(kit, "tag", "v1.0.1", env=kits.env)
+    monkeypatch.setattr(release, "ref_of", lambda k=None: "v1.0.1")
+    assert always_on.follow_kit(up, OLD, kit) is False and seen == []
+    # the kit moved but is not ready: nothing stops, nothing is written, the next look tries again
+    kits.checkout(kit, NEW)
+    monkeypatch.setattr(release, "ref_of", lambda k=None: NEW)
+    monkeypatch.setattr(always_on, "kit_ready", lambda kit, timeout=30.0: False)
+    assert always_on.follow_kit(up, OLD, kit) is False and seen == []
+    monkeypatch.setattr(always_on, "kit_ready", lambda kit, timeout=30.0: True)
+    assert always_on.follow_kit(up, OLD, kit) is True and len(seen) == 1
+
+
+def test_a_failing_restart_is_said_and_up_carries_on(tmp_path, monkeypatch, capsys):
+    from gatekeeper import always_on
+    (tmp_path / "team").mkdir()
+    team = Team(tmp_path / "team")
+    monkeypatch.setattr(always_on, "RELEASE_LOOK", 0.0)
+    calls = []
+
+    def follow(up, started, kit=None):
+        calls.append(1)
+        if len(calls) == 1:
+            return True
+        up.stop_event.set()   # the second run (the one that carried on) is asked to close
+        return False
+
+    def failing_exec():
+        raise OSError("no such file")
+    monkeypatch.setattr(always_on, "follow_kit", follow)
+    monkeypatch.setattr(always_on, "reexec", failing_exec)
+    code = always_on.run(team.dirs["jonathan-laptop"], team.shared, "jonathan-laptop-helper", 3600.0)
+    err = capsys.readouterr().err
+    assert code == 0 and len(calls) == 2
+    assert "could not start again on the new release" in err and "carrying on" in err
