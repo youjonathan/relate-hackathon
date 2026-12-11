@@ -66,7 +66,7 @@ def drain(p, n, standin=None, limit=400):
     raise AssertionError("the dock never stopped reading")
 
 
-def test_105_150_and_1000_lines_drain_to_unread_zero_with_no_call_to_the_model(fullpage, standin, monkeypatch):
+def test_105_150_and_1000_lines_drain_to_unread_zero_with_no_call_to_the_model(tabs_seven_off, fullpage, standin, monkeypatch):   # the cap alone: with tabs_seven on the notes add their own unread line (tests/test_talk_notes.py)
     for n in (105, 150, 1000):
         count = [n]
         patch_news(monkeypatch, count)
