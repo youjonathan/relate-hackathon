@@ -32,7 +32,7 @@ test("pinning a copy moves it to the top section and the row; unpinning sends it
   expect(screen.queryByTestId("chip-s3")).toBeNull();
 });
 
-test("a stand-in link shows its honest label", async () => {
+test("a web link says what it does", async () => {
   await render(<App link={new StandInLaptopLink()} />);
-  expect(screen.getByText("Laptop link (stand-in): a pretend laptop on this page")).toBeTruthy();
+  expect(screen.getByText("Laptop link: copies from your laptop show up here")).toBeTruthy();
 });

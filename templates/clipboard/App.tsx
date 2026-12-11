@@ -125,7 +125,7 @@ export default function App({ link: linkOverride }: { link?: LaptopLink | null }
             <Chip key={c.id} testID={`chip-${c.id}`} label={chipLabel(c.text)} pinned={c.pinned} onPress={() => paste(c.text)} />
           ))}
         </View>
-        {isWeb ? <Text style={s.standIn}>Stand-in: on iPhone this row sits above your keyboard</Text> : null}
+        {isWeb ? <Text style={s.standIn}>On iPhone, this row sits above your keyboard</Text> : null}
         {isWeb ? <KeyboardStandIn /> : null}
       </View>
     </KeyboardAvoidingView>
@@ -171,7 +171,7 @@ function LaptopBanner(props: {
   const [code, setCode] = useState(settings.code);
   const standIn = link?.kind === "stand-in";
   const status = standIn
-    ? "Laptop link (stand-in): a pretend laptop on this page"
+    ? "Laptop link: copies from your laptop show up here"
     : link
       ? "Laptop link: connected"
       : "Laptop link: not connected";
