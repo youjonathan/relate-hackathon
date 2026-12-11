@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from gatekeeper import alreadybuilt, demotests, giveback, handoutheard, hooks, keys, pins, productdrawing, questionhooks, research, room, signins, taking, talkrecords
+from gatekeeper import alreadybuilt, demotests, giveback, handoutheard, hooks, keys, notesrecords, pins, productdrawing, questionhooks, research, room, signins, taking, talkrecords
 from gatekeeper.copy import Copy, install_slip
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
 from test_changes import L, JONATHAN, b64, first, second
