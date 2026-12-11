@@ -1,15 +1,18 @@
 // The Talk dock (docs/talk.md, the switch `talk`): the chat as a panel down the right side of every screen, and, on
 // #/talk, the same chat wide in the main area. Its head has two tabs, Team and You (an amber dot on a tab that has
-// unread messages and is not open), the line of who sees the open conversation, and Hide (the panel folds into a
-// small "Talk" opener at the top right; the choice is kept in localStorage). Its body is App.talkChat(el, conversation,
-// feed, onReply) (talk-chat.js), which draws the turns; until that script is loaded a plain list of each message's text
-// stands in. Its foot is the box: in Team the post carries everyone: true, in You it does not; when the feed says
-// can_ask is false the feed's cannot_ask line takes the box's place. It reads GET /api/talk/chat when the frame first
-// draws it and every 4 s while the switch is on, and writes POST /api/talk and POST /api/talk/chat/read. The frame
-// (app.js) mounts it in one place, talkHost(), and puts `td-open` on body while the panel is docked and open, `td-wide`
-// on #/talk. This file is loaded after screen-talk.js and registers the `talk` screen again, so today's card list is
-// not shown while the switch is on. With the switch `pins` on, a screenshot pasted or dropped on the dock is uploaded and
-// recorded (App.pins, pin-layer.js) and opens #/pins/<picture id>, where the person pins it. Every text from the server is set as text, never as markup. A classic script.
+// unread messages and is not open) and Hide (the panel folds into a small "Talk" opener at the top right; the choice is
+// kept in localStorage). Which tab opens: Team, except You on the first open of the day (the local date is kept in
+// localStorage) and when You has unread lines as the dock first draws on a screen; a tab the person picks by hand is
+// kept for that screen and replaces only the Team default afterwards. Its body is App.talkChat(el, conversation, feed, onReply) (talk-chat.js),
+// which draws the turns; until that script is loaded a plain list of each message's text stands in. Its foot is the
+// box with its round send arrow, and under it the small grey line of who sees the open conversation: in Team the post
+// carries everyone: true, in You it does not; when the feed says can_ask is false the feed's cannot_ask line takes the
+// box's place. It reads GET /api/talk/chat when the frame first draws it and every 4 s while the switch is on, and
+// writes POST /api/talk and POST /api/talk/chat/read. The frame (app.js) mounts it in one place, talkHost(), and puts
+// `td-open` on body while the panel is docked and open, `td-closed-pill` while it is closed (the small Talk opener then sits in
+// the top bar's right end, which keeps room for it), `td-wide` on #/talk. Every text from the server is set as text,
+// never as markup. With the switch `pins` on, a screenshot pasted or dropped on the dock is uploaded and recorded
+// (App.pins, pin-layer.js) and opens #/pins/<picture id>, where the person pins it. A classic script.
 (function () {
   'use strict';
 
@@ -19,7 +22,10 @@
   var EVERY_MS = 4000;      // the feed is read again this often
   var ASK_MAX = 20000;      // the longest question the server takes
   var KEY = 'td-open';      // localStorage: '0' when the person hid the panel
+  var TAB_KEY = 'td-tab-';  // localStorage: the tab the person picked by hand on a screen (this plus the screen's name)
+  var DAY_KEY = 'td-day';   // localStorage: the local date of the last day the dock opened
   var HINT = 'Ask about the plan, or ask for a change';
+  var SEND = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11.5V2.5M3 6.5l4-4 4 4"/></svg>';   // the V1 drawing's arrow
   var REASONS = {
     422: 'That cannot be asked. It must have words, and be at most ' + ASK_MAX + ' characters.',
     429: 'Three questions are being answered already. Wait a moment, then ask again.',
@@ -32,7 +38,7 @@
   };
 
   var ui = { open: null, tab: 'team', feed: null, rev: 0, text: '', busy: false, err: '', started: false,
-    reading: {}, readDone: {}, seq: 0, newest: {}, scrolled: 0, focus: false, saving: false };
+    reading: {}, readDone: {}, seq: 0, newest: {}, scrolled: 0, route: '', at: null, seen: {}, focus: false, pin: false, saving: false };
 
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; } }
   function isOpen() {
@@ -47,6 +53,32 @@
   function bodyClass(name, on) {
     var b = typeof document !== 'undefined' ? document.body : null;
     if (b && b.classList) { if (on) b.classList.add(name); else b.classList.remove(name); }
+  }
+
+  // ---- which tab opens ----
+  function today() {
+    var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+  function settle(route) {   // once the first feed is in, and again whenever the screen changes
+    if (!ui.feed) return;
+    if (ui.at === route) { ui.pin = false; return; }
+    var first = !ui.seen[route], s = store(), kept = null, firstOfDay = false;
+    ui.seen[route] = true; ui.at = route;
+    if (s) {
+      try {
+        kept = s.getItem(TAB_KEY + route);
+        if (s.getItem(DAY_KEY) !== today()) { firstOfDay = true; s.setItem(DAY_KEY, today()); }
+      } catch (e) { /* the day just is not kept */ }
+    }
+    var unread = first && ui.feed.you && ui.feed.you.unread > 0;
+    ui.tab = firstOfDay || unread ? 'you' : (kept === 'you' ? 'you' : 'team');   // the You rules win; otherwise the screen's remembered tab replaces only the Team default
+    if (ui.pin) { ui.tab = 'team'; ui.pin = false; }   // openWith asked for Team: that wins on this first draw
+  }
+  function pick(tab) {   // a tab picked by hand is kept for this screen
+    ui.tab = tab;
+    var s = store();
+    if (s) { try { s.setItem(TAB_KEY + (ui.route || ui.at || ''), tab); } catch (e) { /* the choice just is not kept */ } }
   }
 
   // ---- reading ----
@@ -154,8 +186,7 @@
         '" data-td="tab" data-tab="' + k + '">' + (k === 'team' ? 'Team' : 'You') +
         (unread ? '<i class="td-dot" aria-label="Unread messages"></i>' : '') + '</button>';
     });
-    var who = f && f[ui.tab] ? f[ui.tab].who : '';
-    h += '</div><span class="td-who">' + esc(who || '') + '</span>';
+    h += '</div>';
     if (!wide) h += '<button class="td-hide" data-td="hide">Hide</button>';
     return h;
   }
@@ -163,10 +194,11 @@
   function footHtml() {
     var f = ui.feed;
     if (!f) return '';
-    if (f.can_ask === false) return '<div class="td-cant">' + esc(f.cannot_ask || '') + '</div>';
+    var who = f[ui.tab] && f[ui.tab].who ? '<div class="td-who">' + esc(f[ui.tab].who) + '</div>' : '';   // who sees the open conversation, small and grey under the box
+    if (f.can_ask === false) return '<div class="td-cant">' + esc(f.cannot_ask || '') + '</div>' + who;
     return '<div class="td-box"><textarea id="td-in" class="td-in" rows="1" data-td="in" placeholder="' + esc(HINT) +
       '" aria-label="' + esc(HINT) + '">' + esc(ui.text) + '</textarea><button class="td-ask' + (ui.busy ? ' off' : '') +
-      '" data-td="ask">' + (ui.busy ? 'Asking…' : 'Ask') + '</button></div>' +
+      '" data-td="ask" aria-label="' + (ui.busy ? 'Asking…' : 'Ask') + '">' + SEND + '</button></div>' + who +
       (ui.err ? '<div class="td-err">' + esc(ui.err) + '</div>' : '');
   }
 
@@ -197,7 +229,7 @@
     }
   }
 
-  function render(host, mode) {   // mode: 'panel' or 'wide'
+  function render(host, mode, route) {   // mode: 'panel' or 'wide'; route: the screen's name
     var wide = mode === 'wide';
     if (host._tdMode !== mode) {
       host._tdMode = mode;
@@ -207,6 +239,8 @@
     }
     var head = host.querySelector('#td-head'), body = host.querySelector('#td-body'), foot = host.querySelector('#td-foot');
     if (!head || !body || !foot) return;
+    ui.route = route || '';
+    settle(ui.route);
     markRead();
     U.setHtml(head, headHtml(wide));
     var a = typeof document !== 'undefined' ? document.activeElement : null;
@@ -239,7 +273,7 @@
   // Opens the dock on the Team conversation with its box focused; a text puts that text in the box (Notes' "Open Talk"
   // gives none).
   function openWith(text) {
-    setOpen(true); ui.tab = 'team'; ui.focus = true;
+    setOpen(true); ui.tab = 'team'; ui.focus = true; ui.pin = true;
     if (typeof text === 'string' && text !== '') ui.text = text.slice(0, ASK_MAX + 1);
     App.redraw();
   }
@@ -250,14 +284,15 @@
     var wide = ctx && ctx.route === 'talk', open = isOpen();
     bodyClass('td-wide', !!wide);
     bodyClass('td-open', !wide && open);
+    bodyClass('td-closed-pill', !wide && !open);
     if (wide) { host.style.display = 'none'; if (host._tdMode) { host.innerHTML = ''; host._html = ''; host._tdMode = null; } return; }
     host.style.display = '';
     host.className = open ? 'td' : 'td td-shut';
-    if (open) render(host, 'panel'); else shut(host);
+    if (open) render(host, 'panel', ctx && ctx.route); else shut(host);
   }
   // The frame calls this when the switch is off or unknown: nothing of the dock stays.
   function off(host) {
-    bodyClass('td-wide', false); bodyClass('td-open', false);
+    bodyClass('td-wide', false); bodyClass('td-open', false); bodyClass('td-closed-pill', false);
     if (host) { host.style.display = 'none'; if (host._tdMode) { host.innerHTML = ''; host._html = ''; host._tdMode = null; } }
   }
 
@@ -267,7 +302,8 @@
     var t = target(e);
     if (!t) return;
     var what = t.getAttribute('data-td');
-    if (what === 'tab') { var k = t.getAttribute('data-tab'); if (k === 'team' || k === 'you') { ui.tab = k; App.redraw(); } }
+    if (what === 'tabnow') { var n = t.getAttribute('data-tab'); if (n === 'team' || n === 'you') { ui.tab = n; App.redraw(); } }   // a line that points to the other conversation: switch for now, not remembered
+    else if (what === 'tab') { var k = t.getAttribute('data-tab'); if (k === 'team' || k === 'you') { pick(k); App.redraw(); } }
     else if (what === 'hide') { setOpen(false); App.redraw(); }
     else if (what === 'show') { setOpen(true); App.redraw(); }
     else if (what === 'ask') ask();
@@ -291,12 +327,12 @@
 
   App.talkDock = { frame: frame, off: off, open: openWith, state: function () { return ui; } };
 
-  // #/talk: the same chat, wide, in place of today's card list (screen-talk.js stays as it is, but is not shown)
+  // #/talk: the same chat, wide, as the main area's own screen
   App.screen('talk', {
     built: true, nav: 'talk',
     topbar: function () { return '<div class="crumb"><span>Talk</span></div><span class="grow"></span>' + U.topRight('Search'); },
-    mount: function (el) { start(); render(el, 'wide'); },
-    draw: function (el) { render(el, 'wide'); },
+    mount: function (el) { start(); render(el, 'wide', 'talk'); },
+    draw: function (el) { render(el, 'wide', 'talk'); },
     unmount: function (el) { el._tdMode = null; }
   });
 })();

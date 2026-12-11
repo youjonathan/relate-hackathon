@@ -273,3 +273,9 @@ def test_no_errors_in_the_fix_round():
     assert run_new(saved("ready", version="version-jonathan-older"))["errors"] == []
 
 
+
+
+def test_a_suggestion_not_from_talk_has_no_paste_words_in_its_heading():
+    right = run_new(saved("ready"))["screen"].split('<div class="np-r nw-r">')[1]
+    assert "It can be wrong: check each line." in right and "Written from what you pasted" not in right
+    assert "Edit what I pasted" not in right and "Back to Talk" not in right and "Written from what you asked" not in right

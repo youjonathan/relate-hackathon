@@ -2,6 +2,7 @@
 the Team conversation (`messages`): started, ready (the versions side by side) and picked. A round is read through
 `design.read`; nothing here reads or writes the graph."""
 
+from . import talkacts
 from .name import DISPLAY_NAME
 
 NOW_LABEL = "Now"  # stand-in words (picks page)
@@ -58,7 +59,8 @@ def compare(round: dict, can_pick: bool) -> dict:
 
 def messages(rounds: list, person) -> list:
     """The Team lines of the rounds, oldest round first, each at its own record's time: `design:<round>:started`,
-    `design:<round>:ready` (with `compare` and the open button) and `design:<round>:picked`."""
+    `design:<round>:ready` (with `compare` and the open button) and `design:<round>:picked`. `started` and `picked` are what
+    All-Nighter did and carry an `act`; `ready` is All-Nighter speaking, with buttons for the person, so it stays a reply."""
     from .talkchat import button, msg, who
     out = []
     for r in sorted(rounds, key=lambda r: (r["at"], r["id"])):
@@ -71,7 +73,8 @@ def messages(rounds: list, person) -> list:
         else:
             part = r["parts"][0]["title"] if r.get("parts") else THIS_PART
             text = STARTED_UNOWNED.format(who=by, where=where, words=words, part=part)
-        out.append(msg(f"design:{r['id']}:started", "agent", text, r["at"]))
+        out.append(msg(f"design:{r['id']}:started", "agent", text, r["at"],   # All-Nighter passed an ask on: an action
+                       act=talkacts.make("message" if owner else "did", text, [owner], detail=text)))
         advice, versions = r.get("advice"), r.get("versions") or []
         if advice and versions:
             count = f"{len(versions)} version{'' if len(versions) == 1 else 's'}"
@@ -90,5 +93,6 @@ def messages(rounds: list, person) -> list:
             else:
                 form = (PICKED, PICKED_UNSENT)[not sent]
                 text = form.format(who=who(k["by"]) or "Someone", n=k["n"], about=about(r), owner=owner)
-            out.append(msg(f"design:{r['id']}:picked", "agent", text, k["at"] or r["at"]))
+            out.append(msg(f"design:{r['id']}:picked", "agent", text, k["at"] or r["at"],   # the brief it sent to the helper: an action
+                           act=talkacts.make("message" if sent else "did", text, [owner] if sent else [], detail=text)))
     return sorted(out, key=lambda m: m["at"])

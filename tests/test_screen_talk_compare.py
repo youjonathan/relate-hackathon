@@ -22,7 +22,7 @@ def ready(**over):
 
 def test_a_messages_compare_is_drawn_compact_under_its_text_only_with_the_switch_on():
     on, out = draw(feed(ready()), {"pins": True, "pins_options": True})
-    assert on.count('class="cv cv-compact"') == 1 and on.index("tc-b") < on.index("cv-compact")
+    assert on.count('class="cv cv-compact"') == 1 and on.index("tc-say") < on.index("cv-compact")
     assert "Open side by side" in text(on) and on.count("cv-item") >= 4
     assert out["steps"][0]["els"]["scr"] and out["values"][-1] == 1
     for sw in ({"pins": True}, {"pins": True, "pins_options": False}, {}):
