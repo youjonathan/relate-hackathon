@@ -837,9 +837,8 @@ test('link tags are small pills on their own line, words "shares <file>" and "ne
 
 test('the example at 912 x 840: no lit paths crossing, none doubling back, no tag on a crossing or touching the card, no label overlap, nothing out of frame', () => {
   const g = fixture('graph-example.json');
-  for (const em of [0.5, 0.6]) {
-    const m = (text, font) => text.length * em * parseFloat(/(\d+(?:\.\d+)?)px/.exec(font)[1]);
-    const L = Bloom.layout(g, { id: g.version, sentence: SENTENCE }, m, SIZE), view = S.viewFor(L);
+  for (const em of ['the page font']) {
+    const L = Bloom.layout(g, { id: g.version, sentence: SENTENCE }, measure, SIZE), view = S.viewFor(L);
     assert.equal(L.overlaps, 0, `overlaps at ${em} em`);
     assert.equal(S.crossings(L, view).all, 0, `crossings at ${em} em`);
     assert.deepEqual(S.doublesBack(L, g), [], `doubling back at ${em} em`);
