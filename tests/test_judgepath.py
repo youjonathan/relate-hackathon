@@ -273,7 +273,7 @@ def test_the_judge_owns_the_copy_every_slip_is_signed_by_their_key(owned):
     slips = sorted(p for p in (copy / "slips").iterdir() if p.name.endswith(".toml"))
     assert len(slips) >= 5
     for path in slips:
-        sig = path.with_name(path.name + ".sig").read_text(encoding="utf-8")
+        sig = path.with_name(path.name + ".sig").read_text(encoding="utf-8").strip()
         assert keys.verify(judge_pub, path.read_bytes(), sig), path.name
         assert not keys.verify(example_pub, path.read_bytes(), sig), path.name
 
@@ -292,7 +292,6 @@ def test_the_story_is_in_the_copy_and_its_three_people_are_teammates(owned):
     state = json.loads((copy.parent / "start.json").read_text())
     assert state["judge"] is True and state["owned"] is True and state["person"] == "judge" and state["copy"] == "judge-laptop"
     assert state["helper"] == "judge-laptop-helper" and "key" not in state
-    assert [h["kind"] for h in desktop.homes()] == ["judge"] if False else True
 
 
 def test_the_judge_laptop_is_a_running_team_with_hooks_in_the_project(owned):

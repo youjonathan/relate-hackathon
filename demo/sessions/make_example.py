@@ -843,7 +843,7 @@ def record_crew_run(s: "Script", ids: dict, notes: dict, idea: str, version: str
 def build(work: Path, target: Path, owner=None, salt: str = "", note: str = NOTE) -> Path:
     """Play the weekend on three copies in `work`, then save the three copies as `target`. `owner`, `salt` and `note` are for
     the judge's path (see `Script`); the saved example is made with none of them."""
-    s = Script(work, owner, salt)
+    s = Script(work, owner, salt) if owner is not None or salt else Script(work)   # the plain call stays as the story maker wraps it
     titles = dict(ex.CHOICES)
     v1, v2, idea = "version-jonathan-1", "version-jonathan-2", "idea-jonathan-clipboardapp"
     try:
