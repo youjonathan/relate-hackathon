@@ -279,7 +279,7 @@ def test_an_inner_helper_never_sees_the_line(hworld, ups, hook_on):
     assert "carried" in step(hworld)   # the session's own helper is told
 
 
-def test_with_the_switch_off_a_helper_that_carried_a_part_sees_no_new_line(hworld, ups, monkeypatch):
+def test_with_the_switch_off_a_helper_that_carried_a_part_sees_no_new_line(hworld, ups, monkeypatch, fresh_helper_off):
     monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "talk")
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk")
     tired_world(hworld, ups)

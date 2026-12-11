@@ -312,7 +312,7 @@ def test_the_status_line_id_is_the_one_the_hooks_make(tmp_path):
     assert freshhelper.agent_id_of("ana-2", "s") == hooks.agent_item_id("ana-2", "s")
 
 
-def test_the_status_line_does_not_import_hooks_and_its_answer_and_limits_file_are_the_same_with_the_switch_on(tmp_path, monkeypatch):
+def test_the_status_line_does_not_import_hooks_and_its_answer_and_limits_file_are_the_same_with_the_switch_on(tmp_path, monkeypatch, fresh_helper_off):
     both = json.dumps({"session_id": "s-1", "context_window": {"used_percentage": 12},
                        "rate_limits": {"five_hour": {"used_percentage": 30, "resets_at": 1900000000},
                                        "seven_day": {"used_percentage": 10, "resets_at": 1900000000}}})
