@@ -37,7 +37,11 @@ function command(w) {
       if (process.env.RELATE_STANDIN_KEYCHAIN_LOCKED === '1') return 0;
       const v = opt(w, '-w');
       if (s === undefined || a === undefined || v === undefined) return 1;
-      items[key(s, a)] = v; save(items); return 0;
+      items[key(s, a)] = v;
+      // the access list: the item's `-T` words (an empty one is `-T ""`), kept beside the item for tests that look at it
+      const t = []; w.forEach((x, i) => { if (x === '-T') t.push(w[i + 1]); });
+      if (t.length) items[key('-T', s + '\n' + a)] = t; else delete items[key('-T', s + '\n' + a)];
+      save(items); return 0;
     }
     case 'find-generic-password': {
       const k = key(s, a);
@@ -49,7 +53,7 @@ function command(w) {
     case 'delete-generic-password': {
       const k = key(s, a);
       if (!(k in items)) return 44;
-      delete items[k]; save(items); return 0;
+      delete items[k]; delete items[key('-T', s + '\n' + a)]; save(items); return 0;
     }
     default: return 1;
   }
