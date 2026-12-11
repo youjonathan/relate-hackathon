@@ -238,7 +238,6 @@ def test_the_item_behind_a_next_step_goes_on_and_later_holds_it(owned, standin, 
             f = feed(page)
             ms = [m for conv in ("team", "you") for m in f[conv]["messages"]]
             step = next((m for m in ms if m["id"] == "invite:kim:step"), None)
-            print("DEBUG", [(m["id"], m["from"], [b["id"] for b in m["buttons"]]) for m in ms])
             if step is not None:
                 break
             waiting = [m for m in ms if m["from"] == "agent" and any(b["id"] in ("notyet", "later") for b in m["buttons"])
