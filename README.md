@@ -18,7 +18,7 @@ The pictures below are of an example team: Jonathan, Matthew and Emma are buildi
 
 ![The Design screen: four versions of one spot side by side, the agent's pick outlined](docs/screens/readme-design.png)
 
-**Is the demo ready?** "Can we demo right now?" on the Event screen walks your demo step by step: what works, what to run again, what a change broke.
+**Is the demo ready?** "Can we demo right now?" on the Event screen walks your demo step by step, with each step's own test result: what works, what to run again, what a change broke.
 
 **Teammates.** Teammates join with the owner's join code, a GitHub sign-in or one Terminal line, and bring the agents they already pay for (Claude Code, Codex or OpenCode). Your designers' and writers' subscriptions get used too.
 
@@ -34,7 +34,7 @@ The two agents on dropped parts stop and the others carry on. The Graph screen p
 
 ![Talk, the chat with Claude, with the box where a person writes a change](docs/screens/readme-talk.png)
 
-**While you sleep.** Overnight, Claude Code or Codex agents work through the plan's next parts and stop at the time you set. Work merges only when its tests pass, and the morning summary says what waits for you.
+**While you sleep.** Overnight, Claude Code or Codex agents work through the plan's next parts, write the tests for what they build, and stop at the time you set. <!-- waits on landing: the overnight prompt asks agents to write tests --> All-Nighter merges their work only when the tests pass, and the morning summary says what waits for you.
 
 This is an entry in the Relate by Neo4j hackathon.
 
