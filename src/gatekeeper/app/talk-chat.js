@@ -304,7 +304,7 @@
       }
       if (c.parentNode && c.parentNode.removeChild) c.parentNode.removeChild(c);
     });
-    el.innerHTML = all;
+    if (App.compare && App.compare.keepPics) App.compare.keepPics(el, function () { el.innerHTML = all; }); else el.innerHTML = all;   // the versions' pictures already drawn stay, so a redraw never blanks them
     attachChanges(S);
     if (inCb && inCb.querySelector) {
       var field = inCb.querySelector('[data-f="' + String(cbField).replace(/["\\]/g, '') + '"]');

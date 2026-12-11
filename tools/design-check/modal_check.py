@@ -1,6 +1,6 @@
-"""Run tools/design-check/stills.py on Modal, so no browser runs on the laptop.
+"""Run tools/design-check/stills.py (or, with `--tool pins-options`, tools/pins-options-check/stills.py) on Modal, so no browser runs on the laptop.
 
-    /opt/miniconda3/bin/modal run tools/design-check/modal_check.py --out DIR [--size 1440x900] [--scale 1] [--video]
+    /opt/miniconda3/bin/modal run tools/design-check/modal_check.py --out DIR [--tool design|pins-options] [--size 1440x900] [--scale 1] [--video]
 
 The container (Debian, Python 3.12, the repo's requirements, Playwright's Chromium, ffmpeg) holds the tracked files of the
 commit only (HEAD, or the one in the environment name DESIGN_CHECK_COMMIT; commit first), runs `./setup` (the repo's .venv and the relate program) and runs the stills there with
@@ -45,7 +45,7 @@ if modal.is_local():
 
 
 @app.function(image=image, cpu=2, memory=4096, timeout=1200, retries=0)
-def run_check(size: str, scale: str, video: bool):
+def run_check(tool: str, size: str, scale: str, video: bool):
     import os
     import sys
 
@@ -61,8 +61,11 @@ def run_check(size: str, scale: str, video: bool):
     shells = sorted(glob.glob("/root/.cache/ms-playwright/chromium_headless_shell-*/*/headless_shell"))
     if not shells:
         return 1, "no Chromium headless shell under /root/.cache/ms-playwright in the image", "", {}
-    cmd = [sys.executable, "tools/design-check/stills.py", "/tmp/out", "--browser", shells[-1], "--size", size, "--scale", scale]
-    if video:
+    script = {"design": "tools/design-check/stills.py", "pins-options": "tools/pins-options-check/stills.py"}.get(tool)
+    if not script:
+        return 1, "unknown tool %r (design or pins-options)" % tool, "", {}
+    cmd = [sys.executable, script, "/tmp/out", "--browser", shells[-1], "--size", size, "--scale", scale]
+    if video and tool == "design":
         cmd.append("--video")
     r = subprocess.run(cmd, env=env, capture_output=True, text=True)
     files = {p.name: p.read_bytes() for p in Path("/tmp/out").glob("*") if p.is_file()}
@@ -70,8 +73,8 @@ def run_check(size: str, scale: str, video: bool):
 
 
 @app.local_entrypoint()
-def main(out: str, size: str = "1440x900", scale: str = "1", video: bool = False):
-    code, stdout, stderr, files = run_check.remote(size, scale, video)
+def main(out: str, tool: str = "design", size: str = "1440x900", scale: str = "1", video: bool = False):
+    code, stdout, stderr, files = run_check.remote(tool, size, scale, video)
     outdir = Path(out)
     outdir.mkdir(parents=True, exist_ok=True)
     for name, data in files.items():
