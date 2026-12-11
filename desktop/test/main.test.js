@@ -416,3 +416,8 @@ test('setupmain.js: the header lists every ctx field main hands to setup', () =>
   for (const f of wanted) { assert.ok(reg.includes(f), `main hands ${f}`); assert.ok(head.includes(f), `the header names ${f}`); }
   assert.ok(head.includes('shell'));
 });
+
+test('main: the join page is told the switch app_setup (read when the page loads), and the old heading stays with it off', () => {
+  assert.match(MAIN, /joinSetupOn = \(await switchesNow\(\)\)\.app_setup === true;/);
+  assert.match(MAIN, /release: s\.release, appSetup: joinSetupOn \};/);
+});

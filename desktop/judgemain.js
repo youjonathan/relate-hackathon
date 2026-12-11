@@ -2,7 +2,6 @@
 // The judge's path handler (switch judge_path, docs/judge-path.md), moved out of main.js unchanged. `register(ctx)` is
 // called by setupmain.js; `ctx` is documented there. Piece P6 owns this file.
 const os = require('node:os');
-const fs = require('node:fs');
 const path = require('node:path');
 const lib = require('./lib.js');
 const ownerkeyReal = require('./ownerkey.js');
@@ -23,13 +22,8 @@ function makeArgs(folder, opts) {
   return args;
 }
 
-// Whether the owner key file the CLI keeps (~/.config/<product>/owner.key) is locked with a passphrase: its text starts with "{".
-function lockedKeyFile(homedir, product, read = (f) => fs.readFileSync(f)) {
-  try { return read(path.join(homedir, '.config', product, 'owner.key')).toString('utf8', 0, 64).trimStart().startsWith('{'); } catch { return false; }
-}
-
-// Runs `make` and answers the verdict (never throws). `d`: { python(args, input, timeout), folder, github, fingerprint, setup, ownerkey,
-// homedir, product, read }. With setup off: exactly the old command, nothing about keys.
+// Runs `make` and answers the verdict (never throws). The owner key is chosen by ownerkey.prepare, the same function Start uses. `d`:
+// { python(args, input, timeout), folder, github, fingerprint, setup, ownerkey, homedir, product, read }. With setup off: exactly the old command, nothing about keys.
 async function runMake(d) {
   const run = async (args, input) => lib.judgeVerdict(JSON.parse(await d.python(args, input, 300000)));
   if (!d.setup) { try { return await run(makeArgs(d.folder, {})); } catch { return lib.judgeVerdict(null); } }
@@ -38,10 +32,8 @@ async function runMake(d) {
   const ok = d.ownerkey;
   try {
     if (!ok.available()) return lib.judgeTerminalVerdict(lib.JUDGE_WORDS.noKeychain, terminalLine);
-    if (!(await ok.has())) {
-      if (lockedKeyFile(d.homedir, d.product, d.read)) return lib.judgeTerminalVerdict(lib.JUDGE_WORDS.lockedKey, terminalLine);
-      await ok.make();
-    }
+    const file = path.join(d.homedir, '.config', d.product, 'owner.key');
+    if ((await ownerkeyReal.prepare(ok, file, d.read)) === 'locked') return lib.judgeTerminalVerdict(lib.JUDGE_WORDS.lockedKey, terminalLine);
   } catch { return lib.judgeVerdict(null); }
   let made = null, ranPython = false;
   try {
@@ -90,4 +82,4 @@ ipcMain.handle('relate:judge-start', async (e) => {
 });
 }
 
-module.exports = { register, makeArgs, lockedKeyFile, runMake };
+module.exports = { register, makeArgs, runMake };

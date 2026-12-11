@@ -439,7 +439,7 @@ test('join page: with nothing written there is no wrote block and no open button
 
 // the heading while the owner is to confirm (switch app_setup, the in-app confirmation)
 test('join page: while waiting the heading says who is to confirm, with the key id and the app’s fingerprint the owner checks', async () => {
-  const page = await joinPage(STATE);
+  const page = await joinPage({ ...STATE, appSetup: true });
   assert.equal(page.els.head.textContent, 'Waiting for your owner to confirm');
   assert.equal(page.els.keyid.textContent, 'abcd 1234 efgh 5678');
   assert.equal(page.els.own.textContent, 'Your app’s own key fingerprint: aaaa bbbb cccc dddd');
@@ -449,8 +449,31 @@ test('join page: while waiting the heading says who is to confirm, with the key 
   assert.equal(page.els.head.textContent, 'Waiting for <img src=x onerror=alert(1)> to confirm');
   await page.next({ admitted: true });
   assert.equal(page.els.head.textContent, 'Joining the team');
-  const choosing = await joinPage({ ...STATE, way: 2, phase: 'requested' });   // Way 2 before "It matches": the person is to compare first
+  const choosing = await joinPage({ ...STATE, appSetup: true, way: 2, phase: 'requested' });   // Way 2 before "It matches": the person is to compare first
   assert.equal(choosing.els.head.textContent, 'Joining the team');
   await choosing.next({ confirmed: true });
   assert.equal(choosing.els.head.textContent, 'Waiting for your owner to confirm');
+});
+
+test('join page: with app_setup off the heading is always the old one, whoever the owner is', async () => {
+  const page = await joinPage({ ...STATE, owner: 'Matthew' });
+  assert.equal(page.els.head.textContent, 'Joining the team');
+  await page.next({ phase: 'requested' });
+  assert.equal(page.els.head.textContent, 'Joining the team');
+  const off = await joinPage({ ...STATE, appSetup: false });
+  assert.equal(off.els.head.textContent, 'Joining the team');
+});
+
+// the owner's name: parse-line's answer -> the verdict -> the kept join -> the join page's view -> the heading
+test('join page: the owner parse-line names reaches the heading (with app_setup on) through the verdict and the kept join', async () => {
+  const python = async () => JSON.stringify({ ok: true, code: 'rj1.abc', github: 'jonathan-gh', person: 'jonathan-opencode', copy: 'jonathan-m2', owner: 'Matthew' });   // the fake child's answer
+  const verdict = lib.joinLineVerdict(JSON.parse(await python()), { login: 'jonathan-gh' });
+  assert.equal(verdict.ok, true);
+  assert.equal(verdict.owner, 'Matthew');
+  const kept = lib.normalizeJoinState(lib.newJoinState(1, { code: verdict.code, github: verdict.github, person: verdict.person, owner: verdict.owner, project: null, copy: verdict.copy }, []));
+  assert.equal(kept.owner, 'Matthew');
+  const view = { ...STATE, owner: kept.owner, appSetup: true };
+  assert.equal((await joinPage(view)).els.head.textContent, 'Waiting for Matthew to confirm');
+  const none = lib.joinLineVerdict({ ok: true, code: 'rj1.abc', github: 'jonathan-gh', person: 'p' }, { login: 'jonathan-gh' });   // an older answer without an owner
+  assert.equal((await joinPage({ ...STATE, owner: none.owner || null, appSetup: true })).els.head.textContent, 'Waiting for your owner to confirm');
 });

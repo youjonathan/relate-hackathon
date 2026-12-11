@@ -279,11 +279,13 @@ function createAdmitSheet(deps) {
 }
 
 // The IPC handlers. `fromOwnTeamPage`: the call comes from the app's own main window, at the page server's own address.
-function registerChannels({ ipcMain, runner, fromOwnTeamPage }) {
+// `switchesNow()` answers the switches; with app_setup off every channel answers null and runs nothing.
+function registerChannels({ ipcMain, runner, fromOwnTeamPage, switchesNow }) {
   const refuse = { ok: false, reason: 'The request did not come from the team’s page.' };
-  ipcMain.handle('relate:invite-make', async (e, opts) => (fromOwnTeamPage(e) ? runner.make(opts) : refuse));
-  ipcMain.handle('relate:invite-state', (e) => (fromOwnTeamPage(e) ? runner.state() : fresh()));
-  ipcMain.handle('relate:invite-cancel', async (e) => (fromOwnTeamPage(e) ? runner.cancel() : fresh()));
+  const on = async () => { try { return (await switchesNow()).app_setup === true; } catch { return false; } };
+  ipcMain.handle('relate:invite-make', async (e, opts) => (!(await on()) ? null : fromOwnTeamPage(e) ? runner.make(opts) : refuse));
+  ipcMain.handle('relate:invite-state', async (e) => (!(await on()) ? null : fromOwnTeamPage(e) ? runner.state() : fresh()));
+  ipcMain.handle('relate:invite-cancel', async (e) => (!(await on()) ? null : fromOwnTeamPage(e) ? runner.cancel() : fresh()));
 }
 
 function register(ctx) {
@@ -300,7 +302,7 @@ function register(ctx) {
       return choice.kind === 'one' ? { home: choice.home.home, project: choice.home.project || null } : null;
     },
     showAdmit: (v) => sheet.show(v), closeAdmit: () => sheet.close() });
-  registerChannels({ ipcMain: ctx.ipcMain, runner,
+  registerChannels({ ipcMain: ctx.ipcMain, runner, switchesNow: ctx.switchesNow,
     fromOwnTeamPage: (e) => { const win = ctx.getWin(); return Boolean(win && e.sender === win.webContents && ctx.fromTeamPage(e)); } });
   if (ctx.app && ctx.app.on) ctx.app.on('before-quit', () => { runner.stop().catch(() => {}); });
 }

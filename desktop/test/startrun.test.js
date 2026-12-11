@@ -12,6 +12,7 @@ const { createStartRunner, checkOptions, personFromLogin, register, START_STEPS,
 
 const PEM = '-----BEGIN PRIVATE KEY-----\nSECRETSECRETSECRET\n-----END PRIVATE KEY-----\n';
 const IDENTITY = { login: 'Jonathan-GH', fingerprint: 'aaaa bbbb cccc dddd' };
+const SW_ON = async () => ({ app_setup: true });
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'startrun-'));
 
 function fakeKey(over = {}) {
@@ -265,6 +266,20 @@ test('an existing owner.key with no passphrase is taken into the Keychain; with 
   assert.ok(b.key.calls.includes('make'));
 });
 
+test('the judge path then Start, empty Keychain and an unencrypted owner.key: both take the file, neither makes a second key', async () => {
+  const w = world({ key: fakeKey({ item: false }) });
+  const dir = path.join(w.root, 'fakehome', '.config', 'relate-hackathon');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'owner.key'), PEM);
+  const judge = await require('../judgemain.js').runMake({ python: async () => JSON.stringify({ ok: true, copy_dir: '/h/judge/copy', problems: [], notes: [] }), folder: '/h/judge', setup: true, github: null,
+    ownerkey: w.key, homedir: path.join(w.root, 'fakehome'), product: 'relate-hackathon' });
+  assert.equal(judge.ok, true);
+  w.runner.startProject({ way: 'folder', folder: w.parent });
+  assert.equal((await finish(w.runner)).phase, 'done');
+  assert.ok(!w.key.calls.includes('make'));
+  assert.equal(w.key.calls.filter((c) => Array.isArray(c) && c[0] === 'importFile').length, 1);
+});
+
 test('the key not unlocked: nothing is started and the new folder goes away again', async () => {
   const w = world({ key: fakeKey({ denyUse: true }) });
   w.runner.startProject(EMPTY(w));
@@ -320,7 +335,7 @@ test('the three channels refuse a page that is not the app’s own, and the pick
   const picked = [];
   const dialog = { showOpenDialog: async (win, o) => { picked.push(o); return picked.length === 3 ? { canceled: true, filePaths: [] } : { canceled: false, filePaths: ['/Users/x/Projects/birds'] }; } };
   let bundled = true;
-  register({ ipcMain, dialog, fromBundledPage: () => bundled, getWin: () => null, selfTestPath: () => null, getIdentity: () => null, pythonPath: '/p', repoRoot: '/r', product: 'relate-hackathon', showTeamHome() {}, ownerkey: fakeKey() });
+  register({ ipcMain, switchesNow: SW_ON, dialog, fromBundledPage: () => bundled, getWin: () => null, selfTestPath: () => null, getIdentity: () => null, pythonPath: '/p', repoRoot: '/r', product: 'relate-hackathon', showTeamHome() {}, ownerkey: fakeKey() });
   assert.deepEqual(Object.keys(ipcMain.handlers).sort(), ['relate:setup-start-pick', 'relate:setup-start-project', 'relate:setup-start-state']);
   assert.deepEqual(await ipcMain.handlers['relate:setup-start-pick']({}, 'project'), { folder: '/Users/x/Projects/birds' });
   assert.deepEqual(picked[0].properties, ['openDirectory']);
@@ -329,8 +344,8 @@ test('the three channels refuse a page that is not the app’s own, and the pick
   assert.deepEqual(await ipcMain.handlers['relate:setup-start-pick']({}, 'project'), { cancelled: true });
   assert.equal(await ipcMain.handlers['relate:setup-start-pick']({}, 'anything-else'), null);
   assert.equal(await ipcMain.handlers['relate:setup-start-pick']({}, { toString() { return 'project'; } }), null);
-  assert.equal(ipcMain.handlers['relate:setup-start-project']({}, { way: 'folder', folder: '/x' }).ok, false, 'not signed in');
-  assert.equal(ipcMain.handlers['relate:setup-start-state']({}).phase, 'idle');
+  assert.equal((await ipcMain.handlers['relate:setup-start-project']({}, { way: 'folder', folder: '/x' })).ok, false, 'not signed in');
+  assert.equal((await ipcMain.handlers['relate:setup-start-state']({})).phase, 'idle');
   bundled = false;
   for (const name of Object.keys(ipcMain.handlers)) assert.equal(await ipcMain.handlers[name]({}, 'project'), null, name);
   assert.equal(picked.length, 3);
@@ -339,7 +354,7 @@ test('the three channels refuse a page that is not the app’s own, and the pick
 test('a self-test never opens a picker', async () => {
   const ipcMain = fakeIpc();
   const dialog = { showOpenDialog: async () => { throw new Error('opened'); } };
-  register({ ipcMain, dialog, fromBundledPage: () => true, getWin: () => null, selfTestPath: () => '/tmp/pic.png', getIdentity: () => null, pythonPath: '/p', repoRoot: '/r', product: 'x', showTeamHome() {}, ownerkey: fakeKey() });
+  register({ ipcMain, switchesNow: SW_ON, dialog, fromBundledPage: () => true, getWin: () => null, selfTestPath: () => '/tmp/pic.png', getIdentity: () => null, pythonPath: '/p', repoRoot: '/r', product: 'x', showTeamHome() {}, ownerkey: fakeKey() });
   assert.deepEqual(await ipcMain.handlers['relate:setup-start-pick']({}, 'project'), { cancelled: true });
 });
 
@@ -368,14 +383,14 @@ test('register wires the team-repo box to repocreate.js from githubClientId, git
   try {
     const ipcMain = fakeIpc();
     const shown = [];
-    register({ ipcMain, dialog: {}, fromBundledPage: () => true, getWin: () => null, selfTestPath: () => null, getIdentity: () => IDENTITY, pythonPath: '/fake/python', repoRoot: '/fake/repo',
+    register({ ipcMain, switchesNow: SW_ON, dialog: {}, fromBundledPage: () => true, getWin: () => null, selfTestPath: () => null, getIdentity: () => IDENTITY, pythonPath: '/fake/python', repoRoot: '/fake/repo',
       product: 'relate-hackathon', showTeamHome: async (copy, hash) => { shown.push([copy, hash]); }, ownerkey: fakeKey(),
       spawn: fakeSpawn((child, call) => happy(w.home, path.join(w.home, 'copy'), call.opts.cwd)(child)),
       githubClientId: 'cid', githubAddresses: { base, api: base }, fetch });
-    const answer = ipcMain.handlers['relate:setup-start-project']({}, EMPTY(w, { makeRepo: true }));
+    const answer = await ipcMain.handlers['relate:setup-start-project']({}, EMPTY(w, { makeRepo: true }));
     assert.deepEqual(answer, { ok: true });
     let st = null;
-    for (let i = 0; i < 600; i++) { st = ipcMain.handlers['relate:setup-start-state']({}); if (st.phase === 'done' || st.phase === 'failed') break; await sleep(20); }
+    for (let i = 0; i < 600; i++) { st = await ipcMain.handlers['relate:setup-start-state']({}); if (st.phase === 'done' || st.phase === 'failed') break; await sleep(20); }
     assert.equal(st.phase, 'done', JSON.stringify(st));
     assert.ok(st.steps.find((x) => x.key === 'repo').done);
     assert.deepEqual(shown, [[path.join(w.home, 'copy'), '#/first-plan']]);
@@ -391,10 +406,23 @@ test('register wires the team-repo box to repocreate.js from githubClientId, git
 test('without a client id or a ready function the team-repo box fails in one plain line', async () => {
   const w = world({});
   const ipcMain = fakeIpc();
-  register({ ipcMain, dialog: {}, fromBundledPage: () => true, getWin: () => null, selfTestPath: () => null, getIdentity: () => IDENTITY, pythonPath: '/p', repoRoot: '/r',
+  register({ ipcMain, switchesNow: SW_ON, dialog: {}, fromBundledPage: () => true, getWin: () => null, selfTestPath: () => null, getIdentity: () => IDENTITY, pythonPath: '/p', repoRoot: '/r',
     product: 'relate-hackathon', showTeamHome() {}, ownerkey: fakeKey(), spawn: fakeSpawn(() => {}) });
-  assert.deepEqual(ipcMain.handlers['relate:setup-start-project']({}, EMPTY(w, { makeRepo: true })), { ok: true });
+  assert.deepEqual(await ipcMain.handlers['relate:setup-start-project']({}, EMPTY(w, { makeRepo: true })), { ok: true });
   let st = null;
-  for (let i = 0; i < 300; i++) { st = ipcMain.handlers['relate:setup-start-state']({}); if (st.phase === 'failed') break; await new Promise((r) => setTimeout(r, 10)); }
+  for (let i = 0; i < 300; i++) { st = await ipcMain.handlers['relate:setup-start-state']({}); if (st.phase === 'failed') break; await new Promise((r) => setTimeout(r, 10)); }
   assert.match(st.error, /Making a repository is not available in this build/);
+});
+
+test('with the switch app_setup off every channel answers null and runs nothing', async () => {
+  const ipcMain = fakeIpc();
+  const dialog = { showOpenDialog: async () => { throw new Error('opened'); } };
+  const w = world();
+  for (const sw of [async () => ({ app_setup: false }), async () => ({}), async () => { throw new Error('python'); }]) {
+    register({ ipcMain, switchesNow: sw, dialog, fromBundledPage: () => true, getWin: () => null, selfTestPath: () => null, getIdentity: () => IDENTITY, pythonPath: '/p', repoRoot: '/r',
+      product: 'relate-hackathon', showTeamHome() {}, ownerkey: fakeKey(), spawn: fakeSpawn(() => {}) });
+    assert.equal(await ipcMain.handlers['relate:setup-start-pick']({}, 'project'), null);
+    assert.equal(await ipcMain.handlers['relate:setup-start-project']({}, { way: 'folder', folder: w.parent }), null);
+    assert.equal(await ipcMain.handlers['relate:setup-start-state']({}), null);
+  }
 });

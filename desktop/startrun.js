@@ -31,6 +31,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const childProcess = require('node:child_process');
+const { prepare: ownerKeyPrepare } = require('./ownerkey.js');
 
 const KINDS = ['website', 'cli', 'phone'];
 const NAME_RE = /^[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,58}[A-Za-z0-9._-])?$/;
@@ -194,16 +195,9 @@ function createStartRunner(deps) {
   // The owner key is ready, or the plain line why not. Returns null when ready.
   async function prepareOwnerKey() {
     if (!ownerkey.available()) return { text: WORDS.noKeychain.replace('{line}', startLine()), terminal: true };
-    let has;
-    try { has = await ownerkey.has(); } catch { return { text: WORDS.keyFailed }; }
-    if (has) return null;
     const file = path.join(homedir(), '.config', product, 'owner.key');
-    let head = null;
-    try { head = String(fsx.readFileSync(file).subarray(0, 11)); } catch { head = null; }
     try {
-      if (head === null) await ownerkey.make();
-      else if (head === '-----BEGIN ') await ownerkey.importFile(file);
-      else return { text: WORDS.encryptedKey.replace('{line}', startLine()), terminal: true };
+      if ((await ownerKeyPrepare(ownerkey, file, (f) => fsx.readFileSync(f))) === 'locked') return { text: WORDS.encryptedKey.replace('{line}', startLine()), terminal: true };
     } catch { return { text: WORDS.keyFailed }; }
     return null;
   }
@@ -363,8 +357,10 @@ function register(ctx) {
     spawn: ctx.spawn || childProcess.spawn, ownerkey: ctx.ownerkey || require('./ownerkey.js'), python: ctx.pythonPath, repoRoot: ctx.repoRoot,
     product: ctx.product, getIdentity: ctx.getIdentity, showTeamHome: ctx.showTeamHome, createTeamRepo, env: process.env,
   });
+  // every call: from one of the app's own pages, and only while the switch app_setup is on (as setupflow.js)
+  const allowed = async (e) => { try { return fromBundledPage(e) && (await ctx.switchesNow()).app_setup === true; } catch { return false; } };
   ipcMain.handle('relate:setup-start-pick', async (e, kind) => {
-    if (!fromBundledPage(e)) return null;
+    if (!(await allowed(e))) return null;
     if (kind !== 'project' && kind !== 'parent') return null;
     if (ctx.selfTestPath()) return { cancelled: true };   // a self-test never opens a picker
     const r = await dialog.showOpenDialog(ctx.getWin(), kind === 'project'
@@ -373,8 +369,8 @@ function register(ctx) {
     if (r.canceled || !Array.isArray(r.filePaths) || !r.filePaths[0] || !plainPath(r.filePaths[0])) return { cancelled: true };
     return { folder: r.filePaths[0] };
   });
-  ipcMain.handle('relate:setup-start-project', (e, opts) => (fromBundledPage(e) ? runner.startProject(opts) : null));
-  ipcMain.handle('relate:setup-start-state', (e) => (fromBundledPage(e) ? runner.state() : null));
+  ipcMain.handle('relate:setup-start-project', async (e, opts) => ((await allowed(e)) ? runner.startProject(opts) : null));
+  ipcMain.handle('relate:setup-start-state', async (e) => ((await allowed(e)) ? runner.state() : null));
 }
 
 module.exports = { register, createStartRunner, checkOptions, personFromLogin, readmeText, setupJson, START_STEPS, STEP_TEXT };

@@ -169,4 +169,17 @@ async function use(reason, fn) {
   try { return await fn(pem); } finally { pem.fill(0); }
 }
 
-module.exports = { available, has, make, importFile, use, _inject };
+// The one owner-key choice the judge path and Start both make before they use the key. `ok` is the ownerkey module (or a
+// stand-in with the same names), `file` the CLI's ~/.config/<product>/owner.key, `read(file)` its bytes. Answers 'ready' (the
+// Keychain item exists, was imported from an unencrypted file, or was made because no file exists) or 'locked' (the file is
+// not an unencrypted PEM, so the Terminal way stays). The file is only read. Throws when the Keychain cannot be used.
+async function prepare(ok, file, read = (f) => fs.readFileSync(f)) {
+  if (await ok.has()) return 'ready';
+  let head = null;
+  try { head = String(read(file).subarray(0, 11)); } catch { head = null; }
+  if (head === null) { await ok.make(); return 'ready'; }
+  if (head === '-----BEGIN ') { await ok.importFile(file); return 'ready'; }
+  return 'locked';
+}
+
+module.exports = { available, has, make, importFile, use, prepare, _inject };

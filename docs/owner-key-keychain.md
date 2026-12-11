@@ -14,6 +14,8 @@ With the switch `app_setup` on, the desktop app can keep the team's owner key in
 - `fn` gets the PEM as a Buffer, which is zeroed after `fn` finishes or throws.
 
 ## The Terminal way
+The judge path and Start share one choice (`ownerkey.prepare`): an item that exists is used; with none, an unencrypted `owner.key` is imported and the file stays as it is; with no file a new key is made. Both leave the item in place for the other, so a judge copy made first never blocks a later Start.
+
 An owner key file made with a passphrase (the scrypt JSON `keys.py` writes) is not imported: `importFile` answers `{encrypted: true}` and the app shows the one Terminal line. The app never asks for a passphrase.
 
 ## Test overrides (an unpackaged run only; a packaged app ignores them)
