@@ -7,7 +7,7 @@ const Bloom = require('../../src/gatekeeper/app/bloom.js');
 const S = require('./bloom_shapes.cjs');
 
 const fixture = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', n), 'utf8'));
-const measure = (text, font) => text.length * 0.6 * parseFloat(/(\d+(?:\.\d+)?)px/.exec(font)[1]);
+const { measure } = require('./bloom_shapes.cjs');   // the page's font: its advances, measured in the bloom-stills page (comment in bloom_shapes.cjs)
 const SIZE = { w: 912, h: 840 };
 const SENTENCE = 'You paste earlier copies from the keyboard, not from an app.';
 
