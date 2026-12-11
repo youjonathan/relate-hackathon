@@ -38,7 +38,7 @@
     show('why', true);
     // stand-in words (picks page)
     if (s.keep === false) $('why').textContent = 'This happens once on this Mac. The app makes a signing key, adds it to your GitHub account (you can remove it there any time) and keeps it encrypted here. It does not save GitHub\u2019s access token.';
-    if (s.keep === true) $('why').textContent = 'This happens once on this Mac. Signing in lets All-Nighter read and change every repository, public and private, that your GitHub account can. All-Nighter keeps that permission in this Mac\u2019s Keychain so you do not sign in again, for this project or the next. It also makes a signing key and adds it to your GitHub account (you can remove it there any time). To sign out, use File, then Sign out of GitHub: that removes the permission from this Mac. To take it back on GitHub itself, go to Settings, then Applications.';
+    if (s.keep === true) $('why').textContent = 'This happens once on this Mac. Signing in lets All-Nighter add a signing key to your GitHub account, and nothing more. It cannot read or change your repositories. All-Nighter keeps the sign-in in this Mac\u2019s Keychain so you do not sign in again, for this project or the next. To sign out, use File, then Sign out of GitHub: that removes it from this Mac. To take it back on GitHub itself, go to Settings, then Applications.';
     $('notice').textContent = s.notice || ''; show('notice', Boolean(s.notice));
     $('code').textContent = s.code || ''; show('code', s.phase === 'code'); show('steps', s.phase === 'code');
     show('open', s.phase === 'code'); show('again', s.phase === 'error'); show('skip', ['unconfigured', 'noencrypt', 'error', 'code', 'idle'].includes(s.phase));
