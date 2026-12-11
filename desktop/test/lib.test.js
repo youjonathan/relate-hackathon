@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const lib = require('../lib.js');
 
 test('port choice starts at 8800 and skips 8770', async () => {
@@ -95,7 +96,7 @@ test('the no-copy page’s lines: GitHub forms only when signed in', () => {
 test('title, data folder, product name', () => {
   assert.equal(lib.windowTitle('x', '/p/my-team'), 'x — my-team');
   assert.equal(lib.windowTitle('x', null), 'x');
-  assert.equal(lib.dataDir('/tmp/h', 'x'), '/tmp/h/Library/Application Support/x-desktop');
+  assert.equal(lib.dataDir('/tmp/h', 'x', 'darwin'), path.join('/tmp/h', 'Library', 'Application Support', 'x-desktop'));
   assert.equal(lib.productNameFrom('# c\nPRODUCT_NAME = "abc-d"\n'), 'abc-d');
   assert.throws(() => lib.productNameFrom('nothing'));
   const py = '# c\nDISPLAY_NAME = "All-Nighter"\nPRODUCT_NAME = "abc-d"\n';
@@ -200,9 +201,11 @@ test('the self-test overrides work only unpackaged and are ignored when packaged
 });
 
 test('node is found on a PATH string by an injected file test; relative entries are skipped', () => {
-  const have = new Set(['/opt/bin/node']);
-  assert.equal(lib.findOnPath('node', '/usr/bin:/opt/bin', (f) => have.has(f)), '/opt/bin/node');
-  assert.equal(lib.findOnPath('node', '/usr/bin:bin:', (f) => have.has(f)), null);
+  const d = path.delimiter;
+  const usr = path.resolve('/usr/bin'); const opt = path.resolve('/opt/bin');
+  const have = new Set([path.join(opt, 'node')]);
+  assert.equal(lib.findOnPath('node', [usr, opt].join(d), (f) => have.has(f)), path.join(opt, 'node'));
+  assert.equal(lib.findOnPath('node', [usr, 'bin', ''].join(d), (f) => have.has(f)), null);
   assert.equal(lib.findOnPath('node', undefined, () => true), null);
 });
 

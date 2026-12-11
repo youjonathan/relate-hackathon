@@ -17,10 +17,20 @@ A stand-in store for tests and checks: set the environment variable `RELATE_SECR
 `standin:<absolute path of a JSON file>` and every call reads and writes that file instead (written to a temp file
 and then replaced; mode 0600 on POSIX); `keyring` is never imported. `use_standin(path)` does the same inside one
 process (`use_standin(None)` ends it); it wins over the environment variable.
+
+Command line (what the desktop app calls on Windows; the value goes only on standard input and output, never in an argument):
+
+    python -m gatekeeper.secretstore get <name>      prints the stored value (no newline added); exit 1 and nothing printed when none
+    python -m gatekeeper.secretstore put <name>      reads the value from standard input (one trailing newline dropped)
+    python -m gatekeeper.secretstore delete <name>   removes it; exit 0 even when absent
+
+`<name>` is one of `NAMES` only. Exit codes: 0 done, 1 nothing stored (`get`) or an empty value (`put`), 2 `StoreUnavailable`,
+64 wrong use (an unknown name, a missing word). A failure is one line on standard error that names the item, never the value.
 """
 import getpass
 import json
 import os
+import sys
 from pathlib import Path
 
 from . import oscompat
@@ -157,3 +167,40 @@ def delete(name: str) -> None:
         pass   # nothing was stored
     except keyring.errors.KeyringError:
         raise StoreUnavailable(f"the key store could not remove item {name}") from None  # stand-in words (picks page)
+
+
+def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if len(argv) != 2 or argv[0] not in ("get", "put", "delete") or argv[1] not in NAMES:
+        sys.stderr.write(f"usage: python -m gatekeeper.secretstore get|put|delete {'|'.join(NAMES)}\n")   # stand-in words (picks page)
+        return 64
+    action, name = argv
+    try:
+        if action == "get":
+            value = get(name)
+            if value is None:
+                return 1
+            sys.stdout.write(value)
+            sys.stdout.flush()
+            return 0
+        if action == "put":
+            value = sys.stdin.buffer.read().decode("utf-8", "replace")
+            if value.endswith("\n"):
+                value = value[:-1].removesuffix("\r")
+            if not value:
+                sys.stderr.write(f"no value was given for key store item {name}\n")   # stand-in words (picks page)
+                return 1
+            put(name, value)
+            return 0
+        delete(name)
+        return 0
+    except StoreUnavailable as e:
+        sys.stderr.write(f"{str(e).splitlines()[0]}\n")
+        return 2
+    except ValueError as e:
+        sys.stderr.write(f"{str(e).splitlines()[0]}\n")
+        return 64
+
+
+if __name__ == "__main__":
+    sys.exit(main())

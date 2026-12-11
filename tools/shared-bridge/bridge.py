@@ -7,6 +7,7 @@ re-checks every record and slip it receives. Only file names, sizes and times ar
 import argparse
 import contextlib
 import datetime
+import errno
 import hashlib
 import json
 import os
@@ -40,6 +41,39 @@ except ImportError:
     DISPLAY_NAME = "All-Nighter"
 # git's answer when it was given no credential (the app's kept GitHub permission is gone: the helper answered nothing)
 NO_CREDENTIAL = re.compile(r"could not read (?:username|password)|terminal prompts disabled|authentication failed|told us to quit", re.I)
+# Windows differences, kept here because this file runs outside the package and imports only the standard library
+# (the same rules as `gatekeeper/oscompat.py`): no O_NONBLOCK or O_NOFOLLOW there (a link is refused before the open), files
+# opened by `os.open` are text unless O_BINARY is given, and a rename onto a file another program has open fails for a moment.
+_IS_WINDOWS = os.name == "nt"
+_OPEN_FLAGS = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+
+
+def _refuse_link(path):
+    if _IS_WINDOWS and (os.path.islink(path) or (hasattr(os.path, "isjunction") and os.path.isjunction(path))):
+        raise OSError(errno.ELOOP, "refusing to follow a link", str(path))
+
+
+def _replace(src, dst):
+    """`os.replace`; on Windows tried again for about 2 seconds while it raises PermissionError."""
+    if not _IS_WINDOWS:
+        os.replace(src, dst)
+        return
+    end = time.monotonic() + 2.0
+    while True:
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if time.monotonic() >= end:
+                raise
+            time.sleep(0.05)
+
+
+def _kit_python(root):
+    """The kit's own Python inside `root`/.venv."""
+    return os.path.join(root, ".venv", "Scripts" if _IS_WINDOWS else "bin", "python.exe" if _IS_WINDOWS else "python")
+
+
 def strip_login(text):
     """An address or a setting's name without any login part (`//user:token@` becomes `//`), for every line the bridge writes. The login runs to the LAST `@` before the first `/`
     after `//`. The same rule as `strip_login` in `gatekeeper/start.py` (this file does not import it; keep the two the same)."""
@@ -323,7 +357,8 @@ class Bridge:
         total = 0
         for n in names:
             src, dst = os.path.join(src_root, n), os.path.join(dst_root, n)
-            fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            _refuse_link(src)
+            fd = os.open(src, os.O_RDONLY | _OPEN_FLAGS)
             with os.fdopen(fd, "rb") as fin:
                 st = os.fstat(fin.fileno())
                 if not os.path.isfile(src) or (st.st_mode & 0o170000) != 0o100000:
@@ -345,7 +380,7 @@ class Bridge:
                         self.warn(("picture", src_root, n), f"{n} is not carried: its bytes do not match its name")
                         continue
                 os.utime(tmp, (st.st_atime, st.st_mtime))
-                os.replace(tmp, dst)
+                _replace(tmp, dst)
                 total += st.st_size
         return total
 
@@ -497,15 +532,35 @@ def look_env():
     return env
 
 
+def _group_kwargs():
+    """What `Popen` needs to start a child that can be ended with what it starts: its own session on POSIX, its own process group on Windows."""
+    if _IS_WINDOWS:
+        return {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)}
+    return {"start_new_session": True}
+
+
+def _kill_tree(p, hard=True):
+    """End the child and what it started. POSIX: SIGKILL (SIGTERM when not `hard`) to its group. Windows has no groups to signal: `taskkill /T /F`
+    ends the child's whole tree (with a time limit of its own), then the child itself."""
+    if _IS_WINDOWS:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=15)
+        with contextlib.suppress(OSError):
+            p.kill()
+        return
+    with contextlib.suppress(OSError):
+        os.killpg(p.pid, signal.SIGKILL if hard else signal.SIGTERM)
+
+
 def run_group(cmd, env, timeout, cwd):
     """Run a child in its own process group and end the whole group at the time limit (git starts a helper program of its own)."""
     p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=cwd,
-                         start_new_session=True)
+                         **_group_kwargs())
     try:
         out, err = p.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        with contextlib.suppress(OSError):
-            os.killpg(p.pid, signal.SIGKILL)
+        _kill_tree(p)
         p.communicate()
         raise
     return subprocess.CompletedProcess(cmd, p.returncode, out, err)
@@ -534,7 +589,8 @@ def blob_id(data):
 def read_regular(path, cap):
     """The bytes of a plain file (never through a link, never blocking), or None when it is not one or is over `cap`."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        _refuse_link(path)
+        fd = os.open(path, os.O_RDONLY | _OPEN_FLAGS)
     except OSError:
         return None
     with os.fdopen(fd, "rb") as f:
@@ -582,7 +638,7 @@ class GitBridge:
         self.home = args.home_id
         self.pre = args.branch_prefix  # every copy's branch is `<pre><copy>`
         self.owner_pub = os.path.abspath(args.owner_pub)
-        venv = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".venv", "bin", "python")
+        venv = _kit_python(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
         self.python = args.python or (venv if os.path.exists(venv) else sys.executable)
         self.state_path = os.path.join(self.store, "relate-state.json")
         self.state = {"home_id": self.home, "rounds": 0, "pushes": 0, "unchanged_skips": 0, "overwritten_rounds": 0,
@@ -650,7 +706,7 @@ class GitBridge:
         if self.stop.is_set():
             raise Stopped()
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, env=env or self.env, cwd=cwd, start_new_session=True)
+                             stderr=subprocess.PIPE, env=env or self.env, cwd=cwd, **_group_kwargs())
         self.child = p
         try:
             out, err = p.communicate(input, timeout=timeout)
@@ -667,16 +723,14 @@ class GitBridge:
     @staticmethod
     def end_child(p, wait=3.0):
         """SIGTERM to the child's group (git then removes its own lock files); SIGKILL after `wait` seconds if it is still there."""
-        def hit(sig):
-            try:
-                os.killpg(p.pid, sig)
-            except OSError:
-                pass
-        hit(signal.SIGTERM)
+        if _IS_WINDOWS:   # no SIGTERM to a group there: the whole tree is ended at once
+            _kill_tree(p)
+            return
+        _kill_tree(p, hard=False)
         if wait:
-            threading.Timer(wait, lambda: hit(signal.SIGKILL)).start()
+            threading.Timer(wait, lambda: _kill_tree(p)).start()
         else:
-            hit(signal.SIGKILL)
+            _kill_tree(p)
 
     def request_stop(self):
         """On SIGTERM or SIGINT: stop between steps, and end any running child now."""
@@ -793,7 +847,7 @@ class GitBridge:
             keep = dict(sorted(self.last_attempt.items(), key=lambda kv: -kv[1])[:2000])
             with open(self.looked_path + ".tmp", "w") as f:
                 json.dump(keep, f)
-            os.replace(self.looked_path + ".tmp", self.looked_path)
+            _replace(self.looked_path + ".tmp", self.looked_path)
         except OSError:
             pass
         self.state["fetch_backoff"] = {n: v[0] - self.round_no for n, v in self.backoff.items() if v[0] > self.round_no}
@@ -804,7 +858,7 @@ class GitBridge:
             try:
                 with open(self.slip_cache_path + ".tmp", "w") as f:
                     json.dump(self.slip_cache, f)
-                os.replace(self.slip_cache_path + ".tmp", self.slip_cache_path)
+                _replace(self.slip_cache_path + ".tmp", self.slip_cache_path)
                 self.slip_cache_dirty = False
             except OSError:
                 pass
@@ -812,7 +866,7 @@ class GitBridge:
         try:
             with open(tmp, "w") as f:
                 json.dump(self.state, f, indent=1)
-            os.replace(tmp, self.state_path)
+            _replace(tmp, self.state_path)
         except OSError:
             pass
 
@@ -951,7 +1005,7 @@ class GitBridge:
         tmp = os.path.join(d, f".bridge-{os.getpid()}-{os.path.basename(rel)}.tmp")
         with open(tmp, "wb") as f:
             f.write(data)
-        os.replace(tmp, target)
+        _replace(tmp, target)
         return True
 
     def slipcheck(self, name, toml, sig):

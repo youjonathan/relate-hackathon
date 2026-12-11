@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import os
 import shutil
 import signal
@@ -13,6 +12,7 @@ import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .. import oscompat
 from . import layout, prompt, safety
 
 # What a helper's branch may not change: the hooks' own files. A change makes a card, never a merge.
@@ -177,7 +177,7 @@ def _stop_group(pgid: int, proc: subprocess.Popen) -> None:
     """Stops a process group by the id noted at its start: a polite stop, then a hard one."""
     for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
-            os.killpg(pgid, sig)
+            oscompat.kill_group(pgid, sig)
         except (ProcessLookupError, PermissionError):
             return
         try:
@@ -186,7 +186,7 @@ def _stop_group(pgid: int, proc: subprocess.Popen) -> None:
             continue
         time.sleep(0.2)  # the rest of the group follows its leader
         try:
-            os.killpg(pgid, 0)
+            oscompat.kill_group(pgid, 0)
         except (ProcessLookupError, PermissionError):
             return
 
@@ -254,8 +254,8 @@ def _run_in(test_cmd: str, cwd: Path, timeout_min, log_path: Path, argv: list | 
         env = command_env(temp, bool(argv))
         if extra_env:
             env.update(extra_env)
-        proc = subprocess.Popen(argv or test_cmd, shell=argv is None, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
-                                stdin=subprocess.DEVNULL, start_new_session=True, env=env)
+        proc = oscompat.popen_group(argv or test_cmd, shell=argv is None, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
+                                    stdin=subprocess.DEVNULL, env=env)
         pgid = proc.pid
         end = time.monotonic() + float(timeout_min) * 60
         while True:
@@ -518,11 +518,11 @@ def merge_lock(integration_worktree: Path):
     lock = tree.with_name(tree.name + ".lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
     with open(lock, "a") as held:
-        fcntl.flock(held, fcntl.LOCK_EX)
+        oscompat.flock(held, oscompat.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(held, fcntl.LOCK_UN)
+            oscompat.flock(held, oscompat.LOCK_UN)
 
 
 MERGED_AT = "merged-at.json"  # in the run folder: where the run's merged branch must be ({"commit"}; the run alone writes it)

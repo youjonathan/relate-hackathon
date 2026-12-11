@@ -5,7 +5,6 @@ join request. It is offline and never reaches the GitHub code (`githubkeys`, `gi
 import base64
 import binascii
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -21,6 +20,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import copy as copy_mod, keys, release as release_mod, slips, sshkeys
+from . import oscompat
 from .copy import COPY_NAME, Copy
 from .name import PRODUCT_NAME
 from .schema import COPY_NAME_MAX
@@ -91,12 +91,7 @@ def command_of(pid) -> str | None:
     """The command line of a running process, or None (a number that is not a process id, or no such process)."""
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return None
-    try:
-        out = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True,
-                             text=True, timeout=10).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return out or None
+    return oscompat.process_command(pid)
 
 
 def bridge_pid(home: Home, reader=None) -> int | None:
@@ -145,7 +140,7 @@ def read_small(path: Path) -> bytes | None:
     cannot hang this (opened without blocking, type checked on the open file); a folder, a device or a
     file over 64 KB is a JoinError."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        fd = os.open(path, os.O_RDONLY | oscompat.O_NONBLOCK | getattr(os, "O_BINARY", 0))
     except FileNotFoundError:
         return None
     except OSError as e:
@@ -279,10 +274,26 @@ def team_release_fields(copy: Copy) -> dict:
     return {} if ref is None else {"release": ref, "owner_copy": copy.name}
 
 
+PS_UNSAFE = re.compile(r"[\s\"'`$&|;<>()^%,{}\[\]@#]")   # the same characters `cli.shell_quote` quotes for PowerShell
+
+
+def _windows_script_command(script) -> str:
+    """`cli.script_command` on Windows, copied here because `cli` reaches far more than this offline module may
+    (see the top of this file): the `.cmd` twin for a script with no suffix, PowerShell quoting, and `& ` ahead of a quoted path."""
+    shown = str(script)
+    if not Path(shown).suffix:
+        shown += ".cmd"
+    if PS_UNSAFE.search(shown):
+        return "& \"" + shown.replace("`", "``").replace("\"", "`\"").replace("$", "`$") + "\""
+    return shown
+
+
 def script_line(home: Path | None = None) -> str:
     """The `join` script as the line for the other machine shows it: `~/All-Nighter/join` when the repo is under
     the owner's home (the path is the owner's, so a teammate's own folder is what they type instead), else
-    the full path."""
+    the full path. On Windows, the `join.cmd` command a PowerShell user pastes."""
+    if oscompat.IS_WINDOWS:
+        return _windows_script_command(JOIN_SCRIPT)
     home = Path.home() if home is None else home
     join_script = JOIN_SCRIPT
     try:
@@ -298,7 +309,10 @@ def script_line(home: Path | None = None) -> str:
 
 
 def install_script_line(home: Path | None = None) -> str:
-    """The kit's `install.sh` as `script_line` shows `join` (`~/All-Nighter/install.sh`, else the full path)."""
+    """The kit's `install.sh` as `script_line` shows `join` (`~/All-Nighter/install.sh`, else the full path).
+    On Windows, the `install.ps1` command a PowerShell user pastes."""
+    if oscompat.IS_WINDOWS:
+        return _windows_script_command(REPO / "install.ps1")
     line = script_line(home)
     return line[:-5] + "install.sh'" if line.endswith("join'") else line[:-4] + "install.sh"
 
@@ -456,13 +470,13 @@ def save_entry(home: JoinHome, name: str, entry: dict) -> None:
     waited is kept."""
     home.root.mkdir(parents=True, exist_ok=True)
     with open(home.join.with_name(home.join.name + ".lock"), "a") as lock:   # the page server and a waiting `join invite` both write
-        fcntl.flock(lock, fcntl.LOCK_EX)   # released when the file closes
+        oscompat.flock(lock, oscompat.LOCK_EX)   # released when the file closes
         state = read_owner_state(home)
         state["invites"][name] = entry
         tmp = home.join.with_name(f".{home.join.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
         try:
             tmp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-            os.replace(tmp, home.join)
+            oscompat.replace(tmp, home.join)
         except BaseException:
             with contextlib.suppress(OSError):
                 tmp.unlink()
@@ -548,6 +562,34 @@ def _program_is_join(token: str) -> bool:
     return token.rsplit("/", 1)[-1] == "join"
 
 
+_BAD_CHARS = (";", "&", "`", "$(", ">", "<", "|")
+_WIN_QUOTED = re.compile(r'(?:&\s*)?"([^"`$]+)"(?:\s+(.*))?', re.DOTALL)
+
+
+def _windows_join_tokens(text: str) -> list[str] | None:
+    """The tokens of the join line `script_line` prints on Windows (`C:\\x\\join.cmd CODE ...`, or PowerShell's
+    `& "C:\\a b\\join.cmd" CODE ...`), as `["--join", ...]`; None for any other text, which then goes through the
+    ordinary checks (so every `&` that is not that leading one is still refused). The program's last path part, split on
+    `/` or `\\`, must be `join` or `join.cmd`."""
+    quoted = _WIN_QUOTED.fullmatch(text)
+    if quoted:
+        program, rest = quoted.group(1), quoted.group(2) or ""
+    elif text.startswith("&"):
+        return None
+    else:
+        program, _, rest = text.partition(" ")
+        if "\\" not in program and not program.lower().endswith(".cmd"):
+            return None   # a POSIX line: read as before
+    if re.split(r"[\\/]", program)[-1].lower() not in ("join", "join.cmd"):
+        return None
+    if any(c in rest for c in _BAD_CHARS):
+        return None
+    try:
+        return ["--join", *shlex.split(rest)]
+    except ValueError:
+        return None
+
+
 def _install_tokens(text: str) -> list[str] | None:
     """The tokens after `bash -s --` of an install line (`curl -fsSL URL | bash -s -- --join CODE ...`), or None
     when the text has a `|` that is not that line's one."""
@@ -581,9 +623,12 @@ def parse_join_line(text: str) -> dict:
         raise _line_error("long")
     if "\n" in text or "\r" in text:
         raise _line_error("lines")
-    if any(c in text for c in (";", "&", "`", "$(", ">", "<")):
+    win = _windows_join_tokens(text)
+    if win is None and any(c in text for c in (";", "&", "`", "$(", ">", "<")):
         raise _line_error("chars")
-    if "|" in text:
+    if win is not None:
+        tokens = win
+    elif "|" in text:
         tokens = _install_tokens(text)
         if tokens is None:
             raise _line_error("chars")
@@ -681,7 +726,7 @@ def publish_invite(shared_dir: Path, code: str, entry: dict, owner_person: str |
     tmp = folder / f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
     try:
         tmp.write_bytes(raw)
-        os.replace(tmp, path)
+        oscompat.replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
             tmp.unlink()

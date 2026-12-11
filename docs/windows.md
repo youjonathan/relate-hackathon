@@ -19,20 +19,42 @@ No administrator rights and no winget or Microsoft Store. It is safe to paste ag
 3. git. The one on the PATH is used. If there is none it stops and names Git for Windows (https://git-scm.com/download/win; Claude Code needs it too). It does not install git.
 4. The project. Clones the repository into `RELATE_DIR`, or fast-forwards an existing clone of it.
 5. `setup.cmd`, which runs `src/gatekeeper/setupkit.py`: makes `.venv` with that Python, installs `requirements.txt` into it, and downloads the `relate` program as `.tools\relate.exe`, checked against the release's `SHA256SUMS` (a mismatch or a failed download leaves no program). Both folders are inside the clone.
-6. The Windows app. Not built yet: this step only says so.
+6. The Windows app. Downloads the release's `All-Nighter-Setup.exe` and its `.sha256`, checks the file against the checksum (a mismatch deletes it, unrun), and runs the installer for this user only. A release with no Windows installer, or no release at all, is one line and not a failure.
 
-Today only `setup.cmd` (the way `install.ps1` runs it) works on Windows. `try.cmd`, `start.cmd`, `join.cmd` and `all-nighter.cmd` are in place for the next slice, which makes the programs behind them run on Windows; until then they stop with a Python error, so `install.ps1` does not send anyone to them. Each is the Windows twin of the shell script of the same name and, like it, does not check `.venv` first.
+`try.cmd`, `start.cmd`, `join.cmd` and `all-nighter.cmd` are the Windows twins of the shell scripts of the same name. `all-nighter.cmd` starts the overnight runner, which refuses on Windows (see below).
+
+In a team of Mac and Windows computers, the owner's invite line shows the owner's own system's form; a teammate on the other system types their own folder's `join` (Mac) or `join.cmd` (Windows) followed by the code, and pasting just the code into the app works on both.
+
+## The unsigned installer
+
+The app installer built from the release is not signed: Windows shows "Windows protected your PC". Choose "More info", then "Run anyway". A signing certificate is not part of this.
 
 ## What is built and what is not yet
 
-Built and tested on GitHub's Windows machine: `install.ps1` (see below for which paths), `setup.cmd`, `setupkit.py`, `oscompat.py` (locks, `replace`, paths, named pipes, job objects), `secretstore.py` (the key store; tests use `RELATE_SECRETSTORE=standin:<path>`), and the unsigned installer build of the desktop app (`desktop/build-win.js`, named from `src/gatekeeper/name.py`). The other `.cmd` wrappers are not run by CI.
+Windows-ready (built, and run by GitHub's Windows machine): `install.ps1` and `setup.cmd`; `oscompat.py` (locks, `replace`, paths, named pipes, job objects); `secretstore.py` (the key store; tests use `RELATE_SECRETSTORE=standin:<path>`); the hooks for Claude Code; `up` (the always-on loop) over a named pipe; start and join; Talk; the GitHub permission, kept in Windows' Credential Manager; and the desktop app, built as an unsigned installer from the release (`desktop/build-win.js`, named from `src/gatekeeper/name.py`) with its own node tests. Talk works with `claude.exe` (the native installer) and with the npm `claude.cmd`: the code runs node on the script the shim names, so Talk's limits arrive intact, and it refuses a shim it cannot read. Claude Code hooks run from the same committed `.relate-hook` under Git Bash, which Claude Code on Windows uses for hooks. The GitHub permission is in Credential Manager; the owner key is the same passphrase-protected file as on the Mac. `up` uses a named pipe only the user can open.
 
-Not Windows-ready yet: the app step of `install.ps1`, the hooks, `up`, the overnight runner, and so the `.cmd` wrappers that start them. The Mac and Linux keep the shell scripts (`setup`, `install.sh`, `try`, ...) exactly as they were.
+Not on Windows: the overnight runner refuses there with the line "The overnight runner runs on the Mac laptops for now; on Windows, All-Nighter works by day and in Talk." (the app's overnight button gives the same line), so Mac laptops run the nights. Codex hooks on Windows are not tested; Codex's own Windows hook support decides.
+
+The Mac and Linux keep the shell scripts (`setup`, `install.sh`, `try`, ...) exactly as they were.
+
+## How the Windows job runs
+
+`.github/workflows/windows.yml` runs on a push to `main`, on a push to a `build/windows-*` branch, on a pull request only when it touches a platform path (`oscompat.py`, `secretstore.py`, `setupkit.py`, any file with `win` in its name, `install.ps1`, `*.cmd`, `desktop/`, the workflow, `tests/conftest.py`, `tests/test_win_*.py`, `tests/windows_suite.txt`, `checks/crossplatform_records.py`), once a day, and by hand (`workflow_dispatch`). A newer run on the same branch cancels the older one.
+
+After `install.ps1` it runs every test file listed in `tests/windows_suite.txt` (the one list; one path per line, `#` comments) with `tests/conftest.py` loaded, then `npm ci` once, the desktop app's `node --test`, and the installer build.
+
+## One Linux copy and one Windows copy
+
+`checks/crossplatform_records.py` is the check that a Windows copy and a POSIX copy exchange signed records through a shared folder and end the same. The Linux job (`ubuntu-latest`) stands for the Mac: the Mac and Linux share every POSIX code path, and a macOS runner costs ten times the minutes. The Linux copy signs records (code areas whose paths come from files in subfolders), the Windows job replays them, signs its own, and replays both into a fresh copy; the Linux job replays both too. Each prints one `DIGEST` line of the resulting graph; the last job fails if the two lines differ, and any recorded path with a backslash stops the replay. `tests/test_crossplatform_records.py` runs the same script twice on one machine, so it also runs on Modal and in the Windows suite. This has run only on GitHub's machines and Modal, never on a Mac laptop with a Windows laptop.
 
 ## What the Windows job runs of `install.ps1`
+
+Step 2 waits for Python's installer holding the process handle (so Windows always gives an exit code); if the installer still stops with a nonzero code, or gives no code and `python.exe` is missing, it runs once more with `/log` and keeps that log (`python-install.log` in the temp folder), and a second failure stops with the code and the log's path. The stand-in test covers exit 0, failure then success, and failure twice; the real `$null` exit code cannot be forced, so only the `python-download` job's real installer run shows the handle fix.
 
 Exercised: the whole script run from the checkout (all steps but the last, which only prints a line); the step list in Windows PowerShell 5.1 and through `iex`; and, in a second job on a clean machine, the whole script with `RELATE_TEST_NO_PYTHON=1` and every PATH folder that holds `py.exe` removed: the Python download (SHA256 check, quiet per-user install), a real `git clone` into a fresh `RELATE_DIR` at the PR's commit, and `setup.cmd` run with the downloaded `python.exe` (found on the PATH, no `py` launcher reachable). The job then checks that `.venv` was made by that Python and that `.venv` and `.tools\relate.exe` exist.
 
 Not exercised: a person's own machine with an older or different Python than the runner's, an existing clone being updated by `git fetch`, a missing git, the failure messages (bad checksum, no internet), and an ARM computer.
 
 Test-only environment variable: `RELATE_TEST_NO_PYTHON=1` makes step 2 act as if no Python were installed, so the download path runs even where Python is present.
+
+Test-only environment variable: `RELATE_TEST_PYTHON_INSTALLER=<path>` makes step 2 run that program instead of the downloaded installer (no download, no checksum). `tests/ps/test-install-python.ps1` uses it with stand-in installers to check the retry.

@@ -12,7 +12,9 @@ or tool that starts a page server can reach the real `claude` by accident.
 
 import contextlib
 import json
+import ntpath
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -22,10 +24,14 @@ import threading
 import time
 from pathlib import Path
 
-from . import assistant, crew, crewwrites
+from . import assistant, crew, crewwrites, oscompat
 
 COMMAND_ENV = "RELATE_ASSISTANT_CLAUDE"  # the command that runs `claude`, for tests (the stand-in); wins over the crew's
 INSTALL_PLACES = ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
+# Windows: the native installer's `claude.exe`, then the npm shim `claude.cmd` (`which` finds either on the PATH)
+WINDOWS_INSTALL_PLACES = ("~/.local/bin/claude.exe", "~/.claude/local/claude.exe", "~/AppData/Roaming/npm/claude.cmd",
+                          "~/AppData/Local/Programs/claude/claude.exe")
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has no SIGKILL; `kill_group` stops the whole job for any signal
 CHECK_EVERY = 60       # seconds before a page read asks `claude auth status` again (in the background)
 FIRST_CHECK_WAIT = 5   # seconds `enable` waits for the first check
 CHECK_LIMIT = 30       # seconds `claude auth status` may take
@@ -38,6 +44,8 @@ BUSY = "Claude Code has used its limit or is busy. Try again in a minute."
 TIMED_OUT = "Claude Code did not answer in time. Try again in a minute."
 UNREADABLE = "Claude Code's answer came back unreadable. Try again in a minute."
 COULD_NOT = "Claude Code could not write an answer. Try again in a minute."
+SHIM_UNSAFE = "Claude Code here starts through a script that cannot carry Talk's limits safely. Install Claude Code with its own installer, then ask again."  # stand-in words (picks page)
+SHIM_TARGET = re.compile(r'"%dp0%\\([^"%\r\n]+\.(?:js|mjs|cjs|exe))"', re.IGNORECASE)   # npm's shim: `"%dp0%\...\cli.js" %*`
 
 # What keeps the person's own setup out of a print-mode run without dropping their login (never `--bare`: it
 # ignores the login). `--safe-mode` turns off their CLAUDE.md files, skills, plugins, hooks, MCP servers, agents,
@@ -87,6 +95,14 @@ def _reset() -> None:
         _enabled, _signed, _checked_at, _checking, _closing = False, False, None, False, False
 
 
+def _split(value: str) -> list[str]:
+    """`shlex.split` of the override. On Windows the backslashes of a path stay and the quotes around a part go, the
+    double ones a PowerShell user types and the single ones `shlex.quote` gives (the tests' stand-in lines)."""
+    if not oscompat.IS_WINDOWS:
+        return shlex.split(value)
+    return [p[1:-1] if len(p) > 1 and p[0] == p[-1] and p[0] in "\"'" else p for p in shlex.split(value, posix=False)]
+
+
 def command() -> list[str] | None:
     """The command for `claude`: the tests' stand-ins, else `claude` on the PATH, else the usual install places
     (a page server started from the Dock has a short PATH). None when there is none."""
@@ -94,17 +110,59 @@ def command() -> list[str] | None:
         value = os.environ.get(name, "").strip()
         if value:
             with contextlib.suppress(ValueError):
-                parts = shlex.split(value)
+                parts = _split(value)
                 if parts:
                     return parts
-    found = shutil.which("claude")
+    found = shutil.which("claude")   # on Windows this adds PATHEXT: `claude.exe` and the npm `claude.cmd`
     if found:
         return [found]
-    for place in INSTALL_PLACES:
+    for place in WINDOWS_INSTALL_PLACES if oscompat.IS_WINDOWS else INSTALL_PLACES:
         path = Path(place).expanduser()
         if path.is_file() and os.access(path, os.X_OK):
             return [str(path)]
     return None
+
+
+def shim_program(text: str, folder: str, *, isfile=os.path.isfile, which=shutil.which) -> list[str] | None:
+    """The real program an npm `claude.cmd` shim runs, from the shim's own text: `["node", "<cli.js>"]` for a script
+    (the `node.exe` beside the shim, else the one on the PATH) or `["<claude.exe>"]` for a binary. None when the text
+    names no such file inside the shim's folder, or no `node` is to be found: the caller then refuses, because a
+    `.cmd` run through cmd.exe loses everything after the first line break of an argument."""
+    found = SHIM_TARGET.findall(text)
+    if not found:
+        return None
+    parts = [q for q in found[-1].replace("/", "\\").split("\\") if q]
+    if any(q in (".", "..") for q in parts):
+        return None
+    target = ntpath.join(folder, *parts)
+    inside = ntpath.normcase(ntpath.normpath(folder)).rstrip("\\") + "\\"
+    if not ntpath.normcase(ntpath.normpath(target)).startswith(inside):   # a drive letter in a part ("D:evil.exe") resets the join
+        return None
+    if not isfile(target):
+        return None
+    if target.lower().endswith(".exe"):
+        return [target]
+    beside = ntpath.join(folder, "node.exe")
+    node = beside if isfile(beside) else which("node", path=folder + os.pathsep + os.environ.get("PATH", ""))
+    return [node, target] if node else None
+
+
+def launchable(cmd: list[str]) -> list[str]:
+    """`cmd` as a list that can be started directly. Only on Windows, an npm `claude.cmd` (or `.bat`) first part is
+    replaced by the program its shim runs (`shim_program`), because cmd.exe would cut a multi-line prompt at its first
+    line break and drop every flag after it (`--tools ""`, `--restricted`, ...). Raises `assistant.SuggestionError`
+    when the shim cannot be read safely. Everywhere else it is `cmd` itself."""
+    if not oscompat.IS_WINDOWS or not cmd or not cmd[0].lower().endswith((".cmd", ".bat")):
+        return cmd
+    try:
+        with open(cmd[0], encoding="utf-8", errors="replace") as handle:
+            text = handle.read(65536)
+    except OSError:
+        raise assistant.SuggestionError(SHIM_UNSAFE) from None
+    real = shim_program(text, os.path.dirname(cmd[0]))
+    if real is None:
+        raise assistant.SuggestionError(SHIM_UNSAFE)
+    return [*real, *cmd[1:]]
 
 
 def _environment(cmd: list[str], **extra) -> dict:
@@ -124,15 +182,17 @@ def _check(generation: int) -> None:
     try:
         cmd = command()
         if cmd is not None:
+            env = _environment(cmd)
+            cmd = launchable(cmd)
             folder = tempfile.mkdtemp(prefix="relate-claude-")   # `auth status` takes no `--restricted`: a fresh empty folder
             try:
                 out = subprocess.run([*cmd, "auth", "status"], capture_output=True, text=True, timeout=CHECK_LIMIT,
-                                     env=_environment(cmd), stdin=subprocess.DEVNULL, cwd=folder)
+                                     env=env, stdin=subprocess.DEVNULL, cwd=folder)
             finally:
                 shutil.rmtree(folder, ignore_errors=True)
             status = json.loads(out.stdout)
             signed = isinstance(status, dict) and status.get("loggedIn") is True
-    except (OSError, subprocess.SubprocessError, ValueError):
+    except (OSError, subprocess.SubprocessError, ValueError, assistant.SuggestionError):
         signed = False
     with _lock:
         if generation == _generation:
@@ -174,15 +234,15 @@ def argv_for(cmd: list[str], request: dict) -> list[str]:
 def _run(argv: list[str], env: dict, message: str, cwd: str, timeout: float) -> tuple[int, str] | None:
     """(exit code, stdout) of one run in its own process group, or None when it ran past `timeout`; the group is
     then stopped by the program's process id."""
-    proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, start_new_session=True)
+    proc = oscompat.popen_group(argv, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL)
     with _lock:
         closing = _closing
         if not closing:
             _running.add(proc.pid)
     if closing:   # the server is stopping: this run never starts
         with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
+            oscompat.kill_group(proc.pid, KILL)
         with contextlib.suppress(Exception):
             proc.communicate(timeout=10)
         raise assistant.SuggestionError(assistant.NOT_CONNECTED)
@@ -201,7 +261,7 @@ def stop_all() -> None:
         pids = list(_running)
     for pid in pids:
         with contextlib.suppress(OSError):
-            os.killpg(pid, signal.SIGKILL)
+            oscompat.kill_group(pid, KILL)
 
 
 def _wait(proc: subprocess.Popen, message: str, timeout: float) -> tuple[int, str] | None:
@@ -209,18 +269,18 @@ def _wait(proc: subprocess.Popen, message: str, timeout: float) -> tuple[int, st
         out, _ = proc.communicate(message.encode("utf-8"), timeout=timeout)
     except subprocess.TimeoutExpired:
         with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
+            oscompat.kill_group(proc.pid, KILL)
         with contextlib.suppress(Exception):
             proc.communicate(timeout=10)
         return None
     except BaseException:
         with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
+            oscompat.kill_group(proc.pid, KILL)
         with contextlib.suppress(Exception):
             proc.communicate(timeout=10)
         raise
     with contextlib.suppress(OSError):
-        os.killpg(proc.pid, signal.SIGKILL)   # nothing it started outlives it
+        oscompat.kill_group(proc.pid, KILL)   # nothing it started outlives it
     return proc.returncode, out[:OUTPUT_LIMIT].decode("utf-8", errors="replace")
 
 
@@ -276,9 +336,10 @@ def ask(request: dict, *, timeout: float = assistant.TIMEOUT) -> dict:
     cmd = command()
     if cmd is None:
         raise assistant.SuggestionError(NOT_FOUND)
+    run_cmd = launchable(cmd)   # a Windows npm shim becomes the program it runs, or this refuses
     try:
         message = request["messages"][0]["content"]
-        argv = argv_for(cmd, request)
+        argv = argv_for(run_cmd, request)
     except (KeyError, IndexError, TypeError):
         raise assistant.SuggestionError(COULD_NOT) from None
     if not isinstance(message, str):

@@ -101,8 +101,8 @@ def test_a_working_folder_made_after_the_install_runs_both_programs_hooks(world,
     kit = repo / ".git" / KIT_NAME
     assert kit.is_file() and f"RELATE_MODE='tell'" in kit.read_text() and f"RELATE_PERSON='{JONATHAN}'" in kit.read_text()
     status = git("status", "--porcelain", "--untracked-files=all", cwd=repo)
-    assert sorted(line[3:] for line in status.splitlines()) == [".claude/settings.json", ".codex/hooks.json", ".relate-hook"]
-    assert "commit these 3 files" in done.stdout and "older commit" in done.stdout and "no new approval" in done.stdout
+    assert sorted(line[3:] for line in status.splitlines()) == [".claude/settings.json", ".codex/hooks.json", ".gitattributes", ".relate-hook"]
+    assert "commit these 4 files" in done.stdout and "older commit" in done.stdout and "no new approval" in done.stdout
     commit_all(repo)
     assert git("status", "--porcelain", cwd=repo).strip() == ""
     # THEN a working folder is made, as `git worktree add` does
