@@ -87,7 +87,7 @@ test('the walk sends exactly the checked answers to startProject, with kind and 
   const sent = [];
   const page = makePage({
     startPick: async (k) => { assert.equal(k, 'parent'); return { folder: '/Users/x/Projects' }; },
-    startProject: async (o) => { sent.push(o); return { ok: true }; },
+    startProject: async (o) => { sent.push(JSON.parse(JSON.stringify(o))); return { ok: true }; },
     startState: async () => ({ phase: 'working', steps: [{ key: 'folder', text: 'Made your project folder.', done: true }, { key: 'copy', text: 'Your team copy is ready.', done: false }], repoCode: null }),
   });
   page.els.makerepo.checked = true;
@@ -108,7 +108,7 @@ test('the walk sends exactly the checked answers to startProject, with kind and 
 test('each kind button sends its own word; Later starts with no team', async () => {
   for (const [id, kind] of [['kindwebsite', 'website'], ['kindcli', 'cli'], ['kindphone', 'phone']]) {
     const sent = [];
-    const page = makePage({ startPick: async () => ({ folder: '/p' }), startProject: async (o) => { sent.push(o); return { ok: true }; }, startState: async () => ({ phase: 'working', steps: [] }) });
+    const page = makePage({ startPick: async () => ({ folder: '/p' }), startProject: async (o) => { sent.push(JSON.parse(JSON.stringify(o))); return { ok: true }; }, startState: async () => ({ phase: 'working', steps: [] }) });
     page.els.name.value = 'A'; await click(page.els.q1next);
     page.els.sentence.value = 'S'; await click(page.els.q2next);
     await click(page.els.parentpick); await click(page.els.q3next);
@@ -122,7 +122,7 @@ test('each kind button sends its own word; Later starts with no team', async () 
 
 test('a half-typed team row is not dropped silently, and a bad login is refused', async () => {
   const sent = [];
-  const page = makePage({ startPick: async () => ({ folder: '/p' }), startProject: async (o) => { sent.push(o); return { ok: true }; }, startState: async () => ({ phase: 'working', steps: [] }) });
+  const page = makePage({ startPick: async () => ({ folder: '/p' }), startProject: async (o) => { sent.push(JSON.parse(JSON.stringify(o))); return { ok: true }; }, startState: async () => ({ phase: 'working', steps: [] }) });
   await walkToTeam(page);
   page.els.tgithub.value = 'bad login'; page.els.tperson.value = 'E';
   await click(page.els.teamadd);
