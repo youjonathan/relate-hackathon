@@ -70,7 +70,8 @@ def test_add_takes_the_numbers_and_refuses_bad_ones(tmp_path):
 
 # ---- the command line -------------------------------------------------------------------------------
 
-def test_the_command_line_adds_sets_and_lists(tmp_path, capsys):
+def test_the_command_line_adds_sets_and_lists(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "signin_lines,work_list")
     home = str(tmp_path / "home")
     assert signins.main(["add", "--home", home, "--tool", "claude", "--label", "school", "--folder", str(tmp_path),
                          "--stop-new-at", "70", "--give-back-at", "90", "--starts", "3"]) == 0
@@ -84,7 +85,8 @@ def test_the_command_line_adds_sets_and_lists(tmp_path, capsys):
     assert "takes nothing new at 70%, gives back at 80%" in capsys.readouterr().out
 
 
-def test_set_refuses_an_unknown_sign_in_and_a_bad_number_in_one_line(tmp_path, capsys):
+def test_set_refuses_an_unknown_sign_in_and_a_bad_number_in_one_line(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "signin_lines,work_list")
     home = str(tmp_path / "home")
     signins.add(home, "claude", "school", str(tmp_path))
     assert signins.main(["set", "--home", home, "--tool", "codex", "--label", "work", "--starts", "1"]) == 1
