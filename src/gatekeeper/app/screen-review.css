@@ -13,7 +13,7 @@
 /* the closed view: the summary */
 .rv-closed{flex:1;min-height:0;overflow-y:auto;padding:30px 56px 24px;display:flex;flex-direction:column;gap:16px}
 .rv-closed>*{flex:none}
-.rv-top{display:flex;justify-content:space-between;align-items:flex-start;gap:30px}
+.rv-top{display:flex;justify-content:space-between;align-items:flex-start;gap:30px;padding-right:28px}   /* the Talk opener (about 60px wide, 12px in from the edge) plus a 12px gap, less the view's own 56px: nothing sits under it */
 .rv-headl{display:flex;flex-direction:column;gap:10px;min-width:0}
 .rv-rt{font-size:24px;line-height:30px;letter-spacing:0;margin-top:0;text-wrap:balance;overflow-wrap:anywhere}   /* its face is d-title's (look.css) */
 .rv-big{font-size:16px;line-height:25px;color:var(--text);max-width:720px;text-wrap:pretty;overflow-wrap:anywhere}
@@ -55,10 +55,10 @@
 .rv-s{color:var(--text3);font-size:12px;line-height:16px}
 .rv-r{flex:1;min-width:0;padding:18px 24px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
 .rv-r>*{flex:none}
-.rv-filesbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:12.5px;line-height:17px;color:var(--text3)}
+.rv-filesbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding-right:60px;font-size:12.5px;line-height:17px;color:var(--text3)}
 .rv-filesbar .rv-t{color:var(--text2)}
 .rv-filesbar .rv-t,.rv-filesbar .rv-stat{white-space:nowrap;flex:none}
-.rv-filesbar .rv-mono{min-width:0;overflow-wrap:anywhere}
+.rv-filesbar .rv-mono{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}   /* padding-right: the Talk opener's room (about 60px, 12px in from the edge, 12px gap, less the view's 24px) */
 .rv-file{border:1px solid var(--line2);border-radius:10px;overflow:hidden;background:var(--bg)}
 .rv-fh{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 12px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.03);font-size:12.5px;line-height:17px}
 .rv-fp{flex:1;min-width:0;color:var(--text);font-family:ui-monospace,Menlo,monospace;overflow-wrap:anywhere}

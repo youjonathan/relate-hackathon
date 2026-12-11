@@ -348,6 +348,11 @@ def test_the_opened_label_counts_the_promises_that_pass():
     assert "Not done" in lines_of(view("#/review/run-1/1/code", d=diff_of(review_of(states("not-done")))))
 
 
+def test_the_opened_views_branch_element_carries_the_full_text_in_a_title():
+    out = view("#/review/run-1/1/code")
+    assert 'class="rv-mono" title="agent/run-1-1 against main"' in out["screen"]
+
+
 def test_the_files_show_clean_headers_new_tags_counts_and_quiet_tinted_lines_without_git_header_text():
     out = view("#/review/run-1/1/code")
     html, t = out["screen"], lines_of(out)

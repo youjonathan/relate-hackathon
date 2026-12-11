@@ -384,7 +384,7 @@
     if (d) {
       var bl = blocks(), t = totals(bl);
       right += '<div class="rv-filesbar"><span class="rv-t">' + (t.files === 1 ? '1 file' : t.files + ' files') + '</span><span class="rv-stat rv-add">+' + esc(t.added) + '</span><span class="rv-stat rv-del">−' + esc(t.removed) + '</span><span class="grow"></span>' +
-        '<span class="rv-mono">' + esc(oneLine(d.branch)) + (d.against ? ' against ' + esc(oneLine(d.against)) : '') + '</span></div>';   // stand-in words (review of a part)
+        '<span class="rv-mono" title="' + esc(oneLine(d.branch) + (d.against ? ' against ' + oneLine(d.against) : '')) + '">' + esc(oneLine(d.branch)) + (d.against ? ' against ' + esc(oneLine(d.against)) : '') + '</span></div>';   // stand-in words (review of a part)
       if (a && a.state === 'running' && !(d.files || []).length) right += '<div class="note">' + esc(RUNNING_NOTE) + '</div>';
       else if (r && r.merged_elsewhere && !bl.length) right += '<div class="note">' + esc(MERGED_ELSEWHERE) + '</div>';
       else if (!bl.length) right += '<div class="note">' + esc(NO_FILES) + '</div>';
