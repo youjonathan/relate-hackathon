@@ -201,15 +201,59 @@ def scene_plan_change(ctx, at):
 
 
 def rename_copy(folder, name):
-    """Names the played copy `name` in its throwaway home (a play names it `<name>-replay`). The saved example's helper slips
-    are for the copy `jonathan`, so a gatekeeper started on `jonathan-replay` refuses to record as the helper; the app's signing
-    rule is left as it is."""
+    """Makes the played copy the copy `name` (a play names it `<name>-replay` and holds the person's own records as received
+    ones). The saved example's helper slips are for the copy `jonathan`, so a gatekeeper started on `jonathan-replay` refuses to
+    record as the helper; the app's signing rule is left as it is. The copy's own records are made own entries again, in the
+    places where the copy had read what each one says it had read (a record's `seen` is signed, so it cannot change)."""
     path = os.path.join(folder, "jonathan", "copy.toml")
     with open(path, encoding="utf-8") as fh:
         lines = fh.read().splitlines()
     out = ['name = "%s"' % name if l.startswith("name = ") else l for l in lines]
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(out) + "\n")
+    log = os.path.join(folder, "jonathan", "changes.jsonl")
+    with open(log, encoding="utf-8") as fh:
+        entries = [json.loads(l) for l in fh]
+    mine = [e for e in entries if e["record"]["copy"] == name]
+    others = [e for e in entries if e["record"]["copy"] != name]
+    for e in mine:
+        e["kind"] = "own"
+        e.pop("at", None)
+    placed, positions = [], {}
+
+    def own_due():
+        while mine and mine[0]["record"]["seen"] == positions:
+            placed.append(mine.pop(0))
+
+    for e in others:
+        own_due()
+        placed.append(e)
+        positions[e["record"]["copy"]] = e["record"]["seq"]
+    own_due()
+    if mine:
+        raise base.Failure("The played copy's own records cannot be put back in an order that matches what each had read.")
+    with open(log, "w", encoding="utf-8") as fh:
+        for n, e in enumerate(placed, 1):
+            e["n"] = n
+            fh.write(json.dumps(e, sort_keys=True, separators=(",", ":")) + "\n")
+
+
+HELPER_KEY_CODE = """
+import hashlib, sys
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from gatekeeper.copy import Copy, store_helper_key
+helper = sys.argv[2]
+seed = hashlib.sha256(("relate example, made for the example only: " + helper).encode()).digest()
+store_helper_key(Copy.open(sys.argv[1]), helper, Ed25519PrivateKey.from_private_bytes(seed))
+"""
+
+
+def install_helper_key(copy_dir, helper):
+    """No private key is saved with the example, so a played copy holds none. The example's helper keys are made from fixed
+    words in demo/sessions/make_example.py (they protect nothing); the same words give `helper`'s key, kept in the copy's keys/
+    as a real gatekeeper keeps it, so the slip's public key matches and the frame switch can be signed."""
+    subprocess.run([os.path.join(REPO, ".venv/bin/python"), "-c", HELPER_KEY_CODE, copy_dir, helper], cwd=REPO, check=True,
+                   env=dict(os.environ, PYTHONPATH="src"))
 
 
 def scene_frames(ctx, at):
@@ -220,6 +264,7 @@ def scene_frames(ctx, at):
     base.stop_one(play)
     base.stop_one(server)
     rename_copy(folder, "jonathan")   # the helper slip names `jonathan`: the frame switch's recording needs the copy to carry that name
+    install_helper_key(os.path.join(folder, "jonathan"), "jonathan-helper")
     shared = tempfile.mkdtemp(prefix="product-drawn-shared-", dir=os.environ.get("TMPDIR") or "/tmp")
     base.folders.append(shared)
     up = base.start("gatekeeper up", ["-m", "gatekeeper", "up", os.path.join(folder, "jonathan"), "--shared", shared,
