@@ -149,7 +149,12 @@
     ui.feed = Object.assign({}, ui.feed); ui.feed[tab] = Object.assign({}, c, { unread: 0 });
     var done = function () { ui.reading[tab] = false; ui.readDone[tab] = ++ui.seq; };
     var body = { conversation: tab };
-    if (tab === 'you') body.news = (c.messages || []).filter(function (m) { return m && typeof m.id === 'string' && m.id.indexOf('news:') === 0; }).map(function (m) { return m.id; });   // the news lines it drew: the server keeps and counts read only those
+    if (tab === 'you') {   // the news lines it drew, those folded into a news group too: the server keeps and counts read only those
+      body.news = [];
+      (c.messages || []).forEach(function (m) {
+        (m && m.kind === 'news' && Array.isArray(m.lines) ? m.lines : [m]).forEach(function (l) { if (l && typeof l.id === 'string' && l.id.indexOf('news:') === 0) body.news.push(l.id); });
+      });
+    }
     App.post('/api/talk/chat/read', body).then(done, done);
   }
 

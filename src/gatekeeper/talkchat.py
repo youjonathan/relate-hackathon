@@ -1145,8 +1145,8 @@ def build(inp: Inputs) -> dict:
             if c == "you" and m["id"].startswith("news:"):   # a news line is unread until a read keeps it; "and N more" is never counted
                 return m["id"] not in ("news:more", MORE_REPORTS_ID) and m["id"] not in kept_news_ids
             return m["id"] not in read and not (upto and m["at"] and m["at"] <= upto)   # a kept question was read when it was asked
-        # a group is unread while any action in it is
-        unread = sum(1 for m in convs[c] if any(map(is_unread, m["acts"] if m.get("kind") == "acts" else [m])))
+        # a group (actions or news lines) is unread while any line in it is
+        unread = sum(1 for m in convs[c] if any(map(is_unread, talkacts.flat([m]))))
         out[c] = {"who": (join_names(names) + (" sees this" if len(names) == 1 else " see this")) if c == "team" and names
                   else EVERYONE_SEES if c == "team" else ONLY_YOU,
                   "unread": unread, "messages": convs[c]}
