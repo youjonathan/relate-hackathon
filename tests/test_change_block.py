@@ -353,11 +353,11 @@ def test_escape_in_a_field_closes_an_empty_hand_opened_block_and_leaves_the_rout
 def test_escape_leaves_a_block_the_person_has_typed_in_open_and_cmd_enter_fires_once(tmp_path):
     text, posts = confirm_posts()
     v = statement()["version"]
-    steps = [attach(), {"key_": "Escape"}, typ("sentence", "x"), {"key_": "Escape"}] + FILL + [{"blur": True}, attach(), attach(),
+    steps = [attach(), typ("sentence", "x"), {"key_": "Escape"}] + FILL + [{"blur": True}, attach(), attach(),
              {"key_": "Enter", "meta": True}]
     out = run({"hash": "#/product/change", "steps": steps, "posts": posts}, tmp_path)
     assert out["open"] is False   # the confirm went through, once
-    assert paths(out).count(f"/api/drafts/{v}/sign") == 1 and paths(out).count("blur") == 2
+    assert paths(out).count(f"/api/drafts/{v}/sign") == 1 and paths(out).count("blur") == 1
 
 
 def test_a_key_outside_every_block_is_left_alone(tmp_path):
