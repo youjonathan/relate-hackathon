@@ -146,7 +146,7 @@ def test_switched_off_every_live_address_answers_like_an_unknown_one(copy, produ
         page.stop()
 
 
-def test_the_live_frame_needs_the_drawing_switch_too(copy, monkeypatch):
+def test_the_live_frame_needs_the_drawing_switch_too(copy, monkeypatch, product_drawn_off):   # the shipped file has product_drawn on
     monkeypatch.setenv("RELATE_SWITCHES_ON", "product_live")
     page = Page(copy)
     try:
