@@ -399,7 +399,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_research_shelf():
     new = load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
     assert set(new.fields) - set(old.fields) == {"ReportWriting", "ReportSection", "Quote", "Reading", "SignIn", "GiveBack", "NotesEdit"}   # NotesEdit is the Notes page's, merged from main
-    assert set(new.links) - set(old.links) == {"WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS", "RUNS_UNDER", "TO_SIGNIN", "GIVES_BACK", "RETURNS", "GAVE_BACK", "CARRIES"}
+    assert set(new.links) - set(old.links) == {"WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS", "RUNS_UNDER", "TO_SIGNIN", "GIVES_BACK", "RETURNS", "GAVE_BACK", "CARRIES", "NOTES_FROM", "WROTE_NOTES"}   # the last two are the Notes page's
     assert new.links["ASKED_IN"] - old.links["ASKED_IN"] == {("ResearchReport", "TalkTurn"), ("ResearchRun", "TalkTurn")}
     assert new.links["RESTS_ON"] - old.links["RESTS_ON"] == {("TalkTurn", "ResearchReport")}
     assert new.links["PART_OF"] - old.links["PART_OF"] == {("ReportSection", "ReportWriting")}
