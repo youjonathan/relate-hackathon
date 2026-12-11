@@ -27,6 +27,7 @@
   var ending = {};         // listed helper id -> true while its "End this listing" is waiting for the one confirm
   var tonight = null;      // the newest GET /api/agents answer, read only while the switch orchestrator_decides is on
   var tonightOn = false;   // the reading of it is going
+  var tonightGen = 0;   // counts the starts of the reading; see readTonight
   var asking = null;       // the watch on /api/questions, only while the questions switch is on (the raised clashes)
 
   function natural(a, b) { return String(a).localeCompare(String(b), undefined, { numeric: true }); }
@@ -208,21 +209,23 @@
   function readTonight() {
     if (tonightOn) return;
     tonightOn = true;
+    var gen = ++tonightGen;   // each start of the loop has its own number; a loop whose number is no longer the newest ends, so a quick unmount and remount never leaves two loops asking
+    function live() { return tonightOn && gen === tonightGen; }
     (function again() {
-      if (!tonightOn) return;
+      if (!live()) return;
       var gone = false;
       fetch('/api/agents', { cache: 'no-store' }).then(function (r) {
         if (r.status === 404 || r.status === 409) gone = true;   // no project here: not asked again until the screen is opened again
         return r.ok ? r.json() : null;
       }).then(function (j) {
-        if (tonightOn && j && j.ok) { tonight = j; App.redraw(); }   // a 404 or 409 shows nothing new and no error
+        if (live() && j && j.ok) { tonight = j; App.redraw(); }   // a 404 or 409 shows nothing new and no error
       }).catch(function () { /* keep the last good answer */ }).then(function () {
-        if (!tonightOn || gone) return;
+        if (!live() || gone) return;
         setTimeout(again, tonight && tonight.run && tonight.run.running ? TONIGHT_FAST : TONIGHT_SLOW);   // quick only while a run is running
       });
     })();
   }
-  function stopTonight() { tonightOn = false; tonight = null; }
+  function stopTonight() { tonightOn = false; tonightGen++; tonight = null; }
   function tonightRecent(run) {   // a run that is running, or ended (else began) within the last 24 hours
     if (run.running) return true;
     var at = Date.parse(run.stopped_at || run.started_at || '');

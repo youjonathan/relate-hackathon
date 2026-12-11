@@ -668,3 +668,12 @@ def test_with_the_switch_off_nothing_about_tonight_is_asked_or_drawn():
 def test_without_the_agents_screens_code_the_section_is_left_out():
     out = go(tonight_spec(tonight_answer()))
     assert "hp-tonight" not in out["screen"]
+
+
+def test_an_unmount_and_a_remount_leave_one_loop_reading_tonights_run():
+    s = tonight_spec(tonight_answer())
+    s["hash"] = "#/helpers"
+    s["steps"] = [{"hash": "#/notes"}, {"hash": "#/helpers"}, {"fire": 4000}]
+    out = go(s, "screen-agents.js")
+    # the first draw reads once, the remount reads once, and the one timer left reads once more; the unmounted loop's timer ends
+    assert out["fetched"].count("/api/agents") == 3, out["fetched"]

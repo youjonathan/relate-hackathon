@@ -21,3 +21,10 @@ def test_agents_is_drawn_after_ai_helpers_and_links_to_its_screen_while_the_swit
     assert re.search(r'<div class="ni" data-go="#/agents"><svg[^>]*>.*?</svg>Agents<span class="cnt"></span></div>', sb)
     names = re.findall(r'data-go="#/(\w+)"', sb)
     assert names.index("agents") == names.index("helpers") + 1
+
+
+def test_the_work_list_row_is_drawn_with_its_switch_on_and_left_out_while_orchestrator_decides_is_on():
+    assert 'data-go="#/work"' in sidebar({"work_list": True})
+    assert 'data-go="#/work"' in sidebar({"work_list": True, "orchestrator_decides": False})
+    assert 'data-go="#/work"' not in sidebar({"work_list": True, "orchestrator_decides": True})
+    assert 'data-go="#/work"' not in sidebar({"work_list": False})
