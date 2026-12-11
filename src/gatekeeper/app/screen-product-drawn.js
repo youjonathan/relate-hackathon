@@ -205,6 +205,7 @@
     var focus = null;   // the focused row keeps its focus through the redraw
     if (typeof document !== 'undefined' && document.activeElement && document.activeElement.getAttribute && S.left.contains &&
         S.left.contains(document.activeElement)) focus = document.activeElement.getAttribute('data-part');
+    var scrolled = left.scrollTop;   // the left column scrolls; a redraw keeps it where it was
     clear(left);
     var top = el('div', 'pd-top', '', left);
     el('div', 'pd-name ov-name', model.name, top);
@@ -259,6 +260,10 @@
     if (focus != null && left.querySelectorAll) {
       var all = left.querySelectorAll('[data-part]');
       for (var i = 0; i < all.length; i++) if (all[i].getAttribute('data-part') === focus && all[i].focus) { all[i].focus(); break; }
+    }
+    if (scrolled) {
+      left.scrollTop = scrolled;
+      if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(function () { if (S && S.left === left && left.scrollTop !== scrolled) left.scrollTop = scrolled; });
     }
   }
 
