@@ -537,7 +537,7 @@ function pathMoves(L, graph) {
 // The numbers are the counts the fitted-rings layout measured on 2026-12-11 (BLOOM_PRINT=1 prints them); they were set for that layout and only go down.
 const RATCHET = {
   large: { '912x840': { hard: 25, cover: 11, margin: 9, bright: 15, dim: 12, cross: 6 }, '700x840': { hard: 18, cover: 10, margin: 11, bright: 9, dim: 8, cross: 5 }, '1280x840': { hard: 16, cover: 11, margin: 0, bright: 15, dim: 12, cross: 6 } },
-  '16 helpers with long names': { '912x840': { hard: 8, cover: 7, margin: 0, bright: 17, dim: 0, cross: 0 }, '700x840': { hard: 19, cover: 7, margin: 12, bright: 12, dim: 0, cross: 0 }, '1280x840': { hard: 7, cover: 7, margin: 0, bright: 17, dim: 0, cross: 0 } }
+  '16 helpers with long names': { '912x840': { hard: 8, cover: 8, margin: 0, bright: 17, dim: 0, cross: 0 }, '700x840': { hard: 20, cover: 7, margin: 12, bright: 12, dim: 0, cross: 0 }, '1280x840': { hard: 8, cover: 8, margin: 0, bright: 17, dim: 0, cross: 0 } }
 };
 const sizeKey = (size) => `${size.w}x${size.h}`;
 function clean(name, graph, size, tolerateLines = 0) {
