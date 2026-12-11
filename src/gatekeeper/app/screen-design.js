@@ -470,6 +470,28 @@
       if (k && k._screen) k._screen.appendChild(inner);
     }
   }
+  // A redraw rebuilds the markup, and a fresh <img> shows nothing until it is fetched again: the pictures already on the screen
+  // are kept (by their address) and put back in place of the fresh ones, so a redraw never blanks a phone.
+  var PICS = 'img.dz-img,img.cv-img';
+  function savePics(el) {
+    var out = {};
+    if (!el.querySelectorAll) return out;
+    var all = el.querySelectorAll(PICS);
+    for (var i = 0; i < all.length; i++) { var u = all[i].getAttribute('src'); if (u && !out[u]) out[u] = all[i]; }
+    return out;
+  }
+  function putPics(el, kept) {
+    if (!el.querySelectorAll) return;
+    var all = el.querySelectorAll(PICS);
+    for (var i = 0; i < all.length; i++) {
+      var n = all[i], u = n.getAttribute('src'), old = u && kept[u];
+      if (!old || old === n || !n.parentNode) continue;
+      old.className = n.className;
+      if (n.getAttribute('style')) old.setAttribute('style', n.getAttribute('style')); else old.removeAttribute('style');
+      n.parentNode.replaceChild(old, n);
+      delete kept[u];
+    }
+  }
   // The card and its line lie over the picture's exact box (the anchor), pushed out past the phone's edge by the room the bezel takes.
   function placeAnchor(el) {
     if (!el.querySelector) return;
@@ -511,9 +533,9 @@
       if (ver !== S.verId) { S.verId = ver; readDrawing(S).then(function () { App.redraw(); }); }
       App.compare.attach(el);
       typed(el);
-      var h = html(), changed = el._html !== h, f = changed ? focused() : '';
+      var h = html(), changed = el._html !== h, f = changed ? focused() : '', kept = changed ? savePics(el) : null;
       U.setHtml(el, h);
-      if (changed) { phones(el); restore(el, f); }
+      if (changed) { phones(el); putPics(el, kept); restore(el, f); }
       placeAnchor(el);
       placeCard(el);
     },

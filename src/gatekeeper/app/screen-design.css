@@ -11,7 +11,7 @@
 .dz-ph-in{flex:1;min-height:0;margin-bottom:21px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:var(--pk-bg,#0c0c0f);line-height:0}
 /* the screen between the status bar (54) and the home bar (21) is 402 x 799 in the phone's own pixels */
 .dz-pic{position:relative;border:1px solid var(--line2);border-radius:14px;overflow:hidden;background:var(--raised);cursor:crosshair;line-height:0}
-.dz-ph-in .dz-pic{flex:none;width:min(100%,calc(799px * var(--r,.5)));max-height:100%;border:0;border-radius:0}
+.dz-ph-in .dz-pic{flex:none;width:min(100%,calc(799px * var(--r,.5)));aspect-ratio:var(--r,auto);max-height:100%;border:0;border-radius:0}
 .dz-ph-in .dz-img{width:100%;height:auto;max-height:799px;object-fit:contain}
 .dz-ph-in .cv-img{width:100%;height:auto;max-height:100%;object-fit:contain}
 .dz-stage .cv-frame{display:block;width:100%;min-width:0;border:0;padding:0;overflow:visible}
