@@ -492,7 +492,7 @@
       cap = Math.round(WORK_LIMIT * Math.pow(Math.min(1, WORK_MARKS / m.list.length), 2));   // a step costs more the more marks there are
       if (clean() || WORK >= cap) break;
     }
-    if (best.hard > 0) { shrink(best); segments(best); best.cross = best.list.length > 2 ? crossings(best, true) : 0; }
+    if (best.hard > 0) { shrink(best); if (best.overlaps) bowLines(best); segments(best); best.cross = best.list.length > 2 ? crossings(best, true) : 0; }
     recentre(best);
     return best;
   }
@@ -549,10 +549,6 @@
     var FONT_NAME = fontName(), FONT_SMALL = fontSmall(), fh = px(FONT_NAME);
     list.forEach(function (n) {
       var lab = { show: true, lines: 1 };
-      if (n.type === 'task') {
-        var part = D.items[D.serves[n.id]];
-        if (part && part.name.trim().toLowerCase() === n.name.trim().toLowerCase()) lab.show = false;
-      }
       if (lab.show) {
         lab.text = cutName(n.name, measure, FONT_NAME);
         var nameW = measure(lab.text, FONT_NAME);
@@ -595,6 +591,7 @@
     arrange(model, variant, siblings);
     fitRadii(model);
     solve(model);
+    if (model.overlaps) bowLines(model);
     segments(model);
     model.cross = model.list.length > 2 ? crossings(model, true) : 0;
     return model;
@@ -1114,7 +1111,12 @@
       return { q: fq, bend: curveAt(fq, 0.5) };
     }
     if (sp.link === 'NEEDS') return { q: needsCurve(model, pa, pb) };
-    return { q: fanCurve(model, pa, pb) };
+    var q = fanCurve(model, pa, pb);
+    if (sp.bow) {   // a line bowed to clear a label (see bowLines): its control point pushed sideways
+      var dx = pb.x - pa.x, dy = pb.y - pa.y, len = Math.hypot(dx, dy) || 1;
+      q = { a: q.a, c: { x: q.c.x - dy / len * sp.bow, y: q.c.y + dx / len * sp.bow }, b: q.b };
+    }
+    return { q: q };
   }
   // an ordinary step: a slight curve; when the two ends are more than FAN_DEG round the centre from each other (a wide fan from a part)
   // the control point is pushed out until the curve stays as far from the centre (in the outer ring's own units) as its inner end
@@ -1168,6 +1170,55 @@
     return c;
   }
   function linePen(sp, box, own) { var h = lineHits(sp, box, own); return h ? 60 + 8 * h : 0; }
+
+  // A "not affected" line, or a helper's last step, that still runs through a label after the marks are placed is bowed sideways, the
+  // smallest of the BOWS that clears every label, every other mark and the card, crosses no other line and stays in the frame. A line
+  // with no such bow stays as it is. Marks and labels never move for it.
+  var BOWS = [26, -26, 52, -52, 80, -80, 110, -110, 140, -140, 180, -180, 230, -230];
+  function segCross(p, p2, q, q2) {
+    var d1x = p2.x - p.x, d1y = p2.y - p.y, d2x = q2.x - q.x, d2y = q2.y - q.y, den = d1x * d2y - d1y * d2x;
+    if (Math.abs(den) < 1e-9) return false;
+    var t = ((q.x - p.x) * d2y - (q.y - p.y) * d2x) / den, u = ((q.x - p.x) * d1y - (q.y - p.y) * d1x) / den;
+    return t > 0 && t < 1 && u > 0 && u < 1;
+  }
+  function bowLines(model) {
+    var labelled = labelledOf(model), size = model.size, cd = model.card, changed = false;
+    function through(sp) { var c = 0; labelled.forEach(function (n) { c += lineHits(sp, n.label.box, n); }); return c; }
+    function clear(sp) {
+      if (through(sp)) return false;
+      var i, j, pts = sp.pts;
+      for (i = 0; i < pts.length; i++) {
+        var pt = pts[i];
+        if (pt.x < SAFE.x || pt.x > size.w - SAFE.x || pt.y < 2 || pt.y > size.h - 2) return false;
+        if (i > 2 && i < pts.length - 3) {
+          if (pt.x > cd.x - 3 && pt.x < cd.x + cd.w + 3 && pt.y > cd.y - 3 && pt.y < cd.y + cd.h + 3) return false;
+          for (j = 0; j < model.list.length; j++) {
+            var m = model.list[j];
+            if (m.id !== sp.a && m.id !== sp.b && Math.hypot(pt.x - m.x, pt.y - m.y) < m.r + 4) return false;
+          }
+        }
+      }
+      for (j = 0; j < model.specs.length; j++) {
+        var o = model.specs[j];
+        if (o === sp || o.a === sp.a || o.a === sp.b || o.b === sp.a || o.b === sp.b) continue;
+        if (o.bb.x1 < sp.bb.x0 || o.bb.x0 > sp.bb.x1 || o.bb.y1 < sp.bb.y0 || o.bb.y0 > sp.bb.y1) continue;
+        for (i = 0; i + 1 < pts.length; i++) for (var k = 0; k + 1 < o.pts.length; k++) if (segCross(pts[i], pts[i + 1], o.pts[k], o.pts[k + 1])) return false;
+      }
+      return true;
+    }
+    model.specs.forEach(function (sp) {
+      if (!(sp.dim || sp.last) || !through(sp)) return;
+      for (var b = 0; b < BOWS.length; b++) {
+        sp.bow = BOWS[b]; sample(sp, geometry(model, sp).q);
+        if (clear(sp)) { changed = true; return; }
+      }
+      sp.bow = 0; sample(sp, geometry(model, sp).q);
+    });
+    if (changed) {
+      var placed = labelled.map(function (n) { return { node: n, box: n.label.box, side: n.label.side }; });
+      model.overlaps = countOverlaps(model, placed);
+    }
+  }
 
   function segments(model) {
     var segs = {}, dim = [];

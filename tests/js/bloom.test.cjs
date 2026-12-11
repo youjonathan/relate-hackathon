@@ -189,17 +189,11 @@ test('example: the version tag is counted from the replaces chain', () => {
   assert.equal(laid(fixture('graph-example.json')).card.number, 2);
 });
 
-test('example: a task named like its part has no label; a lone version is v1', () => {
+test('example: every mark has a label beside it, a task named like its part too; a lone version is v1', () => {
   const g = fixture('graph-example.json');
   const L = laid(g);
-  const items = Object.fromEntries(g.items.map((i) => [i.id, i]));
-  const serves = Object.fromEntries(g.links.filter((l) => l.link === 'SERVES').map((l) => [l.from, l.to]));
-  const tasks = L.marks.filter((x) => x.type === 'task');
-  for (const m of tasks) {   // only a task named exactly like its part goes without a label ("Pin search" under "Pins" keeps one)
-    const same = items[serves[m.id]].name.trim().toLowerCase() === m.name.trim().toLowerCase();
-    assert.equal(m.label === null, same, m.name);
-  }
-  assert.ok(tasks.some((m) => m.label === null) && tasks.some((m) => m.label !== null));
+  for (const m of L.marks) assert.ok(m.label, `${m.name} has a label`);
+  assert.deepEqual(L.marks.filter((x) => x.type === 'task').map((m) => m.label.text).sort(), ['Account sign-in', 'Copy alerts', 'History', 'Laptop link', 'Pin search', 'Pins', 'Sign-in button']);
   const noChain = { ...g, links: g.links.filter((l) => l.link !== 'REPLACES') };
   const one = Bloom.layout(noChain, { id: g.version, sentence: SENTENCE }, measure, SIZE);
   assert.equal(one.card.number, 1);
