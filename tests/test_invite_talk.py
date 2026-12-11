@@ -361,7 +361,7 @@ def test_an_asked_invite_with_a_problem_shows_it_instead_of_the_key_id_words(own
         set_the_others_aside(page)
         plant(owned.oh.root, "kim-laptop")   # a request with no GitHub login: `join invite` would refuse it
         got = the_item(page)
-        assert got and got["text"] == invites.PROBLEM_NO_LOGIN.format(expected="kim-gh")
+        assert got and got["text"] == invites.PROBLEM_NO_LOGIN.format(expected="kim-gh") + " Reply with not yet."
         assert "Terminal" not in (got["note"] or "") and "key id" not in got["text"]
     finally:
         page.stop()

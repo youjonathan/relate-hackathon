@@ -170,7 +170,7 @@ def test_the_take_item_shows_in_the_chat_for_a_real_unowned_pin(orchestrator_dec
     try:
         f = feed(page)
         q = by_id(f, "team", ":q")
-        assert q is not None and q["id"] == f"take:{CHOICE_MATCH}:q" and q["text"].endswith("?")
+        assert q is not None and q["id"] == f"take:{CHOICE_MATCH}:q" and q["text"].endswith("or not yet.")
         assert q["note"].startswith(f"Emma's pin waits on it: {WORDS}.")
         assert by_id(f, "team", ":happened") is None
     finally:

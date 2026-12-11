@@ -50,7 +50,7 @@ def test_a_helper_question_shows_in_team_with_a_box_and_a_button_and_counts_as_u
         f = feed(page)
         name = name_of(world)
         assert q["id"] == turn["id"] + ":helperq" and q["from"] == "agent" and q["at"].endswith("Z")
-        assert q["text"] == f"{name} asks the team: “{QUESTION}”"
+        assert q["text"] == f"{name} asks the team: “{QUESTION}”. Reply with answer: and your own words."
         assert [(b["id"], b["label"], b["kind"]) for b in q["buttons"]] == [("answer", f"Send to {name}", "reply")]
         assert q["edit"] == {"label": "", "text": "", "max": 500, "placeholder": f"Answer {name}"}
         assert f["team"]["unread"] == 1 and helper_message(f, "you") is None

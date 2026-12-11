@@ -168,7 +168,7 @@ def test_off_the_route_is_an_unknown_address(team, off, part_reports_off, monkey
 
 # ---- the dock's You conversation -----------------------------------------------------------------
 
-def test_the_dock_lists_the_report_lines_first_newest_first_each_with_its_open_button_and_a_read_keeps_them(team):
+def test_the_dock_lists_the_report_lines_first_newest_first_each_with_a_report_link_and_a_read_keeps_them(team):
     made, root = team
     page = Live(root, PERSON)
     try:
@@ -176,7 +176,7 @@ def test_the_dock_lists_the_report_lines_first_newest_first_each_with_its_open_b
         assert status == 200
         news_msgs = [m for m in talkacts.flat(f["you"]["messages"]) if m["id"].startswith("news:")]
         assert [m["id"] for m in news_msgs[:3]] == [f"news:report:{r}" for r in reversed(made)]
-        assert all(any(b == {"id": "report", "label": partreport.OPEN_REPORT, "kind": "report"} for b in m["buttons"]) for m in news_msgs[:3])
+        assert all(m["link"] == {"label": partreport.OPEN_REPORT, "href": "", "report": m["id"].split("news:report:")[1]} and not m["buttons"] for m in news_msgs[:3])
         assert not any(m["id"].startswith("news:report:") for m in news_msgs[3:]) and news_msgs[3:]
         def waiting(feed):   # the top-level messages holding a news line that is still the agent's (not yet kept as the person's own)
             return [m["id"] for m in feed["you"]["messages"] if any(l["id"].startswith("news:") and l["id"] not in NOTES and l["from"] == "agent" for l in talkacts.flat([m]))]
@@ -214,7 +214,7 @@ REPORT = {"ok": True, "id": "partreport-laptop-aaaaaaaaaaaaaaaa", "at": "2026-12
 # ---- the dock's chat (talk-chat.js) -----------------------------------------------------------------
 
 def report_msg(rid=REPORT["id"]):
-    return msg(f"news:report:{rid}", REPORT["line"], buttons=[{"id": "report", "label": "Open the report", "kind": "report", "href": ""}])
+    return msg(f"news:report:{rid}", REPORT["line"], link={"label": "Open the report", "href": "", "report": rid})
 
 
 def test_the_chat_opens_a_report_under_its_line_with_plain_text_and_closes_it():

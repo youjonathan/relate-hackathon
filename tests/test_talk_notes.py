@@ -117,7 +117,7 @@ def test_a_question_is_a_card_not_yet_hides_that_one_and_a_dropped_question_goes
     record(world, ["Teams"], [Q1, Q2])
     q = by_id(feed(page), "you", talkchat.notes_id(Q1) + ":q")
     assert by_id(feed(page), "team", talkchat.notes_id(Q1) + ":q") is None   # the card is for the person, not the team
-    assert q["text"] == "Not decided yet: " + Q1 and q["note"].startswith("Waiting for you.")
+    assert q["text"] == "Not decided yet: " + Q1 + " Type your own words to talk about it, or reply with not yet." and q["note"].startswith("Waiting for you.")
     assert [b["label"] for b in q["buttons"]] == ["Talk about it", "Not yet"]
     status, got = reply(page, q["id"], "notyet")
     assert status == 200, got

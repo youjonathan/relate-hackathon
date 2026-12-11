@@ -5,7 +5,7 @@ from test_screen_talk_dock import feed, go, msg
 
 # the chat stand-in draws one row marked data-tc-cmp 600px down a 2000px list and reports where it sits in the body
 CHAT = """
-App.talkChat = function (el, conv, feed, onReply) {
+App.talkChat = function (el, conv, feed) {
   window.__body = el;
   el.innerHTML = '<div class="tc-stand-in">' + conv + '</div>';
   var has = feed[conv].messages.some(function (m) { return m.compare; });

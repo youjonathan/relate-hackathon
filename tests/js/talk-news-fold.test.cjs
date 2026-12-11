@@ -1,5 +1,5 @@
 // The You tab's folded news (src/gatekeeper/app/talk-chat.js, a message of kind "news"), drawn in node through tests/js/app_harness.cjs
-// on a made-up feed: one summary line shut, the lines with their buttons when it is opened, and no Talk scoring card left in the chat.
+// on a made-up feed: one summary line shut, the lines with one plain link each when it is opened, and no Talk scoring card left in the chat.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -44,14 +44,13 @@ test('the folded news is one summary line, shut, with no rows or buttons drawn',
   assert.ok(!html.includes('Emma handed') && !html.includes('Later') && !html.includes('and 4 more'));
 });
 
-test('opened, it draws every line in order with its own buttons, and a tap on Later inside it reaches the reply', () => {
-  const tap = { click: { attrs: { 'data-tc-reply': 'later', 'data-tc-msg': 'news:b' }, tag: 'BUTTON' } };
-  const [, open, tapped] = draw([OPEN, tap]);
+test('opened, it draws every line in order with one plain link each and no button', () => {
+  const [, open] = draw([OPEN]);
   assert.ok(open.includes('aria-expanded="true"') && open.includes('Emma handed Keyboard row') && open.includes('The live frame moved to Product.') && open.includes('and 4 more'));
-  assert.equal((open.match(/data-tc-reply="later"/g) || []).length, 2);
+  assert.ok(!open.includes('data-tc-reply') && !open.includes('Later') && !open.includes('tc-pill'));
+  assert.equal((open.match(/<a class="tc-lk"/g) || []).length, 2);   // at most one link a line
   assert.ok(open.includes('href="#/demo"') && open.includes('Open the demo'));
   assert.ok(open.indexOf('Emma handed') < open.indexOf('The live frame'));
-  assert.ok(tapped.includes('Later'));   // the tap shows at once as the person's own bubble
 });
 
 test('a second tap on the summary shuts it again', () => {
