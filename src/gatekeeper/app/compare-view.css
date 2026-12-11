@@ -44,11 +44,11 @@
 .tc-col>.cv{width:100%}
 /* the Design screen's stage (opts.stage): one row, each version as large as fits, the advised one ringed */
 .cv-stage{gap:14px}
-.cv-stage .cv-row{display:flex;flex-wrap:nowrap;gap:16px;align-items:flex-start;justify-content:center}
-.cv-stage .cv-item{flex:1 1 0;min-width:0;padding:8px;border-radius:14px;align-items:center}
-.cv-stage .cv-now{flex:0 0 72px;width:72px}
+.cv-stage .cv-row{display:flex;flex-wrap:nowrap;gap:8px;align-items:flex-start;justify-content:center}
+.cv-stage .cv-item{flex:1 1 0;min-width:0;padding:4px;border-radius:14px;align-items:center}
+.cv-stage .cv-now{flex:.6 1 0;width:auto;min-width:0;padding:4px;align-self:flex-start}
 .cv-stage .cv-frame{display:flex;justify-content:center;background:transparent;border-radius:12px}
-.cv-stage .cv-img{width:auto;max-width:100%;height:auto;max-height:calc(100vh - 300px)}
+.cv-stage .cv-img{width:auto;max-width:100%;height:auto;max-height:calc(100vh - 330px)}
 .cv-stage .cv-title,.cv-stage .cv-state,.cv-stage .cv-mark{text-align:center}
 .cv-stage .cv-advised{border-color:var(--accent);box-shadow:0 0 0 3px var(--accentbg)}
 .cv-stage .cv-why-top{font:500 15px/22px var(--font-text);color:var(--text);text-align:center;text-wrap:balance;overflow-wrap:anywhere}

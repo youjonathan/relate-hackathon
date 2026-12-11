@@ -108,7 +108,7 @@ def test_the_plans_picture_drawing_is_the_product_and_its_regions_name_the_part(
 
 def test_a_click_opens_the_card_with_the_part_its_owner_and_both_buttons():
     s = run([point()])["screen"]
-    assert 'class="dz-card"' in s and "emma-claude works on Keyboard row" in text(s)
+    assert 'class="dz-card dz-card-r"' in s and "dz-link" in s and "emma-claude works on Keyboard row" in text(s)
     assert '<textarea class="dz-words"' in s and 'class="btn sm dz-change"' in s and 'class="btn sm pri dz-options"' in s
     assert ">Change it<" in s and ">Show me options<" in s and "dz-spot" in s
     no = run([point()], des=design(owners={}))["screen"]

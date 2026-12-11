@@ -12,6 +12,7 @@
 
   var U = App.util;
   var esc = U.esc;
+  var CARD_W = 220;   // the card's width (screen-design.css)
   var EVERY_MS = 4000;   // read again this often while something is in progress
 
   // stand-in words (picks page)
@@ -209,14 +210,15 @@
 
   function cardHtml(prod) {
     var c = S.card, h = '';
-    var right = c.x > 0.55;
-    var pos = 'top:' + pct(c.y) + ';transform:translateY(-' + pct(c.y) + ');' +
-      (right ? 'right:calc(' + pct(1 - c.x) + ' + 20px)' : 'left:calc(' + pct(c.x) + ' + 20px)');
+    var left = c.side === 'left';
+    var pos = 'top:' + pct(c.y) + ';transform:translateY(-' + pct(c.y) + ')';
+    var link = left ? 'left:-12px;width:calc(' + pct(c.x) + ' + 3px)' : 'left:calc(' + pct(c.x) + ' + 9px);width:calc(100% - ' + pct(c.x) + ' + 3px)';
+    h += '<span class="dz-link" style="top:' + pct(c.y) + ';' + link + '"></span>';
     var cands = partsAt(prod, c.x, c.y);
     var cur = c.part;
     var title = '';
     for (var i = 0; i < cands.length; i++) if (cands[i].id === cur) title = cands[i].title;
-    h += '<div class="dz-card" style="' + pos + '" role="dialog">';
+    h += '<div class="dz-card ' + (left ? 'dz-card-l' : 'dz-card-r') + '" style="' + pos + '" role="dialog">';
     h += '<button type="button" class="dz-x" data-dz="close" aria-label="' + esc(W.close) + '">×</button>';
     if (cands.length > 1) {
       h += '<select class="dz-part" data-dz-field="part" aria-label="' + esc(title) + '">' + cands.map(function (p) {
@@ -284,7 +286,7 @@
     if (!prod) return;
     x = round4(Math.max(0, Math.min(1, num(x)))); y = round4(Math.max(0, Math.min(1, num(y))));
     var cands = partsAt(prod, x, y);
-    S.card = { x: x, y: y, part: cands.length ? cands[0].id : '', words: S.card ? S.card.words : '', busy: false, err: '', sent: false };
+    S.card = { x: x, y: y, part: cands.length ? cands[0].id : '', words: S.card ? S.card.words : '', busy: false, err: '', sent: false, side: S.card ? S.card.side : 'right' };
     App.redraw();
   }
 
@@ -409,6 +411,15 @@
     return a.classList.contains('dz-words') ? 'words' : a.classList.contains('dz-next-t') ? 'next' : '';
   }
 
+  function placeCard(el) {   // the card goes to the right of the product when there is room, else to its left
+    if (!S || !S.card || !el.querySelector) return;
+    var box = el.querySelector('.dz-box');
+    if (!box || !box.getBoundingClientRect || !el.getBoundingClientRect) return;
+    var b = box.getBoundingClientRect(), w = el.getBoundingClientRect();
+    var need = CARD_W + 14, side = w.right - b.right >= need ? 'right' : b.left - w.left >= need ? 'left' : S.card.side;
+    if (side !== S.card.side) { S.card.side = side; App.redraw(); }
+  }
+
   var off = null;
   var def = {
     built: true, nav: 'design',
@@ -432,6 +443,7 @@
       var h = html(), changed = el._html !== h, f = changed ? focused() : '';
       U.setHtml(el, h);
       if (changed) restore(el, f);
+      placeCard(el);
     },
     unmount: function (el) {
       if (el && el.removeEventListener) {
