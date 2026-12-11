@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -530,8 +531,8 @@ def test_the_files_that_name_a_product_invalidate_the_cache(tmp_path, runner, mo
     (top / "bin").mkdir()
     (top / "bin" / "clip").write_text("#!/bin/sh\n")
     (top / "bin" / "clip").chmod(0o755)
-    assert r._key()[1] != ()                          # `index.html` and `bin` are among the files that are watched
-    names = {rel for rel, *_ in r._key()[1]}
+    assert r._key()[2] != ()                          # `index.html` and `bin` are among the files that are watched
+    names = {rel for rel, *_ in r._key()[2]}
     assert {"index.html", "bin"} <= names
 
 
@@ -595,14 +596,32 @@ def test_stop_then_run_again_comes_up_with_the_new_url_only(tmp_path, runner):
     r.stop()
 
 
+VITE = ("--", "--port", "4567", "--host", "127.0.0.1", "--strictPort")
+
+
 @pytest.mark.parametrize("scripts, deps, extra", [
-    ({"dev": "vite"}, {}, ("--", "--port", "4567", "--host", "127.0.0.1", "--strictPort")),
+    ({"dev": "vite"}, {}, VITE),
     ({"dev": "vite --open && echo ok"}, {}, ()),   # the flags would land on `echo`: the script runs as it is, PORT and HOST in the environment
     ({"dev": "concurrently \"vite\" \"node api.js\""}, {}, ()),
     ({"dev": "vite | cat"}, {}, ()),
     ({"dev": "PORT=1 vite --open"}, {}, ("--", "--port", "4567", "--host", "127.0.0.1", "--strictPort")),
     ({"dev": "astro dev"}, {}, ("--", "--port", "4567", "--host", "127.0.0.1")),
     ({"dev": "next dev"}, {}, ()),
+    ({"dev": "vite --mode $MODE"}, {}, VITE),
+    ({"dev": "cross-env NODE_ENV=x vite"}, {}, VITE),
+    ({"dev": "npx --yes vite"}, {}, VITE),
+    ({"dev": "pnpm exec vite --open"}, {}, VITE),
+    ({"dev": "vite build && vite preview"}, {}, VITE),   # npm appends the flags to the LAST command
+    ({"dev": "tsc && vite"}, {}, VITE),
+    ({"dev": "export FOO=1 && vite"}, {}, VITE),
+    ({"dev": "vite; run-p a b"}, {}, ()),
+    ({"dev": "(cd app && vite)"}, {}, ()),
+    ({"dev": "npm-run-all --parallel vite api"}, {}, ()),
+    ({"dev": "expo start --web"}, {}, ("--", "--port", "4567")),
+    ({"dev": "echo hi && expo start --web"}, {}, ("--", "--port", "4567")),
+    ({"dev": "expo start --web && echo done"}, {}, ()),
+    ({"dev": "concurrently \"expo start\" \"node api.js\""}, {}, ()),
+    ({"dev": "export FOO=1 && node server.js"}, {}, ()),
     ({"dev": "nodemon --watch invite.js"}, {}, ()),
 ])
 def test_a_vite_start_command_gets_its_port_by_flag(tmp_path, runner, scripts, deps, extra):
@@ -617,6 +636,77 @@ def test_a_vite_command_by_override_gets_the_flags_without_a_double_dash(tmp_pat
     top = make(tmp_path / "w", {pl.OVERRIDE_FILE: 'kind = "website"\nrun = ["npx", "vite"]\n'})
     r = runner(top)
     assert r._command_argv(r.found(), r.checkout(), 4567) == ("npx", "vite", "--port", "4567", "--host", "127.0.0.1", "--strictPort")
+
+
+@pytest.mark.parametrize("script, expo", [
+    ("expo start --web", True), ("npx expo start", True), ("export FOO=1 && node server.js", False), ("expo-cli start", False),
+])
+def test_ci_is_set_only_for_the_word_expo_never_for_export(tmp_path, runner, script, expo):
+    top = make(tmp_path / "w", {"package.json": {"scripts": {"dev": script}}})
+    r = runner(top)
+    assert r._mentions_expo(r.found(), r.checkout()) is expo
+
+
+def test_a_late_build_end_of_a_cancelled_run_never_untracks_the_next_runs_process(tmp_path, runner):
+    """Run 1's build ends while the test holds the runner's lock; Stop and run 2 happen in that gap; when run 1 gets the lock
+    it must leave run 2's process in `_proc`."""
+    r = runner(web_project(tmp_path))
+    product = tmp_path / "product"
+    product.mkdir()
+    first = pl.threading.Event()
+    r._cancel = first
+    build = SimpleNamespace(build=("sleep", "0.5"))
+    late = pl.threading.Thread(target=r._build, args=(build, product, first), daemon=True)
+    late.start()
+    wait(lambda: r._proc is not None, 5, "run 1's build to be tracked")
+    old = r._proc
+    r._mu.acquire()
+    try:
+        wait(lambda: old.poll() is not None, 5, "run 1's build to end")
+        time.sleep(0.3)                                  # run 1 is now past its wait loop and blocked on the runner's lock
+        first.set()
+        bundle = r._detach()                             # what stop() does
+        r._cancel = pl.threading.Event()
+        second = subprocess.Popen(["sleep", "30"], start_new_session=True)
+        r._proc = second
+    finally:
+        r._mu.release()
+    r._reap_async(bundle)
+    late.join(5)
+    assert not late.is_alive()
+    try:
+        assert r._proc is second and second.poll() is None
+    finally:
+        pl.demotests._kill_group(second)
+        second.wait(5)
+        r._proc = None
+        settle(r)
+
+
+def test_a_start_while_a_group_is_still_dying_returns_at_once_and_waits_for_the_group_on_its_worker(tmp_path, runner, monkeypatch):
+    log = tmp_path / "starts.log"
+    monkeypatch.setattr(pl, "GROUP_GRACE", 1.0)
+    stub = SERVER.replace("import http.server, os", "import http.server, os, signal, time\n"
+                          "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                          f"open({str(log)!r}, 'a').write(str(os.getpid()) + ' ' + str(time.time()) + chr(10))", 1)
+    r = runner(make(tmp_path / "web", {"Procfile": "web: python3 server.py\n", "server.py": stub}), "copy1")
+    other = runner(tmp_path / "web", "copy2")            # a second page server on the same lock
+    r.start()
+    wait(lambda: r.state()["running"], 30, "the first run")
+    pgid = r._proc.pid
+    stopped = time.time()
+    r.stop("stopped")
+    t0 = time.monotonic()
+    st = r.start()
+    assert time.monotonic() - t0 < 0.5 and st["starting"] is True and not st["running"]
+    assert other.state()["elsewhere"] is True            # the old group still holds the lock
+    assert not group_gone(pgid)                          # it ignores SIGTERM: it lives until SIGKILL
+    wait(lambda: r.state()["running"], 30, "the second run")
+    assert group_gone(pgid)
+    first, second = [line.split() for line in log.read_text().splitlines()]
+    assert first[0] != second[0] and float(second[1]) - stopped >= 0.9   # the new process began after the grace period
+    r.stop()
+    settle(r)
 
 
 def test_a_runner_with_no_project_finds_nothing_and_says_why(tmp_path, runner):
@@ -645,6 +735,21 @@ def test_run_looks_at_the_files_again_at_once(tmp_path, runner):
     _git(top, "commit", "-q", "-m", "no page left")
     r2.start()                                           # not the cached find: nothing is there now
     assert r2.state()["error"] == "no product was found in the project" and not r2.state()["starting"]
+
+
+def test_found_fresh_sees_a_commit_that_arrived_on_the_default_branch_by_a_fetch(tmp_path, runner):
+    origin = tmp_path / "origin"
+    make(origin, {"README": "x"})
+    _git(origin, "branch", "-m", "main", "trunk")
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True, capture_output=True)
+    _git(clone, "checkout", "-q", "-b", "feat")           # HEAD stays put; only `origin/trunk` moves
+    r = runner(clone)
+    assert r.found() is None
+    commit(origin, {"dist/index.html": "<p>built"}, "build lands on trunk")   # another clone's work reaching the shared origin
+    _git(clone, "fetch", "-q", "origin")
+    found = r.found(fresh=True)
+    assert found is not None and (found.how, found.static_dir) == ("static", "dist")
 
 
 # ---- the page server answers at once

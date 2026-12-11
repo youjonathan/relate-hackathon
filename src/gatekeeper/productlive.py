@@ -55,6 +55,7 @@ SCAN_FILE_MAX = 1024 * 1024        # bytes read of one file in the native-bridge
 SCAN_TOTAL_MAX = 4 * 1024 * 1024   # bytes read in all
 SCAN_FILES_MAX = 4000
 SCAN_SUFFIXES = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".html", ".htm", ".vue", ".svelte", ".json"}
+READER_JOIN = 2.0   # seconds a teardown waits for the output reader to end
 SCAN_SKIP = {"node_modules", ".git", ".venv", "venv", "__pycache__", ".expo", "Pods", "ios", "android", ".next",
              "coverage", "dist", "build", "out", ".dart_tool", "target", ".all-nighter"}
 NATIVE_MARKERS = ("window.electron", "window.__TAURI__", "@capacitor/")
@@ -64,7 +65,6 @@ STATIC_DIRS = (".", "public", "dist", "build", "out", "site")
 ELECTRON_RENDERERS = ("dist/renderer", "dist", "build/renderer", "build", "out/renderer", "out", "renderer/dist",
                       "renderer/build", "src/renderer")
 WEB_SCRIPTS = ("web", "dev", "start", "serve")
-VITE_WORDS = re.compile(r"(?<![\w-])(vite|astro)(?![\w-])")   # a start command that runs Vite (or a Vite-based tool) gets its port by flag
 KEY_FILES = (OVERRIDE_FILE, "package.json", "Procfile", "Makefile", "makefile", "pyproject.toml", "pubspec.yaml", "app.json",
              "index.html", "tauri.conf.json", "src-tauri/tauri.conf.json", "capacitor.config.json", "capacitor.config.ts",
              "capacitor.config.js", "capacitor.config.mjs", "bin")
@@ -283,22 +283,48 @@ class _Ctx:
         return ""
 
 
-def _simple_vite_tool(text: str) -> str:
-    """"vite" or "astro" when the script is ONE simple command that starts with that program (after any `NAME=value` words
-    and `npx`); "" for anything else (`&&`, `;`, a pipe, `concurrently`, a subshell...): the flags appended after
-    `npm run <script>` would land on the script's last command, so such a script runs as it is, with PORT and HOST."""
-    if re.search(r"[;&|<>()`$\n\\]", text):
+FLAG_TOOLS = ("vite", "astro", "expo")   # the programs that take their port by flag
+_EXPO_WORD = re.compile(r"(?<![\w-])expo(?![\w-])")
+
+
+def _last_command_tool(text: str) -> str:
+    """"vite", "astro" or "expo" when the LAST simple command of `text` runs that program, else "". npm appends the extra
+    arguments to the end of the script, so they reach that command and no other: the script is split on `&&`, `||`, `;`, `&`
+    and `|` (not inside quotes), leading `NAME=value` words and the wrappers `cross-env`, `env`, `npx [--yes]`,
+    `pnpm exec` and `yarn` are skipped, and a last command that is `concurrently`, `npm-run-all`, a subshell or anything
+    else gets no flags."""
+    if re.search(r"[`<>]|\$\(", text):
         return ""
+    lex = shlex.shlex(text.replace("\n", ";"), posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
     try:
-        words = shlex.split(text)
+        tokens = list(lex)
     except ValueError:
         return ""
-    while words and (re.fullmatch(r"[A-Za-z_]\w*=\S*", words[0]) or words[0] == "npx"):
-        words.pop(0)
+    words = []
+    for t in tokens:
+        if t and set(t) <= set(";&|()"):   # an operator (quoted text never comes out this way: it has other characters)
+            if "(" in t or ")" in t:
+                words = ["("]   # a subshell: nothing in it is the script's last simple command
+            else:
+                words = []
+        else:
+            words.append(t)
+    while words:
+        w = words[0]
+        name = Path(w).name
+        if re.fullmatch(r"[A-Za-z_]\w*=.*", w):
+            words.pop(0)
+        elif name in ("cross-env", "cross-env-shell", "env", "npx", "yarn", "pnpm"):
+            words.pop(0)
+            while words and (words[0].startswith("-") or (name == "pnpm" and words[0] == "exec")):
+                words.pop(0)
+        else:
+            break
     if not words:
         return ""
     name = Path(words[0]).name
-    return name if name in ("vite", "astro") else ""
+    return name if name in FLAG_TOOLS else ""
 
 
 def _first_word(argv) -> str:
@@ -774,6 +800,7 @@ class LiveRunner:
     def _key(self):
         out = demotests._git(self.project, "rev-parse", "HEAD", timeout=20)
         head = out.stdout.strip() if out is not None and out.returncode == 0 else ""
+        base = base_sha(_top_and_sub(self.project)[0])   # `find` reads the project's main branch, so a commit that moves it changes the key
         stats = []
         for rel in KEY_FILES:
             try:
@@ -781,7 +808,7 @@ class LiveRunner:
                 stats.append((rel, st.st_mtime_ns, st.st_size))
             except OSError:
                 pass
-        return head, tuple(stats)
+        return head, base, tuple(stats)
 
     def found(self, fresh: bool = False):
         """What `find` says, kept: git's HEAD and the manifest files (`KEY_FILES`) are looked at again at most every
@@ -1020,19 +1047,29 @@ class LiveRunner:
         buf = self._buf
 
         def drain():
-            fd = proc.stdout.fileno()
-            while True:
+            """The reader owns the pipe: it is the only one that closes it, when the output ends (so a descriptor number it is
+            reading is never closed under it and reused by something else)."""
+            try:
+                fd = proc.stdout.fileno()
+                while True:
+                    try:
+                        chunk = os.read(fd, 65536)
+                    except OSError:
+                        return
+                    if not chunk:
+                        return
+                    buf.extend(chunk)
+                    if len(buf) > OUTPUT_BUFFER:
+                        del buf[:-OUTPUT_BUFFER]
+            finally:
                 try:
-                    chunk = os.read(fd, 65536)
+                    proc.stdout.close()
                 except OSError:
-                    return
-                if not chunk:
-                    return
-                buf.extend(chunk)
-                if len(buf) > OUTPUT_BUFFER:
-                    del buf[:-OUTPUT_BUFFER]
+                    pass
 
-        threading.Thread(target=drain, daemon=True).start()
+        reader = threading.Thread(target=drain, daemon=True)
+        proc.reader = reader
+        reader.start()
         return proc
 
     def _build(self, found: Found, product: Path, cancel) -> None:
@@ -1056,7 +1093,8 @@ class LiveRunner:
         time.sleep(0.05)
         code = proc.returncode
         with self._mu:
-            self._proc = None
+            if self._proc is proc:   # a launch that Stop cancelled may be late: it never untracks a later run's process
+                self._proc = None
         demotests._kill_group(proc)
         if code != 0:
             raise LiveError("the build step failed: " + _tail(self._buf))   # stand-in words (picks page)
@@ -1075,7 +1113,7 @@ class LiveRunner:
         server.daemon_threads = True
         threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True).start()
         with self._mu:
-            if cancel.is_set():
+            if cancel.is_set() or cancel is not self._cancel:
                 server.shutdown()
                 server.server_close()
                 return
@@ -1084,30 +1122,32 @@ class LiveRunner:
 
     def _command_argv(self, found: Found, product: Path, port: int) -> tuple:
         argv = tuple(found.argv)
-        words = " ".join(argv)
         script_text = None
         if argv[:2] == ("npm", "run") and len(argv) >= 3:
             script = _json(product / "package.json").get("scripts")
             script_text = script.get(argv[2]) if isinstance(script, dict) else None
             script_text = script_text if isinstance(script_text, str) else ""
-            words += " " + script_text
-        expo = "expo" in words
-        if script_text is None:
-            vite = VITE_WORDS.search(words)
-            tool = vite.group(1) if vite else ""
-        else:
-            tool = _simple_vite_tool(script_text)   # flags only reach the one command of a script that is one command
-        if (expo or tool) and argv[0] != "/bin/sh":
+        tool = _last_command_tool(script_text if script_text is not None else shlex.join(argv))
+        if tool and argv[0] != "/bin/sh":
             flags = ("--port", str(port))
-            if tool:   # Vite ignores `PORT`: the port, the address and "no other port" go by flag; `astro` has no strict-port flag
+            if tool != "expo":   # Vite ignores `PORT`: the port, the address and "no other port" go by flag; `astro` has no strict-port flag
                 flags += ("--host", "127.0.0.1") + (("--strictPort",) if tool == "vite" else ())
             argv += (("--",) if argv[0] == "npm" else ()) + flags
         return argv
 
+    def _mentions_expo(self, found: Found, product: Path) -> bool:
+        """Whether `expo` is a whole word of the start command or of the npm script it runs (`export` is not)."""
+        words = " ".join(found.argv)
+        if tuple(found.argv[:2]) == ("npm", "run") and len(found.argv) >= 3:
+            script = _json(product / "package.json").get("scripts")
+            text = script.get(found.argv[2]) if isinstance(script, dict) else None
+            words += " " + (text if isinstance(text, str) else "")
+        return bool(_EXPO_WORD.search(words))
+
     def _run_command(self, found: Found, product: Path, cancel) -> None:
         port = _free_port()
         argv = self._command_argv(found, product, port)
-        env = clean_env({"PORT": str(port), "HOST": "127.0.0.1", "BROWSER": "none", "CI": "1"} if "expo" in " ".join(argv) else
+        env = clean_env({"PORT": str(port), "HOST": "127.0.0.1", "BROWSER": "none", "CI": "1"} if self._mentions_expo(found, product) else
                         {"PORT": str(port), "HOST": "127.0.0.1", "BROWSER": "none"})
         try:
             proc = self._spawn(argv, product, env)
@@ -1192,10 +1232,9 @@ class LiveRunner:
                     _stop_group_confirmed(proc)
                 finally:
                     demotests._kill_group(proc)
-                    try:
-                        proc.stdout.close()
-                    except OSError:
-                        pass
+                    reader = getattr(proc, "reader", None)
+                    if reader is not None:
+                        reader.join(READER_JOIN)   # the reader closes the pipe itself once the group is gone; a grandchild that still holds it is left to it
             if server is not None:
                 server.shutdown()
                 server.server_close()
