@@ -147,6 +147,8 @@ class Waker:
         self.last: dict | None = None
         self.last_error: str | None = None
         self._said: str | None = None
+        self.call_until: float | None = None  # while a call may be made or running: the time (monotonic) its own limit ends; `up`'s stop waits for it
+        self.quiet = lambda: False  # `up` sets this true once its store is closed, so an abandoned round says nothing more
         try:
             text = self.path.read_text(encoding="utf-8")
         except OSError:
@@ -186,7 +188,7 @@ class Waker:
 
     def _fail(self, text: str) -> None:
         self.last_error = f"{_now()} {text}"
-        if text != self._said:  # the same trouble is said once, not at every round
+        if text != self._said and not self.quiet():  # the same trouble is said once, not at every round
             print(f"warning: wake: {text}", file=sys.stderr, flush=True)
         self._said = text
 
@@ -239,8 +241,15 @@ class Waker:
         how, new = self._look(again[0], session_state(c["folder"], c["session"]))
         if how == "defer":
             self.deferred = True
-        if how != "ready" or stop():
-            return
+        self.call_until = time.monotonic() + LIMIT + 1.0  # set before the stop check, so a stop that comes after it waits for the call
+        try:
+            if how != "ready" or stop():
+                return
+            self._call(c, new, codex)
+        finally:
+            self.call_until = None
+
+    def _call(self, c: dict, new: list[str], codex: str) -> None:
         self.calls += 1
         try:
             done = subprocess.run([codex, "-c", "check_for_update_on_startup=false", "queue", "--thread", c["thread"], "--message", TEXT],

@@ -115,6 +115,7 @@ class AlwaysOn:
         self._looked = None  # (change log size, the checkout's HEAD, the tests file's state) at the last good look at the demo steps
         self._ro = None  # the demo-tests thread's own read-only connection to the store (made on first look)
         self._file_error = False  # the error in `_tests_info` is the tests file's
+        self._shut = False  # the store is closed (set by `stop`): a thread that was abandoned says nothing more
         self._closed = False  # the final state file (`up` false) has been written: no later write may undo it
         self._slips = sync_mod.SlipSharing()  # the slip exchange's memory between rounds
         self._waiting: list[dict] = []  # records the last sync left waiting
@@ -155,6 +156,7 @@ class AlwaysOn:
         with self._state_lock_waker:
             if self._waker is None:
                 self._waker = codexwake.Waker(self.copy.root)
+                self._waker.quiet = lambda: self._shut
             return self._waker
 
     def write_state(self, up: bool = True) -> None:
@@ -410,7 +412,7 @@ class AlwaysOn:
         return view
 
     def _tests_error(self, text: str | None) -> None:
-        if text and text != self._tests_info["error"]:  # the same trouble is said once
+        if text and text != self._tests_info["error"] and not self._shut:  # the same trouble is said once
             print(f"warning: demo tests: {text}", file=sys.stderr, flush=True)
         self._tests_info["error"] = text
 
@@ -797,7 +799,8 @@ class AlwaysOn:
         try:
             self._room_look()
         except Exception as e:  # a reading that cannot be taken must never stop `up`
-            print(f"warning: room reading did not finish ({type(e).__name__}: {e})", file=sys.stderr, flush=True)
+            if not self._shut:
+                print(f"warning: room reading did not finish ({type(e).__name__}: {e})", file=sys.stderr, flush=True)
 
     def _room_say_once(self, line: str, key: str = "_room_said") -> None:
         """Says `line` on stderr unless it is the last line said under `key` (the sign-ins' readings keep their own, so the
@@ -922,8 +925,9 @@ class AlwaysOn:
                 try:
                     self.room_tick()
                 except Exception as e:  # a reading that cannot be taken must never stop `up`
-                    print(f"warning: room reading did not finish ({type(e).__name__}: {e})",
-                          file=sys.stderr, flush=True)
+                    if not self._shut:
+                        print(f"warning: room reading did not finish ({type(e).__name__}: {e})",
+                              file=sys.stderr, flush=True)
 
     def _ensure_room_thread(self) -> None:
         """Start the `gatekeeper-room` thread once the switch `room` is read on (at the start and after each sync
@@ -953,8 +957,9 @@ class AlwaysOn:
         try:
             done = holdernote.sweep(self.copy.root, self.copy.name, _Gate(), ended_since=since)
         except Exception as e:  # a look that cannot be taken must never stop `up`
-            print(f"warning: the look for holders that have gone did not finish ({type(e).__name__}: {e})",
-                  file=sys.stderr, flush=True)
+            if not self._shut:
+                print(f"warning: the look for holders that have gone did not finish ({type(e).__name__}: {e})",
+                      file=sys.stderr, flush=True)
             return []
         for d in done:
             where = (f"a note on {d['branch']}" if d.get("note") == "branch" else
@@ -1003,16 +1008,23 @@ class AlwaysOn:
             late = [f"{self._busy} request{'s' if self._busy != 1 else ''} in hand"] if self._busy else []
         for t in self._threads:
             if t.name in ("gatekeeper-sync", "gatekeeper-wake", "gatekeeper-room", "gatekeeper-demo-tests", "gatekeeper-letgo"):
-                t.join(max(0.0, deadline - time.monotonic()))
+                end = deadline
+                if t.name == "gatekeeper-wake" and self._waker is not None and self._waker.call_until is not None:
+                    end = max(end, self._waker.call_until)  # a `codex queue` call begun is waited for to its own limit
+                t.join(max(0.0, end - time.monotonic()))
                 if t.is_alive():
                     late.append(t.name)
         if late:
-            # Nothing abandoned here is half done on disk: every record is written by the store's writer thread, which
-            # `gk.close()` below lets finish what it holds; files are written whole (`_atomic_write`, `os.replace`) and a
+            # What an abandoned piece leaves is safe: every record is written by the store's writer thread, which
+            # `gk.close()` below lets finish what it holds; files are written whole (`_atomic_write`, `os.replace`), a
             # stray temporary file is harmless; a note file half taken in carries on from its progress file next run;
             # a later write of the state file is refused (`_closed`); a helper process a thread started runs on by itself.
+            # The one thing that must not be abandoned is a `codex queue` call (it is marked as woken only after it
+            # returns, and its message is delivered anyway): the wake thread's wait therefore runs to the end of the
+            # call's own limit, above.
             print(f"up: stop: did not finish within {STOP_WAIT:g} s: {', '.join(late)}; closing anyway",
                   file=sys.stderr, flush=True)
+        self._shut = True
         error = None
         try:
             self.gk.close()
