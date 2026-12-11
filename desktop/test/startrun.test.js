@@ -190,7 +190,7 @@ test('empty way with the private team repo: the code is shown while GitHub waits
   assert.equal(s.repoCode, null);
   assert.deepEqual(asked, [{ name: 'Bird-Tracker', description: 'A page that shows which birds visit.' }]);
   assert.ok(s.steps.find((x) => x.key === 'repo').done);
-  assert.ok(s.lines.some((l) => /could not push to it/.test(l) && /desktop\.github\.com/.test(l) && /cli\.github\.com/.test(l)), 'a failed push is one plain line that names git sign-in, not a stop');
+  assert.ok(s.lines.some((l) => /could not push to it/.test(l) && /cli\.github\.com/.test(l) && /gh auth login/.test(l) && !/desktop\.github\.com/.test(l)), 'a failed push is one plain line that names git sign-in, not a stop');
 });
 
 test('the team repo refused: nothing is started and the new folder is taken away again', async () => {

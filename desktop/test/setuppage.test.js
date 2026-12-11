@@ -49,8 +49,8 @@ function makePage(file, api = {}, { search = '', storage = null } = {}) {
     called: (name) => calls.filter((c) => c[0] === name),
   };
 }
-const INSTALL = { installed: false, path: null, signed_in: false, step: 'install', line: "Claude Code isn't installed. Open Terminal and paste this line" };
-const NOTSIGNED = { installed: true, path: '/x/claude', signed_in: false, step: 'signin', line: 'Claude Code is installed but not signed in. Open Terminal, type `claude` and sign in once' };
+const INSTALL = { installed: false, path: null, signed_in: false, step: 'install', line: "Claude Code isn't installed. Open Terminal and paste this line:" };
+const NOTSIGNED = { installed: true, path: '/x/claude', signed_in: false, step: 'signin', line: 'Claude Code is installed but not signed in. Open Terminal, type claude and sign in once' };
 const READY = { installed: true, path: '/x/claude', signed_in: true, step: 'ready', line: 'ready' };
 const BASE = { setupState: async () => ({ step: 'claude', signedIn: false }), joinSwitches: async () => ({ app_setup: true, judge_path: true, join_paths: true }) };
 const shown = (page) => ['claude', 'choose', 'startway'].filter((s) => !page.els[s].hidden);

@@ -185,7 +185,7 @@ test('the repo box says what is true: git sign-in on this Mac, GitHub permission
   assert.doesNotMatch(page.html, /only extra step/);
   assert.match(page.html, /asks GitHub for permission to make and push to private repos/);
   assert.match(page.html, /git must also be signed in to GitHub/);
-  assert.match(page.html, /https:\/\/desktop\.github\.com/);
+  assert.doesNotMatch(page.html, /desktop\.github\.com/);
   assert.match(page.html, /https:\/\/cli\.github\.com/);
 });
 

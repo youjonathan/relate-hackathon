@@ -97,7 +97,7 @@ const WORDS = {
   // stand-in words (picks page)
   makeFailed: 'The project folder could not be made ({why}). Nothing was started.',
   // stand-in words (picks page)
-  pushFailed: 'The private team repository was made, but this Mac\u2019s git could not push to it. Sign git in to GitHub (GitHub Desktop at https://desktop.github.com, or gh at https://cli.github.com), then press Start again.',
+  pushFailed: 'The private team repository was made, but this Mac\u2019s git could not push to it. Sign git in to GitHub once with GitHub’s gh tool (https://cli.github.com, then gh auth login), then press Start again.',
   // stand-in words (picks page)
   repoReused: 'Using the folder and the private repository this app already made for {name}.',
   // stand-in words (picks page)
