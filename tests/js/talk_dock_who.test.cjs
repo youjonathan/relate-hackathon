@@ -82,3 +82,10 @@ test('it is read once at the mount and again only when can_ask changes; nothing 
   assert.deepEqual(changed.steps[1].value, ['td-day', 'td-tab-product']);   // only what the stand-in put there: no new storage
   assert.deepEqual(changed.posted, []);
 });
+
+test('a read that failed is tried again on the next feed, and the later answer shows', () => {
+  const out = run({ '/api/talk/chat': feed(true), '/api/assistant': [{ $fail: true }, { source: 'claude' }] }, [{ fire: 4000 }]);
+  assert.equal(out.fetched.filter((p) => p === '/api/assistant').length, 2);
+  assert.ok(text(out.els['td-foot']).includes('Answering: your Claude Code'), out.els['td-foot']);
+  assert.deepEqual(out.posted, []);
+});

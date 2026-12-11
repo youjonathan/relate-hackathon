@@ -95,9 +95,13 @@
     claude: 'Answering: your Claude Code'   // stand-in words (picks page)
   };
   var ANSWER_NONE = 'None connected. Settings shows how to connect.';   // stand-in words (picks page)
-  function readAnswer() {
-    return App.get('/api/assistant').then(function (a) { return a && typeof a.source === 'string' ? a.source : ''; }, function () { return ''; }).then(function (src) {
-      if (src !== answer.src) { answer.src = src; App.redraw(); }
+  var answerSeq = 0;   // the newest read started; an answer to an older one is dropped
+  function readAnswer(ask) {   // `ask` (the feed's can_ask) is marked as read only once the read succeeded, so a failed one is tried again
+    var mine = ++answerSeq;
+    return App.get('/api/assistant').then(function (a) { return a && typeof a.source === 'string' ? { ok: true, src: a.source } : { ok: false, src: '' }; }, function () { return { ok: false, src: '' }; }).then(function (r) {
+      if (mine !== answerSeq) return;
+      if (r.ok) answer.ask = ask;
+      if (r.src !== answer.src) { answer.src = r.src; App.redraw(); }
     });
   }
   function answerHtml() {   // nothing until the first read is in; under the feed's own cannot_ask line orKeyHtml draws its own
@@ -127,7 +131,7 @@
         f = fresh(f, began);
         var was = JSON.stringify(ui.feed);
         if (was !== JSON.stringify(f)) { ui.feed = f; ui.rev++; App.redraw(); }
-        if (f.can_ask !== answer.ask) { answer.ask = f.can_ask; readAnswer(); }   // a change of can_ask (Claude Code connected) reads who answers again
+        if (f.can_ask !== answer.ask) readAnswer(f.can_ask);   // a change of can_ask (Claude Code connected) reads who answers again
       }
     }, function () { /* keep the last good answer */ }).then(readStep).then(function () { setTimeout(load, EVERY_MS); });
   }
