@@ -192,9 +192,9 @@ def test_with_pins_on_a_pinned_part_that_answers_no_scoring_line_is_handed_out(t
     assert p.calls[0]["why"] == "Handed by All-Nighter: x takes “D”: it answers 0 of the 3 scoring lines, it has an open pin from Jonathan, and x's usage is not known."
 
 
-def test_with_pins_off_the_real_pins_read_gives_no_pins_and_nothing_changes(tmp_path, monkeypatch, switch_on):
+def test_with_pins_off_the_real_pins_read_gives_no_pins_and_nothing_changes(tmp_path, monkeypatch, pins_off, switch_on):
     data = type("D", (), {"root": tmp_path})()
-    assert talknext.pins_read(data) == []   # the switch `pins` is off: no pins whatever the copy holds
+    assert talknext.pins_read(data) == []   # the switch `pins` is off (`pins_off`, then the run's own names on): no pins whatever the copy holds
     assert handoutauto.pinned(data, [helper("x")], event(["a", "d"], LINES)) is None
     ev = event(["a", "b", "c", "d"], LINES)
     p = Plan(monkeypatch, tmp_path, "one", [helper("x", laptop="one"), helper("y", laptop="one")], ev=ev)
