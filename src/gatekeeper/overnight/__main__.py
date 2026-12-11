@@ -52,9 +52,9 @@ def build_parser() -> argparse.ArgumentParser:
     # stand-in words (picks page)
     start.add_argument("--parts", nargs="+", metavar="P", help="the parts to work, by id or exact title; required unless the switch "
                        "runner_next is on, when the run without it takes the plan's next ready parts itself")
-    start.add_argument("--until", metavar="TIME", help="required: the stop time, in your local time: a time of day such as 08:00 "
+    start.add_argument("--until", metavar="TIME", help="required unless the switch orchestrator_decides is on and neither --until nor --cap is given, when All-Nighter chooses: the stop time, in your local time: a time of day such as 08:00 "
                        "(the next time it comes, which can be tomorrow), or a full date and time such as 2026-12-06T08:00; at most 24 hours away")
-    start.add_argument("--cap", metavar="CAP", help="required: the usage cap in helper-hours, such as 6 (all helpers together); a percent cap is possible "
+    start.add_argument("--cap", metavar="CAP", help="required unless the switch orchestrator_decides is on and neither --until nor --cap is given: the usage cap in helper-hours, such as 6 (all helpers together); a percent cap is possible "
                        "only when Claude reports its week under this sign-in")
     start.add_argument("--test", metavar="CMD", help="the test command a branch must pass to be merged")
     start.add_argument("--test-timeout", type=int, default=20, metavar="MIN", help="minutes the test command may take (default 20)")

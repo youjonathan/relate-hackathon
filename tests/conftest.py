@@ -178,6 +178,12 @@ def laptop_slots_off(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture
+def orchestrator_decides_off(monkeypatch, tmp_path_factory):
+    """The `orchestrator_decides` switch off (the settings form, "Who takes <part>?" and the Agents screen as before), every other switch as the shipped file has it."""
+    _switches_off(monkeypatch, tmp_path_factory, "orchestrator_decides")
+
+
+@pytest.fixture
 def runner_next_off(monkeypatch, tmp_path_factory):
     """The `runner_next` switch off (a missing `--parts` is an error again), every other switch as the shipped file has it."""
     _switches_off(monkeypatch, tmp_path_factory, "runner_next")
