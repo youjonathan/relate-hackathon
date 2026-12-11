@@ -200,9 +200,9 @@ def test_parse_join_line_accepts(label, text, want):
 
 
 def test_parse_join_line_names_the_owner_when_the_code_carries_the_owners_copy():
-    code = invitecodes.make_code(_OWNER_PUBLIC, KINDS, COPY, INVITE, release="v1.0", owner_copy="jonathan-laptop")
+    code = invitecodes.make_code(_OWNER_PUBLIC, KINDS, COPY, INVITE, release="v1.0.0", owner_copy="jonathan-laptop")
     assert invitecodes.parse_join_line(code)["owner"] == "jonathan"   # the owner's person: the copy name without -laptop
-    odd = invitecodes.make_code(_OWNER_PUBLIC, KINDS, COPY, INVITE, release="v1.0", owner_copy="judge-m2")
+    odd = invitecodes.make_code(_OWNER_PUBLIC, KINDS, COPY, INVITE, release="v1.0.0", owner_copy="judge-m2")
     assert invitecodes.parse_join_line(odd)["owner"] == "judge-m2"    # a copy name that is not `<person>-laptop` stays as it is
     assert invitecodes.parse_join_line(CODE)["owner"] is None         # an older code names no owner
 

@@ -70,7 +70,7 @@ def test_parse_line_accepts_a_bare_code_a_join_line_and_an_install_line(tmp_path
     assert "copy" in got and got["owner"] is None
     named = answer(run_desktop(tmp_path, "parse-line", stdin=invitecodes.make_code(
         keys.generate_keypair()[1], "0" * 64, "emma-laptop", "0123456789abcdef",
-        release="v1.0", owner_copy="jonathan-laptop").encode()))
+        release="v1.0.0", owner_copy="jonathan-laptop").encode()))
     assert named["ok"] is True and named["owner"] == "jonathan"
 
 
