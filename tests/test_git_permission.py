@@ -1,7 +1,7 @@
-"""Git mode with the GitHub permission the desktop app keeps in the Mac's Keychain (docs/github-signin.md "Keeping the
-GitHub permission", docs/join.md "Git mode"): `join CODE --app-permission` reads the permission at each push or fetch
-through the git credential helper `tools/shared-bridge/github_credential.py`, never writes it anywhere, and a second
-project needs no new GitHub step.
+"""The GitHub permission the desktop app keeps in the Mac's Keychain (docs/github-signin.md "Keeping the GitHub permission"):
+the git credential helper `tools/shared-bridge/github_credential.py` and the bridge's use of it are tested here, but records
+never use it: `join CODE --app-permission` (still accepted) and a home saved with `"git_permission": "app"` use the person's
+own git access, with one plain line saying so (docs/join.md "Git mode").
 
 Nothing here reaches GitHub or the real Keychain: the repos are on the stand-in git server `tests/standin_git_http.py`
 (127.0.0.1, a port the system picks) and the Keychain program is the stand-in `tests/standin_security.py`, named by
@@ -209,7 +209,7 @@ def test_a_mistyped_keychain_variable_gives_no_helper_settings_with_the_real_pro
         made += start.app_git_config(*target) if target else []
     assert made == []
     assert "/usr/bin/security" not in " ".join(made)
-    # the join line: no Keychain, so the no-permission stop line, before anything is made and without asking git or the server
+    # the join line with the option: the person's own git access is used, said in one line, and nothing is made when it reaches nothing
     code = join.make_code(keys.generate_keypair()[1], join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest(), "emma-claude",
                           "ab" * 8, "http://127.0.0.1:5555/team/clipboard.git")
     home = tmp_path / "emma-home"
@@ -217,7 +217,8 @@ def test_a_mistyped_keychain_variable_gives_no_helper_settings_with_the_real_pro
            "RELATE_GITHUB_GIT": "http://127.0.0.1:5555", "RELATE_TEST_KEYCHAIN_PROGRAM": "relative/program"}
     done = subprocess.run([str(JOIN), code, "--home", str(home), "--person", "emma", "--no-project", "--app-permission"],
                           capture_output=True, text=True, timeout=90, env=env, stdin=subprocess.DEVNULL)
-    assert done.returncode == 1 and "has no GitHub permission kept on this Mac" in done.stdout + done.stderr, done.stdout + done.stderr
+    said = " ".join((done.stdout + done.stderr).split())
+    assert done.returncode == 1 and "own git sign-in is used for the team's repo" in said and "has no sign-in that reaches" in said, said
     assert not home.exists()
 
 
@@ -713,131 +714,6 @@ def test_the_linux_process_reader_fails_loudly_when_it_can_read_nothing_of_the_b
     assert look_at_bridge(51, proc=str(proc))[0] == "unreadable"
 
 
-def test_emma_joins_with_the_line_alone_and_the_token_is_nowhere_but_the_keychain(clipboard):
-    w = clipboard
-    passkey = passkeys.SoftwarePasskey()
-    out = w.first_run(passkey)
-    assert "Started the bridge" in out
-    inv = w.invite_for("emma-claude")
-    inv.expect("Waiting for")
-    code = sorted(set(CODE_RE.findall(inv.seen)))
-    assert len(code) == 1 and code[0].startswith("rj2."), inv.seen
-    code = code[0]
-
-    # Emma: no project folder, no git sign-in, the app's permission; the line and --app-permission, nothing else
-    home = w.base / "emma-home"
-    jn = w.emma(code, home, "--app-permission")
-    jn.expect("Tell the owner this machine's key id: ")
-    jn.expect("Started the bridge to ")
-    jn.expect("Waiting for the owner to admit")
-    state = json.loads((home / "join.json").read_text())
-    assert state["git_permission"] == "app" and state["git_url"] == w.url and state["share"] == "git" and state["project"] is None
-    assert [k.partition("=")[2] for k in state["git_config"]] == []   # her own settings: none; the helper's are not kept there
-    conf = (home / "bridge-git.conf").read_text().splitlines()
-    key = f"credential.{w.server.url}.helper"
-    assert conf[0] == f"{key}=" and conf[1].startswith(f"{key}=!") and str(HELPER) in conf[1] and len(conf) == 2
-    assert (home / "bridge-git.conf").stat().st_mode & 0o777 == 0o600
-    bridge = start.bridge_pid(start.Home(home))
-    assert bridge is not None and f"--git-config-file {home / 'bridge-git.conf'}" in start.command_of(bridge)
-
-    owner_admits(w, inv, home / "shared" / "joins" / "emma-claude.json")
-    jn.expect("Ready.", timeout=240)
-    code_, out = jn.finish(timeout=120)
-    assert code_ == 0 and "joined with no project folder" in out, out
-    emma_home = start.Home(home)
-    assert "joins/emma-claude.json" in w.branch_files("emma-claude")   # her bridge pushed her branch, with the token
-
-    # her change reaches Jonathan, and his reaches her
-    add_agent(emma_home.copy, "emma helper")
-    wait_for(lambda: received_from(w.oh.copy, "emma-claude"), "Emma's record to reach Jonathan", timeout=240, step=1.0)
-    add_agent(w.oh.copy, "jonathan helper")
-    wait_for(lambda: received_from(emma_home.copy, "jonathan-laptop"), "Jonathan's record to reach Emma", timeout=240, step=1.0)
-
-    # the laptop's own helper was asked, had nothing, and was never handed the token (never a store)
-    assert not w.global_calls.exists(), w.global_calls.read_text()   # not asked for a get, not handed a store
-    assert w.server.by_user.get("emma-gh", 0) > 3 and w.server.by_user.get("jonathan", 0) > 3
-
-    # a rerun without the option keeps the permission and changes nothing; a new bridge gets the helper too
-    before = (home / "join.json").read_bytes()
-    code_, out = w.emma(code, home).finish(timeout=180)
-    assert code_ == 0 and "Ready." in out and "Started" not in out and (home / "join.json").read_bytes() == before, out
-    os.kill(bridge, signal.SIGKILL)
-    wait_for(lambda: start.pid_gone(bridge), "the bridge to be gone", timeout=30)
-    code_, out = w.emma(code, home).finish(timeout=180)
-    assert code_ == 0 and "Started the bridge" in out, out
-    new_bridge = start.bridge_pid(start.Home(home))
-    assert new_bridge not in (None, bridge) and (home / "bridge-git.conf").read_text().splitlines() == conf
-    add_agent(emma_home.copy, "emma second helper")
-    wait_for(lambda: len(received_from(w.oh.copy, "emma-claude")) >= 2 and "emma second helper" in json.dumps(received_from(w.oh.copy, "emma-claude")),
-             "Emma's second record to reach Jonathan through the new bridge", timeout=240, step=1.0)
-
-    # the keychain was only ever read
-    assert keychain_calls(w.keychain) and all(c[0] == "find-generic-password" for c in keychain_calls(w.keychain))
-
-    # the token is in no file, argv or environment of the bridge and what it started, nor in the helpers' own snapshots
-    snaps = sorted(w.snapshots.glob("*.txt"))
-    assert snaps, "the keychain program was never run while a bridge was working"
-    forms = forms_of(EMMA_TOKEN)
-    seen = [snap.read_text().strip() for snap in snaps]
-    assert not any(x.startswith("bridge=unreadable") for x in seen), f"a look could read no process (or not the bridge's own argv and environment) on this system: {seen}"
-    assert any(x.startswith("bridge=true") and "token_known=True" in x for x in seen), seen   # the look found a bridge and knew the token
-    assert not any("holds_token=True" in x for x in seen), seen
-    assert all(re.fullmatch(r"bridge=(false|true processes=[0-9]+ token_known=(True|False) holds_token=(True|False))", x) for x in seen), seen
-    status, _b, mine = look_at_bridge(os.getpid(), root=new_bridge)
-    assert status == "ok" and mine, f"the process listing is empty or unreadable on this system ({status}), so the bridge's tree could not be looked at"
-    assert any("bridge.py" in t for t in mine) and not any(f.decode() in t for t in mine for f in forms), "the bridge's tree holds the token"
-    assert files_holding(w.base, forms, skip=(w.keychain,)) == [], "the token is in a file"
-    assert encode(record()) in w.keychain.read_text()   # and the Keychain's own data does hold it, so the search can find it
-
-    # signing out removes the item: Emma's next push is refused and her bridge's log says so once
-    forget(w.keychain)
-    add_agent(emma_home.copy, "emma third helper")
-    log = home / "logs" / "bridge.log"
-    said = lambda: [x for x in log.read_text().splitlines() if "GitHub permission is gone" in x]
-    wait_for(said, "the bridge to say the permission is gone", timeout=120, step=1.0)
-    time.sleep(12)   # two or more further rounds
-    assert len(said()) == 1, said()
-    assert "sign in again in All-Nighter" in said()[0]
-    assert (emma_home.copy / "changes.jsonl").exists() and start.bridge_pid(start.Home(home)) == new_bridge   # nothing deleted, the bridge goes on
-    assert len(received_from(w.oh.copy, "emma-claude")) >= 2 and "emma third helper" not in json.dumps(received_from(w.oh.copy, "emma-claude"))
-    assert not w.askpass_calls.exists(), w.askpass_calls.read_text()   # no askpass program was ever asked, before or after signing out
-    # signing in again (the item back) puts it right
-    keep(w.keychain, record())
-    wait_for(lambda: "emma third helper" in json.dumps(received_from(w.oh.copy, "emma-claude")), "the push to catch up", timeout=240, step=1.0)
-    code_, out = w.run(args=["--stop", "--home", str(home)], script=JOIN, cwd=w.base).finish(timeout=180)
-    assert code_ == 0, out
-
-
-def test_a_second_project_needs_no_new_github_step_only_its_line(tmp_path):
-    second = Hub("matthew", "second", MATTHEW_TOKEN)
-    TEST_FOLDERS.append(second.base)
-    try:
-        keep(second.keychain, record())
-        second.server.allow("matthew/second", {MATTHEW_TOKEN, EMMA_TOKEN})
-        second.first_run(passkeys.SoftwarePasskey())
-        inv = second.invite_for("emma-claude-2")
-        inv.expect("Waiting for")
-        code = sorted(set(CODE_RE.findall(inv.seen)))[0]
-        home = second.base / "emma-home-2"
-        before = Path(second.keychain).read_bytes()
-        jn = second.emma(code, home, "--app-permission")
-        jn.expect("Waiting for the owner to admit")
-        owner_admits(second, inv, home / "shared" / "joins" / "emma-claude-2.json")
-        jn.expect("Ready.", timeout=240)
-        code_, out = jn.finish(timeout=120)
-        assert code_ == 0, out
-        assert "emma-claude-2" in " ".join(second.branches()) and "joins/emma-claude-2.json" in second.branch_files("emma-claude-2")
-        assert second.keychain.read_bytes() == before   # no new item, nothing written
-        assert keychain_calls(second.keychain) and all(c[0] == "find-generic-password" for c in keychain_calls(second.keychain))
-        assert second.server.by_user.get("emma-gh", 0) > 0 and not second.global_calls.exists()
-        assert files_holding(second.base, forms_of(EMMA_TOKEN), skip=(second.keychain,)) == []
-        second.run(args=["--stop", "--home", str(home)], script=JOIN, cwd=second.base).finish(timeout=180)
-    finally:
-        second.cleanup()
-
-
-# ---- the stops ---------------------------------------------------------------------------------------------------------
-
 def code_for(w):
     _private, public = keys.generate_keypair()
     return join.make_code(public, join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest(), "emma-claude", "ab" * 8, w.url)
@@ -848,140 +724,66 @@ def made_nothing(w, home):
     assert sorted(p.name for p in w.emma_home.iterdir()) == []
 
 
-def test_no_keychain_item_stops_join_before_anything_is_made_with_one_line_and_never_reaches_the_server(clipboard):
+def sign_emma_in(w):
+    """Emma's laptop has a git sign-in of its own for the stand-in server (her token, a credential setting of her global config)."""
+    script = w.base / "emma-own-helper.sh"
+    script.write_text(f"#!/bin/sh\ncat >/dev/null\n[ \"$1\" = get ] && {{ echo username=emma-gh; echo password={EMMA_TOKEN}; }}\nexit 0\n")
+    script.chmod(0o755)
+    with open(w.global_config, "a") as f:
+        f.write(f'[credential "{w.server.url}"]\n\thelper = {script}\n')
+
+
+def test_the_option_is_still_accepted_and_records_use_the_persons_own_git_access(clipboard):
     w = clipboard
-    forget(w.keychain)
+    sign_emma_in(w)
+    out = w.first_run(passkeys.SoftwarePasskey())
+    assert "Started the bridge" in out
+    inv = w.invite_for("emma-claude")
+    inv.expect("Waiting for")
+    code = sorted(set(CODE_RE.findall(inv.seen)))
+    assert len(code) == 1 and code[0].startswith("rj2."), inv.seen
+    code = code[0]
     home = w.base / "emma-home"
-    code_, out = w.emma(code_for(w), home, "--app-permission").finish(timeout=90)
+    jn = w.emma(code, home, "--app-permission", askpass=False)
+    jn.expect("Tell the owner this machine's key id: ")
+    jn.expect("Started the bridge to ")
+    jn.expect("Waiting for the owner to admit")
+    assert "own git sign-in is used for the team's repo" in jn.flat()   # the one plain line
+    state = json.loads((home / "join.json").read_text())
+    assert "git_permission" not in state and state["git_url"] == w.url and state["share"] == "git"
+    conf = (home / "bridge-git.conf").read_text() if (home / "bridge-git.conf").exists() else ""
+    assert "github_credential.py" not in conf   # the app's helper is never given to the bridge
+    owner_admits(w, inv, home / "shared" / "joins" / "emma-claude.json")
+    jn.expect("Ready.", timeout=240)
+    code_, out = jn.finish(timeout=120)
+    assert code_ == 0, out
+    emma_home = start.Home(home)
+    assert "joins/emma-claude.json" in w.branch_files("emma-claude")   # her bridge pushed with her own sign-in
+    add_agent(emma_home.copy, "emma helper")
+    wait_for(lambda: received_from(w.oh.copy, "emma-claude"), "Emma's record to reach Jonathan", timeout=240, step=1.0)
+    assert keychain_calls(w.keychain) == []   # the app's permission is never read for records
+    assert w.server.by_user.get("emma-gh", 0) > 0
+
+    # a home saved by an older version with the app's permission goes on with the person's own access, with the one line
+    saved = json.loads((home / "join.json").read_text())
+    (home / "join.json").write_text(json.dumps({**saved, "git_permission": "app"}))
+    code_, out = w.emma(code, home, askpass=False).finish(timeout=180)
+    assert code_ == 0 and "own git sign-in is used for the team's repo" in " ".join(out.split()), out
+    assert "git_permission" not in json.loads((home / "join.json").read_text())
+    assert keychain_calls(w.keychain) == []
+    code_, out = w.run(args=["--stop", "--home", str(home)], script=JOIN, cwd=w.base).finish(timeout=180)
+    assert code_ == 0, out
+
+
+def test_the_option_with_no_git_sign_in_of_the_laptops_own_stops_with_the_sign_in_line_and_never_reads_the_keychain(clipboard):
+    w = clipboard
+    home = w.base / "emma-home"
+    code_, out = w.emma(code_for(w), home, "--app-permission", askpass=False).finish(timeout=90)
     flat = " ".join(out.split())
-    assert code_ == 1 and out.strip().count("\n") == 0, out
-    assert flat == "All-Nighter has no GitHub permission kept on this Mac. Open All-Nighter and sign in with GitHub there, then run the same join line again. Nothing was made"
+    assert code_ == 1 and "has no sign-in that reaches" in flat and "`gh auth login`" in flat, out
+    assert "own git sign-in is used for the team's repo" in flat
     made_nothing(w, home)
-    assert w.server.count == 0   # it never asked the repo's server
-    assert not w.global_calls.exists()   # nor the laptop's own helper
-    assert all(c[0] == "find-generic-password" for c in keychain_calls(w.keychain))
-
-
-def test_a_bad_or_expired_record_is_the_same_line(clipboard):
-    w = clipboard
-    for item in (record(expires_at="2020-01-01T00:00:00.000Z"), "not a record!"):
-        keep(w.keychain, item)
-        code_, out = w.emma(code_for(w), w.base / "emma-home", "--app-permission").finish(timeout=90)
-        assert code_ == 1 and "has no GitHub permission kept on this Mac" in out, out
-        made_nothing(w, w.base / "emma-home")
-    assert w.server.count == 0
-
-
-def test_a_permission_that_cannot_reach_the_repo_is_the_ask_the_owner_line(clipboard):
-    w = clipboard
-    keep(w.keychain, record(token="gho_NotOnTheRepoListAtAll000000"))
-    home = w.base / "emma-home"
-    code_, out = w.emma(code_for(w), home, "--app-permission").finish(timeout=90)
-    flat = " ".join(out.split())
-    assert code_ == 1 and out.strip().count("\n") == 0 and "is signed in, but" in flat, out
-    assert ("Ask the owner to add you to the repo, then run the same join line again. If the repo belongs to an organisation, the "
-            "organisation may also need to approve All-Nighter for it. Nothing was made") in flat and "gh auth login" not in flat
-    made_nothing(w, home)
-    assert w.server.refused["404"] >= 1 and w.server.by_user == {}
-
-
-def test_without_the_option_the_ask_the_owner_line_has_no_organisation_clause(clipboard):
-    w = clipboard
-    code_, out = w.emma(code_for(w), w.base / "emma-home", askpass=False).finish(timeout=90)
-    assert "organisation" not in out, out   # only the kept permission's line carries it
-
-
-def test_a_global_address_rewrite_stops_join_with_a_line_naming_it(clipboard):
-    w = clipboard
-    with w.global_config.open("a") as f:
-        f.write(f'[url "git@127.0.0.1:"]\n\tinsteadOf = {w.server.url}/\n')
-    home = w.base / "emma-home"
-    code_, out = w.emma(code_for(w), home, "--app-permission").finish(timeout=90)
-    flat = " ".join(out.split())
-    assert code_ == 1 and out.strip().count("\n") == 0, out
-    assert "an address rewrite, `url.<address>.insteadOf`" in flat and "git@127.0.0.1:jonathan/clipboard.git" in flat
-    assert "works only with the https address" in flat and flat.endswith("Nothing was made"), flat
-    assert "no GitHub permission" not in flat
-    made_nothing(w, home)
-    assert w.server.count == 0 and not w.global_calls.exists()
-
-
-def test_a_global_push_only_rewrite_stops_join_with_a_line_naming_its_kind(clipboard):
-    """`url.<x>.pushInsteadOf` is applied by `git push` (how the bridge pushes) and not by `git ls-remote --get-url`."""
-    w = clipboard
-    with w.global_config.open("a") as f:
-        f.write(f'[url "git@127.0.0.1:"]\n\tpushInsteadOf = {w.server.url}/\n')
-    home = w.base / "emma-home"
-    code_, out = w.emma(code_for(w), home, "--app-permission").finish(timeout=90)
-    flat = " ".join(out.split())
-    assert code_ == 1 and out.strip().count("\n") == 0, out
-    assert ("(an address rewrite for pushes, `url.<address>.pushInsteadOf`) sends pushes for "
-            f"{w.url} to git@127.0.0.1:jonathan/clipboard.git, but the GitHub permission kept by All-Nighter works only with the https address") in flat, flat
-    assert flat.endswith("Nothing was made"), flat
-    made_nothing(w, home)
-    assert w.server.count == 0 and not w.global_calls.exists()
-    # one that does not match the repo's address is no stop
-    assert join.find_rewrite(w.url, ["url.git@elsewhere:.pushinsteadof=https://example.org/"]) is None
-
-
-def test_a_rewrite_that_only_adds_a_login_stops_join_saying_so_and_never_shows_the_login(clipboard):
-    w = clipboard
-    fake = "ghp_FakeJoinLoginToken9988776655443322"
-    host = w.server.url.split("//")[1]
-    with w.global_config.open("a") as f:
-        f.write(f'[url "http://x-access-token:{fake}@{host}/"]\n\tinsteadOf = {w.server.url}/\n')
-    home = w.base / "emma-home"
-    code_, out = w.emma(code_for(w), home, "--app-permission").finish(timeout=90)
-    flat = " ".join(out.split())
-    assert code_ == 1 and out.strip().count("\n") == 0, out
-    assert f"(an address rewrite, `url.<address>.insteadOf`) adds a login to {w.url}, but the GitHub permission kept by All-Nighter" in flat, flat
-    assert " into " not in flat and flat.endswith("Nothing was made"), flat
-    assert fake not in out and "x-access-token" not in out and fake[:10] not in out
-    made_nothing(w, home)
-
-
-@pytest.mark.parametrize("variable, words", [
-    ("pushurl", "(a saved remote named by that address for pushes, `remote.<address>.pushurl`) sends pushes for {url} to "
-                "git@127.0.0.1:jonathan/clipboard.git"),
-    ("url", "(a saved remote named by that address, `remote.<address>.url`) turns {url} into git@127.0.0.1:jonathan/clipboard.git"),
-])
-def test_a_saved_remote_named_by_the_address_stops_join_and_only_the_exact_name_counts(clipboard, variable, words):
-    """git takes an address on the command line as the name of a saved remote, by exact text: the same address with a trailing
-    slash or `.git` is another name and changes nothing."""
-    w = clipboard
-    with w.global_config.open("a") as f:
-        f.write(f'[remote "{w.url}/"]\n\t{variable} = git@127.0.0.1:other/place.git\n[remote "{w.url}.git"]\n\t{variable} = git@127.0.0.1:other/place.git\n')
-    assert join.find_rewrite(w.url) is None   # another name: no stop
-    with w.global_config.open("a") as f:
-        f.write(f'[remote "{w.url}"]\n\t{variable} = git@127.0.0.1:jonathan/clipboard.git\n')
-    home = w.base / "emma-home"
-    code_, out = w.emma(code_for(w), home, "--app-permission").finish(timeout=90)
-    flat = " ".join(out.split())
-    assert code_ == 1 and out.strip().count("\n") == 0, out
-    assert words.format(url=w.url) + ", but the GitHub permission kept by All-Nighter works only with the https address" in flat, flat
-    assert flat.endswith("Nothing was made"), flat
-    made_nothing(w, home)
-    assert w.server.count == 0 and not w.global_calls.exists()
-
-
-def test_a_project_push_only_rewrite_stops_join_before_anything_is_made(clipboard):
-    """With a project folder, the project's own `url.*.pushinsteadof` is read by the settings step and goes into the bridge's
-    settings; join stops on it first."""
-    w = clipboard
-    project = w.base / "emma-project"
-    project.mkdir()
-    git("init", "-q", cwd=project)
-    git("remote", "add", "origin", w.url, cwd=project)
-    git("config", "url.git@127.0.0.1:.pushInsteadOf", f"{w.server.url}/", cwd=project)
-    home = w.base / "emma-home"
-    r = EmmaRun(JOIN, [code_for(w), "--home", str(home), "--person", "emma", "--app-permission"], project, w.emma_env())
-    w.runs.append(r)
-    w.emma_runs.append(r)
-    code_, out = r.finish(timeout=90)
-    flat = " ".join(out.split())
-    assert code_ == 1, out
-    assert "`url.<address>.pushInsteadOf`) sends pushes for" in flat and flat.endswith("Nothing was made"), flat
-    assert not home.exists() and not processes_naming([home]) and w.server.count == 0 and not w.global_calls.exists()
+    assert keychain_calls(w.keychain) == [] and w.server.by_user == {}
 
 
 @contextlib.contextmanager
@@ -1126,7 +928,7 @@ def test_without_the_option_the_laptops_own_sign_in_is_used_and_it_has_none(clip
     assert keychain_calls(w.keychain) == [] and w.server.by_user == {}   # the app's permission is not read unless asked for
 
 
-def test_a_saved_remote_set_to_the_address_itself_is_no_rewrite_and_an_empty_one_says_nothing_is_set(monkeypatch):
+def test_a_saved_remote_set_to_the_address_itself_is_no_rewrite(monkeypatch):
     url = "https://github.com/o/r"
     import tempfile
     with tempfile.TemporaryDirectory() as d:
@@ -1139,12 +941,6 @@ def test_a_saved_remote_set_to_the_address_itself_is_no_rewrite_and_an_empty_one
                 assert join.find_rewrite(url) is None, (variable, value)
         conf.write_text(f'[remote "{url}"]\n\turl = https://u:tok@github.com/o/r\n')   # an added login is still a stop
         assert join.find_rewrite(url) == ("url", "https://u:tok@github.com/o/r", url)
-        for variable, words in (("url", f"sets {url} to nothing"), ("pushurl", f"sends pushes for {url} to nothing")):
-            conf.write_text(f'[remote "{url}"]\n\t{variable} =\n')
-            with pytest.raises(join.JoinError) as e:
-                join.check_no_rewrite(url)
-            line = str(e.value)
-            assert words in line and "into " not in line.split("Remove")[0].split(url)[-1] and line.endswith("Nothing was made"), line
 
 
 def test_a_saved_remote_set_to_the_address_itself_does_not_stop_the_bridge(tmp_path, monkeypatch):

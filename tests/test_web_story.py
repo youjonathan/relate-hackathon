@@ -246,7 +246,7 @@ def test_the_permission_layer_is_in_step_0_once_and_not_remade(story):
 
 
 def test_the_file_is_small(story):
-    assert STORY.stat().st_size < 500_000   # the first step sets up every kind and slip line; the work list's added about 25 KB
+    assert STORY.stat().st_size < 550_000   # the first step sets up every kind and slip line; the work list's added about 25 KB, the pins' (Picture, Pin, PinReply, PinState) about 40 KB
 
 
 # ---- 4. no private key, and only 127.0.0.1 ------------------------------------------------------------

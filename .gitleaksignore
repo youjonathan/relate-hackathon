@@ -180,3 +180,9 @@ a54bb7b8d592562832af4f33867ec4ce5b4e7278:web/sessions/example/replay.json:generi
 67b63d705c2a57cfc2e4985f85f1a55b31366390:web/sessions/try/story.json:generic-api-key:1
 dfbec21933db1fc97e947f89a07d34844cd53ff1:web/sessions/example/replay.json:generic-api-key:1
 dfbec21933db1fc97e947f89a07d34844cd53ff1:web/sessions/try/story.json:generic-api-key:1
+# the pins branch's remade example and Try story: the example passkey fields authenticator_data and credential (test data, no secret)
+e709bd14ec86b8af382887f0eaa9aed15dafddca:web/sessions/example/replay.json:generic-api-key:1
+e709bd14ec86b8af382887f0eaa9aed15dafddca:web/sessions/try/story.json:generic-api-key:1
+# the merged remake of the example and Try story: the example passkey fields authenticator_data and credential (test data, no secret)
+550394109171d0ce13aa5ed4a828cd25babd921e:web/sessions/example/replay.json:generic-api-key:1
+550394109171d0ce13aa5ed4a828cd25babd921e:web/sessions/try/story.json:generic-api-key:1

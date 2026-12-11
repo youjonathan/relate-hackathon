@@ -1,6 +1,6 @@
 'use strict';
 // A stand-in for `python -m gatekeeper.join --events`: prints a scripted event sequence chosen by RELATE_STANDIN_JOIN
-// (ready | request | fail | slow | garbage | split | offer) and appends its arguments and working folder as one JSON line to
+// (ready | request | fail | slow | garbage | split | offer | release) and appends its arguments and working folder as one JSON line to
 // RELATE_STANDIN_JOIN_LOG when that is set. `slow` waits for SIGINT and exits 130 on it.
 const fs = require('node:fs');
 
@@ -35,6 +35,11 @@ if (mode === 'ready') {
     if (answers.sentences_agents === 'yes' && answers.opencode === 'yes') out({ event: 'wrote', text: 'Added the sentences to /p/clipboard/AGENTS.md. Commit that file.', files: ['/p/clipboard/AGENTS.md'] });
   }
   out({ event: 'ready', copy_dir: '/h/clipboard/copy', up_pid: 4242, project: '/p/clipboard' });
+} else if (mode === 'release') {
+  // the team is on another release: nothing made, one `release` event, exit 3 (RELATE_STANDIN_RELEASE_TEAM names it)
+  const team = process.env.RELATE_STANDIN_RELEASE_TEAM || 'v1.2.0';
+  out({ event: 'release', team, have: 'v1.0.0', words: `Your team is on ${team}: Update` });
+  process.exitCode = 3;
 } else if (mode === 'request') {
   out(keyId); out({ event: 'requested' });
 } else if (mode === 'fail') {

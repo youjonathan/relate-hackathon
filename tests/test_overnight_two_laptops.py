@@ -22,6 +22,7 @@ import pytest
 
 from gatekeeper import changes, handout, handoutheard, taking
 from gatekeeper.overnight import plan, procs
+from gatekeeper.overnight.layout import OvernightError
 from gatekeeper.pagedata import PageData
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_changes import C, L, JONATHAN as SIGNER  # the signing key every shared fixture holds (test_changes, test_hooks): a stand-in person key, not a name in this file
@@ -103,7 +104,12 @@ def two(next_on, world, ups):
         assert up_l.submit({"action": "add_item", "kind": "Agent", "item_id": agent,
                             "fields": {"name": "laptop helper", "tool": "claude-code"}})["outcome"]["outcome"] == "accepted"
     # the plan in order, and the part whose files the laptop's helper changed
-    wait_for(lambda: len(plan.read_plan(world.cloud)["parts"]) == 5, "the plan on the cloud copy", 60)
+    def cloud_has_the_plan():
+        try:
+            return len(plan.read_plan(world.cloud)["parts"]) == 5
+        except OvernightError:   # the first record swap has not reached the cloud copy yet: keep waiting
+            return False
+    wait_for(cloud_has_the_plan, "the plan on the cloud copy", 60)
     order = [p["id"] for p in plan.read_plan(world.cloud)["parts"]]
     seed_work(up_l, A_AGENT, "work-laptop-0000000000000001", order[1], "shared.py")
     fid = reading(world.laptop, lambda d: d._read(lambda: d._rows("MATCH (f:File {path: 'shared.py'}) RETURN f.id AS id")))[0]["id"]
