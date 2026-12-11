@@ -31,7 +31,12 @@ test('joinArgs: the code and --events always, then each option in a fixed order'
 function harness(mode, extra = {}) {
   const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'joinrun-')), 'log.jsonl');
   const changes = [];
-  const spawn = (_py, args, o) => childProcess.spawn(process.execPath, [STANDIN, ...args], o);
+  let closed = Promise.resolve();
+  const spawn = (_py, args, o) => {
+    const c = childProcess.spawn(process.execPath, [STANDIN, ...args], o);
+    closed = new Promise((r) => c.once('close', () => setImmediate(r)));   // after the runner's own 'close' listener
+    return c;
+  };
   const runner = createJoinRunner({ spawn, python: '/r/py', repo: REPO, env: { RELATE_STANDIN_JOIN: mode, RELATE_STANDIN_JOIN_LOG: log, PATH: process.env.PATH },
     onChange: (s) => changes.push(s.phase), ...extra });
   const settled = async (phases) => {
@@ -39,6 +44,9 @@ function harness(mode, extra = {}) {
     return runner.state();
   };
   const exited = async () => {
+    let timer;
+    await Promise.race([closed, new Promise((r) => { timer = setTimeout(r, 6000); })]);   // the runner has seen 'close' before we go on
+    clearTimeout(timer);
     for (let i = 0; i < 300 && runner.state().pid !== null && isAlive(runner.state().pid); i += 1) await new Promise((r) => setTimeout(r, 20));
   };
   return { runner, log, changes, settled, exited };
