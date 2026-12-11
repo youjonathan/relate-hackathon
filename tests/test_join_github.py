@@ -8,7 +8,6 @@ stopped by its process id."""
 import contextlib
 import json
 import os
-import pty
 import signal
 import subprocess
 from pathlib import Path
@@ -19,7 +18,7 @@ from gatekeeper import client, invitecodes, copy as copy_mod, githubkeys, hooks,
 from gatekeeper.changes import build_statement
 from gatekeeper.copy import Copy
 from test_githubkeys import StandIn, fake_gh, new_ssh_key
-from test_join import (CODE_RE, JOIN, KINDS_SHA, NEW_COPY, OWNER_COPY, PASSPHRASE, TEST_FOLDERS, ENV, Run,  # noqa: F401
+from test_join import (CODE_RE, NEEDS_PTY, JOIN, KINDS_SHA, NEW_COPY, OWNER_COPY, PASSPHRASE, TEST_FOLDERS, ENV, Run,  # noqa: F401
                        World, answer_question, home_is_a_temporary_folder, processes_naming, received_from,  # noqa: F401
                        tree, wait_for)
 
@@ -41,6 +40,9 @@ class GRun(Run):
 
     def __init__(self, argv, cwd, home_dir, env_extra):
         env = {**ENV, "HOME": str(home_dir), **env_extra}
+        if os.name == "nt":
+            pytest.skip(NEEDS_PTY)
+        import pty   # POSIX only: the pseudo-terminal that carries the passphrase prompt
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             try:
@@ -104,6 +106,8 @@ def github():
 
 @pytest.fixture
 def world_of(github):
+    if os.name == "nt":
+        pytest.skip(NEEDS_PTY)
     made = []
 
     def make(access="204"):

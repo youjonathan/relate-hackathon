@@ -12,7 +12,6 @@ import hashlib
 import http.client
 import json
 import os
-import pty
 import re
 import select
 import shlex
@@ -59,11 +58,17 @@ NOTE = ("When you read something for this project that the team should keep (a p
         "what it supports, contradicts or concerns.")
 
 
+NEEDS_PTY = "needs a pseudo-terminal (pty) to type the passphrase, which Windows does not have; tests/test_win_startjoin.py runs start and join there"
+
+
 class Run:
     """One `start` run under a pseudo-terminal; what the person would see and type."""
 
     def __init__(self, argv, cwd, home_dir, env_extra=None):
         env = {**ENV, "HOME": str(home_dir), **(env_extra or {})}
+        if os.name == "nt":
+            pytest.skip(NEEDS_PTY)
+        import pty   # POSIX only: the pseudo-terminal that carries the passphrase prompt
         self.pid, self.fd = pty.fork()
         if self.pid == 0:  # the child: the real script, as a person types it
             try:
@@ -153,6 +158,8 @@ TEST_FOLDERS = []   # every World's folder of this run, for the check at the end
 def processes_naming(folders):
     """(process id, command) of every process, by `ps`, whose command names one of `folders` (the tests'
     own random folder names, never a pattern that could match another session's processes)."""
+    if os.name == "nt":
+        return []   # no `ps`; the tests that start processes are skipped there
     out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=30).stdout
     found = []
     for line in out.splitlines():
@@ -166,7 +173,7 @@ class World:
     """A project (a git repo with a second working folder), an owner key folder, a home and a port."""
 
     def __init__(self):
-        self.base = Path(tempfile.mkdtemp(prefix="start-test-", dir="/tmp")).resolve()
+        self.base = Path(tempfile.mkdtemp(prefix="start-test-", dir=None if os.name == "nt" else "/tmp")).resolve()
         TEST_FOLDERS.append(self.base)
         self.project = self.base / "project"
         self.second = self.base / "project-second"
@@ -313,6 +320,8 @@ def nothing_left_running_at_the_end():
 
 @pytest.fixture
 def world():
+    if os.name == "nt":
+        pytest.skip(NEEDS_PTY)
     w = World()
     try:
         yield w
@@ -1205,7 +1214,7 @@ def test_a_run_from_a_subfolder_or_the_second_working_folder_finds_the_first_kit
     assert f"--home {world.home}" in stop_line
     restart = next(l for l in words.splitlines() if l.startswith("After a restart")).split("): ", 1)[1]
     assert f"cd {world.project} && " in restart and f"--home {world.home}" in restart
-    elsewhere = Path(tempfile.mkdtemp(prefix="elsewhere-", dir="/tmp"))
+    elsewhere = Path(tempfile.mkdtemp(prefix="elsewhere-", dir=None if os.name == "nt" else "/tmp"))
     try:
         done = subprocess.run(stop_line, shell=True, cwd=elsewhere, env={**ENV, "HOME": str(world.fake_home)},
                               capture_output=True, text=True, timeout=120)
