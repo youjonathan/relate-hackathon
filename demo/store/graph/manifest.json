@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 530,
-  "next_rel_id": 1009,
-  "checkpoint_lsn": 285,
-  "commit_ts": 285,
+  "next_node_id": 550,
+  "next_rel_id": 1063,
+  "checkpoint_lsn": 291,
+  "commit_ts": 291,
   "node_parts": [
     {
-      "path": "nodes/0-262144-f16d81efa033d50b36403266e0a63b36.parquet",
+      "path": "nodes/0-262144-9b0a189a08a485c5db7b155c9af4a601.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 530,
-      "bytes": 32123
+      "rows": 550,
+      "bytes": 33257
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-97b41aa574eac9ae3d6c3b88ec313817.parquet",
+      "path": "relationships/0-262144-126317fefe2554d68777c6d74834a085.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 1009,
-      "bytes": 12684
+      "rows": 1063,
+      "bytes": 13853
     }
   ],
-  "bytes_per_node": 60.60943396226415,
-  "bytes_per_rel": 12.570862239841427,
+  "bytes_per_node": 60.46727272727273,
+  "bytes_per_rel": 13.031984948259643,
   "codec": "parquet",
   "indexes": [
     {
@@ -159,6 +159,11 @@
     {
       "name": "item_id_Message",
       "label": "Message",
+      "property": "id"
+    },
+    {
+      "name": "item_id_NotesEdit",
+      "label": "NotesEdit",
       "property": "id"
     },
     {
@@ -636,6 +641,17 @@
         ],
         "with_properties": []
       },
+      "item_id_NotesEdit": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "NotesEdit"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Option": {
         "kind": "Range",
         "relationship": false,
@@ -1017,6 +1033,7 @@
       "item_id_LineKinds": {},
       "item_id_Mark": {},
       "item_id_Message": {},
+      "item_id_NotesEdit": {},
       "item_id_Option": {},
       "item_id_Overturn": {},
       "item_id_Person": {},

@@ -10,7 +10,7 @@ import sys
 import pytest
 
 import test_changes
-from gatekeeper import giveback, hooks, keys, pins, productdrawing, signins, slips, start
+from gatekeeper import hooks, keys, pins, productdrawing, slips, start
 from gatekeeper import kinds as kinds_mod
 from gatekeeper import kindsupgrade
 from gatekeeper.copy import Copy, install_slip, load_slipbook
@@ -230,7 +230,7 @@ def old_world(tmp_path, monkeypatch):
     """A laptop copy on the team's kinds before pins, with the helper slip of the lines it then listed."""
     monkeypatch.setattr(test_changes, "TEAM_FILE", OLD_FILE)
     w = World(tmp_path)
-    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], hooks.SLIP_LINES[:-len(pins.SLIP_LINES) - len(productdrawing.SLIP_LINES) - len(signins.SLIP_LINES) - len(giveback.SLIP_LINES)], 2)
+    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], hooks.SLIP_LINES[:-len(pins.SLIP_LINES) - len(productdrawing.SLIP_LINES)], 2)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
     yield w
     w.close_all()

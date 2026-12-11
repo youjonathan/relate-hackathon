@@ -147,8 +147,8 @@ def wait_until(test, what, limit=LIMIT, step=0.1):
     raise Failure("Gave up after %d s waiting for %s." % (limit, what))
 
 
-def get_json(port, path):
-    with urllib.request.urlopen("http://localhost:%d%s" % (port, path), timeout=5) as r:
+def get_json(port, path, timeout=30):
+    with urllib.request.urlopen("http://localhost:%d%s" % (port, path), timeout=timeout) as r:
         return json.load(r)
 
 
@@ -275,12 +275,25 @@ def settled(page, want, what):
     wait_until(test, "the %s screen to finish drawing" % what, 40)
 
 
-def take(page, out, name, hash_, want, port, errors, play=None):
+def talk_dock(page, open_):
+    """Opens or hides Talk's dock if it is not already so (the choice is kept in the browser, so it is put back after a picture)."""
+    page.evaluate("(on) => { var b = document.body.classList.contains('td-open');"
+                  " if (b && !on) { var h = document.querySelector('.td-hide'); if (h) h.click(); }"
+                  " else if (!b && on) { var o = document.querySelector('.td-opener'); if (o) o.click(); } }", open_)
+    nap(0.5)
+
+
+def take(page, out, name, hash_, want, port, errors, play=None, talk=True):
+    """One picture of a route; `talk=False` hides Talk's dock for it (the Notes pictures are taken with the chat closed)."""
+    if not talk:
+        talk_dock(page, False)
     page.evaluate("(h) => { location.hash = h; }", hash_)
     settled(page, want, name)
     clock = session_clock(port)
     path = os.path.join(out, name + ".png")
     page.screenshot(path=path)
+    if not talk:
+        talk_dock(page, True)
     say("Took %s (%s) at session time %s UTC." % (path, hash_, clock.strftime("%H:%M:%S") if clock else "unknown"))
     return clock
 
@@ -290,7 +303,7 @@ def run(args):
     os.makedirs(out, exist_ok=True)
     errors = []
     names = ["product", "product-part", "change", "helpers", "graph", "notes", "new", "product-before", "demo", "event", "product-event", "newchange-breaks",
-             "research", "research-card", "change-based-on", "event-write-up", "research-open", "new-research", "notes-research", "event-research"]
+             "research", "research-card", "change-based-on", "event-write-up", "research-open", "new-research", "notes-research", "notes-added", "event-research"]
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         exe, why = pick_browser(pw, args.browser)
@@ -337,7 +350,7 @@ def run(args):
             moment.append(take(page, out, "change", "#/change/" + enc(v2["id"]), {"sel": [".ch-task"]}, port, errors))
             moment.append(take(page, out, "helpers", "#/helpers/" + enc(helper_id), {"sel": [".hp-name"]}, port, errors))
             moment.append(take(page, out, "graph", "#/graph", {"sel": [".gwrap .gcard", "[data-helper]"]}, port, errors))
-            moment.append(take(page, out, "notes", "#/notes", {"notes": True, "sel": []}, port, errors))
+            moment.append(take(page, out, "notes", "#/notes", {"notes": True, "sel": []}, port, errors, talk=False))
             moment.append(take(page, out, "new", "#/new", {"sel": ['[data-nw="drop"]']}, port, errors))   # step 1; nothing is typed or sent
             context.close()
             stop_children_of(server, "first page server")
@@ -411,7 +424,9 @@ def run(args):
                             ["-c", SERVE_AT_CLOCK % RESEARCH_CLOCK,
                              os.path.join(folder3, "jonathan"), "--port", str(port4), "--person", "jonathan"],
                             log_path=os.path.join(folder3, "pageserver-research.log"),
-                            extra_env={"HOME": iso_home, "RELATE_NO_BROWSER": "1"})
+                            extra_env={"HOME": iso_home, "RELATE_NO_BROWSER": "1",
+                                       # a made-up key and an address nothing listens on: Notes shows the assistant as connected (no "needs Claude Code" notice); nothing is asked of it here
+                                       "ANTHROPIC_API_KEY": FAKE_KEY, "RELATE_ANTHROPIC_URL": "http://127.0.0.1:9/v1/messages"})
             def answers4():
                 if server4.poll() is not None:
                     raise Failure("The research page server stopped early.")
@@ -454,7 +469,10 @@ def run(args):
             nap(0.4)
             page.screenshot(path=os.path.join(out, "research-open.png"))
             take(page, out, "new-research", "#/new", {"sel": [".nw-side", ".nw-r .srow"]}, port4, errors)
-            take(page, out, "notes-research", "#/notes", {"sel": [".nt-col", ".asst"]}, port4, errors)
+            # the first visit to Notes on this copy, no seen mark: the example's own newest Notes edit (11:03) shows as added lines, in the example's times
+            take(page, out, "notes-research", "#/notes", {"sel": [".nt-col", ".asst", ".nt-doc .ln.add", ".nt-bar"]}, port4, errors, talk=False)
+            shutil.copyfile(os.path.join(out, "notes-research.png"), os.path.join(out, "notes-added.png"))
+            say("Took %s (the same visit: the example's own Notes edit as added lines, Talk hidden)." % os.path.join(out, "notes-added.png"))
             take(page, out, "event-research", "#/event", {"sel": [".ev-row[data-line]", ".ev-side"]}, port4, errors)
             context.close()
         finally:
@@ -463,12 +481,30 @@ def run(args):
 
 
 FAKE_KEY = "sk-ant-stand-in-not-a-real-key"   # made up; the stand-in never checks it
-PASTE = os.path.join("tests", "fixtures", "assistant", "pasted.txt")
+PASTE = os.path.join("tests", "fixtures", "assistant", "pasted.txt")   # a team chat that changes the product: the stand-in drafts a change from it
+# stand-in words (picks page): the team chat pasted in Talk for the Notes picture; it asks nothing of the signed product
+TEAM_CHAT = """Jonathan: Who is Clipboard really for, though?
+Emma: People who copy several things on an iPhone and paste them later, in another app.
+Matthew: And people who type fast and will not stop to open an app.
+Jonathan: Do we save images, or only text?
+Emma: I would not decide that yet. Images are big.
+Matthew: The helpers kept copies for 8 hours without a pin. Is that long enough?
+Jonathan: I do not know. Some people want a whole day.
+Emma: Let's leave how long a copy is kept open for now.
+Jonathan: Agreed. Who it is for is clear enough to write down."""
+
+
+def notes_newest(port):
+    """The newest Notes edit's id, or "" (also while the page server is busy with the write: a slow answer is not an error)."""
+    try:
+        return get_json(port, "/api/notes").get("newest") or ""
+    except OSError:
+        return ""
 
 
 def run_assistant(args):
-    """The two assistant pictures, against a stand-in for Anthropic (standin_anthropic.py): Notes with the
-    paste box holding the team's chat (before Send), and New change with the ready suggestion, one row accepted."""
+    """The Talk assistant pictures, against a stand-in for Anthropic (standin_anthropic.py): Talk with a team
+    chat pasted and answered (`talk-paste-standin`), and New change with the change Talk drafted from a chat that changes the product, one row accepted."""
     out = os.path.abspath(args.out_dir)
     os.makedirs(out, exist_ok=True)
     errors = []
@@ -492,34 +528,82 @@ def run_assistant(args):
         say("Started headless Chromium at %dx%d, scale %s, time zone UTC." % (WIDTH, HEIGHT, SCALE))
         try:
             port = args.port or free_port()
-            env = {"RELATE_ANTHROPIC_URL": "http://127.0.0.1:%d/v1/messages" % standin_port, "ANTHROPIC_API_KEY": FAKE_KEY}
-            play, server, folder = play_and_serve("assistant", PACE_AFTER, port, env)
+            iso_home = tempfile.mkdtemp(prefix="screen-stills-home-", dir=os.environ.get("TMPDIR") or "/tmp")
+            folders.append(iso_home)
+            env = {"HOME": iso_home, "CFFIXED_USER_HOME": iso_home, "RELATE_NO_BROWSER": "1",
+                   "RELATE_ANTHROPIC_URL": "http://127.0.0.1:%d/v1/messages" % standin_port, "ANTHROPIC_API_KEY": FAKE_KEY}
+            play, server, folder = play_and_serve("assistant", PACE_ALL, port, env, RESEARCH_CLOCK)
+            copy = os.path.join(folder, "jonathan")
+            wait_until(lambda: play.poll() is not None, "the play to end", 60, 0.2)
             wait_until(lambda: len(get_json(port, "/api/changes")["changes"]) == 2, "version 2 in /api/changes", 120, 0.3)
-            info = get_json(port, "/api/assistant")
+            # Talk and Notes record through a running gatekeeper under a helper's slip (the same setup as tools/talk-check/check.py)
+            made = subprocess.run([os.path.join(REPO, ".venv/bin/python"), os.path.join(REPO, "tools/talk-check/make_helper.py"), copy, "stills-helper"],
+                                  cwd=REPO, env=dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", TZ="UTC"), capture_output=True, text=True)
+            if made.returncode:
+                raise Failure("make_helper.py failed: " + made.stderr[-300:])
+            shared = tempfile.mkdtemp(prefix="screen-stills-shared-", dir=os.environ.get("TMPDIR") or "/tmp")
+            folders.append(shared)
+            up = start("gatekeeper (up) on the assistant copy",
+                       ["-m", "gatekeeper", "up", copy, "--shared", shared, "--helper", "stills-helper", "--every", "1"],
+                       log_path=os.path.join(folder, "up.log"))
+            wait_until(lambda: up.poll() is not None or os.path.exists(os.path.join(copy, "gatekeeper.sock")), "the gatekeeper's socket", 30, 0.2)
+            if up.poll() is not None:
+                raise Failure("The gatekeeper (up) stopped early: " + open(os.path.join(folder, "up.log")).read()[-300:])
+            info = get_json(port, "/api/notes")
             if info.get("source") != "key":
-                raise Failure("The page server does not report the key source: %s" % info)
-            say("The page server's assistant source is %s (a made-up key, the stand-in's address)." % info["source"])
+                raise Failure("The page server does not report the key source for Notes: %s" % info)
+            say("The page server's Notes source is %s (a made-up key, the stand-in's address)." % info["source"])
             context = browser.new_context(**context_args())
+            context.clock.set_fixed_time(datetime.datetime(2026, 12, 11, 18, 0, tzinfo=datetime.timezone.utc))   # the sky follows the page's clock, as the server's
             page = context.new_page()
             page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
             page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
-            page.goto("http://localhost:%d/#/notes" % port)
-            wait_until(lambda: page.query_selector('[data-nt-f="paste"]') is not None, "the paste box on Notes", 40, 0.2)
-            page.fill('[data-nt-f="paste"]', paste)
-            nap(0.8)
-            path = os.path.join(out, "notes-assistant-standin.png")
+            page.goto("http://localhost:%d/#/product" % port)
+            settled(page, {"sel": [".pr-lists"]}, "product")
+            wait_until(lambda: page.query_selector(".td-head .td-tab") is not None, "the chat's tabs", 40, 0.2)
+            page.click('.td-tab[data-tab="team"]')
+            talk_dock(page, True)
+
+            def ask(words, done, what):
+                """Puts `words` in Talk's box with App.talkDock.open, sends them and waits for `done` in the chat."""
+                page.evaluate("(t) => App.talkDock.open(t)", words)
+                wait_until(lambda: page.query_selector("#td-in") is not None and page.input_value("#td-in") == words, "the pasted chat in the box", 20, 0.2)
+                page.click('[data-td="ask"]')
+                wait_until(lambda: done in page.evaluate("() => (document.querySelector('.td-body') || {innerText: ''}).innerText"), what, 60, 0.2)
+                nap(1.0)
+
+            ask(TEAM_CHAT, "Nothing in the signed product changes", "Talk's answer to the pasted chat")
+            page.evaluate("() => { var b = document.querySelector('.td-body'); if (b) b.scrollTop = b.scrollHeight; }")
+            nap(0.6)
+            path = os.path.join(out, "talk-paste-standin.png")
             page.screenshot(path=path)
-            say("Took %s (#/notes, the team's chat in the paste box, not sent)." % path)
-            posts = []
-            page.on("response", lambda r: posts.append("%s %s %d" % (r.request.method, r.url.split("/", 3)[3], r.status))
-                    if "/api/suggestions" in r.url else None)
-            page.click('[data-nt="send"]')
+            say("Took %s (#/product, Talk open on Team: the pasted team chat sent, Talk's answer showing)." % path)
+            wait_until(lambda: notes_newest(port), "the assistant's first Notes edit", 90, 0.3)
+            # a chat that changes the product: Talk drafts the change and opens it in New change
+            # the stills copy has no passkey made for this address, so New change would open on its "Make a passkey" box; the picture shows the screen
+            # as it is for a person already admitted (nothing is signed)
+            page.route("**/api/passkey", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"person": "jonathan", "state": "admitted"})))
+            page.evaluate("(h) => { location.hash = h; }", "#/product")
+            settled(page, {"sel": [".pr-lists"]}, "product (for the draft)")
+            talk_dock(page, True)   # the chat is open already after the first ask; this opens it only if a screen change folded it away
+            wait_until(lambda: page.query_selector("#td-in") is not None, "the chat to open again", 20, 0.2)
+            before = len(page.query_selector_all(".td a.tc-open"))
+            ask(paste, "A change is drafted from what you said", "Talk's drafted change")
             try:
-                wait_until(lambda: "#/new/suggested/" in page.evaluate("location.hash"), "the suggested form to open", 20, 0.2)
+                wait_until(lambda: len(page.query_selector_all(".td a.tc-open")) > before, "the drafted change's 'Open in New change' link", 40, 0.2)
             except Failure:
-                warn = page.query_selector(".nt-warn")
-                raise Failure("Send did not open the suggested form; the panel says: %s; page at %s; answers: %s"
-                              % (warn.inner_text() if warn else "nothing", page.url, posts))
+                page.screenshot(path=os.path.join(out, "debug-no-link.png"))
+                try:
+                    turns = get_json(port, "/api/talk", timeout=30).get("turns") or []
+                    last = turns[-1] if turns else {}
+                    seen = "newest turn: status %r, drafted %r, draft %r, draft_problem %r, reason %r" % (
+                        last.get("status"), last.get("drafted"), last.get("draft"), last.get("draft_problem"), last.get("reason"))
+                except (OSError, ValueError) as e:
+                    seen = "the turns could not be read (%s)" % e
+                raise Failure("No 'Open in New change' link after the chat; %s; Talk shows: %s" % (seen, page.evaluate(
+                    "() => ((document.querySelector('.td-body') || {innerText: ''}).innerText).slice(-300) + ' ## ' + [...document.querySelectorAll('.td .tc-b, .td .tc-note, .td a')].map(e => e.className + ':' + e.textContent.trim().slice(0, 60)).join(' | ')")))
+            page.locator(".td a.tc-open").last.click()
+            wait_until(lambda: "#/new/suggested/" in page.evaluate("location.hash"), "the suggested form to open", 30, 0.2)
             wait_until(lambda: page.query_selector('[data-nw="sg-all"]') is not None, "the ready suggestion to show", 40, 0.2)
             page.click('[data-nw="sg-stays"]')
             settled(page, {"sel": ['[data-nw="sg-all"]', '[data-nw="review"]']}, "suggested New change")
@@ -527,11 +611,11 @@ def run_assistant(args):
             page.screenshot(path=path2)
             say("Took %s (%s, one row accepted)." % (path2, page.evaluate("location.hash")))
             context.close()
+            stop_children_of(up, "gatekeeper (up)")
             stop_children_of(server, "page server")
-            stop_children_of(play, "play")
         finally:
             browser.close()
-    return errors, [os.path.join(out, n + ".png") for n in ("notes-assistant-standin", "new-suggested-standin")]
+    return errors, [os.path.join(out, n + ".png") for n in ("talk-paste-standin", "new-suggested-standin")]
 
 
 def run_switch(args):
@@ -591,7 +675,7 @@ def main():
     ap.add_argument("--helper", default=LATE_HELPER,
                     help="the helper selected on the AI helpers picture (default %s)" % LATE_HELPER)
     ap.add_argument("--assistant", action="store_true",
-                    help="take only the two Notes assistant pictures, against a stand-in for Anthropic")
+                    help="take only the two Talk assistant pictures (talk-paste-standin, new-suggested-standin), against a stand-in for Anthropic")
     ap.add_argument("--switch", choices=("decided",),
                     help="take only that screen's picture (decided.png), with only its own switch on")
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")

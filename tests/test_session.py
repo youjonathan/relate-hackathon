@@ -101,7 +101,9 @@ def test_play_takes_every_saved_record(tmp_path):
     assert summary.count("received") == 228
     assert summary.lines()[0].startswith("Played 228 of 228 saved records into jonathan-replay: 228 accepted, 0 refused, 0 stopped")
     assert lines[0].startswith("10:58:00  jonathan") and "confirms the event" in lines[0]  # the event is confirmed first
-    assert lines[1].startswith("11:00:00  jonathan") and "changes the plan" in lines[1] and "version-jonathan-1" not in lines[1]
+    assert lines[1].startswith("10:58:20  jonathan") and "talk box" in lines[1]  # then the two Notes edits, written by the talk box's Agent
+    plan = next(l for l in lines if "changes the plan" in l)
+    assert plan.startswith("11:00:00  jonathan") and "version-jonathan-1" not in plan
     assert [l[:8] for l in lines] == sorted(l[:8] for l in lines)
 
 
@@ -148,7 +150,7 @@ def test_a_played_copy_can_be_opened_by_a_gatekeeper_again(tmp_path):
     s, _ = play_lines(EXAMPLE, tmp_path / "a")
     gk = Gatekeeper.open(s.path)
     try:
-        assert gk.positions() == {"jonathan": 84, "emma": 79, "matthew": 65}
+        assert gk.positions() == {"jonathan": 89, "emma": 79, "matthew": 65}
     finally:
         gk.close()
 
