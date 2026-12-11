@@ -104,7 +104,8 @@ def make_pin(copy_dir, data, person: str, body: dict) -> dict:
     answer = {"pin": pin, "n": n, "to": sent}
     if not parts and not to:
         answer["unrouted"] = True
-    _seen(data, pin)
+    if design.switched_on(copy_dir):
+        _seen(data, pin)
     design.on_pin(copy_dir, data, person, pin, body, answer)   # a pin that asks for options starts a design round
     return answer
 
