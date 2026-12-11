@@ -316,10 +316,7 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context
     S.nap(pause)
     tile = page.locator('.cv-stage .cv-item[data-cv-n="2"]').first
     inner = tile.locator("img").first
-    page.evaluate("""() => { window.__fl = []; var d = function (n) { return n ? (n.tagName || '') + '.' + (n.className || '') + '[' + (n.getAttribute && (n.getAttribute('data-dz') || n.getAttribute('data-cv-n')) || '') + ']' : 'null'; };
-        ['focusin', 'focusout', 'mousedown', 'click'].forEach(function (t) { document.addEventListener(t, function (e) { window.__fl.push(Math.round(performance.now()) + ' ' + t + ' ' + d(e.target) + ' related=' + d(e.relatedTarget) + ' active=' + d(document.activeElement)); }, true); }); }""")
     (inner if inner.count() else tile).click()
-    S.say("DBG after click: %s" % page.evaluate("() => { var a = document.activeElement, b = document.querySelector('button[data-dz=\"zoom-close\"]'); return [a && a.tagName, a && a.className, a && a.getAttribute('data-dz'), !!b, b ? getComputedStyle(b).visibility + '/' + getComputedStyle(b).display + '/' + getComputedStyle(b.closest('.dz-zoom')).opacity : '']; }"))
     S.wait_until(lambda: page.query_selector('.dz-zoom[data-dz-zoom-n="2"]') is not None, "the large view of version 2 (.dz-zoom)", 20, 0.2)
     S.wait_until(lambda: page.evaluate("() => { var i = document.querySelector('.dz-zoom img.dz-zoom-img'); return !!i && i.complete && i.naturalWidth > 0; }"),
                  "the large picture to load", 30, 0.2)
@@ -331,7 +328,6 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context
         return {h: d ? d.getBoundingClientRect().height : 0, focus: !!a && a.matches('button[data-dz="zoom-close"]'),
                 title: ((document.querySelector('.dz-zoom-title') || {}).innerText || '').slice(0, 60)};
     }""")
-    S.say("DBG focus log: %s" % page.evaluate("() => window.__fl"))
     S.say("Large view: %s; the single product phone was %s px high." % (zoom, phone_h))
     step(zoom["h"] > 0 and bool(phone_h) and zoom["h"] >= phone_h,
          "the large view's phone (.pk-device) is at least as high as the single product phone (%.0f px against %.0f px)" % (zoom["h"], phone_h or 0))
