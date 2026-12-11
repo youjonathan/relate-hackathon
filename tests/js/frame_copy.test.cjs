@@ -24,9 +24,9 @@ function frame(opts) {
   const navigator = opts.noClipboard ? {} : { clipboard: { writeText: (t) => (opts.refuse ? Promise.reject(new Error('no')) : (copied.push(t), Promise.resolve())) } };
   const location = { hash: opts.hash || '#/product' };
   const setTimeout = (f, ms) => { timers.push({ f, ms }); return timers.length; };
-  const mk = new Function('esc', 'ico', 'ICON', 'go', 'switchOn', 'document', 'navigator', 'location', 'setTimeout', 'clearTimeout', 'getComputedStyle',
+  const mk = new Function('esc', 'ico', 'ICON', 'go', 'switchOn', 'document', 'navigator', 'location', 'setTimeout', 'clearTimeout', 'getComputedStyle', 'screens',
     src.slice(a, b) + '; return { topRight: topRight, copyButtonHtml: copyButtonHtml, copyPress: copyPress, onKeyC: onKeyC, newRoute: newRoute };');
-  const f = mk(esc, ico, ICON, (h) => went.push(h), (n) => n === 'talk' && !!opts.talk, document, navigator, location, setTimeout, () => {}, undefined);
+  const f = mk(esc, ico, ICON, (h) => went.push(h), (n) => n === 'talk' && !!opts.talk, document, navigator, location, setTimeout, () => {}, undefined, { talk: {} });
   return Object.assign(f, { went, timers, copied, fallbackCopies, label, button, location });
 }
 const press = (f) => f.copyPress({ target: { closest: (s) => (s === '[data-copy]' ? f.button : null) } });
