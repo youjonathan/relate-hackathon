@@ -599,15 +599,17 @@ def build_events(changes: list, questions: list, helpers: list, handouts: dict, 
     held |= {q["asked_in"] for q in questions if q.get("asked_in")}
     cap = SECTION["news_line_max"]
     out = []
-    from . import design
-    full = {a["id"]: a.get("name") or a["id"] for a in helpers}   # every helper passed in, so a name reads the same in every line
+    full = {a["id"]: a.get("name") or a["id"] for a in helpers}   # the full name of every helper passed in; the lines choose which to show
     for m in messages:
         full.setdefault(m["agent"], m.get("agent_name") or m["agent"])
-    shown = design.shown_names(full)
 
-    def add(id_, kind, item, line, at, parts=()):
+    def add(id_, kind, item, line, at, parts=(), who=()):
+        """`line` is the words, or a function of the shown names (`{helper id: name}`) when the line names the helpers `who`."""
         if at:
-            out.append({"id": id_, "kind": kind, "item": item, "line": _fit(line, cap), "at": at, "parts": list(parts)})
+            e = {"id": id_, "kind": kind, "item": item, "line": line if isinstance(line, str) else "", "at": at, "parts": list(parts)}
+            if not isinstance(line, str):
+                e["make"], e["who"] = line, {i: full[i] for i in who}
+            out.append(e)
     for v in changes:
         if v["id"] not in held:
             add(f"change:{v['id']}", "Version", v["id"],
@@ -633,21 +635,40 @@ def build_events(changes: list, questions: list, helpers: list, handouts: dict, 
         end = (f" It said back at {m['said_back']['at']}: “{_fit(m['said_back']['line'], QUOTE_MAX)}”" if m.get("said_back")
                else f" It heard it at {m['heard_at']}." if m.get("heard_at") else " It has not heard it yet.")
         add(f"message:{m['id']}", "Agent", m["agent"],
-            f"{who} sent {shown[m['agent']]} a message at {m.get('at')}: “{_fit(m['words'], QUOTE_MAX)}”.{end}", when)
+            lambda nm, who=who, m=m, end=end: f"{who} sent {nm[m['agent']]} a message at {m.get('at')}: “{_fit(m['words'], QUOTE_MAX)}”.{end}",
+            when, who=[m["agent"]])
     for a in helpers:
         if a.get("tool") == "talk box":
             continue
-        name = shown[a["id"]]
         parts = [(c["id"], c.get("title") or c["id"]) for w in a.get("works") or [] for c in w.get("choices") or []]
         for w in a.get("works") or []:
-            add(f"claim:{w['id']}", "Work", w["id"], f"{name} started “{_fit(w.get('title') or w['id'], QUOTE_MAX)}” at {w.get('at')}", w.get("at"),
-                [(c["id"], c.get("title") or c["id"]) for c in w.get("choices") or []])
+            add(f"claim:{w['id']}", "Work", w["id"],
+                lambda nm, a=a, w=w: f"{nm[a['id']]} started “{_fit(w.get('title') or w['id'], QUOTE_MAX)}” at {w.get('at')}", w.get("at"),
+                [(c["id"], c.get("title") or c["id"]) for c in w.get("choices") or []], who=[a["id"]])
         for h in a.get("heard") or []:
             if h.get("said") and h.get("said_at"):
                 add(f"said:{h.get('said_id') or a['id'] + ':' + h['version']}", "Version", h["version"],
-                    f"{name} said back at {h['said_at']}: “{_fit(h['said'], QUOTE_MAX)}”", h["said_at"], list(dict.fromkeys(parts)))
+                    lambda nm, a=a, h=h: f"{nm[a['id']]} said back at {h['said_at']}: “{_fit(h['said'], QUOTE_MAX)}”", h["said_at"],
+                    list(dict.fromkeys(parts)), who=[a["id"]])
+    name_lines(out)
     out.sort(key=lambda e: (e["at"], e["id"]))
     return out
+
+
+def name_lines(events: list[dict]) -> None:
+    """Write the words of every event that names a helper (those with `make`), in place: a helper reads as its name without
+    the session id (`design.shown_names`, the Design screen's rule) unless another helper named by these same events would
+    then read the same. One name for a helper in every line. Call it again on the events a read returns, so only the
+    helpers on screen count."""
+    from . import design
+    full = {}
+    for e in events:
+        for i, n in (e.get("who") or {}).items():
+            full.setdefault(i, n)
+    shown = design.shown_names(full)
+    for e in events:
+        if e.get("make"):
+            e["line"] = _fit(e["make"](shown), SECTION["news_line_max"])
 
 
 STALE_NEWS = "An answer to {who}'s question “{asked}” rested on a line that has changed."
@@ -681,9 +702,19 @@ def report_events(data) -> list[dict]:
     """The news events of the part reports (switch `part_reports`, read by the caller), each as `build_events` makes
     them, `kind` PartReport, `item` the report's id and `report` the same, `parts` the part it is about. Reads only."""
     from . import partreport
-    return [{"id": f"report:{r['id']}", "kind": partreport.KIND, "item": r["id"], "line": _fit(partreport.line(r), SECTION["news_line_max"]),
+    out = []
+    for r in partreport.every(data):
+        if not r["at"]:
+            continue
+        e = {"id": f"report:{r['id']}", "kind": partreport.KIND, "item": r["id"], "line": _fit(partreport.line(r), SECTION["news_line_max"]),
              "at": r["at"], "parts": [(r["part"], r["title"] or r["part"])] if r.get("part") else [], "report": r["id"]}
-            for r in partreport.every(data) if r["at"]]
+        name = (r.get("helper") or "").strip()
+        if name and partreport.names_helper(r):   # the helper's name is chosen with the news's other lines (a report with no Agent stands alone)
+            key = r.get("agent") or e["id"]
+            e["who"] = {key: name}
+            e["make"] = lambda nm, r=r, key=key: partreport.line(r, nm[key])
+        out.append(e)
+    return out
 
 
 def news(data, person: str | None, looked_at: str, project=None, skip=None) -> dict:
@@ -741,6 +772,7 @@ def news(data, person: str | None, looked_at: str, project=None, skip=None) -> d
             into.append(e)
     kept_reports.reverse()   # newest first
     shown = kept_reports + kept
+    name_lines(shown)   # a helper keeps its session id only if another helper in THESE lines would read the same
     by_part = demo_steps_by_part(data, project) if any(e["parts"] for e in shown) else {}
     lines = [{"id": e["id"], "kind": e["kind"], "item": e["item"], "line": e["line"], "at": e["at"],
               "check": check_text(e["parts"], by_part), "shown": check_shown(e["parts"], by_part),
