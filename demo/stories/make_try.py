@@ -50,7 +50,7 @@ os.environ.setdefault("DO_NOT_TRACK", "1")
 import relate  # noqa: E402
 
 from gatekeeper import (always_on, gatekeeper as gk_module, handoutauto, hooks, pageserver, records, session,  # noqa: E402
-                        switches, talkchat, talkrun, webreplay)
+                        switches, talkacts, talkchat, talkrun, webreplay)
 from gatekeeper.gatekeeper import Gatekeeper  # noqa: E402
 from gatekeeper.store import Store, same_snapshot  # noqa: E402
 
@@ -615,7 +615,7 @@ def start_state(me, base: Path) -> dict:
 
 
 def agent_messages(feed: dict, known: set) -> list:
-    return [m["id"] for m in feed["team"]["messages"] if m["from"] == "agent" and m["id"] not in known]
+    return [m["id"] for m in talkacts.flat(feed["team"]["messages"]) if m["from"] == "agent" and m["id"] not in known]
 
 
 def feed_of(answers: dict) -> dict:
@@ -646,7 +646,7 @@ def play_pass(me, start: dict, base: Path, work: Path, to: str | None) -> dict:
     try:
         first = answers_of(w, ["/api/talk/chat", "/api/talk"])
         proof = {"start": (start_n, real_snapshot(w))}
-        known = {m["id"] for m in feed_of(first)["team"]["messages"]}
+        known = {m["id"] for m in talkacts.flat(feed_of(first)["team"]["messages"])}
         # 1. ask
         ask_answers = {}
         status, posted = post(w, "/api/talk", {"asked": DECISION, "everyone": True}, ask_answers)
@@ -710,7 +710,7 @@ def play_pass(me, start: dict, base: Path, work: Path, to: str | None) -> dict:
         handed = None
         for _ in range(100):   # the page server reads the record a moment after the round that made it: wait for the line, at most ten seconds
             confirm_answers.update(answers_of(w, ["/api/talk/chat", "/api/talk"]))
-            handed = next((m for m in feed_of(confirm_answers)["team"]["messages"]
+            handed = next((m for m in talkacts.flat(feed_of(confirm_answers)["team"]["messages"])
                            if m["from"] == "agent" and m["text"].startswith("Handed Keyboard row to ")), None)
             if handed is not None:
                 break
@@ -833,12 +833,12 @@ def held_lines(beats: list) -> list:
     for name, template in stand_ins():
         rx = _pattern(template)
         for beat in beats:
-            for key, answer in beat["answers"].items():
+            for key, answer in sorted(beat["answers"].items()):   # sorted: the file is written with sorted keys, and the first place a line shows is the same in memory and read back
                 for where, text in _strings(answer["body"], f"{beat['id']} beat, {key}:"):
                     for m in rx.finditer(text):
                         found.setdefault((name, m.group(0)), where)
             for choice in beat.get("choices", []):
-                for key, answer in choice["answers"].items():
+                for key, answer in sorted(choice["answers"].items()):
                     for where, text in _strings(answer["body"], f"{beat['id']} beat, {choice['label']} button, {key}:"):
                         for m in rx.finditer(text):
                             found.setdefault((name, m.group(0)), where)
@@ -969,7 +969,7 @@ def check_story(story: dict, proof: dict | None = None) -> None:
     need([s["n"] for s in trunk] == list(range(len(trunk))), "the trunk's steps are not numbered from 0")
     need(story["start"] <= ask["run"] <= ask["play"] <= confirm["run"] <= confirm["play"] <= last, "the beats' step numbers are not in order")
     need(tap["run"] == tap["play"] == last, "the tap beat does not stand at the trunk's last step")
-    message = next((m for m in answers_in_force(story, 3)["GET /api/talk/chat"]["body"]["team"]["messages"] if m["id"] == tap["message"]), None)
+    message = next((m for m in talkacts.flat(answers_in_force(story, 3)["GET /api/talk/chat"]["body"]["team"]["messages"]) if m["id"] == tap["message"]), None)
     need(message is not None, "the tap's message is not in its feed")
     need(message["from"] == "agent" and message["text"].startswith("Handed Keyboard row to ") and not message.get("buttons"),
          "the tap's message is not All-Nighter's own hand-out line")
@@ -982,14 +982,14 @@ def check_story(story: dict, proof: dict | None = None) -> None:
     need(marks_at[0] >= 1 and signed_text(trunk[marks_at[0] - 1]) == confirm["statement"], "the marks do not follow the change's step directly")
     need(marks_at[0] <= confirm["run"] <= confirm["play"], "the change, the marks and the confirm are not in order")
     for n, beat in enumerate((ask, confirm, tap), 1):
-        ids = {m["id"] for m in answers_in_force(story, n)["GET /api/talk/chat"]["body"]["team"]["messages"]}
+        ids = {m["id"] for m in talkacts.flat(answers_in_force(story, n)["GET /api/talk/chat"]["body"]["team"]["messages"])}
         need(set(beat["says"]) <= ids, f"the {beat['id']} beat says a message that is not in its feed")
     for c in tap["choices"]:
         need(c["steps"] == [] or c["steps"][0]["n"] == last + 1, "a choice's steps are not numbered on from the trunk")
         need([s["n"] for s in c["steps"]] == list(range(last + 1, last + 1 + len(c["steps"]))), "a choice's steps are not in order")
         end = last + len(c["steps"])
         need(last <= c["run"] <= c["play"] <= end, f"the {c['label']} choice's step numbers are not in order")
-        ids = {m["id"] for m in answers_in_force(story, 3, c)["GET /api/talk/chat"]["body"]["team"]["messages"]}
+        ids = {m["id"] for m in talkacts.flat(answers_in_force(story, 3, c)["GET /api/talk/chat"]["body"]["team"]["messages"])}
         need(set(c["says"]) <= ids, f"the {c['label']} choice says a message that is not in its feed")
         need(c["heard"]["helper"] == c["label"], f"the {c['label']} choice's `heard` is wrong")
     held = set()

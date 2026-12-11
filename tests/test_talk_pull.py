@@ -246,9 +246,12 @@ def test_the_typed_start_shows_what_it_chose_once_after_the_persons_words(page):
     assert texts.index(("me", "pull an all-nighter")) < texts.index(("agent", STARTED[0]))
 
 
-def test_a_typed_start_whose_run_line_was_not_recorded_keeps_its_answer(page):
-    typed(page, "pull an all-nighter")
-    assert [m["text"] for m in feed(page)["team"]["messages"]].count(STARTED[0]) == 1
+def test_a_typed_start_whose_turn_was_not_shared_answers_in_you_not_in_team(page):
+    typed(page, "pull an all-nighter")   # no gatekeeper is running in the test, so the turn is kept on this laptop only
+    f = feed(page)
+    assert [m["text"] for m in f["team"]["messages"]].count(STARTED[0]) == 0
+    assert talkchat.ANSWERED_IN_YOU in [m["text"] for m in f["team"]["messages"]]
+    assert [m["text"] for m in f["you"]["messages"]].count(STARTED[0]) == 1
 
 
 # ---- the research crew's words through Talk ---------------------------------------------------------------
