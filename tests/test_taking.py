@@ -144,7 +144,7 @@ def old_world(tmp_path, monkeypatch):
     assert b"Taking" not in OLD_FILE.read_bytes()
     monkeypatch.setattr(test_changes, "TEAM_FILE", OLD_FILE)
     w = World(tmp_path)
-    from gatekeeper import giveback, notesrecords, productdrawing, signins   # the work list's, pins' and the product drawing's lines came after taking's
+    from gatekeeper import giveback, notesrecords, productdrawing, research, signins   # the work list's, pins', the product drawing's and the shelf's lines came after taking's
     lines = [x for x in hooks.SLIP_LINES if x not in taking.SLIP_LINES + signins.SLIP_LINES + giveback.SLIP_LINES + notesrecords.SLIP_LINES + pins.SLIP_LINES + productdrawing.SLIP_LINES + research.SHELF_SLIP_LINES]
     data = helper_slip_text(L, "laptop", w.helper_keys[L][1], lines, 2)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
