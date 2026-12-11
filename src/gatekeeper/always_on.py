@@ -851,7 +851,10 @@ class AlwaysOn:
             self.take_in_notes()
         self.bind()
         from . import teamrelease
-        teamrelease.write_marker(self.copy, self.helper, self.shared)   # the release this laptop runs, for the team to read
+        # The release this laptop runs, for the team to read. It asks git (two calls, each allowed 20 s), so it never holds
+        # up the start: the pipe is already made, and a caller would wait on it until the accept thread runs.
+        threading.Thread(target=teamrelease.write_marker, args=(self.copy, self.helper, self.shared),
+                         name="gatekeeper-release", daemon=True).start()
         switches.write_run(self.copy.root)  # the switches this run holds, where every hook of the copy reads them
         self._write_state_quietly()
         for target, name in ((self._accept_loop, "gatekeeper-accept"), (self._sync_loop, "gatekeeper-sync")):
