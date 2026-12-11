@@ -1,0 +1,103 @@
+"""A change is made in Talk (docs/talk.md, docs/app-screens.md "A change, made in Talk"): the hooks around the change block
+(App.changeBlock, built in screen-new.js and stood in here by a small recorder). talk-chat.js draws a host for the block under
+the person's newest drafted message and after the last message on #/talk/change[/<key>], and calls attach(host, key, ctx) once
+the list is drawn; its empty state and the dock's cannot-ask line offer one quiet line that goes to #/talk/change; the dock
+hands the frame's ctx to the chat. Run in node through tests/js/app_harness.cjs."""
+import copy
+import json
+import re
+
+from test_pageserver import run_app
+from test_screen_talk_dock import DOCK, TALK, feed as dock_feed, go as dock_go, msg as dock_msg
+
+CHAT = "talk-chat.js"
+BLOCK = ("window.__attached = []; App.changeBlock = { attach: function (h, k, c) { window.__attached.push([h.id, k, c ? c.route : null, c && c.params ? c.params : null]); },"
+         " forget: function () {}, open: function () { return false; } };")
+LINE = 'href="#/talk/change">Write a change yourself</a>'
+
+
+def msg(id, text, **over):
+    m = {"id": id, "from": "agent", "by": "", "at": "2026-12-11T10:05:00Z", "text": text, "to": "", "status": "ready", "note": "",
+         "rests_on": [], "buttons": [], "edit": None}
+    m.update(over)
+    return m
+
+
+def feed(*messages, can_ask=True):
+    return {"person": "jonathan", "can_ask": can_ask, "cannot_ask": "", "decided": {"count": 0, "line": "", "link": ""},
+            "team": {"who": "Everyone sees this", "unread": 0, "messages": copy.deepcopy(list(messages))},
+            "you": {"who": "Only you see this", "unread": 0, "messages": []}}
+
+
+def draw(f, params=(), route="talk", block=True):
+    ctx = {"route": route, "params": list(params)}
+    first = (BLOCK if block else "window.__attached = [];") + (
+        "App.talkChat(document.getElementById('scr'), 'team', %s, function () { return new Promise(function () {}); }, %s); 1" % (json.dumps(f), json.dumps(ctx)))
+    out = run_app({"defaults": False, "hash": "", "answers": {"/api/switches": {}}, "steps": [{"eval": first}, {"eval": "window.__attached"}]}, CHAT)
+    return out["steps"][0]["els"]["scr"], out["steps"][1]["value"], out
+
+
+DRAFT1 = msg("t1:draft", "Drafted change: Pins move into the row.", change="suggested/s1")
+DRAFT2 = msg("t2:draft", "Drafted change: Drop the wide view.", change="suggested/s2")
+
+
+def test_a_drafted_message_has_its_sentence_and_one_host_and_the_block_is_attached_with_its_key_and_ctx():
+    html, attached, _ = draw(feed(DRAFT1))
+    assert "Drafted change: Pins move into the row." in html and html.count('class="tc-change"') == 1
+    assert attached == [["tc-change-team-0", "suggested/s1", "talk", []]]
+    assert "Write a change yourself" not in html
+
+
+def test_only_the_newest_drafted_message_gets_the_block():
+    html, attached, _ = draw(feed(DRAFT1, msg("m3", "Anything else?"), DRAFT2, msg("m4", "Done.")))
+    assert "Pins move into the row." in html and "Drop the wide view." in html and html.count('class="tc-change"') == 1
+    assert [a[1] for a in attached] == ["suggested/s2"]
+    assert html.index("Drop the wide view.") < html.index('class="tc-change"') < html.index("Done.")
+
+
+def test_a_block_opened_by_hand_is_drawn_after_the_last_message():
+    html, attached, _ = draw(feed(msg("m1", "Hello."), msg("m2", "The last line.")), params=["change", "judgment", "j1"])
+    assert html.index("The last line.") < html.index('class="tc-change"') and html.count('class="tc-change"') == 1
+    assert [a[1] for a in attached] == ["judgment/j1"] and attached[0][3] == ["change", "judgment", "j1"]
+    html, attached, _ = draw(feed(msg("m1", "Hello.")), params=["change"])   # an empty block, filled by hand
+    assert [a[1] for a in attached] == [""] and LINE not in html
+
+
+def test_the_same_key_opened_by_hand_and_drafted_draws_one_block_and_two_keys_draw_two():
+    _, attached, _ = draw(feed(DRAFT1), params=["change", "suggested", "s1"])
+    assert [a[1] for a in attached] == ["suggested/s1"]
+    _, attached, _ = draw(feed(DRAFT1), params=["change", "plan", "p1"])
+    assert sorted(a[1] for a in attached) == ["plan/p1", "suggested/s1"]
+
+
+def test_a_screen_other_than_talk_never_opens_a_block_by_hand():
+    html, attached, _ = draw(feed(msg("m1", "Hello.")), params=["change", "suggested", "s1"], route="change")
+    assert attached == [] and "tc-change" not in html
+
+
+def test_without_the_engine_the_chat_still_draws():
+    html, attached, out = draw(feed(DRAFT1), block=False)
+    assert "Drafted change: Pins move into the row." in html and out["errors"] == [] and attached == []
+
+
+def test_a_conversation_with_no_messages_offers_one_quiet_line_to_write_a_change():
+    html, attached, _ = draw(feed())
+    assert LINE in html and 'class="tc-lk"' in html and "<button" not in html and attached == []
+    html, _, _ = draw(feed(msg("m1", "Hello.")))
+    assert "Write a change yourself" not in html
+
+
+def test_the_dock_hands_the_frames_ctx_to_the_chat_and_a_changed_address_draws_the_chat_again(tmp_path):
+    keep = ("window.__chat = []; App.talkChat = function (el, conv, feed, onReply, ctx) { window.__chat.push([ctx ? ctx.route : null, ctx ? ctx.params : null]);"
+            " el.innerHTML = '<div class=\"tc-stand-in\">' + conv + '</div>'; };")
+    out = dock_go(tmp_path, dock_feed(), hash="#/talk", chat=True, held=keep,
+                  steps=[{"hash": "#/talk/change/suggested/s1"}, {"eval": "window.__chat.slice(-1)[0]"}])
+    assert out["steps"][-1]["value"] == ["talk", ["change", "suggested", "s1"]]
+    panel = dock_go(tmp_path, dock_feed(), hash="#/product", chat=True, held=keep, steps=[{"eval": "window.__chat.slice(-1)[0]"}])
+    assert panel["steps"][-1]["value"][0] == "product"
+
+
+def test_where_the_assistant_cannot_answer_the_dock_offers_the_same_quiet_line(tmp_path):
+    foot = dock_go(tmp_path, dock_feed(can_ask=False))["els"]["td-foot"]
+    assert LINE in foot and "textarea" not in foot and "<button" not in foot
+    assert LINE not in dock_go(tmp_path, dock_feed())["els"]["td-foot"]

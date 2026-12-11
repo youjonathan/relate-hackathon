@@ -35,6 +35,7 @@
 
   var OPEN = {};   // which summary lines and act rows are open, by id: kept while the page lives, across redraws and conversations
   var REPORT_ID = 'news:report:';
+  var WRITE_CHANGE = 'Write a change yourself';   // stand-in words (picks page)
   var CLOSE_REPORT = 'Close';   // stand-in words (picks page)
   var LOADING_REPORT = 'Reading the report…';   // stand-in words (picks page)
   var REPORT_FAILED = 'The report could not be opened. Try again.';   // stand-in words (picks page)
@@ -181,6 +182,7 @@
       (live && shut ? '<div class="tc-pills"><button type="button" class="tc-pill tc-small" data-tc-open="' + esc(m.id) + '">' + nb(m.edit.opener) + '</button></div>' : '') +
       (live && m.judge ? judgeHtml(S, m) : '') +
       (live && m.edit && !shut ? editBox(S, m) : '') + (live && !shut ? pills(m) : '') +
+      (m.change && S.liveChange === m.id ? changeHost(S, m.change) : '') +
       reportBox(S, m) + (S.errors[m.id] && !pend ? '<span class="tc-err">' + nb(S.errors[m.id]) + '</span>' : '');
     var out;
     if (mine) {
@@ -251,6 +253,28 @@
     return '<div class="tc-decided">' + nb(d.line) + (href ? ' <a class="tc-lk" href="' + esc(href) + '">' + CHOICE_LOG + '</a>' : '') + '</div>';
   }
 
+  // A change block (App.changeBlock, screen-new.js) sits in an element made here and is attached after the list is drawn:
+  // under the person's newest drafted message (its `change` is the block's key) and, on #/talk/change[/<key>], after the last message.
+  function changeHost(S, key) {
+    S.hosts.push(key);
+    return '<div class="tc-change" id="tc-change-' + esc(S.conversation) + '-' + (S.hosts.length - 1) + '"></div>';
+  }
+  function newestChange(msgs) {   // the id of the last message that carries a change key
+    for (var i = msgs.length - 1; i >= 0; i--) if (typeof msgs[i].change === 'string' && msgs[i].change) return msgs[i].id;
+    return null;
+  }
+  function openedKey(S) {   // the key of a block opened by hand: #/talk/change/<key>, '' for an empty one; null when none is open
+    var p = S.ctx && S.ctx.route === 'talk' && S.ctx.params;
+    return p && p[0] === 'change' ? p.slice(1).join('/') : null;
+  }
+  function attachChanges(S) {
+    if (!App.changeBlock || !S.ctx) return;
+    S.hosts.forEach(function (key, n) {
+      var host = S.el.querySelector ? S.el.querySelector('#tc-change-' + S.conversation + '-' + n) : null;
+      if (host) App.changeBlock.attach(host, key, S.ctx);
+    });
+  }
+
   function messagesOf(S) {
     var conv = S.feed && S.feed[S.conversation];
     return (conv && conv.messages) || [];
@@ -258,7 +282,7 @@
 
   function draw(S) {
     var el = S.el, msgs = messagesOf(S), html = '', i = 0;
-    S.boxes = {};
+    S.boxes = {}; S.hosts = []; S.liveChange = newestChange(msgs);
     while (i < msgs.length) {
       var m = msgs[i];
       if (m.kind === 'acts') { html += acts(S, m); i++; }
@@ -270,6 +294,11 @@
         i += run.length;
       } else { html += message(S, m); i++; }
     }
+    var opened = openedKey(S);
+    if (opened !== null && !(opened && opened === (msgs.filter(function (x) { return x.id === S.liveChange; })[0] || {}).change)) {
+      html += '<div class="tc-row tc-agent"><div class="tc-col">' + changeHost(S, opened) + '</div></div>';   // a block opened by hand, after the last message
+    }
+    if (!msgs.length && opened === null) html += '<div class="tc-row tc-agent"><div class="tc-col"><a class="tc-lk" href="#/talk/change">' + WRITE_CHANGE + '</a></div></div>';
     var near = !(el.scrollHeight > 0) || el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     // a person typing in one of the chat's boxes keeps it: the same box is found again after the redraw, focused, with the
     // same caret or selection, and the chat is not scrolled away from it
@@ -279,6 +308,7 @@
     var all = '<div class="tc" data-tc-conv="' + esc(S.conversation) + '">' + html +
       (S.conversation === 'team' ? decided(S.feed && S.feed.decided) : '') + '</div>';
     if (App.keepJudgeFocus) App.keepJudgeFocus(el, function () { el.innerHTML = all; }); else el.innerHTML = all;   // typing in an answer box keeps its focus
+    attachChanges(S);
     var ask = /^#\/talk\/ask\/([^\/?]+)$/.exec(typeof location !== 'undefined' ? location.hash || '' : '');   // Event's "Answer it": the card scrolls into view once
     if (ask && S.asked !== ask[1] && el.querySelector) {
       var target = null;
@@ -380,7 +410,7 @@
     }, fail);
   }
 
-  function talkChat(el, conversation, feed, onReply) {
+  function talkChat(el, conversation, feed, onReply, ctx) {
     var S = el.__talkChat;
     if (!S) {
       S = el.__talkChat = { el: el, pending: {}, edits: {}, errors: {}, editing: {}, boxes: {}, reports: {} };
@@ -424,6 +454,7 @@
     else Object.keys(S.pending).forEach(function (id) { if (S.pending[id].done) delete S.pending[id]; });
     S.conversation = conversation;
     S.feed = feed || {};
+    S.ctx = ctx || null;
     S.onReply = onReply || function () { return Promise.reject(new Error(NOT_SENT)); };
     draw(S);
   }
