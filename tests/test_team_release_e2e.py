@@ -172,6 +172,7 @@ def test_a_git_mode_teammate_names_the_owners_release_through_the_bridge(kits, t
     bridge = REPO / "tools" / "shared-bridge" / "bridge.py"
 
     def run_bridge(shared, copy_name):
+        Path(shared).mkdir(exist_ok=True)
         done = subprocess.run([sys.executable, str(bridge), str(shared), f"git:file://{remote}", "--mine", copy_name,
                                "--git-store", str(tmp_path / f"store-{copy_name}.git"), "--home-id", f"home-{copy_name}-0001", "--owner-pub", str(team.tmp / "owner.pub"),
                                "--python", sys.executable, "--log", str(tmp_path / f"log-{copy_name}"), "--once"],
