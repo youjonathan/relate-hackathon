@@ -373,7 +373,9 @@ test('render: with a helper that has not heard in focus, the lines to helpers th
     const core = lines(wrap, 'core');
     assert.equal(core.length, ids.length - 1);
     for (const c of core) assert.equal(c.attrs['stroke-opacity'], undefined, 'a heard helper\'s line is at full strength');
-    assert.equal(wrap.querySelector('svg[data-bloom="glow"]'), null, 'there is no glow layer');
+    const glows = wrap.querySelector('svg[data-bloom="glow"]').all().filter((n) => n.attrs.d);
+    assert.equal(glows.length, wrap.querySelector('svg[data-bloom="core"]').all().filter((n) => n.attrs.d && n.attrs['stroke-dasharray'] === undefined).length, 'each solid line keeps its glow');
+    for (const x of glows) assert.equal(String(x.attrs['stroke-opacity']), '0.7', 'at full strength');
     assert.equal(wrap.querySelector('svg[data-bloom="core"]').all().filter((n) => n.attrs['data-role'] === 'late').length, 1);
     assert.equal(wrap.all().filter((n) => /\bdim\b/.test(n.className || '') && /\bbh\b/.test(n.className)).length, 0);
     // a focus on a helper that has heard still quiets the others
@@ -776,6 +778,30 @@ test('dots are sized by how connected they are, in a few steps', () => {
   assert.ok(degree(parts[parts.length - 1].id) >= degree(parts[0].id), 'the more connected part is not the smaller dot');
 });
 
+test('glow: a path under every solid lit line, same d, colour and ends, none for dim or dashed lines, none takes a helper or the pointer', () => {
+  withDom((dom) => {
+    const { wrap } = drawExample(dom, ['stop', 'warned', 'go', 'soon', 'late']);
+    const drawn = (n) => wrap.querySelector(`svg[data-bloom="${n}"]`).all().filter((x) => x.attrs.d);
+    const glow = drawn('glow'), core = drawn('core');
+    const solid = core.filter((x) => x.attrs['stroke-dasharray'] === undefined);
+    assert.ok(solid.length > 5 && glow.length === solid.length, `${glow.length} glows for ${solid.length} solid lit lines`);
+    for (const c of solid) {
+      const gl = glow.filter((x) => x.attrs.d === c.attrs.d && x.attrs['data-ends'] === c.attrs['data-ends']);
+      assert.equal(gl.length, 1, `one glow for ${c.attrs['data-ends']}`);
+      assert.equal(gl[0].attrs.stroke, c.attrs.stroke);
+      assert.equal(String(gl[0].attrs['stroke-width']), '6');
+      assert.equal(String(gl[0].attrs['stroke-opacity']), '0.7');
+    }
+    for (const x of glow) {
+      assert.equal(x.attrs['data-helper'], undefined); assert.equal(x.attrs['data-role'], undefined); assert.equal(x.attrs['pointer-events'], undefined);
+      assert.equal(x.attrs['stroke-dasharray'], undefined);
+    }
+    const dimD = new Set(drawn('dim').map((x) => x.attrs.d));
+    assert.ok(glow.every((x) => !dimD.has(x.attrs.d)), 'no glow under a dim link');
+    for (const d of core.filter((x) => x.attrs['stroke-dasharray'] !== undefined)) assert.ok(!glow.some((x) => x.attrs.d === d.attrs.d && x.attrs['data-ends'] === d.attrs['data-ends'] && solid.every((c) => c.attrs.d !== d.attrs.d)), 'no glow under a dashed line');
+  });
+});
+
 test('every link is one thin line style; colour is the outcome of the helpers on its route', () => {
   const kinds = ['stop', 'warned', 'go', 'soon', 'late'];
   withDom((dom) => {
@@ -783,7 +809,7 @@ test('every link is one thin line style; colour is the outcome of the helpers on
     const paths = ['dim', 'core'].flatMap((n) => wrap.querySelector(`svg[data-bloom="${n}"]`).all().filter((x) => x.attrs.d));
     assert.ok(paths.length > 10);
     assert.deepEqual([...new Set(paths.map((n) => n.attrs['stroke-width']))], [String(1.6)], 'one stroke width');
-    assert.equal(wrap.all().filter((n) => n.attrs.filter || /blur/.test(n.attrs.style || '')).length, 0, 'no glow');
+    assert.deepEqual(wrap.all().filter((n) => n.attrs.filter || /blur/.test(n.attrs.style || '')).map((n) => n.attrs['data-bloom']), ['glow'], 'only the glow layer is blurred');
     for (const n of wrap.querySelector('svg[data-bloom="dim"]').all().filter((x) => x.attrs.d)) assert.equal(n.attrs.stroke, Bloom.colours.dim);
     const lastOf = (id) => wrap.querySelector('svg[data-bloom="core"]').all().find((n) => n.attrs['data-helper'] === id && ['heard', 'waiting', 'late'].includes(n.attrs['data-role']));
     ids.forEach((id, i) => {
