@@ -126,7 +126,6 @@ test('with judge_path off the judge buttons stay hidden', async () => {
   const page = makePage('setup.html', { ...BASE, joinSwitches: async () => ({ app_setup: true, judge_path: false }) }, { search: '?step=choose' });
   await page.settle();
   assert.equal(page.els.judge.hidden, true);
-  assert.equal(page.els.judge2.hidden, true);
 });
 
 test('the judge button asks main once, says nothing on success, and shows problems as the no-copy page does', async () => {
@@ -150,12 +149,13 @@ test('the judge button asks main once, says nothing on success, and shows proble
   assert.equal(page.els.judgemsg.hidden, true);
 });
 
-test('Start a project opens its second choice, with the judge button again; Back returns', async () => {
+test('Start a project opens its second choice, without the judge button; Back returns', async () => {
   const page = makePage('setup.html', BASE, { search: '?step=choose' });
   await page.settle();
   page.els.startproject.onclick();
   assert.deepEqual(shown(page), ['startway']);
-  assert.equal(page.els.judge2.hidden, false);
+  assert.ok(!('judge2' in page.els));
+  assert.ok(!/id="judgego2"/.test(page.html));
   page.els.backchoose.onclick();
   assert.deepEqual(shown(page), ['choose']);
   page.els.startproject.onclick();

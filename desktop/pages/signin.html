@@ -10,10 +10,13 @@
   /* with the judge's block showing, its button is the page's one main button; the GitHub button takes the quiet look */
   body:has(#judge:not([hidden])) #github button.main { background: var(--raised); border-color: var(--line2); color: var(--text); }
   body:has(#judge:not([hidden])) #github button.main:hover { background: var(--overlay); border-color: #3A3D47; }
+  /* one main button in every state: Open github.com/login/device while the code shows; Try again after an error; Continue without GitHub when it is the only button */
+  body:not(:has(#judge:not([hidden]))):has(#again:not([hidden])) #again,
+  body:not(:has(#judge:not([hidden]))):has(#open[hidden]):has(#again[hidden]) #skip { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
 </style>
 <!-- stand-in words (picks page) -->
 <p class="brand">All-Nighter</p>
-<p class="brandline">Keeps every AI helper on your team working from the latest plan.</p>
+<p class="brandline">Keeps every AI agent on your team working from the latest plan.</p>
 <!-- The judge's path: shown only when the switch judge_path is on. stand-in words (picks page) for every line in this block. -->
 <div id="judge" hidden>
   <p><button id="judgego" class="main">Try this out if you&rsquo;re a Relate judge</button></p>
@@ -23,6 +26,7 @@
   <ul id="judgefix" hidden></ul>
 </div>
 <div id="github">
+<p class="stepno" id="stepsignin" hidden></p>
 <h1>Sign in with GitHub</h1>
 <p id="line">One moment&hellip;</p>
 <p id="notice" hidden></p>
@@ -113,6 +117,17 @@
       judgeShow(r && Array.isArray(r.problems) && r.problems.length ? r.problems : [JUDGE.failed]);
     };
   }
+  // "Step 2 of 3", only where setup comes first: the switch app_setup is on and this Mac has no team copy yet (the same test main uses);
+  // the setup screens say "Step 1 of 3" and "Step 3 of 3". Anywhere else the page shows no number.
+  // stand-in words (picks page)
+  async function startStep() {
+    let on = null, copy = true;
+    try { on = await api.joinSwitches(); } catch (e) { on = null; }
+    try { copy = await api.hasCopy(); } catch (e) { copy = true; }
+    if (!on || on.app_setup !== true || copy !== false) return;
+    $('stepsignin').textContent = 'Step 2 of 3'; show('stepsignin', true);
+  }
+  startStep();
   startJudge();
   tick();
 </script>

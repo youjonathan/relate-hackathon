@@ -9,8 +9,8 @@
   /* with the judge's block showing, its button is the page's one main button; the join buttons take the quiet look */
   body:has(#judge:not([hidden])) #joinpaths button.main { background: var(--raised); border-color: var(--line2); color: var(--text); }
   body:has(#judge:not([hidden])) #joinpaths button.main:hover { background: var(--overlay); border-color: #3A3D47; }
-  /* the plain page (no joining in the app) has one button, Check again, and it is the main one unless the judge's block shows */
-  body:has(#joinpaths[hidden]):not(:has(#judge:not([hidden]))) #check { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
+  /* the plain page (no joining in the app) has one button, Check again, and it is the main one unless the judge's block shows; it waits until both switches have been read, so it does not flash as the main button first */
+  body.joinlooked.judgelooked:has(#joinpaths[hidden]):not(:has(#judge:not([hidden]))) #check { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
   /* one main button: an invite found beats the look-up, which beats the code */
   #found:not([hidden]) ~ #lookblock #look, #found:not([hidden]) ~ .card #join, #lookblock:not([hidden]) ~ .card #join { background: var(--raised); border-color: var(--line2); color: var(--text); }
 </style>
@@ -136,9 +136,11 @@
     say('lookmsg', (r && typeof r.reason === 'string' && r.reason) || (me ? WORDS.noneYet(me, where) : WORDS.failed));
     $('lookagain').hidden = false;
   }
+  const markRead = (name) => { if (document.body) document.body.classList.add(name); };   // the switch has been read: see the style above
   async function startJoinPaths() {
     let on = null;
     try { on = await api.joinSwitches(); } catch (e) { on = null; }
+    markRead('joinlooked');
     if (!on || on.join_paths !== true) return;     // with the switch off the page is exactly as it was
     $('joinpaths').hidden = false;
     if (wantsJoinOnly(on)) {
@@ -190,6 +192,7 @@
   async function startJudge() {
     let on = null;
     try { on = await api.joinSwitches(); } catch (e) { on = null; }
+    markRead('judgelooked');
     if (!on || on.judge_path !== true) return;     // with the switch off the page is exactly as it was
     if (wantsJoinOnly(on) && on.join_paths === true) return;   // join-only mode has no judge button
     $('judge').hidden = false;

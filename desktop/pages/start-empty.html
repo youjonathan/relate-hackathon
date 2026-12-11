@@ -8,6 +8,8 @@
   .kinds button { display: block; width: 100%; text-align: left; margin: 0.4em 0; }
   #steps { list-style: none; padding-left: 0; }
   #steps li { margin: 0.3em 0; }
+  /* the failed run screen has Back alone: it is the main button */
+  body:has(#q6again:not([hidden])) #q6back { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
   #code { font: 600 22px ui-monospace, SFMono-Regular, Menlo, monospace; }
 </style>
 <!-- Every line of this page is stand-in words (picks page). One question on each screen; Back is on every screen. -->

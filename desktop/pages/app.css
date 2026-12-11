@@ -30,6 +30,8 @@ h1,h2{font-family:var(--font-heading);font-weight:400;font-synthesis-weight:none
 h1{font-size:32px;line-height:40px;margin:0 0 .5em}
 h2{font-size:22px;line-height:28px;margin:1em 0 .3em}
 p{margin:.8em 0}
+/* paragraphs straight on the flex body do not collapse their margins, so they carry the gap below only */
+body>p{margin:0 0 .8em}
 /* the mark and one line about the app, on the first screen a newcomer sees */
 .brand{font:600 13px/16px var(--font-text);letter-spacing:.14em;text-transform:uppercase;color:var(--light);margin:0 0 .4em}
 .brandline{color:var(--text2);margin:0 0 1.6em}
@@ -41,8 +43,8 @@ a{color:var(--text2)}
 [hidden]{display:none !important}
 .small{font-size:14px;line-height:20px;color:var(--text3);overflow-wrap:anywhere}
 .warn{color:var(--attn)}
-/* buttons: the app's .btn (a quiet raised button) and .btn.pri (the pale main button, dark words) */
-button{font:600 13px/16px var(--font-text);min-height:32px;padding:7px 12px;border-radius:6px;border:1px solid var(--line2);background:var(--raised);color:var(--text);cursor:pointer}
+/* buttons: the app's .btn (a quiet raised button) and .btn.pri (the pale main button, dark words); 16 px words on every setup page (admit.html keeps its sheet size) */
+button{font:600 16px/20px var(--font-text);min-height:40px;padding:9px 16px;border-radius:8px;border:1px solid var(--line2);background:var(--raised);color:var(--text);cursor:pointer}
 button:hover{background:var(--overlay);border-color:#3A3D47}
 button:active{background:var(--panel)}
 button:focus-visible{outline:none;box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--light)}

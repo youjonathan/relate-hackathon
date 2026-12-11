@@ -7,14 +7,17 @@
   #installline { display: block; padding: 0.6em 0.8em; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   /* each screen has one main button: the judge's when it shows, else the next move */
   #claude:has(#installbox[hidden]) #skipclaude, #choose:has(#judge[hidden]):has(#signinbox[hidden]) #startproject,
-  #choose:has(#judge[hidden]) #signinbtn, #startway:has(#judge2[hidden]) #startfolder { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
-  #choose:has(#judge:not([hidden])) #signinbtn, #startway:has(#judge2:not([hidden])) #startfolder { background: var(--raised); border-color: var(--line2); color: var(--text); }
+  #choose:has(#judge[hidden]) #signinbtn, #startway:has(#signinbox2[hidden]) #startempty, #startway:has(#signinbox2:not([hidden])) #signinbtn2 { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
+  #choose:has(#judge:not([hidden])) #signinbtn { background: var(--raised); border-color: var(--line2); color: var(--text); }
+  /* "Start a project": the empty project is the main button when signed in, Sign in with GitHub when nobody is; while the publish question shows or the start buttons are off, Yes, go on is the only one */
+  #startway:has(#startask:not([hidden])) #startempty, #startway:has(#startfolder:disabled) #startempty,
+  #startway:has(#startask:not([hidden])) #signinbtn2, #startway:has(#startfolder:disabled) #signinbtn2 { background: var(--raised); border-color: var(--line2); color: var(--text); }
 </style>
 <!-- Every line a person reads on this page is a stand-in words (picks page) line. -->
 <div id="claude" hidden>
   <!-- stand-in words (picks page) -->
   <p class="brand">All-Nighter</p>
-  <p class="brandline">Keeps every AI helper on your team working from the latest plan.</p>
+  <p class="brandline">Keeps every AI agent on your team working from the latest plan.</p>
   <p class="stepno" id="stepclaude"></p>
   <h1>First, Claude Code</h1>
   <p>All-Nighter&rsquo;s agents run on Claude Code, the program that lives on your Mac.</p>
@@ -57,12 +60,6 @@
   <p id="startmsg" class="warn" hidden></p>
   <ul id="startfix" hidden></ul>
   <p id="signinbox2" hidden><button id="signinbtn2">Sign in with GitHub</button></p>
-  <div id="judge2" class="judge" hidden>
-    <p><button id="judgego2" class="main">Try this out if you&rsquo;re a Relate judge</button></p>
-    <p id="judgebusy2" class="small" hidden>Making your Clipboard project&hellip;</p>
-    <p id="judgemsg2" class="warn" hidden></p>
-    <ul id="judgefix2" hidden></ul>
-  </div>
   <p><button id="backchoose">Back</button></p>
 </div>
 <script>
@@ -93,13 +90,12 @@
   const SCREENS = ['claude', 'choose', 'startway'];
   let current = null;
   let checking = false;
-  // "Step N of M": Claude Code, then GitHub sign-in (counted only while nobody is signed in), then Start or join.
-  // The way's own pages (start-empty's questions, the join page) count themselves.
-  let total = 3;
+  // "Step N of 3": 1 Claude Code, 2 GitHub sign-in (pages/signin.html says its own number), 3 Start or join. Always three, whatever was skipped.
+  const TOTAL = 3;
   function showScreen(name) {
     current = name;
     for (const s of SCREENS) $(s).hidden = s !== name;
-    $('step' + name).textContent = 'Step ' + (name === 'claude' ? 1 : total) + ' of ' + total;
+    $('step' + name).textContent = 'Step ' + (name === 'claude' ? 1 : 3) + ' of ' + TOTAL;
   }
   function problemsList(listId, msgId, stopped, problems) {
     const list = $(listId);
@@ -137,7 +133,7 @@
     showScreen('claude');
     checkClaude();
   }
-  // The judge button (here and again under "Start a project"): the same handler as the no-copy page's.
+  // The judge button: the same handler as the no-copy page's.
   function wireJudge(ids) {
     $(ids.go).onclick = async () => {
       $(ids.go).disabled = true; $(ids.busy).hidden = false; problemsList(ids.fix, ids.msg, WORDS.judgeStopped, []);
@@ -199,9 +195,8 @@
     let on = null;
     try { on = await api.joinSwitches(); } catch (e) { on = null; }
     const judge = Boolean(on && on.judge_path === true);   // main answers the judge button only while its switch is on
-    $('judge').hidden = !judge; $('judge2').hidden = !judge;
+    $('judge').hidden = !judge;
     wireJudge({ go: 'judgego', busy: 'judgebusy', msg: 'judgemsg', fix: 'judgefix' });
-    wireJudge({ go: 'judgego2', busy: 'judgebusy2', msg: 'judgemsg2', fix: 'judgefix2' });
     $('askyes').onclick = () => answerAsk('yes');
     $('askno').onclick = () => answerAsk('no');
     $('signinbtn').onclick = () => api.setupGo('signin-now');
@@ -217,7 +212,6 @@
     try { s = await api.setupState(); } catch (e) { s = null; }
     const asked = /(^|[?&])step=([a-z-]+)/.exec(String((window.location && window.location.search) || ''));
     const step = asked ? asked[2] : (s && typeof s.step === 'string' ? s.step : 'claude');
-    total = s && s.signedIn === true ? 2 : 3;
     await startChoose(Boolean(s && s.signedIn === true));
     if (step === 'join' || step === 'start-empty' || step === 'signin') { api.setupGo(step); return; }
     if (step === 'choose') showScreen('choose');
