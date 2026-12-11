@@ -7,6 +7,8 @@ Checks the Research screen (a shelf of reports on the left, the open report as w
 /opt/miniconda3/bin/python tools/research-check/check.py OUT_DIR [--browser PATH] [--size WxH] [--scale N]   # the same check locally (one browser)
 ```
 
+The driver needs Playwright (`/opt/miniconda3/bin/python` has it); the play, `up` and the page server run on `$RELATE_PYTHON`, else this checkout's `.venv`, else the driver's Python, and the page server finds the relate program through `$RELATE_PROGRAM`. In a worktree with no `.venv`: `RELATE_PYTHON=<main checkout>/.venv/bin/python RELATE_PROGRAM=<main checkout>/.tools/relate /opt/miniconda3/bin/python tools/research-check/check.py OUT_DIR`.
+
 `--size` (default `1440x900`) and `--scale` (default 1) are as in `tools/screen-stills/README.md`.
 
 What it does: plays `demo/sessions/example/` whole into a fresh copy, gives it a helper that may record (`tools/talk-check/make_helper.py`), starts `up`, the stand-in for Anthropic (`tests/talk_standin.py`) and the page server (clock 8 hours before the deadline), opens the app as Jonathan in headless Chromium and prints one `PASS` or `FAIL` line per check; exit 1 on any FAIL. It writes `research-check.log` into OUT_DIR and stops everything it started by process id.
