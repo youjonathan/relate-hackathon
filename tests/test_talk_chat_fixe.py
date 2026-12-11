@@ -5,7 +5,7 @@ time and the newest 100 stay; any number of lines in one second drain; a kept li
 
 Page servers run in this process on a port the system gives (never 8770); the model is the stand-in on 127.0.0.1."""
 
-from gatekeeper import talkchat, talknext, talknextwrites
+from gatekeeper import noteswrites, talkchat, talknext, talknextwrites
 from test_talk_chat import feed, full, fullpage  # noqa: F401
 from test_talk_routes import Live, example, page, standin  # noqa: F401
 
@@ -92,6 +92,7 @@ def test_105_and_1000_lines_with_the_notes_on_add_one_notes_line_and_still_drain
         patch_news(monkeypatch, count)
         talkchat.write_state(fullpage.copy, "jonathan", talkchat.empty_state())
         talknext.write_state(fullpage.copy, "jonathan", talknext.empty_state())
+        noteswrites.seen_path(fullpage.copy, "jonathan").unlink(missing_ok=True)               # the notes are unseen again, as for a new person
         calls = standin.calls
         f = feed(fullpage)
         assert things(f) == [f"Thing {i} happened." for i in range(SHOWN)]
