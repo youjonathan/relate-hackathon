@@ -169,9 +169,9 @@
     e.preventDefault();
     go(switchOn('talk') ? '#/talk/change' : '#/new');
   }
-  function newRoute(hash) {   // the address an old New change link goes to while Talk is on; null when the hash is not one
+  function newRoute(hash) {   // the address an old New change link goes to while Talk is on (and its screen is loaded); null when the hash is not one
     var m = /^#\/new((?:\/.*)?)$/.exec(hash || '');
-    return m && switchOn('talk') ? '#/talk/change' + m[1] : null;
+    return m && screens.talk && switchOn('talk') ? '#/talk/change' + m[1] : null;
   }
 
   // ---- state: the last good answer of each address ----

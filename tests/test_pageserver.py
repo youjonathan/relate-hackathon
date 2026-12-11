@@ -371,7 +371,8 @@ var crumbs = {
   change: ['', '<div class="crumb"><span>Product</span><span class="sep">›</span><span>How it got here</span></div><span class="grow"></span>', 'Search'],
   helpers: ['helpers', '<div class="crumb"><span>AI helpers</span></div><span class="grow"></span>', 'Find a helper'],
   'new': ['notes', '<div class="crumb"><span>Notes</span><span class="sep">›</span><span>New change</span></div><span class="grow"></span>', null],
-  notes: ['notes', '<div class="crumb"><span>Notes</span></div><span class="grow"></span>', 'Search']
+  notes: ['notes', '<div class="crumb"><span>Notes</span></div><span class="grow"></span>', 'Search'],
+  talk: ['talk', '<div class="crumb"><span>Talk</span></div><span class="grow"></span>', 'Search']   // an old New change address goes to the Talk change only when the Talk screen is loaded
 };
 Object.keys(crumbs).forEach(function (name) {
   var c = crumbs[name];
