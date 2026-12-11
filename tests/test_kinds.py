@@ -64,7 +64,7 @@ def test_shop_file_loads_as_the_schema_constants():
 def test_team_file_loads():
     team = kinds.load(REAL_TEAM_FILE)
     assert team.name == "team" and team.add_only is True
-    assert len(team.fields) == 52 and len(team.links) == 84
+    assert len(team.fields) == 56 and len(team.links) == 93
     assert team.named_by == {"File": "path", "Person": "name", "Dependency": "name"}
     assert team.signed_kinds == {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event",
                                  "ScoringLine", "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment",

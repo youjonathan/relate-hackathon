@@ -57,8 +57,8 @@ def test_the_slip_lines_are_the_design_lines_and_every_one_is_a_line_a_slip_may_
     for line in notesrecords.SLIP_LINES:
         slips.parse_grant(line, kinds)
     assert "NotesEdit" not in kinds.signed_kinds and not any("NotesEdit" in l for l in kinds.signed_links)
-    from gatekeeper import pins, productdrawing
-    after = len(pins.SLIP_LINES) + len(productdrawing.SLIP_LINES)   # pins' and the product drawing's lines come last
+    from gatekeeper import design, pins, productdrawing
+    after = len(pins.SLIP_LINES) + len(productdrawing.SLIP_LINES) + len(design.SLIP_LINES)   # pins', the product drawing's and the design options' lines come last
     assert hooks.SLIP_LINES[-after - len(notesrecords.SLIP_LINES):-after] == notesrecords.SLIP_LINES
 
 
