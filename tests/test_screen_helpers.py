@@ -599,7 +599,7 @@ def test_tonights_run_shows_the_choice_line_the_strip_and_a_row_for_each_agent_o
     assert t.startswith("Tonight’s run " + CHOICE_LINE + " All-Nighter is running: it stops at 07:00, at the cap of 6 helper-hours. Used so far: 1.5 of 6 helper-hours used.")
     assert "emma-claude" in t and "matthew-codex-1" in t and "Working" in t and "Finished its part" in t and "Calendar view" in t
     assert "Old run" not in t and t.count("Review changes") == 2
-    assert 'data-go="#/agents/run-1/1"' in sect and 'data-go="#/agents/run-1/2"' in sect
+    assert 'data-go="#/review/run-1/1"' in sect and 'data-go="#/review/run-1/2"' in sect
     assert "Pull an all-nighter" not in html and 'data-ag="start"' not in html and "Start Claude Code" not in html
     assert out["fetched"].count("/api/agents") == 1
 
