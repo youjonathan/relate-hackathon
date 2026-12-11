@@ -302,8 +302,9 @@ NOTES = ("news:more", talkchat.MORE_REPORTS_ID)
 
 
 def read_until_nothing_new(root, rounds=8):
-    """Open the dock and read You again and again, the page sending every news line it drew; returns, for each read, the
-    news ids it newly kept."""
+    """Open the dock and read You again and again, the page sending every news line it drew; returns, for each open, the
+    news ids drawn that had not been drawn before. (A read's own answer already draws the next lines, so what a read
+    keeps is not counted from its answer: the next open counts it.)"""
     page = Live(root, PERSON)
     got, have = [], set()
     try:
@@ -311,14 +312,13 @@ def read_until_nothing_new(root, rounds=8):
             status, f = page.get("/api/talk/chat")
             assert status == 200
             drawn = [m["id"] for m in f["you"]["messages"] if m["id"].startswith("news:") and m["id"] not in NOTES]
-            status, after = page.post("/api/talk/chat/read", {"conversation": "you", "news": drawn})
-            assert status == 200
-            now = [m["id"] for m in after["you"]["messages"] if m["id"].startswith("news:") and m["id"] not in NOTES]
-            new = [i for i in now if i not in have]
+            new = [i for i in drawn if i not in have]
             if not new:
                 break
             have.update(new)
             got.append(new)
+            status, _ = page.post("/api/talk/chat/read", {"conversation": "you", "news": drawn})
+            assert status == 200
     finally:
         page.stop()
     return got
@@ -341,7 +341,7 @@ def test_case_a_fifty_events_and_a_late_report_every_line_is_shown_once_over_the
     got = read_until_nothing_new(root)
     flat = [i for g in got for i in g]
     assert sorted(flat) == sorted(f"news:{i}" for i in others + reports) and len(flat) == len(set(flat))
-    assert len(got) >= 2   # the 50 events do not fit one read
+    assert len(got) >= 2 and len(got[0]) <= talknext.SECTION["news_lines_max"]   # the 50 events do not fit one read
 
 
 def test_case_b_twenty_five_reports_and_a_late_message_every_line_is_shown_once_over_the_reads(team, monkeypatch):
@@ -350,7 +350,7 @@ def test_case_b_twenty_five_reports_and_a_late_message_every_line_is_shown_once_
     got = read_until_nothing_new(root)
     flat = [i for g in got for i in g]
     assert sorted(flat) == sorted(f"news:{i}" for i in others + reports) and len(flat) == len(set(flat))
-    assert len(got) >= 2
+    assert len(got) >= 2 and len(got[0]) == talknext.REPORT_LINES_MAX   # the first read draws the oldest 20 reports, the late message waits
 
 
 def test_the_dock_says_how_many_reports_it_left_out_right_after_the_reports_shown(team, monkeypatch):
