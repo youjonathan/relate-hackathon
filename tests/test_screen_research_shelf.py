@@ -257,16 +257,26 @@ def test_a_quote_that_is_new_since_the_last_draw_shows_its_flag_for_a_moment_and
     assert "rs-new" not in run(hash_="#/research/" + R1)["screen"]
 
 
-def test_avatars_at_the_top_right_show_who_has_it_open_with_a_ring_and_who_only_read_it_faded():
-    s = run(hash_="#/research/" + R1)["screen"]
+def avatars(s):
     top = s.split('<div class="rs-avs">')[1].split("</div><h1")[0]
-    avs = re.findall(r'<span class="rs-av (rs-av-(?:open|read))" style="--pc:var\(--person-(\d)\)[^"]*" title="([^"]*)"><span aria-hidden="true">(\w)</span><span class="rs-sr">([^<]*)</span>', top)
-    names = {a[3]: (a[0], a[4]) for a in avs}
-    assert names["E"] == ("rs-av-open", "Emma, open now")
-    assert names["M"] == ("rs-av-read", "Matthew, has read it")
-    assert names["J"] == ("rs-av-read", "Jonathan, has read it")   # asked and quoted, not open now
+    avs = re.findall(r'<span class="rs-av (rs-av-(?:open|read|ask))" style="--pc:var\(--person-(\d)\)[^"]*" title="([^"]*)"><span aria-hidden="true">(\w)</span><span class="rs-sr">([^<]*)</span>', top)
+    return {a[3]: (a[0], a[2], a[4]) for a in avs}
+
+
+def test_avatars_at_the_top_right_show_who_has_it_open_with_a_ring_and_who_has_read_it_faded():
+    names = avatars(run(hash_="#/research/" + R1)["screen"])
+    assert names["E"] == ("rs-av-open", "Emma has this open now", "Emma, open now")
+    assert names["M"] == ("rs-av-read", "Matthew has read it", "Matthew, has read it")
+    assert names["J"][0] == "rs-av-ask" and "has read it" not in names["J"][1]   # asked and quoted, never read it
     css = (APP / "screen-research.css").read_text(encoding="utf-8")
-    assert re.search(r"\.rs-av-open\{border:2px solid var\(--pc\)", css) and re.search(r"\.rs-av-read\{opacity:\.6\}", css)
+    assert re.search(r"\.rs-av-open\{border:2px solid var\(--pc\)", css) and re.search(r"\.rs-av-read,\.rs-av-ask\{opacity:\.6\}", css)
+
+
+def test_a_person_who_only_asked_or_only_quoted_is_not_said_to_have_read_it():
+    assert avatars(run(hash_="#/research/" + R1)["screen"])["J"][1:] == ("Jonathan asked and quoted", "Jonathan, asked and quoted")
+    keys = avatars(run(hash_="#/research/" + R2)["screen"])   # Jonathan asked; Emma quoted; nobody has a reading
+    assert keys["J"][1] == "Jonathan asked" and keys["E"][1] == "Emma quoted"
+    assert all(v[0] == "rs-av-ask" for v in keys.values()) and "has read it" not in str(keys)
 
 
 def test_every_person_mark_has_words_beside_the_colour_in_both_looks():
@@ -334,20 +344,52 @@ def test_with_nothing_selected_there_is_no_quote_action_and_nothing_is_sent():
 
 # ---- reading ----
 
-def test_an_open_report_posts_a_reading_on_opening_and_every_30_seconds_and_nothing_about_a_selection():
-    out = run(hash_="#/research/" + R1, steps=[{"fire": 30000}, {"fire": 30000}])
-    reads = [(p["path"], json.loads(p["body"])) for p in out["posted"] if p["path"] == "/api/research/reading"]
-    assert len(reads) == 3 and {b["report"] for _, b in reads} == {R1}
-    for _, body in reads:
+def readings(out):
+    return [json.loads(p["body"]) for p in out["posted"] if p["path"] == "/api/research/reading"]
+
+
+def secs(until):
+    return (datetime.strptime(until, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) - datetime.now(timezone.utc)).total_seconds()
+
+
+def test_an_open_report_posts_a_reading_on_opening_and_every_5_minutes_holding_6_and_nothing_about_a_selection():
+    out = run(hash_="#/research/" + R1, steps=[{"fire": 300000}, {"fire": 300000}])
+    reads = readings(out)
+    assert len(reads) == 3 and {b["report"] for b in reads} == {R1}
+    for body in reads:
         assert sorted(body) == ["report", "until"]
-        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z", body["until"])
+        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", body["until"])   # whole seconds, UTC
+        assert 355 <= secs(body["until"]) <= 361
     assert all(p["path"] == "/api/research/reading" for p in out["posted"])
 
 
-def test_opening_another_report_posts_a_reading_for_it():
+def test_the_exact_until_the_screen_sends_is_read_by_the_servers_time_parser():
+    from gatekeeper import research
+    until = readings(run(hash_="#/research/" + R1))[0]["until"]
+    parsed = research._parse_time(until)
+    assert parsed is not None and parsed.tzinfo is not None
+
+
+def test_leaving_the_report_closes_its_reading_with_until_now():
+    out = run(hash_="#/research/" + R1, steps=[{"hash": "#/graph"}])
+    reads = readings(out)
+    assert [b["report"] for b in reads] == [R1, R1]
+    assert secs(reads[0]["until"]) > 300 and -3 <= secs(reads[1]["until"]) <= 1
+
+
+def test_opening_another_report_closes_the_first_and_posts_a_reading_for_it():
     out = run(hash_="#/research/" + R1, steps=[{"hash": "#/research/" + R2}])
-    reads = [json.loads(p["body"])["report"] for p in out["posted"] if p["path"] == "/api/research/reading"]
-    assert reads[0] == R1 and R2 in reads
+    reads = readings(out)
+    assert [b["report"] for b in reads] == [R1, R1, R2]
+    assert -3 <= secs(reads[1]["until"]) <= 1 and secs(reads[2]["until"]) > 300
+
+
+def test_the_page_hidden_closes_the_reading_and_shown_again_reads_it_anew():
+    out = run(hash_="#/research/" + R1, steps=[ev("document.hidden = true; App.screenDef('research').onVisible(); 1"),
+                                               ev("document.hidden = false; App.screenDef('research').onVisible(); 1")])
+    reads = readings(out)
+    assert [b["report"] for b in reads] == [R1, R1, R1]
+    assert -3 <= secs(reads[1]["until"]) <= 1 and secs(reads[2]["until"]) > 300
 
 
 def test_nothing_on_the_screen_suggests_a_live_cursor_or_a_selection_in_progress():
@@ -385,7 +427,7 @@ def test_what_a_report_says_is_text_never_markup():
 def test_the_old_form_the_crew_panel_the_scorecard_notes_and_answer_boxes_are_gone():
     js = (APP / SCREEN).read_text(encoding="utf-8")
     css = (APP / "screen-research.css").read_text(encoding="utf-8")
-    for word in ("startHtml", "RULE_FIELDS", "startRun", "stopRun", "scorecard", "judgeCards", "/api/research/crew", "/api/research/share", "stance"):
+    for word in ("startHtml", "RULE_FIELDS", "startRun", "stopRun", "scorecard", "judgeCards", "/api/research/crew", "/api/research/share"):
         assert word not in js, word
     for cls in (".rs-side", ".rs-crew", ".rs-turn", ".rs-card", ".rs-sl{border-top", ".rs-rules"):
         assert cls not in css, cls
@@ -394,3 +436,66 @@ def test_the_old_form_the_crew_panel_the_scorecard_notes_and_answer_boxes_are_go
     for words in ("Research and challenge", "How we would score now", "Your turn", "Research notes", "Start the crew", "Show proof", "Supports"):
         assert words not in t, words
     assert out["fetched"].count("/api/research") >= 1 and [p["path"] for p in out["posted"]] == ["/api/research/reading"]
+
+
+# ---- Talk's chips and the shelf stay in step (relate:shelf-pick) ----
+
+def test_the_shelf_mirrors_talks_chips_including_an_empty_list():
+    out = run(steps=[stand_ins(), ev("App.screenDef('research').onShelfPick({detail: {reports: ['%s', '%s', 'gone']}}); 1" % (R1, R3)),
+                     ev("App.screenDef('research').onShelfPick({detail: {reports: []}}); 1")])
+    two = out["steps"][1]["screen"]
+    assert "2 picked \u00b7 in your Talk message" in text(shelf_html(two)) and two.count('aria-checked="true"') == 2
+    cleared = out["steps"][2]["screen"]
+    assert 'aria-checked="true"' not in cleared and "Pick reports to ask Talk about them." in text(shelf_html(cleared))
+
+
+def test_the_shelf_listens_for_relate_shelf_pick_on_window_and_lets_go_on_leaving():
+    js = (APP / SCREEN).read_text(encoding="utf-8")
+    assert "window.addEventListener('relate:shelf-pick', onShelfPick)" in js and "window.removeEventListener('relate:shelf-pick', onShelfPick)" in js
+    assert run(hash_="#/research", steps=[{"hash": "#/graph"}])["errors"] == []
+
+
+# ---- footnote marks in the short version ----
+
+def test_the_short_version_shows_footnote_marks_as_superscript_numbers_never_raw():
+    shelf = copy.deepcopy(SHELF)
+    r = next(x for x in shelf["reports"] if x["id"] == R1)
+    r["short"] = "The need is real.[^note-a] PastePal already sells one.[^note-b] Unknown.[^no-such]"
+    a = article(run(shelf, hash_="#/research/" + R1)["screen"])
+    short = a.split('<div class="rs-short">')[1].split("</div>")[0]
+    assert "[^" not in short and re.findall(r'data-n="(\d)"', short) == ["1", "2"]
+    assert text(short) == "THE SHORT VERSION The need is real. 1 PastePal already sells one. 2 Unknown."
+
+
+# ---- a note's address ----
+
+NOTES = [{"id": "note-lonely", "title": "A note nobody cites", "summary": "Nobody has used this yet.", "address": "https://example.com/lonely",
+          "sha256": "", "read": "2026-12-05", "links": [{"id": "choice-x", "kind": "Choice", "name": "Keyboard row", "stance": "supports", "dropped": False},
+                                                         {"id": "choice-y", "kind": "Choice", "name": "Photo row", "stance": "concerns", "dropped": False}]}]
+
+
+def test_a_note_no_report_cites_shows_as_itself_with_the_shelf_beside_it():
+    s = run(hash_="#/research/note-lonely", answers={"/api/research": {"shelf": SHELF, "notes": NOTES}})["screen"]
+    main = s.split('<div class="rs-main"')[1]
+    t = text(main)
+    assert '<h1 class="rs-h1">A note nobody cites</h1>' in main and "Nobody has used this yet." in t
+    assert "Where read https://example.com/lonely" in t and "supports Keyboard row" in t and "is about Photo row" in t
+    assert "Show proof" in t and 'href="https://example.com/lonely"' in main
+    assert "<nav" in s and "rs-on" not in shelf_html(s) and "Clipboard and keyboards, side by side" in text(shelf_html(s))
+    assert '<article class="rs-art rs-noteview"' in s and "THE SHORT VERSION" not in t
+
+
+def test_a_note_a_report_cites_opens_that_report_and_lights_its_footnote_for_a_moment():
+    out = run(hash_="#/research/note-c", answers={"/api/research": {"shelf": SHELF, "notes": NOTES}}, steps=[{"fire": 3000}])
+    first = run(hash_="#/research/note-c", answers={"/api/research": {"shelf": SHELF, "notes": NOTES}})["screen"]
+    later = out["steps"][0]["screen"]
+    assert '<h1 class="rs-h1">Clipboard: what the research found</h1>' in first
+    assert 'class="rs-source rs-hit" id="rs-src-3"' in first and "rs-fn rs-hit" in first
+    assert "rs-hit" not in later
+
+
+def test_an_id_that_is_no_report_and_no_note_opens_the_newest_and_a_note_view_posts_no_reading():
+    s = run(hash_="#/research/nothing-here", answers={"/api/research": {"shelf": SHELF, "notes": NOTES}})["screen"]
+    assert "Clipboard and keyboards, side by side" in s.split('<article')[1]
+    out = run(hash_="#/research/note-lonely", answers={"/api/research": {"shelf": SHELF, "notes": NOTES}})
+    assert readings(out) == []
