@@ -34,7 +34,7 @@ The two agents on dropped parts stop and the others carry on. The Graph screen p
 
 ![Talk, the chat with Claude, with the box where a person writes a change](docs/screens/readme-talk.png)
 
-**While you sleep.** Overnight, Claude Code or Codex agents work through the plan's next parts, write the tests for what they build, and stop at the time you set. <!-- waits on landing: the overnight prompt asks agents to write tests --> All-Nighter merges their work only when the tests pass, and the morning summary says what waits for you.
+**While you sleep.** Overnight, Claude Code or Codex agents work through the plan's next parts, write the tests for what they build, and stop at the time you set. All-Nighter merges their work only when the tests pass, and the morning summary says what waits for you.
 
 This is an entry in the Relate by Neo4j hackathon.
 
