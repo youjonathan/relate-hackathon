@@ -168,7 +168,7 @@ def test_off_the_route_is_an_unknown_address(team, off, part_reports_off, monkey
 
 # ---- the dock's You conversation -----------------------------------------------------------------
 
-def test_the_dock_lists_the_report_lines_first_newest_first_each_with_its_open_button_and_a_read_keeps_them(team):
+def test_the_dock_lists_the_report_lines_first_newest_first_each_with_a_report_link_and_a_read_keeps_them(team):
     made, root = team
     page = Live(root, PERSON)
     try:

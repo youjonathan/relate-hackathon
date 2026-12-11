@@ -54,7 +54,7 @@ def test_the_standing_message_ends_team_with_one_button_and_is_no_item(page):
     f = feed(page)
     msg = standing(f)
     assert len(msg) == 1 and f["team"]["messages"][-1] is msg[0] or f["team"]["messages"][-1] == msg[0]
-    assert msg[0]["from"] == "agent" and msg[0]["text"] == talkchat.PULL_LINE
+    assert msg[0]["from"] == "agent" and msg[0]["text"] == talkchat.PULL_LINE + " Reply with pull an all-nighter."
     assert [(b["id"], b["label"]) for b in msg[0]["buttons"]] == [("pull", "Pull an all-nighter")]   # no "Not yet"
     assert msg[0]["status"] == "ready" and not any(m["id"].startswith("take:") for m in f["team"]["messages"])
 
