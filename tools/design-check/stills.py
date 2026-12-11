@@ -190,8 +190,9 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context
     pic.scroll_into_view_if_needed()
     S.say("The product picture is at %s in a window %dx%d; the Keyboard row is at %s of it." % (pic.bounding_box(), S.WIDTH, S.HEIGHT, rowbox))
     step(page.locator(".dz-pic").count() == 1, "#/design shows the product picture")
-    S.wait_until(lambda: "Ask about the plan" in page.inner_text("body"), "the Talk dock", 20, 0.3)
-    step("Talk needs Claude Code" not in page.inner_text("body"), "the Talk dock does not say Talk needs Claude Code (the setup reads as signed in)")
+    S.wait_until(lambda: page.query_selector("#td-foot .td-box, #td-foot .td-cant") is not None, "the Talk dock's ask box or its reason", 20, 0.3)
+    step(page.locator("#td-foot .td-cant").count() == 0 and "Talk needs Claude Code" not in page.inner_text("body"),
+         "the Talk dock offers its ask box and does not say Talk needs Claude Code (the setup reads as signed in)")
     shot(page, out, "design-point.png")
     box = pic.bounding_box()
     if args.video:
