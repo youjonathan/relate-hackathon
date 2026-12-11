@@ -42,8 +42,8 @@ def test_a_run_has_its_idea_version_person_rules_jobs_and_note_count():
     [r] = researchstate.read_runs(reader, kinds(), [])
     assert r == {"id": "run-1", "at": "2026-12-05T11:00:00Z", "idea": "idea-1", "version": "v1", "started_by": "jonathan",
                  "rules": {"minutes": 30.0, "cap_usd": 10.0, "rounds": 4, "saturation": 2, "model": "sonnet"},
-                 "jobs": [{"name": "rules", "status": None, "checklist": [{"item": "a", "done": False}, {"item": "b", "done": False}]},
-                          {"name": "field", "status": None, "checklist": []}], "notes": 2, "report": None}
+                 "jobs": [{"name": "rules", "topic": "the event's rules and its judges", "status": None, "checklist": [{"item": "a", "done": False}, {"item": "b", "done": False}]},
+                          {"name": "field", "topic": "the other entries and the ideas nobody took", "status": None, "checklist": []}], "notes": 2, "report": None}
 
 
 def test_a_report_names_its_parts_notes_things_and_targets():

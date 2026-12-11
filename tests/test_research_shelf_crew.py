@@ -275,7 +275,7 @@ def test_the_prose_builder_keeps_known_marks_trims_at_a_word_and_never_inside_a_
     text, cut = crew.trim_to("x" * 1990 + " [^researchnote-a-11111111] tail", 2000)
     assert cut and "[^" not in text and len(text) <= 2000
     empty, _ = crew.build_prose({}, notes, "the runner's own line", "2026-12-09T10:00:00Z")
-    assert empty == {"title": "Research of 9 December", "short": "the runner's own line", "sections": []}
+    assert empty == {"title": "Research of 9 December", "short": "the runner's own line", "sections": [], "unwritten": False}
 
 
 # ---- R7: a refused start says why ------------------------------------------------------------------
