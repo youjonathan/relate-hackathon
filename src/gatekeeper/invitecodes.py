@@ -274,10 +274,26 @@ def team_release_fields(copy: Copy) -> dict:
     return {} if ref is None else {"release": ref, "owner_copy": copy.name}
 
 
+PS_UNSAFE = re.compile(r"[\s\"'`$&|;<>()^%,{}\[\]@#]")   # the same characters `cli.shell_quote` quotes for PowerShell
+
+
+def _windows_script_command(script) -> str:
+    """`cli.script_command` on Windows, copied here because `cli` reaches far more than this offline module may
+    (see the top of this file): the `.cmd` twin for a script with no suffix, PowerShell quoting, and `& ` ahead of a quoted path."""
+    shown = str(script)
+    if not Path(shown).suffix:
+        shown += ".cmd"
+    if PS_UNSAFE.search(shown):
+        return "& \"" + shown.replace("`", "``").replace("\"", "`\"").replace("$", "`$") + "\""
+    return shown
+
+
 def script_line(home: Path | None = None) -> str:
     """The `join` script as the line for the other machine shows it: `~/All-Nighter/join` when the repo is under
     the owner's home (the path is the owner's, so a teammate's own folder is what they type instead), else
-    the full path."""
+    the full path. On Windows, the `join.cmd` command a PowerShell user pastes."""
+    if oscompat.IS_WINDOWS:
+        return _windows_script_command(JOIN_SCRIPT)
     home = Path.home() if home is None else home
     join_script = JOIN_SCRIPT
     try:
@@ -293,7 +309,10 @@ def script_line(home: Path | None = None) -> str:
 
 
 def install_script_line(home: Path | None = None) -> str:
-    """The kit's `install.sh` as `script_line` shows `join` (`~/All-Nighter/install.sh`, else the full path)."""
+    """The kit's `install.sh` as `script_line` shows `join` (`~/All-Nighter/install.sh`, else the full path).
+    On Windows, the `install.ps1` command a PowerShell user pastes."""
+    if oscompat.IS_WINDOWS:
+        return _windows_script_command(REPO / "install.ps1")
     line = script_line(home)
     return line[:-5] + "install.sh'" if line.endswith("join'") else line[:-4] + "install.sh"
 
