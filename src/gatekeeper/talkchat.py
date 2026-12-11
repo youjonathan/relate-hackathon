@@ -937,9 +937,9 @@ def build(inp: Inputs) -> dict:
 
     for t in turns:
         conv = conversation_of(t.get("for") or [], person)
-        if conv == "team" and t.get("status") == "ready" and t.get("shared") is False and t.get("kind", "asked") == "asked" and not _word_command(t):
+        if conv == "team" and t.get("status") == "ready" and t.get("shared") is False and t.get("kind", "asked") == "asked":
             # an answer kept on this laptop only is not the team's: it is read in You; Team keeps the question and one line that goes there
-            # (the answer to a typed command, such as the start of a night, is All-Nighter telling the person what it chose: a plain reply in Team)
+            # (the answer to a typed command, such as the start of a night, stays in Team only once the turn is shared, and a shared turn does not come here)
             made = turn_messages(t, person)
             convs["team"] += [{**m, "to": m["to"] or to_label(t.get("for") or [])} for m in made if m["id"].endswith(":asked")]
             go = msg(f"{t['id']}:routed", "agent", ANSWERED_IN_YOU, t.get("at") or "", to=to_label(t.get("for") or []))
