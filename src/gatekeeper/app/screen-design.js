@@ -268,8 +268,8 @@
     return h;
   }
 
-  // each version's picture gets a phone holder (compare-view.js draws only the flat frame); the tile's label, badge and button stay as drawn
-  var ITEM_FRAME = /(<div class="cv-tile cv-item[^>]*>(?:<span class="cv-badge">[^<]*<\/span>)?<div class="cv-frame">)(<img[^>]*>|<div class="cv-nopic[^>]*>[^<]*<\/div>)(<\/div>)/g;
+  // each version's picture, and the small "now" one, gets a phone holder (compare-view.js draws only the flat frame); the tile's label, badge and button stay as drawn
+  var ITEM_FRAME = /(<div class="cv-tile cv-(?:item|now)[^>]*>(?:<span class="cv-badge">[^<]*<\/span>)?<div class="cv-frame">)(<img[^>]*>|<div class="cv-nopic[^>]*>[^<]*<\/div>)(<\/div>)/g;
   function inPhones(h) {
     return h.replace(ITEM_FRAME, function (m, a, b, c) { return a + '<div class="dz-phone dz-ph-ver" data-dz-phone>' + b + '</div>' + c; });
   }

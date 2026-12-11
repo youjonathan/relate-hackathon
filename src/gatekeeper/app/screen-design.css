@@ -16,7 +16,7 @@
 .dz-ph-in .cv-img{width:100%;height:auto;max-height:100%;object-fit:contain}
 .dz-stage .cv-frame{display:block;width:100%;min-width:0;border:0;padding:0;overflow:visible}
 .dz-stage .cv-item{overflow:hidden}
-.dz-stage .cv-stage .cv-now{flex:0 0 56px;width:56px;margin-right:8px}
+.dz-stage .cv-stage .cv-now{flex:0 0 64px;width:64px;margin-right:10px}
 .dz-anchor{position:absolute;pointer-events:none}
 .dz-anchor>*{pointer-events:auto}
 .dz-img{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none}
