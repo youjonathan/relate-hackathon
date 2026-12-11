@@ -583,7 +583,7 @@ def give_back(night, record: dict, rnd: dict) -> None:
     where = f"note {note_where(note, commit, branch)}" if note else "no note was written"  # stand-in words (picks page)
     evidence = f"{where}; {'; '.join(rnd.get('failing') or [headline])}"  # stand-in words (picks page); the cards cut is EVIDENCE_MAX
     made = cards.save(night.run, [cards._card(part, n, question, evidence, GIVEN_BACK_WHY, "checks", None)])
-    night.say(f"{label}: {f'note {note_where(note, commit, branch)}' if note else 'no note was written'}, "  # stand-in words (picks page)
+    night.say(f"{label}: {where}, "  # stand-in words (picks page)
               f"{'a card for a person' if made else 'its card was already made'}")  # stand-in words (picks page)
     tell_talk(night, record, headline, note, bool(commit))
 
