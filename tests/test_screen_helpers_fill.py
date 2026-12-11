@@ -73,7 +73,7 @@ def test_seconds_match_dur_of_the_wait_and_the_waiting_one_ticks_in_place():
     assert any(l.startswith("emma-claude Stopped 7 s") for l in lines), lines
     assert any(l.startswith("matthew-codex-1 Not heard yet 48 s") for l in lines), lines
     assert 'id="hp-sw-' in out["raw"] and 'id="hp-sw-4"></span>' in out["raw"]   # the raw html holds no seconds for the waiting one
-    assert re.search(r'class="hp-bar"><i style="width:100%"', side(out))
+    assert re.search(r'class="hp-bar"><span style="width:100%"', side(out))
 
 
 def test_works_older_than_24_hours_are_left_out_and_the_axis_starts_at_the_earliest_start():

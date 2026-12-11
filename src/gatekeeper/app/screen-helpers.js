@@ -326,7 +326,7 @@
       var row = it.row, secs = '', bar = '';
       if (it.rank === 0 && row.wait != null) {
         secs = '<span class="secs">' + esc(dur(row.wait)) + '</span>';
-        bar = '<span class="hp-bar"><i style="width:' + (slowest > 0 ? Math.max(2, Math.round(row.wait / slowest * 100)) : 2) + '%"></i></span>';
+        bar = '<span class="hp-bar"><span style="width:' + (slowest > 0 ? Math.max(2, Math.round(row.wait / slowest * 100)) : 2) + '%"></span></span>';
       } else if (it.rank === 1 && row.wait != null) {
         ticks.push(['hp-sw-' + i, dur(row.wait)]);
         secs = '<span class="secs" id="hp-sw-' + i + '"></span>';

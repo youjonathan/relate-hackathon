@@ -12,7 +12,7 @@
 .hp-hname{flex:1 1 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 .hp-hrow .hp-hname{flex:1 1 90px}
 .hp-bar{flex:1 1 100%;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
-.hp-bar>i{display:block;height:100%;background:var(--text3)}
+.hp-bar>span{display:block;height:100%;background:var(--text3)}
 .hp-axis{display:flex;justify-content:space-between;padding-bottom:4px}
 .hp-orow{padding:8px 0 6px;border-top:1px solid var(--line)}
 .hp-orow .hp-hname{display:block;font-size:13px;line-height:20px}
