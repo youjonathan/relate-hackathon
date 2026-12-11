@@ -10,7 +10,7 @@
   var esc = U.esc;
 
   // stand-in words (picks page)
-  var W = { heading: 'Settings', rights: 'Rights', sky: 'Sky behind the app' };
+  var W = { heading: 'Settings', sky: 'Sky behind the app' };
 
   var S = null;   // the shown screen's state; null when it is not shown
 
@@ -19,7 +19,7 @@
   function html() {
     var h = '<div class="st-wrap"><div class="st-main"><h1 class="st-h1">' + esc(W.heading) + '</h1>';
     if (rightsOn()) {
-      h += '<section class="st-sec" id="st-rights" aria-label="' + esc(W.rights) + '"><h2 class="st-h2">' + esc(W.rights) + '</h2>' +
+      h += '<section class="st-sec" id="st-rights" aria-label="' + esc(App.rightsSection.heading()) + '"><h2 class="st-h2">' + esc(App.rightsSection.heading()) + '</h2>' +
         App.rightsSection.html() + '</section>';
     }
     if (window.Sky && window.Sky.switchHtml) {

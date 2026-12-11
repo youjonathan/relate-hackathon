@@ -53,11 +53,21 @@ test('with team_calls on, a Rights section holds the Rights lines and the three-
   const p = page({ team_calls: true });
   show(p, 'settings'); await tick(); p.App.redraw();
   const h = p.scr.innerHTML;
-  assert.match(h, /<section class="st-sec" id="st-rights"[^>]*><h2 class="st-h2">Rights<\/h2>/);
+  assert.match(h, /<section class="st-sec" id="st-rights"[^>]*><h2 class="st-h2">What AI helpers may do<\/h2>/);
   assert.match(h, /Choose the idea/); assert.match(h, /Pick the plan/);
   assert.equal((h.match(/data-rt="set"/g) || []).length, 6);   // 2 lines x person, draft, ai
-  assert.match(h, /These are the starter rights/);
+  assert.match(h, /These are the starting rules\. No one has confirmed them yet\./);
+  assert.match(h, /These are the rules your team’s AI helpers follow\. On each line, pick who decides: a person, an AI helper with a person’s yes, or the AI helper alone\./);
   assert.match(h, /class="rt-class" data-class="read"/);
+});
+
+test('with tabs_seven on the Rights section says agents', async () => {
+  const p = page({ team_calls: true, tabs_seven: true });
+  show(p, 'settings'); await tick(); p.App.redraw();
+  const h = p.scr.innerHTML;
+  assert.match(h, /<h2 class="st-h2">What agents may do<\/h2>/);
+  assert.match(h, /your team’s agents follow\. On each line, pick who decides: a person, an agent with a person’s yes, or the agent alone\./);
+  assert.doesNotMatch(h, /AI helper/);
 });
 
 test('with team_calls off there is no Rights section', async () => {
