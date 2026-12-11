@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 532,
-  "next_rel_id": 1010,
-  "checkpoint_lsn": 288,
-  "commit_ts": 288,
+  "next_node_id": 539,
+  "next_rel_id": 1016,
+  "checkpoint_lsn": 289,
+  "commit_ts": 289,
   "node_parts": [
     {
-      "path": "nodes/0-262144-71d6f09b755f1e0beb37e17551bd223c.parquet",
+      "path": "nodes/0-262144-2d4dcf47e3838552ab9a48d2807cfcd7.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 532,
-      "bytes": 32462
+      "rows": 539,
+      "bytes": 32634
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-14bd4999a94eaa763e6ca5a4409c527f.parquet",
+      "path": "relationships/0-262144-22452023beab59fc9477039055d9fcb9.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 1010,
-      "bytes": 12704
+      "rows": 1016,
+      "bytes": 12761
     }
   ],
-  "bytes_per_node": 61.0187969924812,
-  "bytes_per_rel": 12.578217821782179,
+  "bytes_per_node": 60.54545454545455,
+  "bytes_per_rel": 12.56003937007874,
   "codec": "parquet",
   "indexes": [
     {
@@ -264,6 +264,11 @@
     {
       "name": "item_id_Run",
       "label": "Run",
+      "property": "id"
+    },
+    {
+      "name": "item_id_RunChange",
+      "label": "RunChange",
       "property": "id"
     },
     {
@@ -867,6 +872,17 @@
         ],
         "with_properties": []
       },
+      "item_id_RunChange": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "RunChange"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_SaidBack": {
         "kind": "Range",
         "relationship": false,
@@ -1038,6 +1054,7 @@
       "item_id_RightsLine": {},
       "item_id_Room": {},
       "item_id_Run": {},
+      "item_id_RunChange": {},
       "item_id_SaidBack": {},
       "item_id_ScoringLine": {},
       "item_id_Session": {},
