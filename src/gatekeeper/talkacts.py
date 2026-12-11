@@ -156,12 +156,56 @@ def fold(messages: list) -> list:
             out.append(_group(kept[t]))
         out.append(_bare(m))
     close()
+    out = _fold_news(out)
     return messages if len(out) == len(messages) and all(a is b for a, b in zip(out, messages)) else out
 
 
+NEWS_PREFIX = "news:"   # the id every news line of You starts with (talkchat.news_messages)
+NEWS_REST = ("news:more", "news:reports_more")   # "and N more" lines: they stand for lines not shown, so the summary counts them by N
+NEWS_SUMMARY = "{n} updates from the team"   # stand-in words (picks page)
+NEWS_SUMMARY_ONE = "1 update from the team"   # stand-in words (picks page)
+
+
+def _news_group(lines: list) -> dict:
+    """One folded run of news lines: a quiet summary of how many updates it holds, the lines kept in order under `lines`."""
+    n = 0
+    for m in lines:
+        if m["id"] in NEWS_REST:
+            found = re.search(r"\d+", str(m.get("text") or ""))
+            n += int(found.group()) if found else 0
+        else:
+            n += 1
+    text = NEWS_SUMMARY_ONE if n == 1 else NEWS_SUMMARY.format(n=n)
+    return {"id": "newsgroup:" + lines[0]["id"], "from": "agent", "kind": "news", "status": "ready",
+            "at": max((m.get("at") or "" for m in lines), default=""), "to": "", "text": text, "summary": text, "note": "",
+            "buttons": [], "edit": None, "lines": lines}
+
+
+def _fold_news(messages: list) -> list:
+    """Each run of two or more adjacent news lines becomes one group of kind "news" at the run's own place; a news line on
+    its own stays a single line. Any other message ends a run."""
+    out, run = [], []
+
+    def close():
+        if len(run) > 1:
+            out.append(_news_group(list(run)))
+        else:
+            out.extend(run)
+        run.clear()
+
+    for m in messages:
+        if str(m.get("id") or "").startswith(NEWS_PREFIX):
+            run.append(m)
+        else:
+            close()
+            out.append(m)
+    close()
+    return out
+
+
 def flat(messages: list) -> list:
-    """The messages with each group replaced by its actions: what a read or a tap looks through."""
-    return [x for m in messages for x in (m["acts"] if m.get("kind") == "acts" else [m])]
+    """The messages with each group replaced by its lines or actions: what a read or a tap looks through."""
+    return [x for m in messages for x in (m["acts"] if m.get("kind") == "acts" else m["lines"] if m.get("kind") == "news" else [m])]
 
 
 # ---- research asked in Talk (docs/talk.md, "Research in Talk") ----------------------------------------------------------
