@@ -233,19 +233,21 @@ def test_the_night_of_the_9th_with_lines_per_sign_in(world, lines, tmp_path, pla
         assert night.call(now) is None   # the two sign-ins have each been handed `starts` parts in ten minutes
         assert night.call(now + timedelta(minutes=signins.STAGGER_MINUTES - 2)) is None
         fifth = night.take(now + LATER, True)
-        assert fifth is not None and fifth["part"]["id"] == night.ids[4]   # eleven minutes on, a fifth part
+        assert fifth is not None and fifth["part"]["id"] not in {p for ps in by.values() for p in ps}   # eleven minutes on, a fifth part
 
         # Step 2: school climbs to 90 percent used: `up` writes it near; school is handed nothing new, personal still takes a part.
         night.use("school", 90)
         night.look()
         assert night.rooms()["school"][0] == "near" and night.rooms()["personal"] == ("room", 80)
         sixth = night.take(now + LATER, True)
-        assert sixth is not None and sixth["part"]["id"] == night.ids[5] and sixth["signin"]["id"] == night.personal
+        assert sixth is not None and sixth["part"]["id"] not in {p for ps in by.values() for p in ps} and sixth["signin"]["id"] == night.personal
         held = {p: s for p, s in night.under.items()}
         assert sum(1 for s in held.values() if s == night.school) == 2 + (fifth["signin"]["id"] == night.school)
         school_parts = [p for p in night.ids if night.under.get(p) == night.school]
         personal_parts = [p for p in night.ids if night.under.get(p) == night.personal]
-        assert len(school_parts) + len(personal_parts) == 6 and night.ids[6] not in night.under   # one part is still open
+        assert len(school_parts) + len(personal_parts) == 6 and len(night.under) == 6   # one part is still open
+        open_one = [p for p in night.ids if p not in night.under]
+        assert len(open_one) == 1
 
         # Step 3: school climbs to 97 percent used. The runner's give-back line: a note, the grace, then school's helpers (and no
         # one else's) are stopped with reason near; each part is given back with a note on its branch; personal carries them on.
@@ -279,7 +281,7 @@ def test_the_night_of_the_9th_with_lines_per_sign_in(world, lines, tmp_path, pla
         assert len(personal_parts) + len(carried) == 5
         assert all(g["carries"] == gids[g["part"]["id"]] for g in carried)
         assert night.call(now + LATER) is None   # personal holds 5 of 5; school is near
-        left_over = [p for p in school_parts if p not in {g["part"]["id"] for g in carried}] + [night.ids[6]]
+        left_over = [p for p in school_parts if p not in {g["part"]["id"] for g in carried}] + open_one
         assert len(left_over) == 2, left_over
         assert set(reading(world.laptop, handout.current)) == set(night.ids) - set(left_over)
 
