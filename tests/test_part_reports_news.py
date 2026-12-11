@@ -1,5 +1,5 @@
 """The part reports in Talk's "Since you last looked" (switch `part_reports`): `talknext.news` lists them first, newest first,
-and never gives them to the model; `GET /api/reports/<id>` reads one in full; the Talk panel (talk-next.js) and the dock's
+and never gives them to the model; `GET /api/reports/<id>` reads one in full; the dock's
 You conversation (talkchat.py, talk-chat.js) show the line first and open the report. Reports are recorded through a real
 running `up` as `test_partreport.py` does; the page server is a real one in this process on a port the system gives; the
 screens run in node through tests/js/app_harness.cjs on made-up answers. No model, no key, no network.
@@ -19,7 +19,6 @@ from test_giveback import one_copy, read  # noqa: F401
 from test_handout_records import CAL, world  # noqa: F401  (the `world` fixture)
 from test_partreport import BRANCH, args, no_secrets  # noqa: F401
 from test_pageserver import run_app
-from test_screen_talknext import NEXT, block, go as go_next, nline, news, nxt
 from test_screen_product import text
 from test_talk_chat_screen import CHAT, draw, msg, feed as chat_feed
 from test_talk_routes import Live
@@ -200,59 +199,12 @@ def test_off_the_dock_has_no_report_line(team, part_reports_off, monkeypatch):
         page.stop()
 
 
-# ---- the Talk panel (talk-next.js) -----------------------------------------------------------------
+# ---- one report, in full ------------------------------------------------------------------------------
 
 REPORT = {"ok": True, "id": "partreport-laptop-aaaaaaaaaaaaaaaa", "at": "2026-12-10T03:04:05Z", "end": "done", "by": "helper", "title": "Calendar view",
           "part": "choice-laptop-cal", "branch": "overnight/r1/01-cal", "commit": "abc1234", "tests": "3 passed",
           "text": "# Calendar\n\nDone: the grid <b>bold</b>.\n\n## What is left\n\nNothing.", "note": "", "helper": "helper 02",
           "line": "helper 02 finished “Calendar view” at 2026-12-10T03:04:05Z"}
-
-
-def rline(rid, line, at):
-    return {**nline(f"report:{rid}", line, at), "report": rid}
-
-
-PANEL = news([rline("partreport-laptop-bbbbbbbbbbbbbbbb", "A helper gave back “Reader” at 2026-12-10T03:30:00Z", "2026-12-10T03:30:00Z"),
-              rline(REPORT["id"], REPORT["line"], REPORT["at"]),
-              nline("change:v2", "Emma made a change at 2026-12-06T11:02:00Z: “Drop Account sign-in”", "2026-12-06T11:02:00Z")])
-
-
-def test_the_panel_shows_the_report_lines_first_each_with_a_button_and_the_other_lines_after():
-    html = block(go_next(nxt(news=PANEL)))
-    said = text(html)
-    assert said.startswith("Since you last looked A helper gave back “Reader” at 03:30 Open the report helper 02 finished “Calendar view” at 03:04 Open the report Emma made a change")
-    assert html.count('data-tn="report"') == 2 and 'data-id="partreport-laptop-aaaaaaaaaaaaaaaa"' in html
-
-
-def test_the_panel_summary_and_and_n_more_come_after_the_report_lines_and_a_cap_is_said():
-    sentence = {"text": "Emma changed the sign-in.", "rests": ["change:v2"], "lines": [{"line": "Emma made a change", "check": ""}]}
-    n = news(PANEL["lines"], {"state": "ready", "reason": "", "sentences": [sentence]}, more=5)
-    n["reports_more"] = 4
-    said = text(block(go_next(nxt(news=n))))
-    assert said.startswith("Since you last looked A helper gave back “Reader” at 03:30 Open the report helper 02 finished “Calendar view” at 03:04 Open the report and 4 more reports Emma changed the sign-in.")
-
-
-def test_a_click_reads_the_report_and_shows_its_text_branch_commit_and_tests_as_plain_text_and_close_closes_it():
-    step = {"click": {"attrs": {"data-tn": "report", "data-id": REPORT["id"]}}}
-    out = go_next(nxt(news=PANEL), steps=[step], extra={f"/api/reports/{REPORT['id']}": REPORT})
-    html = block(out)
-    assert f"/api/reports/{REPORT['id']}" in out["fetched"]
-    assert "&lt;b&gt;bold&lt;/b&gt;" in html and "<b>" not in html and '<pre class="tn-rtext">' in html
-    assert "Branch: overnight/r1/01-cal. Last commit: abc1234. Last test result: 3 passed" in text(html) and ">Close<" in html
-    assert html.count('data-tn="report"') == 1   # the opened line shows its report in place of its button
-    closed = go_next(nxt(news=PANEL), steps=[step, {"click": {"attrs": {"data-tn": "rclose"}}}], extra={f"/api/reports/{REPORT['id']}": REPORT})
-    assert "tn-rtext" not in block(closed) and block(closed).count('data-tn="report"') == 2
-
-
-def test_a_report_that_cannot_be_read_says_so_in_one_line():
-    step = {"click": {"attrs": {"data-tn": "report", "data-id": REPORT["id"]}}}
-    out = go_next(nxt(news=PANEL), steps=[step], extra={f"/api/reports/{REPORT['id']}": {"$status": 404, "$body": {"ok": False, "reason": "There is no such report."}}})
-    assert "The report could not be opened. Try again." in text(block(out)) and "tn-rtext" not in block(out)
-
-
-def test_the_panel_without_report_lines_is_as_it_was():
-    html = block(go_next(nxt(news=news([nline("change:v2", "Emma made a change", "2026-12-06T11:02:00Z")]))))
-    assert "data-tn=\"report\"" not in html and "Open the report" not in html
 
 
 # ---- the dock's chat (talk-chat.js) -----------------------------------------------------------------
