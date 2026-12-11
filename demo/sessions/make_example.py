@@ -65,8 +65,8 @@ V1_SENTENCE = "An app saves everything you copy, so you can paste it again later
 V1_REASON = ""  # an idea's first version may have no reason
 V2_REASON = ("iOS doesn't let an app read the clipboard in the background, so the app missed most copies; "
              "people paste from the keyboard")  # the team plan
-# What the product is as of each version, a description for each part and a reason for each
-# dropped part, word for word from the design's Product screen (Evidence/Page design 2026-11-28/).
+# What the product is as of each version is stand-in words (picks page). Each part's description and each dropped
+# part's reason are word for word from the design's Product screen (Evidence/Page design 2026-11-28/).
 # Parts are named by their key in team_example.CHOICES; _cid turns a key into the part's id.
 V1_PRODUCT = ("A phone app for iPhone users who miss clipboard history. It saves everything you copy so you can find it "
               "again on any of your devices.")  # stand-in words (picks page)
@@ -645,8 +645,8 @@ KIT_TREE = REPO / "src" / "gatekeeper" / "app" / "product-examples" / "clipboard
 
 def example_tree(version_parts: list[str]) -> dict:
     """The hand-made Clipboard phone drawing (the kit's gallery tree) for version 2: each tagged part id becomes the
-    example's own id for that part (`_cid`). Groundwork is an underneath part (the project's setup, listed in the screen's
-    "Underneath:" line) and has no block; every IN IT part of version 2 is on exactly one block."""
+    example's own id for that part (`_cid`). Groundwork is an underneath part (the project's setup, listed in the Product
+    requirements view's "Underneath" section) and has no block; every IN IT part of version 2 is on exactly one block."""
     tree = json.loads(KIT_TREE.read_text(encoding="utf-8"))
 
     def retag(block):
