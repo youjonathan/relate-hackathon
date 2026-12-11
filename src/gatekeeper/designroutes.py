@@ -4,7 +4,6 @@ as an address the server does not know (GET 404, POST 405). A refusal is a `Writ
 POST needs the page server to have a `--person`; without one it answers 503."""
 
 import re
-import time
 from datetime import datetime, timedelta, timezone
 
 from . import design, designtalk, talkrecords
@@ -22,8 +21,6 @@ BAD_WORDS = "the words have to be text of 1 to {max} characters, so nothing was 
 NOT_RECORDED = "the brief went to {helper} but the pick could not be recorded; try again"  # stand-in words (picks page)
 RETRY_WINDOW = timedelta(minutes=10)   # a brief sent this recently with the same words is the one a second try reuses
 BRIEF_MAX = 500
-FOLLOW_WAIT = 3.0   # seconds a pick waits for a round to read as ready before it answers 409: the read-only server follows writes a moment behind
-FOLLOW_STEP = 0.1
 BRIEF_PICK = ("{who} picked version {n} of the options for {about} (“{title}”, branch {branch}). Build it in your own work on your "
               "branch: take its changes from that branch. The other versions' branches stay as they are.")   # stand-in words (picks page)
 BRIEF_MIX = ("{who}'s pick for the options on {about}, in their words: “{words}”. The versions: {versions}. Build that in your own "
@@ -96,16 +93,6 @@ class DesignRoutes:
             raise WriteError(404, NOT_FOUND)
         return found
 
-    def _read_again(self, data, round_id, found: dict) -> dict:
-        """The round read again until it is ready or picked, for at most `FOLLOW_WAIT` seconds. The page's read-only server
-        follows the gatekeeper's writes a fraction of a second behind (docs/page-data.md), so a round whose versions and advice
-        have just been recorded can still read as waiting; a round that really is not ready is still waiting at the end."""
-        deadline = time.monotonic() + FOLLOW_WAIT
-        while found["state"] not in ("ready", "picked") and time.monotonic() < deadline:
-            time.sleep(FOLLOW_STEP)
-            found = self._round(data, round_id)
-        return found
-
     def get(self, name: str, argument, data):
         """`(status, answer)` of a JSON design GET."""
         if name == "read":
@@ -124,8 +111,6 @@ class DesignRoutes:
         if not isinstance(body, dict):
             raise WriteError(422, NOT_OBJECT)
         found = self._round(data, argument)
-        if found["state"] not in ("ready", "picked"):
-            found = self._read_again(data, argument, found)
         if found["state"] not in ("ready", "picked"):
             raise WriteError(409, NOT_READY)
         n, words = body.get("n"), body.get("words", "")
