@@ -3,7 +3,9 @@ committed on the part's branch, one card for the morning summary, one `says` tur
 CLI with the stand-in `claude`, and `give_back` called directly on a made-up night in a world with a running `up`.
 No model is called."""
 import json
+import os
 import re
+import stat
 import subprocess
 import threading
 from pathlib import Path
@@ -90,7 +92,7 @@ SENTENCE = (f"“History” was given back: the run's check of its work failed (
 
 def test_talk_gets_one_says_turn_and_giving_back_again_adds_nothing(world, ups, tmp_path):
     with_agents(world, ups)
-    night, record = FakeNight(tmp_path, world.laptop, tmp_path), a_record(tmp_path)
+    night, record = FakeNight(tmp_path, world.laptop, tmp_path), a_record(tmp_path, gone=False)
     checks.give_back(night, record, dict(ROUND))
     (turn,) = turns(world.laptop)
     assert turn["kind"] == "says" and json.loads(turn["answer"])[0][0] == SENTENCE
@@ -109,10 +111,10 @@ def test_a_gone_worktree_makes_no_note_one_log_line_and_still_the_card(world, up
     checks.give_back(night, record, dict(ROUND))
     assert [line for line in night.said if "the note was not committed: its folder is gone" in line]
     saved = json.loads(night.run.helper(1).record.read_text())
-    assert saved["given_back"]["commit"] is None and saved["given_back"]["note"].endswith(f"{CHOICE_MATCH}.md")
+    assert saved["given_back"]["commit"] is None and saved["given_back"]["note"] is None
     assert saved["end_reason"] == "checks-failed" and len(list(night.run.cards.glob("*.json"))) == 1
     (turn,) = turns(world.laptop)  # no session: the line rests on the part
-    assert "Its note is" in json.loads(turn["answer"])[0][0]
+    assert "No note was written." in json.loads(turn["answer"])[0][0]
 
 
 def test_with_talk_off_no_turn_is_recorded(off, world, ups, tmp_path):
@@ -272,6 +274,73 @@ def test_a_link_a_helper_left_where_the_note_goes_is_never_written_through(world
     saved = json.loads(night.run.helper(1).record.read_text())
     assert saved["given_back"]["commit"] is None and saved["end_reason"] == "checks-failed"
     assert len(list(night.run.cards.glob("*.json"))) == 1 and len(turns(world.laptop)) == 1
+    # the note was refused, so neither the record, the card nor the Talk line names a note
+    assert saved["given_back"]["note"] is None
+    (card,) = [json.loads(p.read_text()) for p in night.run.cards.glob("*.json")]
+    assert "all-nighter-notes" not in json.dumps(card) and "no note was written" in json.dumps(card)
+    (turn,) = turns(world.laptop)
+    said = json.loads(turn["answer"])[0][0]
+    assert "all-nighter-notes" not in said and "Its note is" not in said and "No note was written." in said
+    assert not [line for line in night.said if "all-nighter-notes" in line and "note all-nighter" in line]
+
+
+def give_back_within(night, record, seconds=20):
+    """give_back in a daemon thread, so a wait for ever fails the test instead of hanging pytest."""
+    done = threading.Event()
+    failure = []
+
+    def go():
+        try:
+            checks.give_back(night, record, dict(ROUND))
+        except BaseException as error:  # noqa: BLE001  (shown by the test)
+            failure.append(error)
+        done.set()
+
+    threading.Thread(target=go, daemon=True).start()
+    assert done.wait(seconds), "give_back is stuck: the note write waits for ever"
+    assert not failure, failure
+
+
+def a_repo_with_worktree(tmp):
+    repo, wt = tmp / "repo", tmp / "wt"
+    repo.mkdir()
+    ident = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+    git(repo, "init", "-q", "-b", "main")
+    (repo / "a.txt").write_text("a\n")
+    git(repo, *ident, "add", ".")
+    git(repo, *ident, "commit", "-qm", "one")
+    git(repo, "worktree", "add", "-q", "-b", "overnight/x/part", str(wt))
+    (wt / "all-nighter-notes").mkdir()
+    return repo, wt
+
+
+def test_a_named_pipe_where_the_note_goes_cannot_stall_the_give_back(tmp_path, off):
+    repo, wt = a_repo_with_worktree(tmp_path)
+    note = wt / "all-nighter-notes" / f"{CHOICE_MATCH}.md"
+    os.mkfifo(note)
+    night = FakeNight(tmp_path, tmp_path, repo)
+    record = {**a_record(tmp_path), "worktree": str(wt), "branch": "overnight/x/part"}
+    give_back_within(night, record)
+    saved = json.loads(night.run.helper(1).record.read_text())
+    assert saved["end_reason"] == "checks-failed" and night.skipped == {CHOICE_MATCH}
+    assert note.is_file() and not stat.S_ISFIFO(note.lstat().st_mode)  # the pipe is replaced by the note
+    assert "given back" in note.read_text(encoding="utf-8")
+    assert saved["given_back"]["commit"] and saved["given_back"]["note"] == f"all-nighter-notes/{CHOICE_MATCH}.md"
+    assert sorted(p.name for p in note.parent.iterdir()) == [note.name]  # no temporary file is left
+
+
+def test_a_hard_link_where_the_note_goes_never_overwrites_the_file_outside(tmp_path, off):
+    repo, wt = a_repo_with_worktree(tmp_path)
+    outside = tmp_path / "outside.md"
+    outside.write_text("precious\n", encoding="utf-8")
+    note = wt / "all-nighter-notes" / f"{CHOICE_MATCH}.md"
+    os.link(outside, note)
+    night = FakeNight(tmp_path, tmp_path, repo)
+    record = {**a_record(tmp_path), "worktree": str(wt), "branch": "overnight/x/part"}
+    give_back_within(night, record)
+    assert outside.read_text(encoding="utf-8") == "precious\n"
+    assert "given back" in note.read_text(encoding="utf-8")  # the note itself is written, in a new file
+    assert sorted(p.name for p in note.parent.iterdir()) == [note.name]
 
 
 def test_a_part_id_with_dots_and_slashes_cannot_leave_the_notes_folder():

@@ -455,25 +455,37 @@ def note_text(part: dict, record: dict, rnd: dict, made: list[dict], tip: str | 
     return "\n".join(lines) + "\n"
 
 
-def write_note(night, record: dict, rnd: dict) -> tuple[str, str | None, str | None]:
+def write_note(night, record: dict, rnd: dict) -> tuple[str | None, str | None, str | None]:
     """Writes the note file in the helper's worktree and commits it on the part's branch. Returns (the note's path
-    in the branch, the commit id or None, why it was not committed or None)."""
+    in the branch, or None when no note was written; the commit id or None; why it was not committed or None)."""
     part = record.get("part") or {}
     worktree = Path(record.get("worktree") or "")
     rel = note_path(part.get("id"))
     if not worktree.is_dir():
-        return rel, None, "its folder is gone, so no note was written"  # stand-in words (picks page)
+        return None, None, "its folder is gone, so no note was written"  # stand-in words (picks page)
     tip = merge.branch_tip(night.kit.project, record.get("branch", ""))
     file = worktree / rel
     for link in (file.parent, file):  # a link a helper left would send the note, written by the run, outside its folder
         if link.is_symlink():
-            return rel, None, "a link stands where the note goes, so no note was written"  # stand-in words (picks page)
+            return None, None, "a link stands where the note goes, so no note was written"  # stand-in words (picks page)
+    text = note_text(part, record, rnd, record.get("checks") or [rnd], tip, night.kit.project)
+    temp = None
     try:
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(note_text(part, record, rnd, record.get("checks") or [rnd], tip, night.kit.project),
-                        encoding="utf-8")
+        # the text goes into a new file of the run's own, then a rename puts it in place: opening the note path itself
+        # would wait for ever on a named pipe and write through a hard link to a file outside the folder
+        temp = file.parent / f".{file.name}.{os.urandom(6).hex()}.tmp"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        with os.fdopen(os.open(temp, flags, 0o644), "w", encoding="utf-8") as out:
+            out.write(text)
+        os.replace(temp, file)
+        temp = None
     except OSError as error:
-        return rel, None, f"the note could not be written: {error}"  # stand-in words (picks page)
+        return None, None, f"the note could not be written: {error}"  # stand-in words (picks page)
+    finally:
+        if temp is not None:
+            with contextlib.suppress(OSError):
+                os.unlink(temp)
     held: list[str] = []
     failed: list[str] = []
     keyed: list[str] = []
@@ -484,7 +496,7 @@ def write_note(night, record: dict, rnd: dict) -> tuple[str, str | None, str | N
     return rel, commit, None
 
 
-def talk_line(part: dict, headline: str, note: str, branch: str) -> str:
+def talk_line(part: dict, headline: str, note: str | None, branch: str) -> str:
     """The one sentence for the team: the headline line is cut first, then the title."""
     title = " ".join(str(part.get("title", "")).split()) or str(part.get("id", ""))
     headline = " ".join(headline.split())
@@ -492,13 +504,13 @@ def talk_line(part: dict, headline: str, note: str, branch: str) -> str:
         t = title if len(title) <= title_max else title[:title_max - 1].rstrip() + "…"
         h = headline if len(headline) <= head_max else headline[:head_max - 1].rstrip() + "…"
         line = (f"“{t}” was given back: the run's check of its work failed ({h}). "  # stand-in words (picks page)
-                f"Its note is {note} on {branch}.")  # stand-in words (picks page)
+                + (f"Its note is {note} on {branch}." if note else "No note was written."))  # stand-in words (picks page)
         if len(line) <= talkrecords.SENTENCE_MAX:
             return line
     return line[:talkrecords.SENTENCE_MAX - 1].rstrip() + "…"
 
 
-def tell_talk(night, record: dict, headline: str, note: str) -> None:
+def tell_talk(night, record: dict, headline: str, note: str | None) -> None:
     """One `says` turn for the team. A failure is one log line; it never stops the night."""
     n, part = int(record["n"]), record.get("part") or {}
     try:
@@ -558,9 +570,10 @@ def give_back(night, record: dict, rnd: dict) -> None:
     night.say(f"{label}: given back: {headline}")  # stand-in words (picks page)
     title, branch = part.get("title", ""), record.get("branch", "")
     question = f"“{title}” was given back: the run's check of its work failed ({headline}). Who takes it?"  # stand-in words (picks page)
-    evidence = f"{'; '.join(rnd.get('failing') or [headline])}; note {note} on {branch}"  # stand-in words (picks page)
+    evidence = (f"{'; '.join(rnd.get('failing') or [headline])}; "
+                + (f"note {note} on {branch}" if note else "no note was written"))  # stand-in words (picks page)
     made = cards.save(night.run, [cards._card(part, n, question, evidence, GIVEN_BACK_WHY, "checks", None)])
-    night.say(f"{label}: note {note} on {branch}, "  # stand-in words (picks page)
+    night.say(f"{label}: {f'note {note} on {branch}' if note else 'no note was written'}, "  # stand-in words (picks page)
               f"{'a card for a person' if made else 'its card was already made'}")  # stand-in words (picks page)
     tell_talk(night, record, headline, note)
 
