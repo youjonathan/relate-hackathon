@@ -5,6 +5,7 @@ switch off.
 Page servers run in this process on a port the system gives (never 8770); the model is the stand-in on 127.0.0.1."""
 
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -25,14 +26,22 @@ TURN = "talkturn-jonathan-0123456789abcdef"
 
 @pytest.fixture(scope="module")
 def full(tmp_path_factory):
-    """The saved example played up to the shelf's first record (11:15:20): Keyboard row and Groundwork have no builder;
-    emma-claude and matthew-codex-1 are free. The shelf's own Talk turns and research rows are left out: they are tested in
-    tests/test_screen_talk_research.py and tests/test_talk_research_server.py, and would sit among every message these tests count."""
-    return played_until(tmp_path_factory.mktemp("full"), "2026-11-28T11:15:10Z")
+    """The saved example played whole: Keyboard row and Groundwork have no builder; emma-claude and matthew-codex-1 are free."""
+    return played_until(tmp_path_factory.mktemp("full"), None)
+
+
+SHELF_TURNS = {i for f in (Path(__file__).resolve().parents[1] / "demo" / "sessions" / "example" / "records").glob("*.jsonl")
+               for i in re.findall(r'"(talkturn-[a-z]+-[0-9a-f]{16})"', f.read_text(encoding="utf-8"))}   # the shelf's Talk turns in the example
 
 
 @pytest.fixture
-def fullpage(full, standin):  # noqa: F811
+def fullpage(full, standin, monkeypatch):  # noqa: F811
+    """A page server on the whole example, as it was before the shelf: the shelf's own Talk turns and its research rows are
+    left out of what Talk reads (they are tested in tests/test_screen_talk_research.py and tests/test_talk_research_server.py),
+    so the messages these tests count are the item, the news and the taps."""
+    real = talkrecords.read_turns
+    monkeypatch.setattr(talkrecords, "read_turns", lambda *a, **k: (lambda r: ([t for t in r[0] if t["id"] not in SHELF_TURNS], r[1]))(real(*a, **k)))
+    monkeypatch.setattr(talkrecords, "read_research", lambda data: {"reports": [], "runs": []})
     p = Live(full)
     yield p
     p.stop()
