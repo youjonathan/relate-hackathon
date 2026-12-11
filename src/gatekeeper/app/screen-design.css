@@ -6,6 +6,7 @@
 .dz-box{position:relative;display:flex;justify-content:center}
 /* the phone (product-kit.js draws it into .dz-phone): the holder has a size, the kit scales the 424 x 896 device to it */
 .dz-phone{flex:none;min-width:0;min-height:0}
+.pk-root .dz-phone .pk-device .pk-screen{background:#1c1c20}   /* the status bar and home bar bands read as glass inside the black bezel, so the rounded screen shows */
 .dz-ph-base{height:clamp(420px,calc(100vh - 150px),1000px);aspect-ratio:424 / 896}
 .dz-ph-ver{width:100%;aspect-ratio:424 / 896;max-height:calc(100vh - 330px)}   /* as wide as its tile, in the phone's own shape */
 .pk-root .dz-ph-in{flex:1;min-height:0;margin-bottom:21px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:var(--pk-bg,#0c0c0f);line-height:0}
@@ -37,8 +38,7 @@
 .dz-part-name{font:600 14px/18px var(--font-text);color:var(--text);padding-right:20px;overflow-wrap:anywhere}
 .dz-part{height:28px;max-width:100%;background-color:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:600 13px/16px var(--font-text);padding:0 8px;outline:none}
 .dz-owner{text-wrap:pretty;overflow-wrap:anywhere}
-.dz-words,.dz-next-t{width:100%;min-width:0;resize:vertical;background:var(--bg);border:1px solid var(--line2);border-radius:8px;color:var(--text);font:400 13px/18px var(--font-text);outline:none;padding:7px 9px}
-.dz-words:focus,.dz-next-t:focus{border-color:var(--accent)}
+.dz-words,.dz-next-t{width:100%;min-width:0;resize:vertical}   /* layout only; the look is look.css's shared text-field rule */
 .dz-btns{display:flex;gap:8px;flex-wrap:wrap}
 .dz-err{color:var(--stop);text-wrap:pretty;overflow-wrap:anywhere}
 .dz-working,.dz-sent{text-align:center;text-wrap:pretty;overflow-wrap:anywhere}
