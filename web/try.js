@@ -16,6 +16,7 @@ const STATUS = 'On this page the agent’s replies are a recording of one story,
 const OFF_STORY = (pick) => `This page plays one scripted story, and its decision is: “${pick}”. Type it, or press Pick it to send it`;
 const ASKED_ALREADY = 'The decision is told already, and this page plays one story. Press Reset to start again.';
 const WAIT_PLAY = 'The helpers are still hearing the change. Wait for them, or skip to the end.';
+const OFF_OVERRULE = (said) => `This page plays one scripted story, and the sentence it can play here is: ${said.map((t) => `“${t}”`).join(' or ')}. Type it, or send the one in the box`;   // stand-in words (picks page)
 const NOT_NOW = 'This page plays one story, and this is not its next step. Press Reset to start again.';
 const STAND_IN = 'a stand-in key made in this page; it protects nothing (on a laptop a real passkey confirms)';
 const HEARD_QUERY = 'MATCH (a:Agent)-[:HEARD]->(e:Heard)-[:OF]->(h:Handout) RETURN a.name AS helper, e.at AS at ORDER BY at';
@@ -34,6 +35,24 @@ function normal(text) {
 export function isDecision(text, pick) {
   const want = normal(pick);
   return want !== '' && normal(text) === want;
+}
+
+// The choice a typed sentence plays: the one whose recorded `said` equals it as isDecision reads it, or undefined.
+export function choiceFor(tap, words) {
+  return ((tap && tap.choices) || []).find((c) => typeof c.said === 'string' && isDecision(words, c.said));
+}
+
+// The sentences the tap beat's choices can play, in the story's order.
+export const saidOf = (tap) => ((tap && tap.choices) || []).map((c) => c.said).filter((t) => typeof t === 'string' && t !== '');
+
+// 'now', 'done' or 'next' for one step of the panel, from the visitor's place `st` ({beat, playing, queriesOpened}).
+export function stepState(id, st) {
+  const b = st.beat, play = st.playing;
+  if (id === 'ask') return b === 0 ? 'now' : 'done';
+  if (id === 'confirm') return b === 0 ? 'next' : (b === 1 && !play ? 'now' : 'done');
+  if (id === 'watch') return b === 0 ? 'next' : (b === 1 && !play ? 'next' : (play && b === 1 ? 'now' : 'done'));
+  if (id === 'tap') return b < 2 ? 'next' : (b === 2 ? 'now' : 'done');
+  return b < 3 ? 'next' : (st.queriesOpened ? 'done' : 'now');
 }
 
 export function hits(text, held) {
@@ -161,8 +180,12 @@ export async function startTry(api) {
     if (method === 'GET' && (path === '/api/talk' || path.indexOf('/api/talk/') === 0)) return chatFor(path);
     if (method === 'POST' && path === '/api/talk/chat/read') return reply(200, { ok: true });
     if (method === 'POST' && path === '/api/talk') {
-      if (st.beat !== 0) return refuse(409, ASKED_ALREADY);
       const words = body && typeof body.asked === 'string' ? body.asked : '';
+      if (st.beat === 2 && !st.playing) {   // the person overrules in words: the sentence of one recorded choice
+        const choice = choiceFor(tap, words);
+        return choice ? runChoice(choice, 'POST /api/talk') : refuse(422, OFF_OVERRULE(saidOf(tap)));
+      }
+      if (st.beat !== 0) return refuse(409, ASKED_ALREADY);
       if (!isDecision(words, ask.pick)) return refuse(422, OFF_STORY(ask.pick));
       return runAsk();
     }
@@ -176,7 +199,7 @@ export async function startTry(api) {
     return null;   // every other address goes on as in the saved session, where a write is refused
   }
 
-  function runChoice(choice) {
+  function runChoice(choice, key = 'POST /api/talk/reply') {
     st.choice = choice;
     st.beat = 3;
     if ((choice.steps || []).length) {
@@ -185,7 +208,7 @@ export async function startTry(api) {
       host.go(choice.run, choice.play, () => { st.playing = false; showHeard(); paint(); });
     }
     paint();
-    const hit = choice.answers && choice.answers['POST /api/talk/reply'];
+    const hit = choice.answers && choice.answers[key];
     return hit ? reply(hit.status, cleanBody(hit.body, held, keep)) : reply(200, { ok: true });
   }
   function showHeard() {
@@ -223,6 +246,16 @@ export async function startTry(api) {
     app.redraw();
     const send = document.querySelector('[data-td="ask"]');
     if (send) send.click();
+  }
+
+  function fillOverrule() {   // the Talk box is filled with the overrule sentence; the person sends it
+    const app = window.App, ui = app && app.talkDock && app.talkDock.state();
+    const said = saidOf(tap)[0];
+    if (!ui || !said || st.beat !== 2) return;
+    openDock(app);
+    ui.tab = 'team';
+    ui.text = said;
+    app.redraw();
   }
 
   // ---- the confirm card ----
@@ -282,6 +315,7 @@ export async function startTry(api) {
       st.beat = 2;
       paint();
       refreshDock();
+      fillOverrule();
     });
     paint();
     setTimeout(closeCard, SIGN_AT_MS);
@@ -292,17 +326,10 @@ export async function startTry(api) {
     ['ask', 'Tell All-Nighter the decision'],
     ['confirm', 'Confirm it'],
     ['watch', 'Watch the helpers hear it'],
-    ['tap', 'Answer “Who takes Keyboard row?”'],
+    ['tap', 'Change who takes Keyboard row'],   // stand-in words (picks page)
     ['queries', 'Open Queries']
   ];
-  function stateOf(id) {   // 'now', 'done' or 'next'
-    const b = st.beat, play = st.playing;
-    if (id === 'ask') return b === 0 ? 'now' : 'done';
-    if (id === 'confirm') return b === 0 ? 'next' : (b === 1 && !play ? 'now' : 'done');
-    if (id === 'watch') return b === 0 ? 'next' : (b === 1 && !play ? 'next' : (play && b === 1 ? 'now' : 'done'));
-    if (id === 'tap') return b < 2 ? 'next' : (b === 2 ? 'now' : 'done');
-    return b < 3 ? 'next' : (st.queriesOpened ? 'done' : 'now');
-  }
+  const stateOf = (id) => stepState(id, st);
   function buildPanel() {
     const bar = $('rp-bar');
     const panel = document.createElement('div');
@@ -313,6 +340,7 @@ export async function startTry(api) {
       if (!t) return;
       const what = t.dataset.tr;
       if (what === 'pick') pick();
+      else if (what === 'fill') fillOverrule();
       else if (what === 'skip') host.skip();
       else if (what === 'queries') $('rp-queries-btn').click();
       else if (what === 'reset') reset();
@@ -326,8 +354,10 @@ export async function startTry(api) {
       let extra = '';
       if (id === 'ask' && s === 'now') extra = ' <button type="button" class="btn sm" data-tr="pick">Pick it</button>';
       if (id === 'watch' && s === 'now') extra = ' <button type="button" class="btn sm" data-tr="skip">Skip to the end</button>';
+      if (id === 'tap' && s === 'now' && saidOf(tap).length) extra = ' <button type="button" class="btn sm" data-tr="fill">Fill it in</button>';   // stand-in words (picks page)
       if (id === 'queries' && s === 'now') extra = ' <button type="button" class="btn sm" data-tr="queries">Open</button>';
-      const words = id === 'ask' ? `${label}: “${esc(ask.pick)}”` : esc(label);
+      const said = id === 'tap' ? saidOf(tap)[0] : '';
+      const words = id === 'ask' ? `${label}: “${esc(ask.pick)}”` : (said ? `${esc(label)}: “${esc(said)}”` : esc(label));
       return `<li class="tr-${s}"${s === 'now' ? ' aria-current="step"' : ''}><i>${s === 'done' ? '✓' : i + 1}</i><span>${words}</span>${extra}</li>`;
     }).join('');
     const lines = [st.proof, st.heard].filter(Boolean).map((l) => `<span class="tr-line">${esc(l)}</span>`).join('');
