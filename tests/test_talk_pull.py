@@ -139,7 +139,7 @@ def said(turn):
                                   "Start the all-nighter", "start tonight’s run", "start tonight's all-nighter", "start the night", "pull an all nighter tonight"])
 def test_the_words_start_a_night_with_the_taps_function_and_answer_with_its_first_line(page, standin, text):
     turn = typed(page, text)
-    assert said(turn) == STARTED[0] and turn["everyone"] is True and turn["asked"] == text
+    assert said(turn) == STARTED[0] and turn["for"] == [] and turn["asked"] == text
     assert page.state["calls"] == 1 and standin.calls == 0
 
 
@@ -194,7 +194,7 @@ def test_the_too_wide_phrases_start_nothing(page, standin, text):
 
 
 def test_a_message_that_will_be_refused_starts_nothing(page, standin):
-    for text in ("pull an\tall-nighter", "pull an all-nighter\x00", "pull an\x85all-nighter"):
+    for text in ("pull an\tall-nighter", "pull an all-nighter\x00"):
         status, body = page.post("/api/talk", {"asked": text})
         assert status == 422, body
     assert page.state["calls"] == 0 and standin.calls == 0

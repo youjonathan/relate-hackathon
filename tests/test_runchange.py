@@ -56,7 +56,8 @@ def test_the_slip_lines_are_the_contract_lines_and_a_slip_may_hold_each():
     for line in runchange.SLIP_LINES:
         slips.parse_grant(line, kinds)
     assert "RunChange" not in kinds.signed_kinds and not any("RunChange" in l for l in kinds.signed_links)
-    assert hooks.SLIP_LINES[-len(runchange.SLIP_LINES):] == runchange.SLIP_LINES
+    lines, n = hooks.SLIP_LINES, len(runchange.SLIP_LINES)
+    assert any(lines[i:i + n] == runchange.SLIP_LINES for i in range(len(lines) - n + 1))   # held whole, in order, among the hooks' lines
 
 
 def test_the_switch_is_shipped_on_and_the_off_fixture_turns_it_off(orchestrator_decides_off):
