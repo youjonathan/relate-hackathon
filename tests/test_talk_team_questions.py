@@ -68,7 +68,7 @@ def test_with_questions_on_the_team_sees_a_fixed_turn_and_a_drafted_question_and
         f = feed(page)
         assert by_id(f, "team", f"{says['id']}:s0")["text"] == want
         ask = by_id(f, "team", f"{says['id']}:ask")
-        assert ask["text"] == ASK["title"] and "Passkeys, Passwords" in ask["note"]
+        assert ask["text"] == ASK["title"] + " Reply with ask the team." and "Passkeys, Passwords" in ask["note"]
         assert [b["id"] for b in ask["buttons"]] == ["ask"]
         # the helper's own question keeps its answer box
         assert [b["id"] for b in helper_message(f)["buttons"]] == ["answer"]
