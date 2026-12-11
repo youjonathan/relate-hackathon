@@ -44,7 +44,7 @@ from argparse import Namespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import decided, hooks, sessions, switches
+from . import decided, hooks, reviewdata, sessions, switches
 from .appwrites import WriteError
 from .overnight import cards, claude, donewhen, layout, merge, plan, procs, prompt, runner, safety, summary, workspace
 from .overnight.layout import OvernightError, RunPaths
@@ -474,14 +474,21 @@ def _hide_all(value, token):
     return value
 
 
+def _sessions_read(state: _State, kit: layout.Kit) -> list[dict]:
+    """The session list through Relate, kept 5 seconds under one key: the list read and the diff's session row share it."""
+    def make():
+        try:
+            return sessions.show(kit.copy, show_all=True).get("sessions") or []
+        except sessions.SessionsError:
+            return []
+    return state.cached(("sessions", str(kit.copy)), CACHE_SECONDS, make)
+
+
 def _reads(state: _State, kit: layout.Kit, since: str | None) -> dict:
     """The reads through Relate, kept 5 seconds: the plan, the sessions, the Decided lines; and the token."""
     def make():
         out = {"sessions": [], "decided": [], "copy_name": None}
-        try:
-            out["sessions"] = sessions.show(kit.copy, show_all=True).get("sessions") or []
-        except sessions.SessionsError:
-            pass
+        out["sessions"] = _sessions_read(state, kit)
         try:
             read = decided.show(kit.copy, since=since)
             out["copy_name"] = read.get("copy")
@@ -770,6 +777,21 @@ def _git(kit: layout.Kit, *args: str) -> subprocess.CompletedProcess:
                           text=True, env=env, timeout=60)
 
 
+def _session_row(state: _State, kit: layout.Kit, record: dict) -> dict | None:
+    """The session list row of the helper's session (what the AI helpers screen shows), from the 5-second sessions read
+    that `_reads` uses too (`_sessions_read`), so no second `sessions.show` runs."""
+    rows = _sessions_read(state, kit)
+    return next((s for s in rows if record.get("session") and s.get("session") == record["session"]), None)
+
+
+def _subjects(kit: layout.Kit, integration: str, branch: str, commit) -> list[str]:
+    """The commit subjects of the helper's own work, oldest first: its branch past the run's branch, or, for a merged
+    helper, the second side of its merge commit."""
+    span = f"{commit}^1..{commit}^2" if commit else f"{integration}..{branch}"
+    done = _git(kit, "log", "--format=%s", "--no-merges", "--reverse", span, "--")
+    return done.stdout.splitlines() if done.returncode == 0 else []
+
+
 def _diff(server, run_id: str, n: str) -> tuple[int, dict]:
     kit = _kit_of(server)
     state = _state_of(server)
@@ -782,17 +804,24 @@ def _diff(server, run_id: str, n: str) -> tuple[int, dict]:
     # a branch that is merged is inside the run's branch, so its own changes are what the merge brought in
     span = [f"{commit}^1", commit] if commit else [f"{integration}...{branch}"]
     token = _hidden_of(state, kit)
-    stat = _git(kit, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--numstat", *span, "--")
+    stat = _git(kit, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--numstat", "-z", *span, "--")
     if stat.returncode != 0:
         raise WriteError(409, "git could not read this branch: " + (_first_line(_hide(stat.stderr, token)) or "no reason given"))
     files = []
-    for line in stat.stdout.splitlines():
-        added, _, rest = line.partition("\t")
+    parts = stat.stdout.split("\0")
+    at = 0
+    while at < len(parts) and parts[at]:
+        added, _, rest = parts[at].partition("\t")
         removed, _, path = rest.partition("\t")
+        at += 1
+        if not path:  # a rename: the old name, then the new one, in the next two pieces
+            path = parts[at + 1] if at + 1 < len(parts) else ""
+            at += 2
         files.append({"path": _hide(path, token), "added": int(added) if added.isdigit() else 0,
                       "removed": int(removed) if removed.isdigit() else 0})
     done = _git(kit, "diff", "--no-color", "--no-ext-diff", "--no-textconv", *span, "--")
     text = _hide(done.stdout, token) if done.returncode == 0 else ""
+    whole = text  # the review counts and looks through the whole diff, not the part the screen is sent
     cut = len(text.encode("utf-8")) > DIFF_MAX
     if cut:
         text = text.encode("utf-8")[:DIFF_MAX].decode("utf-8", errors="ignore")
@@ -803,10 +832,15 @@ def _diff(server, run_id: str, n: str) -> tuple[int, dict]:
         if p["id"] == part.get("id"):
             note = p.get("note") or ""
     items = (data.get("settings") or {}).get("done_when", {}).get(part.get("id"))
+    review = reviewdata.review(record, merged, donewhen.accepted_items(kit.home, str(part.get("id") or "")),
+                               _session_row(state, kit, record), _subjects(kit, integration, branch, commit),
+                               whole, f"{layout.DISPLAY}: ",
+                               merged_elsewhere=bool(merged and merged["merged"] and not commit
+                                                     and merged.get("reason") == ALREADY_MERGED))
     return 200, {"ok": True, "key": f"{run.root.name}/{int(n)}", "branch": branch, "against": integration,
                  "part": _hide_all({"id": part.get("id"), "title": part.get("title"), "note": note,
                                    "done_when": [str(i) for i in items] if items else None}, token),
-                 "files": files, "diff": text, "cut": cut}
+                 "files": files, "diff": text, "cut": cut, "review": _hide_all(review, token)}
 
 
 # ---- starting ----------------------------------------------------------------------------------------------------------

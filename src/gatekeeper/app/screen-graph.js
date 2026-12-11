@@ -10,6 +10,8 @@
   var selection = null;   // null (automatic), {type: 'card'} or {type: 'helper', id}
   var els = {};
   var QUESTIONS_EVERY_MS = 10000;   // GET /api/questions, only while the `questions` switch is on
+  var PINS_EVERY_MS = 10000;        // GET /api/pins, only while the `pins` switch is on
+  var pwatch = null;   // the pins read (its `counts` are the open pins on each part), started and stopped by the switch
   var qwatch = null;   // { watch, idea } of the questions read, started and stopped by the switch
   var SORT_EVERY_MS = 3000;   // GET /api/changes/<version id>: the line a late helper will hear
   var sortRead = null;   // { id, watch } of that read, started by the drawn version and stopped on leaving
@@ -278,7 +280,7 @@
 
   function unmount() {   // the drawing is not cleared: Bloom keeps what it drew, and the elements are kept for the next visit
     els = {};
-    qwatch = null; sortRead = null;   // the frame stops every watch on leaving
+    qwatch = null; pwatch = null; sortRead = null;   // the frame stops every watch on leaving
     if (resizer) { resizer.disconnect(); resizer = null; }
     if (onWin) { if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onWin); onWin = null; }
   }
@@ -297,6 +299,19 @@
   function questionsToDraw() {   // the list to hand Bloom; null while the switch is off or nothing has been read
     var j = App.switchOn('questions') && qwatch ? qwatch.watch.last() : null;
     return j && Array.isArray(j.questions) ? j.questions : null;
+  }
+
+  // The count of open pins on each part's label (docs/pins.md, `counts` of GET /api/pins): read only while the `pins` switch is on.
+  function keepPins() {
+    if (!App.switchOn('pins')) {
+      if (pwatch) { pwatch.stop(); pwatch = null; }
+      return;
+    }
+    if (!pwatch) pwatch = App.watch('/api/pins', PINS_EVERY_MS);
+  }
+  function pinsToDraw() {   // { part id: open pins } for Bloom; null while the switch is off or nothing has been read
+    var j = App.switchOn('pins') && pwatch ? pwatch.last() : null;
+    return j && j.counts && typeof j.counts === 'object' ? j.counts : null;
   }
 
   function renderBloom(ctx, pick) {
@@ -324,6 +339,8 @@
     if (size) data.size = size;
     var questions = questionsToDraw();
     if (questions) data.questions = questions;
+    var pins = pinsToDraw();
+    if (pins) data.pins = pins;
     var out;
     try { out = window.Bloom.render(els.gwrap, data); } catch (e) { console.error('Bloom.render failed: ' + e); }
     fitDrawing(out, size);
@@ -344,6 +361,7 @@
 
   function draw(el, ctx) {
     keepQuestions(ctx);
+    keepPins();
     keepSorting(ctx);
     var ver = ctx.ver, graph = ctx.graph, work = ctx.work;
     var pick = work ? choose(work) : { focus: null, card: false };

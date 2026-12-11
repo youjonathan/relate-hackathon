@@ -4,7 +4,7 @@ temporary HOME, and every difference between the two is printed. Prints `same` (
 
     .venv/bin/python checks/folder_mode_same.py MAIN_CHECKOUT 2>&1 | tee checks/output/folder-mode-same.txt
 
-The scenario: the owner's first `start` (folder mode, the default), `join invite` for a machine and for a GitHub person
+The scenario: the owner's first `start --share folder`, `join invite` for a machine and for a GitHub person
 (`--github LOGIN --person NAME`), a teammate's `join CODE` up to its waiting line, and the Invite form's answers
 (`invites.make` and `invites.state`, with the switch `join_paths` on and off). It records what the person sees in the
 terminal and the small files each command writes. Only what must differ between two runs is changed before the two are
@@ -164,7 +164,8 @@ class Scenario:
         self.record.append((title, text))
 
     def start(self):
-        argv = ["--person", PERSON, "--key", str(self.key), "--home", str(self.home), "--port", str(self.port), "--no-open"]
+        argv = ["--person", PERSON, "--key", str(self.key), "--home", str(self.home), "--port", str(self.port), "--no-open",
+                "--share", "folder"]   # explicit: this checkout's default is git when the project has an origin; the check compares folder with folder
         r = self.run("start", argv, self.projects["owner"])
         answers = {"New passphrase for the owner key:": PASSPHRASE, "Same passphrase again:": PASSPHRASE,
                    "Does the page show the same fingerprint? (yes/no)": "yes", "Owner key passphrase": PASSPHRASE,
@@ -178,7 +179,7 @@ class Scenario:
         # the page is up once "Waiting for it." shows; the admission is made on it, and the run goes on
         out = drive(r, {**answers, "Waiting for it.": ""}, timeout=400, on_text=lambda t: admit(t) if t == "Waiting for it." else None)
         code, out = r.finish()
-        self.note(f"start (first run, folder mode; exit {code})", out)
+        self.note(f"start (first run, --share folder; exit {code})", out)
         self.note("start.json", read_state(self.home / "start.json"))
 
     def invite(self, title, *extra):

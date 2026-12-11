@@ -14,7 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import keys, slips
+from . import keys, pictures, slips
 from .copy import COPY_NAME, install_slip
 from .gatekeeper import ArrivalOutcome, Gatekeeper
 from . import records
@@ -26,12 +26,18 @@ MAX_LINE = records.MAX_RECORD_LINE  # bytes; a longer line is unreadable
 
 def export_records(gatekeeper: Gatekeeper, shared_dir) -> int:
     """Write this copy's own records (never received ones) to <shared>/<name>.jsonl,
-    replacing the file atomically. Returns how many records were written."""
+    replacing the file atomically, and only when its content changed (an unchanged file keeps its size and time, so other
+    copies watching the folder are not woken for nothing). Returns how many records the file holds."""
     shared = Path(shared_dir)
     shared.mkdir(parents=True, exist_ok=True)
     records = gatekeeper.own_records()  # read on the writer thread, so never mid-write
     text = "".join(canonical(r).decode("utf-8") + "\n" for r in records)
     target = shared / f"{gatekeeper.copy.name}.jsonl"
+    try:
+        if target.read_bytes() == text.encode("utf-8"):
+            return len(records)
+    except OSError:
+        pass
     fd, tmp = tempfile.mkstemp(dir=shared, prefix=f".{target.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
@@ -173,6 +179,68 @@ class SlipSharing:
     def _skip(self, where: str, name: str, fp: tuple) -> bool:
         known = self.refused.get((where, name))
         return known is not None and known[0] == fp
+
+
+def exchange_pictures(gatekeeper: Gatekeeper, shared_dir, state: SlipSharing, warn=_warn_to_stderr) -> None:
+    """Carry picture files (docs/pins.md) both ways between `<copy>/pictures/` and `<shared>/pictures/`, add-only: a name
+    that is already in the destination is never touched. A file is taken into this copy only when its bytes hash to its
+    name, are a PNG or JPEG of the name's extension and are at most 5 MB; one that is not is named once (in `state.refused`,
+    until it changes) and left. Links and other non-files are never followed. A file already in this copy's folder is
+    skipped by name, so a round costs one listing of each folder."""
+    copy_folder = pictures.pictures_dir(gatekeeper.copy.root)
+    shared_folder = Path(shared_dir) / pictures.DIR_NAME
+    mine = {n for n in _listing(copy_folder) if pictures.NAME.fullmatch(n)} if pictures._plain_dir(copy_folder) else set()
+    if not mine and not _listing(shared_folder):
+        return
+    try:
+        if shared_folder.is_symlink() or (shared_folder.exists() and not shared_folder.is_dir()):
+            warn(f"warning: {pictures.DIR_NAME} in the shared folder is not a folder; pictures were not exchanged")
+            return
+        shared_folder.mkdir(exist_ok=True)
+    except OSError as e:
+        warn(f"warning: could not use {pictures.DIR_NAME} in the shared folder ({e.strerror or type(e).__name__}); "
+             "pictures were not exchanged")
+        return
+    theirs = {n for n in _listing(shared_folder) if pictures.NAME.fullmatch(n)}
+    for name in sorted(mine - theirs):  # publish
+        _move_picture(copy_folder / name, shared_folder / name, name, "this copy", state, warn)
+    for name in sorted(theirs - mine):  # take in
+        if pictures.NAME.fullmatch(name) and not pictures._plain_dir(copy_folder):
+            if copy_folder.is_symlink() or copy_folder.exists():
+                warn(f"warning: {pictures.DIR_NAME} in this copy is not a folder; pictures were not taken in")
+                return
+            copy_folder.mkdir(exist_ok=True)
+        _move_picture(shared_folder / name, copy_folder / name, name, "shared folder", state, warn)
+
+
+def _move_picture(source: Path, target: Path, name: str, where: str, state: SlipSharing, warn) -> None:
+    """Copy one picture file if it passes the check; a bad one is named once."""
+    fp = _fingerprint_plain(source)
+    if state._skip("pictures " + where, name, fp):
+        return
+    data = pictures.read_plain(source)
+    hash_, ext = name.split(".")
+    if data is None:
+        reason = "not a plain file of at most 5 MB"
+    elif not pictures._valid_bytes(data, hash_, ext):
+        reason = "its bytes are not a PNG or JPEG that hashes to its name"
+    else:
+        try:
+            pictures.write_new(target, data)
+        except OSError as e:
+            warn(f"warning: could not copy picture {name} ({e.strerror or type(e).__name__})")
+        return
+    if state.refused.get(("pictures " + where, name), (None,))[0] != fp:
+        state.refused[("pictures " + where, name)] = (fp, reason)
+        warn(f"warning: picture file {name} in the {where} was not taken in: {reason}")
+
+
+def _fingerprint_plain(path: Path) -> tuple:
+    try:
+        st = os.lstat(path)
+        return (st.st_mode, st.st_size, st.st_mtime_ns, st.st_ino)
+    except OSError:
+        return (None,)
 
 
 def _own_pairs(copy) -> dict[str, Path]:
@@ -433,6 +501,7 @@ def sync(gatekeeper: Gatekeeper, shared_dir, warn=_warn_to_stderr,
     running `up` keeps between rounds (the one-shot `sync` command makes a fresh one)."""
     slip_state = slip_state or SlipSharing()
     exchange_slips(gatekeeper, shared_dir, slip_state, warn)
+    exchange_pictures(gatekeeper, shared_dir, slip_state, warn)
     name = f"{gatekeeper.copy.name}.jsonl"
     target = Path(shared_dir) / name
     try:

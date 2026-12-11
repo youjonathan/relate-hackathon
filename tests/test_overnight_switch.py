@@ -16,6 +16,7 @@ from test_hooks import world  # noqa: F401
 from test_pageserver import run_app
 from test_screen_agents import SCREEN, answer, spec
 
+REVIEW = "screen-review.js"
 LINE = "error: All-Nighter is switched off here (the switch overnight in src/gatekeeper/app/switches.json)\n"
 GUARDED = (["start", "--parts", "x", "--until", "08:00", "--cap", "6"], ["parts"], ["done-when", "x", "--add", "one"],
            ["done-when", "x", "--accept"], ["done-when", "x", "--show"], ["done-when", "x"])
@@ -106,14 +107,14 @@ def test_the_copys_switches_on_file_turns_the_page_server_on_and_off_again(overn
 # ---- the screen -----------------------------------------------------------------------------------------------------
 
 def test_the_screens_addresses_are_unknown_when_off_and_known_when_on():
-    for hash_ in ("#/agents", "#/agents/run-1/1"):
+    for hash_ in ("#/agents", "#/agents/run-1/1", "#/review/run-1/1", "#/review/run-1/1/code"):
         for off in ({"overnight": False}, {}, {"$fail": True}):
             out = run_app(spec(hash_=hash_, steps=[{"interval": True}, {"fire": 5000}],
-                               extra={"/api/switches": off}), SCREEN)
+                               extra={"/api/switches": off}), SCREEN, REVIEW)
             assert not [p for p in out["fetched"] if p.startswith("/api/agents")], (hash_, off)
             assert out["posted"] == []
-            unknown = run_app({"hash": "#/nothing-here", "answers": {"/api/switches": off}, "steps": [{"interval": True}]}, SCREEN)
+            unknown = run_app({"hash": "#/nothing-here", "answers": {"/api/switches": off}, "steps": [{"interval": True}]}, SCREEN, REVIEW)
             assert out["screen"] == unknown["screen"], (hash_, off)
-        on = run_app(spec(hash_=hash_, steps=[{"interval": True}], extra={"/api/switches": {"overnight": True}}), SCREEN)
+        on = run_app(spec(hash_=hash_, steps=[{"interval": True}], extra={"/api/switches": {"overnight": True}}), SCREEN, REVIEW)
         assert [p for p in on["fetched"] if p.startswith("/api/agents")], hash_
         assert on["screen"] != unknown["screen"]

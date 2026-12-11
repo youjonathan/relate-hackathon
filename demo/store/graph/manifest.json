@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 504,
-  "next_rel_id": 986,
-  "checkpoint_lsn": 284,
-  "commit_ts": 284,
+  "next_node_id": 532,
+  "next_rel_id": 1010,
+  "checkpoint_lsn": 288,
+  "commit_ts": 288,
   "node_parts": [
     {
-      "path": "nodes/0-262144-e2145a6d566d196a2c363d76b4837d3d.parquet",
+      "path": "nodes/0-262144-71d6f09b755f1e0beb37e17551bd223c.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 504,
-      "bytes": 31678
+      "rows": 532,
+      "bytes": 32462
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-e73247ff4b012aaeb65f12302be819e0.parquet",
+      "path": "relationships/0-262144-14bd4999a94eaa763e6ca5a4409c527f.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 986,
-      "bytes": 12408
+      "rows": 1010,
+      "bytes": 12704
     }
   ],
-  "bytes_per_node": 62.8531746031746,
-  "bytes_per_rel": 12.584178498985802,
+  "bytes_per_node": 61.0187969924812,
+  "bytes_per_rel": 12.578217821782179,
   "codec": "parquet",
   "indexes": [
     {
@@ -184,6 +184,26 @@
     {
       "name": "item_id_Pick",
       "label": "Pick",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Picture",
+      "label": "Picture",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Pin",
+      "label": "Pin",
+      "property": "id"
+    },
+    {
+      "name": "item_id_PinReply",
+      "label": "PinReply",
+      "property": "id"
+    },
+    {
+      "name": "item_id_PinState",
+      "label": "PinState",
       "property": "id"
     },
     {
@@ -671,6 +691,50 @@
         ],
         "with_properties": []
       },
+      "item_id_Picture": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Picture"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Pin": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Pin"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_PinReply": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "PinReply"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_PinState": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "PinState"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Question": {
         "kind": "Range",
         "relationship": false,
@@ -958,6 +1022,10 @@
       "item_id_Overturn": {},
       "item_id_Person": {},
       "item_id_Pick": {},
+      "item_id_Picture": {},
+      "item_id_Pin": {},
+      "item_id_PinReply": {},
+      "item_id_PinState": {},
       "item_id_Question": {},
       "item_id_Raised": {},
       "item_id_Refusal": {},

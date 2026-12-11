@@ -1,0 +1,14 @@
+# Modal run of tests/test_share_default_two_machines.py (the steps of checks/share_default_two_machines.py), step lines from pytest's warnings summary
+===== tests/test_share_default_two_machines.py: 1 passed, 6 warnings in 62.27s (0:01:02)
+PASS the owner's `start` with no --share runs git mode on all-nighter/records/
+PASS the owner's records reach the remote on all-nighter/records/jonathan-laptop (and no relate/ branch)
+PASS `join invite --github` makes an rj2 code that carries the prefix
+PASS the invite file reaches the owner's records branch through the bridge
+PASS the teammate's side finds the invite from the clone's origin (GitHub sign-in alone), no shared folder
+PASS the teammate joins with the code, the owner admits, and the slips come back by the branches
+PASS the two homes share no folder, and the remote holds one records branch per laptop
+PASS a record made on each side arrives on the other
+PASS the connection (share.connection, GET /api/connection) names the repo and both laptops' swaps
+PASS everything this check started is stopped by its process id
+1 passed, 6 warnings in 62.27s (0:01:02)
+CHOSEN FILES DONE: 1 files, 0 with failures or errors

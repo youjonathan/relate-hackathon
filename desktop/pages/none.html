@@ -40,6 +40,14 @@
     <p id="foundlink" class="small"></p>
     <p id="foundmsg" class="warn" hidden></p>
   </div>
+  <div id="lookblock" hidden>
+    <h2>Join with your GitHub sign-in</h2>
+    <p><label for="repo">Your team&rsquo;s repo on GitHub (OWNER/NAME or its address)</label><br><input id="repo" type="text" autocomplete="off" spellcheck="false"></p>
+    <p>or <button id="lookchoose">Choose your project folder</button> <span id="lookfolder" class="small"></span></p>
+    <p><button id="look" class="main">Look for my invite</button></p>
+    <p id="lookmsg" class="small" hidden></p>
+    <p id="lookagain" hidden><button id="lookretry">Look again</button></p>
+  </div>
   <h2>Join with a code</h2>
   <p><label for="line">The line or code your owner sent you</label><br><input id="line" type="text" autocomplete="off" spellcheck="false"></p>
   <p><button id="choose">Choose your project folder</button> <span id="folder" class="small"></span></p>
@@ -74,7 +82,16 @@
     link: 'Your owner links this folder to the team\u2019s folder, so the invite can reach you.',
     // stand-in words (picks page)
     noFolder: 'No folder chosen.',
+    // stand-in words (picks page)
+    looking: (where) => 'Looking for your invite in ' + where + '\u2026',
+    // stand-in words (picks page)
+    noneYet: (login, where) => 'No invite for @' + login + ' in ' + where + ' yet. Ask your owner to invite you, then press Look again.',
+    // stand-in words (picks page)
+    pickWhere: 'Pick your project folder or type your team\u2019s repo (OWNER/NAME) first.',
   };
+  let me = null;
+  let lookProject = null;
+  let looked = false;       // once the person has looked in a repo or folder, the shared-folder poll stops (it would clear that answer)
   let project = null;
   let invite = null;
   const say = (id, text) => { $(id).textContent = text || ''; $(id).hidden = !text; };
@@ -96,7 +113,24 @@
     $('foundshared').textContent = r.shared || '';
     $('foundlink').textContent = WORDS.link;
   }
-  async function pollInvites() { try { paintInvite(await api.joinInvites()); } catch (e) {} setTimeout(pollInvites, 4000); }
+  async function pollInvites() {
+    if (looked) return;
+    try { const r = await api.joinInvites(); if (!looked) paintInvite(r); } catch (e) {}
+    setTimeout(pollInvites, 4000);
+  }
+  async function lookNow() {
+    const repo = $('repo').value.trim();
+    if (!repo && !lookProject) { say('lookmsg', WORDS.pickWhere); $('lookagain').hidden = true; return; }
+    const where = repo || lookProject;
+    looked = true;
+    say('foundmsg', ''); $('found').hidden = true; $('lookagain').hidden = true;
+    say('lookmsg', WORDS.looking(where));
+    let r = null;
+    try { r = await api.joinLook(repo ? null : lookProject, repo || null); } catch (e) { r = null; }
+    if (r && r.invite && typeof r.invite.file === 'string') { say('lookmsg', ''); paintInvite(r); return; }
+    say('lookmsg', (r && typeof r.reason === 'string' && r.reason) || (me ? WORDS.noneYet(me, where) : WORDS.failed));
+    $('lookagain').hidden = false;
+  }
   async function startJoinPaths() {
     let on = null;
     try { on = await api.joinSwitches(); } catch (e) { on = null; }
@@ -105,6 +139,13 @@
     $('folder').textContent = WORDS.noFolder;
     $('choose').onclick = async () => { try { const p = await api.joinChooseFolder(); if (typeof p === 'string' && p) { project = p; $('folder').textContent = p; } } catch (e) {} };
     $('join').onclick = submit;
+    if (me) {
+      $('lookblock').hidden = false;
+      $('lookfolder').textContent = WORDS.noFolder;
+      $('lookchoose').onclick = async () => { try { const p = await api.joinChooseFolder(); if (typeof p === 'string' && p) { lookProject = p; $('lookfolder').textContent = p; } } catch (e) {} };
+      $('look').onclick = lookNow;
+      $('lookretry').onclick = lookNow;
+    }
     $('signin').onclick = () => api.joinSignIn();
     $('foundjoin').onclick = async () => {
       let r = null;
@@ -116,7 +157,7 @@
     if (typeof test === 'string' && test) { $('line').value = test; submit(); }
     pollInvites();
   }
-  startJoinPaths();
+  api.state().then((s) => { me = s.identity ? s.identity.login : null; }, () => {}).then(startJoinPaths);
   // The judge's path. stand-in words (picks page): each entry, until the owner picks the wording.
   const JUDGE = {
     // stand-in words (picks page)
