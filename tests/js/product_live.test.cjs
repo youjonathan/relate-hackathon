@@ -98,6 +98,7 @@ global.App = {
   get: (p) => { gets.push(p); const a = p.indexOf('/api/product/live') === 0 ? liveAns : drawing; return Promise.resolve(JSON.parse(JSON.stringify(a))); },
   post: (p, b) => { posts.push({ path: p, body: b }); return Promise.resolve(postReplies[p] || { status: 200, body: {} }); }
 };
+global.App.pins = { layer: () => ({ update() {}, destroy() {} }), upload: () => Promise.resolve({}), imageFrom: () => null, url: () => '' };   // pins is on in the shipped file: "Use a picture" shows
 delete require.cache[require.resolve('../../src/gatekeeper/app/product-kit.js')];
 require('../../src/gatekeeper/app/product-kit.js');
 require('../../src/gatekeeper/app/screen-product-drawn.js');
@@ -147,12 +148,12 @@ const button = (root, label) => root.all((e) => e.tagName === 'BUTTON' && e.text
 function reset() {
   live.leave();
   goes.length = 0; posts.length = 0; gets.length = 0; fetches.length = 0; FakeTerm.all.length = 0; FakeSocket.all.length = 0; timers = [];
-  postReplies = {}; switches = { product_drawn: true, product_live: true }; document.activeElement = null; location.hash = '#/product';
+  postReplies = {}; switches = { pins: true, product_drawn: true, product_live: true }; document.activeElement = null; location.hash = '#/product';
 }
 const liveGets = () => gets.filter((g) => g.indexOf('/api/product/live') === 0);
 
 test('with the switch off nothing of the live frame is drawn and /api/product/live is never asked', async () => {
-  reset(); switches = { product_drawn: true, product_live: false };
+  reset(); switches = { pins: true, product_drawn: true, product_live: false };
   const s = await show(liveAnswer());
   assert.deepStrictEqual(liveGets(), []);
   assert.strictEqual(byClass(s.el, 'pl-live').length, 0);
@@ -160,7 +161,7 @@ test('with the switch off nothing of the live frame is drawn and /api/product/li
   assert.strictEqual(first(s.el, 'pd-shows-t').textContent, 'Drawn from the plan');
   assert.ok(buttons(s.el).includes('Use a picture') && s.el.all((e) => e.tagName === 'SELECT').length === 1, 'the drawing foot is as slice 1 had it');
   assert.deepStrictEqual(timers.filter((t) => t.ms === 60000), []);
-  switches = { product_drawn: false, product_live: true };
+  switches = { pins: true, product_drawn: false, product_live: true };
   const s2 = await show(liveAnswer());
   assert.deepStrictEqual(liveGets(), [], 'with product_drawn off the live frame changes nothing either');
   assert.strictEqual(s2.el.all((e) => e.tagName === 'IFRAME').length, 0);

@@ -77,7 +77,7 @@ def test_switched_off_every_live_address_answers_like_an_unknown_one(copy, produ
         page.stop()
 
 
-def test_with_product_drawn_off_the_live_switch_changes_nothing(copy, monkeypatch):
+def test_with_product_drawn_off_the_live_switch_changes_nothing(copy, monkeypatch, product_drawn_off):
     monkeypatch.setenv("RELATE_SWITCHES_ON", "product_live")
     page = Page(copy)
     try:
