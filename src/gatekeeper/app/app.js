@@ -202,7 +202,7 @@
   function personOnThisLaptop() { return state.copies && state.copies.person ? state.copies.person : null; }
   function thisLaptop() {        // a played session's copy is a viewer: the laptop it replays is this laptop
     var c = state.copies;
-    return c ? (c.replay_of || c.copy || null) : null;
+    return c ? (c.laptop || c.replay_of || c.copy || null) : null;   // a judge's copy names its own laptop (`laptop`)
   }
   function helperList() { return (state.helpers && state.helpers.helpers) || []; }
   function ownerOf(h) { return h && h.person ? h.person : null; }

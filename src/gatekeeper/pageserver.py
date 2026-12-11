@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import agentroutes, assistant, claudecode, drawingroutes, liveroutes, liveterm, pinroutes, pins, productsketch, queuestate, slips
+from . import agentroutes, assistant, claudecode, drawingroutes, judgepath, liveroutes, liveterm, pinroutes, pins, productsketch, queuestate, slips
 from . import switches as switch_file
 from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
@@ -44,13 +44,13 @@ MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
              "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/questions", "/api/listings",
-             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/invite", "/api/room", "/api/rights", "/api/work",
+             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/invite", "/api/room", "/api/rights", "/api/work", "/api/judge",
              "/api/agents", "/api/agents/weekly/<id>", "/api/agents/<run>/<n>/diff"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
                    "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/asks/drafts", "/api/rights/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/<id>/answer", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
-                   "/api/questions/drafts", "/api/questions/<id>/build", "/api/invite",
+                   "/api/questions/drafts", "/api/questions/<id>/build", "/api/invite", "/api/judge/tour-seen",
                    "/api/agents/start", "/api/agents/overnight", "/api/agents/weekly", "/api/agents/<run>/<n>/merge"]
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs/app-screens.md)
@@ -74,6 +74,7 @@ FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-scre
     "fonts/pt-serif-caption/PTSerifCaption-Italic.woff2": "font/woff2", "fonts/pt-serif-caption/LICENSE.txt": "text/plain",
     "fonts/doto/Doto-var.woff2": "font/woff2", "fonts/doto/OFL.txt": "text/plain"}
 APP_FILES = {"index.html": "text/html", "look.css": "text/css", "invite.js": "text/javascript", "invite.css": "text/css",
+             "tour.js": "text/javascript",   # the judge's path: the example's mark and the tour (docs/judge-path.md)
              "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES, **SKY_FILES, **FONT_FILES,
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
              **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}  # the only names under /app/
@@ -121,6 +122,12 @@ def invite_on(copy_dir=None) -> bool:
     """Whether "Invite a teammate" is switched on, read at each request as `talk_on` reads its switch: while it is
     off `/api/invite` answers exactly as an address the server does not know."""
     return switches(copy_dir).get("invite") is True
+
+
+def judge_on(copy_dir=None) -> bool:
+    """Whether the judge's path is switched on (`judge_path`), read at each request as `talk_on` reads its switch: while
+    it is off `/api/judge` and `/api/judge/tour-seen` answer exactly as addresses the server does not know."""
+    return switches(copy_dir).get("judge_path") is True
 
 
 def carry_on(copy_dir=None) -> bool:
@@ -316,6 +323,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("talk_chat_read", None)
         if path == "/api/invite" and invite_on(self.server.data.root):
             return ("invite_make", None)
+        if path == "/api/judge/tour-seen" and judge_on(self.server.data.root):
+            return ("judge_tour_seen", None)
         if path == "/api/questions/drafts":
             return ("question_draft", None)
         if len(parts) == 5 and parts[:3] == ["", "api", "questions"] and parts[4] == "build":
@@ -449,6 +458,7 @@ class Handler(BaseHTTPRequestHandler):
                  "talk_next_seen": lambda: self.server.talk_next.seen(body),
                  "talk_reply": lambda: self.server.talk_chat.reply(body),
                  "talk_chat_read": lambda: self.server.talk_chat.read(body),
+                 "judge_tour_seen": lambda: (lambda r: (200 if r["ok"] else 404, r))(judgepath.tour_seen(self.server.data.root)),
                  "invite_make": lambda: self.server.invite.make(body),
                  "video": lambda: self.server.video.post(draft_id, body),
                  "question_draft": lambda: self._question_draft(w, body),
@@ -628,7 +638,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path.startswith("/app/"):
                 self._static(path[len("/app/"):])
             elif path == "/api/copies":
-                self._json(200, {**data.copies(), "person": self.server.person})
+                own = {"laptop": judgepath.PERSON} if judgepath.is_judge_copy(data.root) else {}   # the judge's own laptop, not the played copy's name
+                self._json(200, {**data.copies(), "person": self.server.person, **own})
             elif path == "/api/changes":
                 self._json(200, data.changes())
             elif path.startswith("/api/changes/"):
@@ -669,6 +680,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(lambda: self.server.talk.get_turn(path[len("/api/talk/"):]))
             elif path == "/api/invite" and invite_on(self.server.data.root):
                 self._answer(self.server.invite.get)
+            elif path == "/api/judge" and judge_on(self.server.data.root):
+                self._json(200, judgepath.page_state(data.root))
             elif path == "/api/rights" and rights_on(self.server.data.root):
                 self._answer(self.server.writes.get_rights)
             elif (path == "/api/video" or path.startswith("/api/video/")) and video_on(self.server.data.root):
