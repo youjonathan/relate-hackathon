@@ -20,7 +20,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import assistant, client, decided, handout, hooks, invitetalk, research, switches, talk, talklookback, talkrecords, talkrun
+from . import assistant, claudecheck, client, decided, handout, hooks, invitetalk, research, switches, talk, talklookback, talkrecords, talkrun
 from .appwrites import STOPPED, WriteError
 from .pagedata import PageDataError
 
@@ -264,7 +264,7 @@ class TalkWrites:
         if kept is not None:
             return kept
         if not assistant.connected():
-            raise WriteError(503, NO_KEY)
+            raise WriteError(503, claudecheck.not_connected_words(NO_KEY))
         asked = self._check_asked(asked)
         name = client.copy_name(self.root)
         if name is None:

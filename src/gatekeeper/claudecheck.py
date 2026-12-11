@@ -44,6 +44,18 @@ def check() -> dict:
     return {"installed": True, "path": path, "signed_in": signed, "step": step, "line": WORDS[step]}
 
 
+def not_connected_words(signin_words: str) -> str:
+    """Talk's "no Claude Code" line, from this check's answer: not installed -> the install step (with the line to paste);
+    installed -> `signin_words` (each Talk place keeps its own sign-in words). Talk asks this only when it is not connected,
+    and a Claude Code that is signed in is what connects it (`claudecode.signed_in`), so a signed-in person is never told to
+    sign in; and it runs nothing (no `auth status`: a page server started without `--claude-code` never calls Claude Code).
+    The one place the four Talk places (talk, talknext, talkchat, talkwrites) take their words from."""
+    cmd = claudecode.command()
+    if cmd is None or _found(cmd) is None:
+        return f"{WORDS['install']}: {INSTALL_LINE}"
+    return signin_words
+
+
 def main() -> int:
     print(json.dumps(check()))
     return 0

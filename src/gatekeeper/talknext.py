@@ -31,7 +31,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import assistant, handout, queuestate
+from . import assistant, claudecheck, handout, queuestate
 from .assistant import SuggestionError
 from .talk import _fit
 
@@ -307,7 +307,7 @@ def ask(facts: list[dict], option_ids: list[str]) -> dict:
     """The model's answer, not yet validated. Raises TalkNextError (one plain line) for no assistant (the person's own
     key or Claude Code here) or any failure of the call. The relay does not carry this call."""
     if not assistant.connected():
-        raise TalkNextError(NO_KEY)
+        raise TalkNextError(claudecheck.not_connected_words(NO_KEY))
     key = assistant._key()   # "" on the Claude Code path
     try:
         return assistant._anthropic_answer(body(facts, option_ids))
@@ -713,7 +713,7 @@ def news_body(facts: list[dict]) -> dict:
 def ask_news(facts: list[dict]) -> dict:
     """The model's summary, not yet validated; the same rules as `ask` (Claude Code or own key, never the relay, one plain line on failure)."""
     if not assistant.connected():
-        raise TalkNextError(NEWS_NO_KEY)
+        raise TalkNextError(claudecheck.not_connected_words(NEWS_NO_KEY))
     key = assistant._key()   # "" on the Claude Code path
     try:
         return assistant._anthropic_answer(news_body(facts))
