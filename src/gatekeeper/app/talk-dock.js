@@ -31,7 +31,7 @@
   };
 
   var ui = { open: null, tab: 'team', feed: null, rev: 0, text: '', busy: false, err: '', started: false,
-    reading: {}, readDone: {}, seq: 0, newest: {}, scrolled: 0, route: '', at: null, seen: {} };
+    reading: {}, readDone: {}, seq: 0, newest: {}, scrolled: 0, route: '', at: null, seen: {}, focus: false };
 
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; } }
   function isOpen() {
@@ -220,6 +220,13 @@
         if (box && box.focus) { box.focus(); try { box.setSelectionRange(s0, s1); } catch (x) { /* not a text field */ } }
       }
     }
+    if (ui.focus) {   // openWith asked for the box: focus it once it is drawn
+      var want = foot.querySelector('#td-in');
+      if (want && want.focus) {
+        ui.focus = false; want.focus();
+        try { want.setSelectionRange(ui.text.length, ui.text.length); } catch (x) { /* not a text field */ }
+      }
+    }
     drawBody(body);
   }
 
@@ -227,6 +234,14 @@
     if (host._tdMode !== 'shut') { host._tdMode = 'shut'; host.innerHTML = ''; host._html = ''; }
     var f = ui.feed, dot = f && (f.team.unread > 0 || f.you.unread > 0);
     U.setHtml(host, '<button class="td-opener" data-td="show">Talk' + (dot ? '<i class="td-dot" aria-label="Unread messages"></i>' : '') + '</button>');
+  }
+
+  // Opens the dock on the Team conversation with its box focused; a text puts that text in the box (Notes' "Open Talk"
+  // gives none).
+  function openWith(text) {
+    setOpen(true); ui.tab = 'team'; ui.focus = true;
+    if (typeof text === 'string' && text !== '') ui.text = text.slice(0, ASK_MAX + 1);
+    App.redraw();
   }
 
   // The frame calls this on every draw while the switch is on (host: the one element app.js mounts it in).
@@ -272,7 +287,7 @@
     document.addEventListener('keydown', onKey);
   }
 
-  App.talkDock = { frame: frame, off: off, state: function () { return ui; } };
+  App.talkDock = { frame: frame, off: off, open: openWith, state: function () { return ui; } };
 
   // #/talk: the same chat, wide, as the main area's own screen
   App.screen('talk', {

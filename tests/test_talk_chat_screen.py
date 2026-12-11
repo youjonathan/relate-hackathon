@@ -277,3 +277,7 @@ def test_choice_log_link_is_empty_or_a_route_app_js_knows_and_reaches_the_list()
     assert m and m.group(1) in known
     # the list is on that screen: Product draws "AI decided" while the switch is on
     assert m.group(1) == "product" and "AI decided" in (JS.parent / "screen-product.js").read_text()
+
+
+def test_a_persons_asked_bubble_keeps_the_line_breaks_of_a_pasted_chat():
+    assert ".tc-me .tc-b,.tc-other .tc-b{white-space:pre-wrap}" in CSS.read_text(encoding="utf-8")
