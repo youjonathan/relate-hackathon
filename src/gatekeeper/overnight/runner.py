@@ -24,17 +24,20 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from gatekeeper import handout, hooks, switches, taking
+from gatekeeper import client, giveback, handout, hooks, signins, switches, taking
 from gatekeeper import start as gk_start
 from gatekeeper.launcher import LAUNCHER, LAUNCHER_PATH
 
-from . import (cards, claude, codex, donewhen, layout, merge, plan, power, procs, prompt, safety, summary, takenext, usage,
-               workspace)
+from . import (cards, claude, codex, donewhen, layout, merge, plan, power, procs, prompt, safety, slots, summary, takenext,
+               usage, workspace)
 from .layout import (DISPLAY, HelperContext, Kit, OvernightError, RunPaths, append_jsonl, find_kit, log,
                      new_run_id, open_run, parse_utc, read_json, run_root, utc_now, write_json)
 
 STAMP = "gatekeeper.overnight.stamp"
 SWITCH_NEXT = "runner_next"
+SWITCH_WORK_LIST = "work_list"   # the shared work list: a part a helper could not finish goes back to open (docs/work-list.md)
+MAX_GIVE_BACKS = 2       # a part given back this many times in one run is not carried on again that night: no third helper starts on it (a helper that dies at once must not be started on it for ever)
+GIVE_BACK_REASONS = {"cap": "cap", "error": "ended"}   # a helper's end reason -> the give-back's reason (a stop by the person or at the stop time is not one)
 MAX_HOURS = 24
 STOP_WAIT = 60          # seconds `stop` waits for the runner to finish
 LIVE_EVERY = 60         # seconds between checks that a running helper's part is still in the plan
@@ -269,6 +272,40 @@ def cmd_parts(args) -> int:
 
 # ---- start ---------------------------------------------------------------------------------
 
+def cmd_laptop(args) -> int:
+    """`all-nighter laptop [--helpers N] [--browsers N] [--test-runs N] [--load-line X]`: shows what helpers may use of this
+    laptop, or sets the numbers given (the others kept) and shows them. Kept in the kit home (`slots.settings_path`)."""
+    project, home = _where(args)
+    kit = find_kit(project, home)
+    changes = {"helpers": args.helpers, "browsers": args.browsers, "test_runs": args.test_runs, "load_line": args.load_line}
+    try:
+        values = (slots.write_settings(kit.home, changes) if any(v is not None for v in changes.values())
+                  else slots.read_settings(kit.home))
+    except slots.SlotError as error:
+        raise OvernightError(str(error)) from None
+    for line in slots.settings_lines(values):
+        print(line)
+    reading = slots.load_per_core()
+    if reading is not None:
+        print(f"Load now: {reading:.2f} per core")  # stand-in words (picks page)
+    return 0
+
+
+PERCENT_WITH_SIGNINS = ("a percent cap reads the week of the stored Claude sign-in only, and this laptop has Claude sign-ins "   # stand-in words (picks page)
+                        "of its own that the reading does not cover; give helper-hours such as 6")   # stand-in words (picks page)
+
+
+def _claude_signins(kit) -> bool:
+    """Whether the work list applies to a run that takes parts itself (the switch `work_list` on) and this laptop's
+    signins file holds a Claude sign-in. A file that cannot be read counts as none (it names no sign-in to start under)."""
+    if not switches.is_on(SWITCH_WORK_LIST, kit.copy):
+        return False
+    try:
+        return any(e["tool"] == "claude" for e in signins.load(kit.home))
+    except signins.SignInError:
+        return False
+
+
 def takes_next_mode(args, project, home) -> bool:
     """True when the run takes the plan's next ready parts itself: no `--parts` and the switch `runner_next` on for the
     kit's copy (read as the `overnight` switch is, with the copy folder the kit names)."""
@@ -364,6 +401,8 @@ def cmd_start(args) -> int:
     if not use_claude and cap["kind"] == "percent":
         raise OvernightError("a percent cap reads the week of the Claude subscription, and no Claude helper runs "
                              "under a stored token tonight; give helper-hours such as 6")
+    if cap["kind"] == "percent" and takes_next and _claude_signins(kit):
+        raise OvernightError(PERCENT_WITH_SIGNINS)
     if cap["kind"] == "percent":
         week = claude.weekly_reading(claude_cmd, dict(os.environ))
         if week is None:
@@ -375,6 +414,19 @@ def cmd_start(args) -> int:
     # notes for the summary
     if not hooks.decide_allowed(kit.copy):
         notes.append("this copy cannot record Decided lines yet")
+
+    # helpers at once: with the switch laptop_slots on, this laptop's own number is the default and the most
+    laptop_on = slots.is_on(kit.copy)
+    asked = getattr(args, "helpers", None)
+    helpers = int(asked) if asked is not None else 2
+    if laptop_on:
+        allowed = slots.read_settings(kit.home)["helpers"]
+        if asked is None:
+            helpers = allowed
+        elif helpers > allowed and "helpers" in slots.owner_set(kit.home):
+            notes.append(f"this laptop allows {allowed} helper{'' if allowed == 1 else 's'} at once "
+                         f"(all-nighter laptop), so the run has {allowed}, not {helpers}")  # stand-in words (picks page)
+            helpers = allowed
 
     # the run
     run_id = new_run_id()
@@ -391,12 +443,14 @@ def cmd_start(args) -> int:
     settings = {
         "parts": [{"id": p["id"], "title": p["title"]} for p in picked],
         "until": _stamp(until), "cap": cap, "test": getattr(args, "test", None) or None,
-        "test_timeout_min": timeout_min, "codex": want_codex, "helpers": int(getattr(args, "helpers", 2)),
+        "test_timeout_min": timeout_min, "codex": want_codex, "helpers": helpers,
         "model": getattr(args, "model", None) or claude.DEFAULT_MODEL, "idea": getattr(args, "idea", None),
         "claude_cmd": claude_cmd, "codex_cmd": codex_cmd, "modal": False, "claude": use_claude,
         "done_when": {p["id"]: items for p in picked if (items := donewhen.accepted_items(kit.home, p["id"]))}}
     if takes_next:
         settings["takes_next"] = True
+    if laptop_on:
+        settings["laptop_slots"] = True   # the run keeps to this laptop's limits (`slots`), read again at each look
     data = {
         "id": run_id, "display_name": DISPLAY, "project": str(kit.project), "home": str(kit.home),
         "copy": str(kit.copy), "mode": kit.mode, "person": kit.person, "settings": settings,
@@ -557,6 +611,7 @@ class Night:
         self.taking_ended = False       # the ending Taking is written: no refresh may follow it
         self.taking_lock = threading.Lock()   # the main thread and the Taking thread both record
         self.handout_said: set[str] = set()   # the hand-out problems already logged (each is said once)
+        self.load_said = False          # the load is over the line and the log said so (said again only after it came down)
         self.stale_sessions = self._stale_sessions()
 
     def _stale_sessions(self) -> set[str]:
@@ -579,6 +634,11 @@ class Night:
 
     def tonight(self, records: list[dict]) -> dict:
         running, finished, merged, skipped, sessions = set(), set(), set(), set(self.skipped), set()
+        gave: dict[str, int] = {}   # parts a helper's end gave back to the open list (the work list): not skipped while they may still be carried on
+        for record in records:
+            if record.get("gave_back"):
+                pid = (record.get("part") or {}).get("id")
+                gave[pid] = gave.get(pid, 0) + 1
         for record in records:
             pid = (record.get("part") or {}).get("id")
             if record.get("session"):
@@ -589,6 +649,8 @@ class Night:
                 merged.add(pid)
                 finished.add(pid)
             elif record.get("ended_at") and not record.get("hooks_check_failed"):
+                if record.get("gave_back") and gave.get(pid, 0) < MAX_GIVE_BACKS:
+                    continue   # given back: open again for another sign-in, as the plan says
                 skipped.add(pid)
                 if record.get("end_reason") in ("finished", "needs-person"):
                     finished.add(pid)
@@ -610,8 +672,47 @@ class Night:
         return bool(self.settings.get("takes_next"))
 
     def free_slots(self) -> int:
-        """How many of the run's helper slots are free now: `helpers` minus the helpers running."""
-        return max(0, int(self.settings["helpers"]) - len([r for r in _records(self.run) if _is_running(r)]))
+        """How many of the run's helper slots are free now: `helper_limit` minus the helpers running, and none while the
+        laptop's load is over its line (switch `laptop_slots`), so the hand-out counts the laptop as full."""
+        if self.laptop_slots and slots.over_line(self.kit.home)[0]:
+            return 0
+        return max(0, self.helper_limit() - len([r for r in _records(self.run) if _is_running(r)]))
+
+    # -- this laptop's limits (switch laptop_slots, kept in the run's settings at its start)
+
+    @property
+    def laptop_slots(self) -> bool:
+        return bool(self.settings.get("laptop_slots"))
+
+    def helper_limit(self) -> int:
+        """Helpers at once: the run's number, and never more than the laptop's own when its owner saved one, read again
+        each time (its owner may lower it during the night)."""
+        limit = int(self.settings["helpers"])
+        if self.laptop_slots and "helpers" in slots.owner_set(self.kit.home):
+            limit = min(limit, int(slots.read_settings(self.kit.home)["helpers"]))
+        return limit
+
+    def load_over_line(self) -> bool:
+        """Whether this laptop's load is over its line now; the log says so once each time it goes over and comes down."""
+        if not self.laptop_slots:
+            return False
+        values = slots.read_settings(self.kit.home)
+        over, reading = slots.over_line(self.kit.home, values)
+        if over and not self.load_said:
+            self.load_said = True
+            self.say(slots.over_line_words(reading, values["load_line"]))
+        elif not over and self.load_said:
+            self.load_said = False
+            self.say("this laptop's load is back under its load line, so it takes parts again")  # stand-in words (picks page)
+        return over
+
+    def test_slot(self):
+        """Takes a full-test-run slot for a merge's test command (`merge.try_merge`'s `test_slot`), waiting no longer than the
+        test command itself may take; None when none came free by then. A stop does not end the wait: a helper that finished
+        before the stop is still merged at the end, and at a stop the helpers holding slots are stopped, which frees them."""
+        return slots.take(self.kit.home, "test", timeout=60 * float(self.settings.get("test_timeout_min", 20)),
+                          on_wait=lambda: self.say(
+                              "a merge waits for a free full-test-run slot: this laptop's full test runs are all going"))  # stand-in words (picks page)
 
     def taking_due(self) -> bool:
         """Whether a fresh Taking is due: none yet, the free slots changed since the last one, or the last one runs out in
@@ -639,7 +740,7 @@ class Night:
             until = now if ended else min(now + timedelta(seconds=taking.FOR_SECONDS), parse_utc(self.settings["until"]))
             free = 0 if ended else self.free_slots()
             try:
-                taking.record(self.kit.copy, _stamp(until), self.settings["helpers"], free)
+                taking.record(self.kit.copy, _stamp(until), self.helper_limit(), free)
             except Exception as problem:  # TakingError, or anything the gatekeeper call raises: the run goes on
                 self.taking_failed = time.monotonic()
                 line = f"this laptop's taking of work could not be recorded: {problem}"  # stand-in words (picks page)
@@ -694,16 +795,163 @@ class Night:
         self.skip_lines[part["id"]] = line
         self.note(f"{part['title']} is skipped tonight: {line}")
 
+    # -- the shared work list (switch `work_list`, takes-next runs only)
+
+    def work_list_on(self) -> bool:
+        return self.takes_next and switches.is_on(SWITCH_WORK_LIST, self.kit.copy)
+
+    def signin_for(self, taken: dict | None) -> dict | None:
+        """The sign-in entry (`signins.load`'s shape) a part was handed to, when this run can start a helper under it: the
+        switch is on, `taken` carries a `signin` of a tool this run starts (claude or codex, and not switched off
+        tonight) with a folder. None otherwise, and a sign-in that cannot be used is a run-log line, once."""
+        entry = (taken or {}).get("signin")
+        if not self.work_list_on() or not isinstance(entry, dict):
+            return None
+        tool = entry.get("tool")
+        if tool not in ("claude", "codex") or not entry.get("folder") or not entry.get("label"):
+            line = f"the sign-in the part was handed to ({entry.get('label')}) is not one a helper starts under here"   # stand-in words (picks page)
+        elif tool not in self.programs():
+            line = f"the sign-in {entry['label']} is for {tool}, which does not start tonight, so its part starts on the usual program"   # stand-in words (picks page)
+        else:
+            return entry
+        if line not in self.handout_said:
+            self.handout_said.add(line)
+            self.note(line)
+        return None
+
+    def carried_from(self, taken: dict | None) -> dict | None:
+        """Where a part carried on starts: `{"giveback", "branch", "tip"}` for the branch it was given back on, when the
+        part's `taken["carries"]` names a GiveBack (its row, or its id), that branch is here in the project's repository,
+        and the same two checks the merge runs find nothing wrong with it (they read everything on it since the run's own
+        start commit, which the new branch keeps as its `start_commit`). None otherwise: the part then starts from the
+        run's own commit as any part does, and a branch that was refused is one run-log line."""
+        carries = (taken or {}).get("carries")
+        if not self.work_list_on() or not carries:
+            return None
+        try:
+            row = carries
+            if isinstance(carries, str):
+                from gatekeeper.pagedata import PageData
+                data = PageData(self.kit.copy)
+                try:
+                    row = next((g for g in giveback.every(data) if g["id"] == carries), None)
+                finally:
+                    data.close()
+            branch = row.get("branch") if isinstance(row, dict) else None
+            if not isinstance(branch, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,200}", branch) or ".." in branch:
+                return None
+            try:
+                tip = workspace.git(self.kit.project, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}^{{commit}}")
+            except OvernightError:
+                return None   # the branch is not on this laptop: the part starts from the run's own commit
+            shallow = self.run.shallow_at_start
+            reason, checked = merge.unsafe_check(
+                self.kit.project, branch, self.data.get("integration_branch") or "", self.data.get("base_commit"),
+                start=workspace.recorded_commit(self.run), expected_token=self.token_expected(),
+                shallow_file=str(shallow) if shallow.is_file() else None)
+            if reason:
+                self.note(f"{branch} was not used to carry the part on: {reason}")   # stand-in words (picks page)
+                return None
+            return {"giveback": row.get("id"), "branch": branch, "tip": checked}
+        except Exception as error:   # a branch that cannot be read or checked is not used; the part still starts
+            self.note(f"the branch a part was given back on could not be used ({error}); the part starts from the run's own commit")   # stand-in words (picks page)
+            return None
+
+    def note_blob(self, ref: str, part_id: str) -> str | None:
+        """The id of the state note's file at `ref` (read in the project's own folder), None when it is not there."""
+        try:
+            return workspace.git(self.kit.project, "rev-parse", "--verify", "--quiet", f"{ref}:{giveback.note_path(part_id)}")
+        except OvernightError:
+            return None
+
+    def give_back_part(self, record: dict, reason: str) -> str:
+        """The work list's end-of-helper step. Returns the helper's end reason (`reason`, or `given-back`).
+
+        A part that already has a GiveBack since the helper started (the helper gave it back itself with
+        `hooks give-back`) is marked in the record (`gave_back`), so it is open again tonight; a helper that gave its
+        part back and then finished is ended `given-back` and its branch is not merged (the part is not done).
+
+        A helper that ended unmerged because its run stopped it at the cap (`cap`) or its process died (`error`) and has
+        no GiveBack since it started: the part goes back to the open list. A note the helper committed itself on its
+        branch (one it wrote after it started: a carried part's earlier note does not count) is recorded as the
+        helper's; else the program writes the note from the record (`giveback.program_note`) in the helper's folder,
+        commits it on the branch and records it as the program's. Never raises and never stops the night: one note line
+        for the give-back, or one saying why there is none."""
+        n, part, branch = int(record["n"]), record.get("part") or {}, record.get("branch")
+        pid, title = part.get("id"), part.get("title") or ""
+        if not pid or not branch or record.get("merge") or not self.work_list_on():
+            return reason
+        given = GIVE_BACK_REASONS.get(reason)
+
+        def fail(why: str) -> str:
+            if given is not None:   # a helper that ended another way had nothing to give back: its read failing is no news
+                self.note(f"Helper {n}'s part, {title}, could not be given back: {why}")   # stand-in words (picks page)
+            return reason
+        try:
+            mine = record.get("gave_back")   # this record was ended before: the give-back it made then
+            if not isinstance(mine, dict) and record.get("session"):   # else one this helper's own Agent made (it ran the command itself)
+                from gatekeeper.pagedata import PageData
+                agent = hooks.agent_item_id(client.copy_name(self.kit.copy) or "", record["session"])
+                data = PageData(self.kit.copy)
+                try:   # by the Agent, not by the time: the gatekeeper's times have one-second steps, and a part given back is started again at once
+                    found = [g for g in giveback.every(data) if g["part"] == pid and g["agent"] == agent]
+                finally:
+                    data.close()
+                mine = ({"id": found[-1]["id"], "reason": found[-1]["reason"], "by": found[-1]["by"], "note": found[-1]["note"]}
+                        if found else None)
+            if isinstance(mine, dict):   # given back already: by the helper itself, or by the program in an earlier end of this record
+                record["gave_back"] = mine
+                return "given-back" if reason == "finished" else reason
+            if given is None:
+                return reason
+            ok, why = giveback.may_record(self.kit.copy)
+            if not ok:
+                return fail(why)
+            worktree = Path(record["worktree"])
+            paths = self.run.helper(n)
+            head = workspace.git(self.kit.project, "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}")
+            carried = (record.get("carried_from") or {}).get("tip")
+            blob = self.note_blob(head, pid)
+            own = blob is not None and (not carried or blob != self.note_blob(carried, pid))
+            tests = ""
+            try:
+                lines = [x for x in paths.root.joinpath("tests.txt").read_text(encoding="utf-8", errors="replace").splitlines() if x.strip()]
+                tests = lines[-1].strip()[:giveback.TESTS_MAX] if lines else ""
+            except OSError:
+                pass
+            path = giveback.note_path(pid)
+            if own:
+                by, commit, agent = "helper", head, None
+                if record.get("session"):
+                    agent = hooks.agent_item_id(client.copy_name(self.kit.copy) or "", record["session"])
+            else:
+                if not worktree.is_dir():
+                    return fail("its working folder is gone, so no state note could be written")   # stand-in words (picks page)
+                text = giveback.program_note(title, pid, given, branch, head, tests, f"helper {n:02d}")
+                commit = giveback.write_note(worktree, pid, text, f"{DISPLAY}: state note for {title} (given back, {given})", branch)
+                by, agent = "program", None
+            gid = giveback.record(self.kit.copy, pid, given, path, branch, commit, tests, by=by, agent=agent)
+        except Exception as error:   # GiveBackError, a git failure, a gatekeeper that is down: the night goes on
+            return fail(str(error) or type(error).__name__)
+        record["gave_back"] = {"id": gid, "reason": given, "by": by, "note": path}
+        self.note(f"Helper {n} gave {title} back ({giveback.REASON_WHY[given]}); its state note is {path} on {branch}.")   # stand-in words (picks page)
+        return reason
+
     def start_helper(self, the_plan: dict, part: dict, program: str, taken: dict | None = None) -> dict | None:
         """The same steps for the loop and for `start_one`: a worktree, the hooks, the helper. Returns the
         helper's record, None when the part was skipped before a helper existed. `taken` is `takenext.next_for`'s answer
         when the run took the part itself: its hand-off's brief goes into the helper's prompt and the part is kept in
         `took`."""
+        signin = self.signin_for(taken)   # the work list: the sign-in a part was handed to, and the branch it was given back on
+        if signin:
+            program = signin["tool"]
+        carried = self.carried_from(taken)
         n = self.claim_number()
         folder = self.run.helper(n).root
         try:
             made = workspace.make_helper_worktree(self.kit, self.run, self.data["id"],
-                                                  self.data["integration_branch"], n, part)
+                                                  self.data["integration_branch"], n, part,
+                                                  from_commit=carried["tip"] if carried else None)
         except OvernightError as error:
             folder.rmdir()
             self.skip(part, str(error))
@@ -724,13 +972,21 @@ class Night:
                 self.settings.setdefault("done_when", {})[part["id"]] = items
                 self.save()
         rights = self.read_rights()  # read again at each start: a helper hears the record in force now
+        slot_words = {}
+        if self.laptop_slots:
+            slots.ensure_slot_files(self.kit.home)
+            values = slots.read_settings(self.kit.home)
+            slot_words = {kind: slots.slot_command(self.kit.home, kind) for kind in slots.KINDS}
+            slot_words.update({f"{kind}_count": values[key] for kind, key in slots.KINDS.items()})
         ctx = HelperContext(
             kit=self.kit, run=self.run, n=n,
             part={"id": part["id"], "title": part["title"], "note": part.get("note", ""),
                   "done_when": (self.settings.get("done_when") or {}).get(part["id"], []), "rights": rights,
-                  "brief": (taken or {}).get("brief") or ""},
+                  "brief": (taken or {}).get("brief") or "", "slots": slot_words},
             version={"id": version.get("id"), "sentence": version.get("sentence"), "signer": version.get("signer")},
-            worktree=worktree, branch=made["branch"], settings=self.settings, environ=self.environ)
+            worktree=worktree, branch=made["branch"], settings=self.settings,
+            environ={**self.environ, **signins.environ_for(signin)} if signin else self.environ,
+            signin=signin)
         digest = self.hooks_digest(worktree) if program == "codex" else None
         git_digest = self.git_file_digest(worktree) if program == "codex" else None
         record = (codex if program == "codex" else claude).start(ctx)
@@ -738,6 +994,12 @@ class Night:
             record = self.add_to_record(n, record, given_done_when=list(ctx.part["done_when"]))
         if start_commit:  # where its branch started: the safety checks start there, not at a branch it can move
             record = self.add_to_record(n, record, start_commit=start_commit)
+        if signin:   # the label and id only: never the folder
+            record = self.add_to_record(n, record, signin={"id": signins.signin_id(client.copy_name(self.kit.copy) or "", signin["tool"], signin["label"]),
+                                                           "label": signin["label"]})
+        if carried:
+            record = self.add_to_record(n, record, carried_from={"giveback": carried["giveback"], "branch": carried["branch"],
+                                                                 "tip": carried["tip"]})
         if digest and not record.get("end_reason"):
             record = self.add_to_record(n, record, hooks_json_sha256=digest, git_file_sha256=git_digest)
         if record.get("end_reason") and record.get("pid"):  # it did start: the run's stop ended it while the Start was still adding to its record
@@ -976,6 +1238,7 @@ class Night:
         if reason == "finished" and self.hook_tampered(record):
             reason = record["end_reason"] = "stopped"
             self.tampered_card(record)
+        reason = record["end_reason"] = self.give_back_part(record, reason)   # the work list: a part the cap or a dead process stopped goes back to open, with its note
         reason = self.check_done_when(record, reason)
         write_json(paths.record, record)
         self.say(f"helper {n:02d} ({part.get('title', '')}): ended, {reason}")
@@ -983,7 +1246,8 @@ class Night:
             result = merge.try_merge(Path(self.data["integration_worktree"]), record["branch"], self.settings.get("test"),
                                      self.settings.get("test_timeout_min", 20), paths.root / "tests.txt",
                                      start=self.start_of(record), expected_token=self.token_expected(),
-                                     poll=self.stop_check, copy=self.kit.copy)
+                                     poll=self.stop_check, copy=self.kit.copy,
+                                     test_slot=self.test_slot if self.laptop_slots else None)
             at = utc_now()
             append_jsonl(self.run.merges, {"n": n, "branch": record["branch"], "merged": result["merged"],
                                            "commit": result["commit"], "tests_passed": result["tests_passed"],
@@ -1353,10 +1617,12 @@ class Night:
             tonight = self.tonight(records)
             ready = [] if takes_next else plan.next_parts(the_plan, picked, tonight)
             programs = self.programs()
-            free = len(running) < self.settings["helpers"]
+            free = len(running) < self.helper_limit()
             if not takes_next:  # a takes-next run picked nothing, so there is nothing to say about a part not started
                 self.note_not_started(the_plan, picked, tonight, records, free and bool(programs))
             if not free:
+                return None
+            if self.load_over_line():  # the laptop counts as full: nothing new starts until the load comes down
                 return None
             if not programs and (self.claude_limit or self.codex_limit):
                 if running:
@@ -1512,6 +1778,25 @@ class Night:
             self.say(text)
 
 
+def clean_after_crash(night: "Night") -> None:
+    """At the runner's start (switch `laptop_slots`): makes the slot files, and cleans up after earlier runs of this kit home
+    that crashed (`slots.clean_leftovers`), saying each thing it did or left in the log and keeping the whole answer in the
+    run folder's `leftovers.json`. A problem here is a log line, never a stop."""
+    try:
+        slots.ensure_slot_files(night.kit.home)
+        found = slots.clean_leftovers(night.kit.home, night.kit.project, night.run.root)
+    except Exception as problem:
+        night.say(f"the clean-up after earlier runs could not be done: {problem}")  # stand-in words (picks page)
+        return
+    for line in found["lines"]:
+        night.say(line)
+    if found["removed"] or found["listed"] or found["stopped"] or found["lines"]:
+        write_json(night.run.root / slots.LEFTOVERS, {k: found[k] for k in ("stopped", "removed", "listed", "lines")})
+    if found["listed"]:
+        night.note(f"{len(found['listed'])} working folder{'' if len(found['listed']) == 1 else 's'} of earlier runs that "
+                   f"stopped without ending were left as they are (see {slots.LEFTOVERS} in this run's folder)")  # stand-in words (picks page)
+
+
 def running_parts(records: list[dict]) -> set[str]:
     """The ids of the parts the run's running helpers work on."""
     return {(r.get("part") or {}).get("id") for r in records}
@@ -1587,6 +1872,8 @@ def run_loop(run_root: Path) -> int:
 
     refresher = threading.Thread(target=takings, name="taking-refresh", daemon=True)
     refresher.start()
+    if night.laptop_slots:
+        clean_after_crash(night)   # after the stop handling and the threads: a stop during it is still a clean stop
     try:
         try:
             while reason is None:

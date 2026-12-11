@@ -4,7 +4,7 @@
     /opt/miniconda3/bin/modal run checks/modal_tests.py --estimate-only  # print the split and each part's estimate, run nothing
     /opt/miniconda3/bin/modal run checks/modal_tests.py --part 2         # run only part 2 of that same split
     /opt/miniconda3/bin/modal run checks/modal_tests.py --files "tests/test_a.py tests/test_b.py::test_x"   # chosen files only, one container
-    /opt/miniconda3/bin/modal run checks/modal_tests.py --groups 3       # fix the containers per part (default: the count with the lowest estimate)
+    /opt/miniconda3/bin/modal run checks/modal_tests.py --containers 6   # containers per part (default 4; 0 = the count with the lowest estimate)
 
 The test files are split into the fewest parts whose estimates each stay at or under 60 CPU-minutes (containers x 2 CPUs x
 the slowest group's seconds plus setup), balanced by how long each file took last time. The split depends only on the
@@ -29,15 +29,26 @@ Rule for this file: nothing at module top level may depend on the local machine 
 beyond this file's own location). Modal imports this file again inside the container; anything local is resolved inside
 `main` (the local entrypoint) and passed as an argument or baked into the image.
 
+Guards on every run (the `--files` mode and the parts): the entrypoint first imports this file once in a short child Python
+process with a stripped environment (as the container has it) and refuses to send anything if that import fails; it prints
+the Modal app id first, so a stuck run can be found and stopped; `run_group` has `retries=0` (the streaming function has none: Modal refuses retries on generators); and the entrypoint gives up
+with a non-zero exit if a deadline passes: `--files` also needs the container's first line within `--first-line-seconds`
+(default 180), and every run stops after `--timeout-seconds` (default 1800 for `--files`, 3900 for a part). Modal's own
+retries do not cover a container that crashes while starting (a failing import); Modal restarts such a container until a
+failure rate is passed, which is why the rehearsal and the first-line deadline exist. `--skip-rehearsal` exists only to test
+those guards.
+
 Uses only the signed-in Modal client; no token is read, printed or written here.
 """
 import datetime
 import json
+import queue
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -49,7 +60,10 @@ OUTPUT = REPO / "checks" / "output"
 CPUS = 2
 MEMORY_MB = 2048
 SETUP_GUESS_SECONDS = 90    # ./setup in a container: the venv, the pinned packages, the relate download
-BUDGET_CPU_MINUTES = 60     # the estimate may not pass this without a stop and a report
+PART_SPLIT_CPU_MINUTES = 60   # sizes the parts: the fewest parts whose one-container estimate each stays at or under this
+CONTAINERS = 4              # containers per part by default (--containers N; 0 = the count with the lowest estimate)
+BUDGET_CPU_MINUTES = 100    # a part's estimate may not pass this without a stop and a report: CONTAINERS containers each
+                            # repeat the ~90 s of setup, and the longest test file (about 10 minutes) sets the slowest container
 
 NODE_VERSION = "22.23.5"   # the nodejs.org Linux x64 tarball, checked against its published SHA-256
 NODE_SHA256 = "c54118104acc524633b5abe106bbf44a53126ec8b4e5fa105cb92b5d7de8a1a1"
@@ -91,7 +105,7 @@ def _counts(line):
     return out
 
 
-@app.function(image=image, cpu=CPUS, memory=MEMORY_MB, timeout=3600)
+@app.function(image=image, cpu=CPUS, memory=MEMORY_MB, timeout=3600, retries=0)
 def run_group(index, files, per_file=False):
     """One container: copy the repo, run ./setup, run pytest on `files`. Returns what happened."""
     import os
@@ -165,13 +179,61 @@ def run_group(index, files, per_file=False):
     return result
 
 
+@app.function(image=image, cpu=CPUS, memory=MEMORY_MB, timeout=3600)   # a generator function takes no `retries` setting in Modal
+def run_group_stream(files):
+    """`--files`: yields a first line as soon as the container is running, then the run_group result."""
+    yield {"started": True}
+    yield {"result": run_group.local(1, files, True)}
+
+
+# What the container has: no local variables. The child imports this file with Modal's container-side flag set.
+_REHEARSAL = """
+import importlib.util, sys
+from modal._runtime.container_io_manager import _ContainerIOManager
+_ContainerIOManager._singleton = object()   # modal.is_local() is False, as in the container
+spec = importlib.util.spec_from_file_location("modal_tests_rehearsal", sys.argv[1])
+spec.loader.exec_module(importlib.util.module_from_spec(spec))
+"""
+
+
+def rehearse():
+    """Import this file once in a child Python with a stripped environment; stop the run if the import fails.
+    One short process, an import only: no tests, no network, no Modal call."""
+    r = subprocess.run([sys.executable, "-I", "-c", _REHEARSAL, str(Path(__file__).resolve())],
+                       env={"PATH": "/usr/bin:/bin", "MODAL_IS_REMOTE": "1"}, capture_output=True, text=True,
+                       cwd="/")
+    if r.returncode != 0:
+        sys.exit("the rehearsal import of this file with a stripped environment failed, so it would fail in the "
+                 f"container too: stopping, nothing was sent\n{r.stderr.strip()}")
+
+
+def within(fn, seconds, what):
+    """Run fn() in a thread; give up with a clear message and a non-zero exit after `seconds`."""
+    box = {}
+
+    def target():
+        try:
+            box["value"] = fn()
+        except BaseException as e:   # handed back to the caller's thread
+            box["error"] = e
+
+    thread = threading.Thread(target=target, daemon=True)
+    thread.start()
+    thread.join(seconds)
+    if thread.is_alive():
+        sys.exit(f"{what} did not finish within {seconds:.0f} s: giving up (stop the app in Modal if it is still listed)")
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
+
+
 def split(files, timings, n):
     """Longest file first into the lightest group: balances the groups by last time's seconds."""
     known = [timings[f] for f in files if f in timings]
     default = (sum(known) / len(known)) if known else 10.0
     weight = {f: timings.get(f, default) for f in files}
     groups = [[0.0, []] for _ in range(n)]
-    for f in sorted(files, key=lambda x: -weight[x]):
+    for f in sorted(files, key=lambda x: (-weight[x], x)):
         g = min(groups, key=lambda g: g[0])
         g[0] += weight[f]
         g[1].append(f)
@@ -194,7 +256,18 @@ def best_groups(files, timings, groups=None):
     return plan, estimate
 
 
-def split_parts(files, timings, groups=None, budget=BUDGET_CPU_MINUTES):
+def check_split(part_files, plan):
+    """Every file of the part runs in exactly one container: the union of the containers' lists is the part's list, no
+    duplicates. Returns the line to print; raises ValueError if the check fails."""
+    flat = [f for _, fs in plan for f in fs]
+    dupes = sorted({f for f in flat if flat.count(f) > 1})
+    missing, extra = sorted(set(part_files) - set(flat)), sorted(set(flat) - set(part_files))
+    if dupes or missing or extra:
+        raise ValueError(f"split check failed: duplicated {dupes}, missing {missing}, extra {extra}")
+    return f"{len(plan)} containers hold {len(flat)} files; union equals the part's {len(part_files)} files, no duplicates"
+
+
+def split_parts(files, timings, groups=None, budget=PART_SPLIT_CPU_MINUTES):
     """The fewest parts whose estimates each stay at or under `budget`: a list of (estimate, plan) per part.
     Deterministic for a given set of files and timings. Raises ValueError if even one file per part is too big."""
     for k in range(1, len(files) + 1):
@@ -216,7 +289,7 @@ def _commit_info():
     return commit, changed
 
 
-def run_chosen(files_arg):
+def run_chosen(files_arg, first_line_seconds, timeout_seconds):
     """`--files`: validate the named files, run them in one container, print each file's summary and the last line."""
     targets = files_arg.split()
     tracked = set(subprocess.run(["git", "ls-files", "-z"], cwd=REPO, capture_output=True, text=True,
@@ -237,7 +310,34 @@ def run_chosen(files_arg):
         sys.exit(f"these files are estimated at {estimate:.0f} CPU-minutes in one container, over the "
                  f"{BUDGET_CPU_MINUTES}: choose fewer files or run --part K: stopping, nothing was run")
     print(f"{len(targets)} chosen files in one container; estimate {estimate:.0f} CPU-minutes (stop above {BUDGET_CPU_MINUTES})")
-    result = run_group.remote(1, targets, True)
+    items = queue.Queue()
+
+    def pump():
+        try:
+            for item in run_group_stream.remote_gen(targets):
+                items.put(item)
+            items.put({"end": True})
+        except BaseException as e:
+            items.put({"error": e})
+
+    threading.Thread(target=pump, daemon=True).start()
+    began = time.time()
+    result, started = None, False
+    while result is None:
+        deadline = began + (timeout_seconds if started else min(first_line_seconds, timeout_seconds))
+        try:
+            item = items.get(timeout=max(deadline - time.time(), 0.01))
+        except queue.Empty:
+            if not started:
+                sys.exit(f"no first line from the container within {first_line_seconds:.0f} s (it probably fails while "
+                         "starting): giving up, nothing ran; the app id above finds it in Modal")
+            sys.exit(f"the run did not finish within {timeout_seconds:.0f} s: giving up (app id above)")
+        started = True
+        if "error" in item:
+            raise item["error"]
+        if "end" in item:
+            sys.exit("the container ended without a result")
+        result = item.get("result")
     if not result["setup_ok"]:
         print(result["setup_output"])
         sys.exit("./setup failed in the container: no tests ran")
@@ -252,25 +352,40 @@ def run_chosen(files_arg):
 
 
 @app.local_entrypoint()
-def main(groups: int = 0, part: int = 0, estimate_only: bool = False, files: str = ""):
+def main(containers: int = CONTAINERS, part: int = 0, estimate_only: bool = False, files: str = "",
+         first_line_seconds: float = 180, timeout_seconds: float = 0, skip_rehearsal: bool = False):
+    if not estimate_only:
+        if not skip_rehearsal:
+            rehearse()
+        print(f"Modal app id: {app.app_id}")
     if files:
-        return run_chosen(files)
+        return run_chosen(files, first_line_seconds, timeout_seconds or 1800)
     files = sorted(f"tests/{p.name}" for p in (REPO / "tests").glob("test_*.py"))
     timings = json.loads(TIMINGS.read_text()) if TIMINGS.exists() else {}
     try:
-        parts = split_parts(files, timings, groups or None)
+        parts = split_parts(files, timings)   # the parts' files do not depend on --containers
+        part_files = [sorted(f for _, fs in plan for f in fs) for _, plan in parts]
+        if containers:
+            plans = [split(pf, timings, min(containers, len(pf))) for pf in part_files]
+            parts = [(estimate_cpu_minutes(plan), plan) for plan in plans]
+        checks = [check_split(pf, plan) for pf, (_, plan) in zip(part_files, parts)]
+        if sorted(f for pf in part_files for f in pf) != files:
+            raise ValueError("the parts together are not exactly the test files")
+        over = [(i, e) for i, (e, _) in enumerate(parts, 1) if e > BUDGET_CPU_MINUTES]
+        if over:
+            raise ValueError(f"part {over[0][0]} is estimated at {over[0][1]:.0f} CPU-minutes, over the {BUDGET_CPU_MINUTES}")
     except ValueError as e:
         sys.exit(f"{e}: stopping, nothing was run")
     n_parts = len(parts)
     if part and not 1 <= part <= n_parts:
         sys.exit(f"--part {part} is not in 1 to {n_parts}: stopping, nothing was run")
     print(f"{len(files)} test files split into {n_parts} part{'s' if n_parts != 1 else ''}, each under "
-          f"{BUDGET_CPU_MINUTES} CPU-minutes (setup guessed at {SETUP_GUESS_SECONDS} s; test seconds from {TIMINGS.name})")
+          f"{PART_SPLIT_CPU_MINUTES} CPU-minutes of one container (setup guessed at {SETUP_GUESS_SECONDS} s; test seconds from {TIMINGS.name})")
     for i, (estimate, plan) in enumerate(parts, 1):
         slowest = max(w for w, _ in plan)
         print(f"part {i} of {n_parts}: {sum(len(fs) for _, fs in plan)} files; estimate {len(plan)} containers x {CPUS} "
               f"CPUs x {(slowest + SETUP_GUESS_SECONDS) / 60:.1f} min = {estimate:.0f} CPU-minutes "
-              f"(stop above {BUDGET_CPU_MINUTES})")
+              f"(stop above {BUDGET_CPU_MINUTES}); split check: {checks[i - 1]}")
     if estimate_only:
         return
     chosen = [(i, e, p) for i, (e, p) in enumerate(parts, 1) if not part or i == part]
@@ -282,11 +397,13 @@ def main(groups: int = 0, part: int = 0, estimate_only: bool = False, files: str
     reserved = used = 0.0
     new_timings = dict(timings)
     all_ok = True
+    failed = []
     platform = ""
     ran_files = 0
     for i, estimate, plan in chosen:
         t0 = time.time()
-        results = list(run_group.starmap([(g + 1, fs) for g, (_, fs) in enumerate(plan)]))
+        results = within(lambda: list(run_group.starmap([(g + 1, fs) for g, (_, fs) in enumerate(plan)])),
+                         timeout_seconds or 3900, f"part {i}")
         p_reserved = sum(r["wall_seconds"] for r in results) * CPUS
         p_used = sum(r.get("cpu_used_seconds", 0.0) for r in results)
         reserved += p_reserved
@@ -296,6 +413,8 @@ def main(groups: int = 0, part: int = 0, estimate_only: bool = False, files: str
         part_lines.append(f"  part {i} of {n_parts}: estimate {estimate:.0f} CPU-minutes, reserved {p_reserved / 60:.1f} "
                           f"CPU-minutes, used {p_used / 60:.1f}, {len(plan)} containers, {time.time() - t0:.0f} s wall clock")
         for r in results:
+            if r["setup_ok"] and r.get("returncode", 1) != 0:
+                failed.append(f"part {i} group {r['index']}: {r['summary']}")
             for k, v in _counts(r["summary"]).items():
                 totals[k] = totals.get(k, 0) + v
             new_timings.update({f: round(s, 2) for f, s in r["file_seconds"].items()})
@@ -330,3 +449,5 @@ def main(groups: int = 0, part: int = 0, estimate_only: bool = False, files: str
     path.write_text(text + "\n")
     print("\n".join(head))
     print(f"saved {path.relative_to(REPO)}")
+    if failed or not all_ok:
+        sys.exit("FAILED: " + ("; ".join(failed) if failed else "setup failed in a container"))

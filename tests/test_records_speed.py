@@ -174,14 +174,16 @@ def test_up_starts_its_round_when_another_copys_records_arrive_in_the_shared_fol
     shared = tmp_path / "shared"
     shared.mkdir()
     me = SimpleNamespace(shared=shared, copy=SimpleNamespace(name="alpha"), every=30.0, stop_event=threading.Event(),
-                         sync_now=threading.Event())
+                         sync_now=threading.Event(), push_marker=tmp_path / "push-now", _inbound_seen=())   # git mode: the marker is given
     me._inbound_signature = lambda: AlwaysOn._inbound_signature(me)
+    me._inbound_seen = AlwaysOn._inbound_signature(me)   # what the last round left
     t0 = time.monotonic()
     threading.Timer(1.0, lambda: (shared / "alpha.jsonl").write_text("mine\n")).start()  # its own file: no round
     threading.Timer(2.0, lambda: (shared / "beta.jsonl").write_text("theirs\n")).start()  # another copy's: a round
     AlwaysOn._wait_for_round(me)
     took = time.monotonic() - t0
     assert 1.8 < took < 4, took
+    me._inbound_seen = AlwaysOn._inbound_signature(me)   # the round it started has run
     t0 = time.monotonic()
     threading.Timer(0.6, me.sync_now.set).start()  # an accepted change asks for a round
     AlwaysOn._wait_for_round(me)

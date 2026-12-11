@@ -1,7 +1,6 @@
 """How the laptops are connected (src/gatekeeper/app/connection.js, shown on the AI helpers screen), run in node through
 tests/js/app_harness.cjs with stand-in answers in the shape of GET /api/connection. The route itself is tested with the server."""
 
-import copy
 import datetime
 import html as htmllib
 import re
@@ -40,11 +39,12 @@ def lines(out):
     return [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m)).strip() for m in re.findall(r'<div class="cn-(?:words|row)">(.*?)</div>', out["screen"], re.S)]
 
 
-LAPTOPS = [{"copy": "jonathan", "last_swap": ago(3)}, {"copy": "emma-laptop", "last_swap": ago(95)}, {"copy": "matthew", "last_swap": None}]
+def laptops():   # times are taken when a test runs, not when the file loads (a slow run would age them)
+    return [{"copy": "jonathan", "last_swap": ago(3)}, {"copy": "emma-laptop", "last_swap": ago(95)}, {"copy": "matthew", "last_swap": None}]
 
 
 def test_the_block_names_the_way_and_each_laptops_last_swap():
-    out = go(conn(LAPTOPS))
+    out = go(conn(laptops()))
     assert lines(out) == ["Through your repo on GitHub (emma/team-project)",
                           "jonathan (this laptop) last swapped 3 minutes ago",
                           "emma-laptop last swapped 1 hour ago",
@@ -87,7 +87,7 @@ def test_it_reads_again_every_30_seconds_and_a_failed_read_keeps_the_last_answer
 
 def test_leaving_the_screen_stops_the_reading():
     s = helpers_spec()
-    s["answers"]["/api/connection"] = conn(copy.deepcopy(LAPTOPS))
+    s["answers"]["/api/connection"] = conn(laptops())
     s["steps"] = [{"hash": "#/graph"}, {"fire": 30000}]
     out = run_app(s, HELPERS, BLOCK)
     assert out["fetched"].count("/api/connection") == 1
@@ -95,15 +95,15 @@ def test_leaving_the_screen_stops_the_reading():
 
 def test_without_the_block_the_helpers_screen_is_unchanged():
     s = helpers_spec()
-    s["answers"]["/api/connection"] = conn(LAPTOPS)
+    s["answers"]["/api/connection"] = conn(laptops())
     out = run_app(s, HELPERS)
     assert "cn-block" not in out["screen"] and "/api/connection" not in out["fetched"]
 
 
 def test_the_speed_line_shows_only_when_the_answer_carries_the_measured_figure():
-    out = go(conn(LAPTOPS))
+    out = go(conn(laptops()))
     assert "cn-speed" not in out["screen"]   # no figure measured yet: nothing about speed
-    out = go({**conn(LAPTOPS), "speed": "A signed change reaches a teammate in about 6 seconds (the slowest took 9)."})
+    out = go({**conn(laptops()), "speed": "A signed change reaches a teammate in about 6 seconds (the slowest took 9)."})
     assert re.findall(r'<div class="cn-speed">(.*?)</div>', out["screen"]) == ["A signed change reaches a teammate in about 6 seconds (the slowest took 9)."]
-    out = go({**conn(LAPTOPS), "speed": EVIL})
+    out = go({**conn(laptops()), "speed": EVIL})
     assert EVIL not in out["screen"] and "&lt;img" in out["screen"]
