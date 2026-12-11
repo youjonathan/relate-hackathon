@@ -54,11 +54,11 @@ def test_the_summary_line_comes_before_the_paragraph_and_no_row_is_drawn_until_i
 
 def test_a_row_with_neither_detail_nor_brief_shows_the_acts_note_and_its_open_buttons_are_links():
     bare = act("p1", "pin", "Passed on Emma's pin", note="Sent to the Keyboard row helper.",
-               buttons=[{"id": "o", "label": "Open the pins", "kind": "open", "href": "#/pins"}])
+               buttons=[{"id": "o", "label": "Open Design", "kind": "open", "href": "#/pins"}])
     g = group(bare, summary="Passed on 1 pin")
     _, steps, _ = draw(feed(g), steps=[{"click": {"attrs": {"data-tc-line": g["id"]}}}, {"click": {"attrs": {"data-tc-row": "p1"}}}])
     html = scr(steps[1])
-    assert "Sent to the Keyboard row helper." in html and '<a class="tc-link" href="#/pins">Open the pins</a>' in html
+    assert "Sent to the Keyboard row helper." in html and '<a class="tc-link" href="#/pins">Open Design</a>' in html
     assert "Edit brief" not in html and "Reassign" not in html
 
 

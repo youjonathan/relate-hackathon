@@ -5,7 +5,7 @@ time and the newest 100 stay; any number of lines in one second drain; a kept li
 
 Page servers run in this process on a port the system gives (never 8770); the model is the stand-in on 127.0.0.1."""
 
-from gatekeeper import talkchat, talknext, talknextwrites
+from gatekeeper import noteswrites, talkchat, talknext, talknextwrites
 from test_talk_chat import feed, full, fullpage  # noqa: F401
 from test_talk_routes import Live, example, page, standin  # noqa: F401
 
@@ -66,7 +66,7 @@ def drain(p, n, standin=None, limit=400):
     raise AssertionError("the dock never stopped reading")
 
 
-def test_105_150_and_1000_lines_drain_to_unread_zero_with_no_call_to_the_model(fullpage, standin, monkeypatch):
+def test_105_150_and_1000_lines_drain_to_unread_zero_with_no_call_to_the_model(tabs_seven_off, fullpage, standin, monkeypatch):   # the cap alone: with tabs_seven on the notes add their own unread line (tests/test_talk_notes.py)
     for n in (105, 150, 1000):
         count = [n]
         patch_news(monkeypatch, count)
@@ -80,6 +80,31 @@ def test_105_150_and_1000_lines_drain_to_unread_zero_with_no_call_to_the_model(f
         assert ever == {f"Thing {i} happened." for i in range(n)} and reads == -(-n // SHOWN)  # every line shown, SHOWN a read
         assert last["you"]["unread"] == 0 and things(last) == [f"Thing {i} happened." for i in range(n - 100, n)]   # the newest 100 stay
         assert standin.calls == calls                                                           # You never calls the model
+
+
+def notes_of(f):
+    return [m for m in news_of(f) if m["id"].startswith(talkchat.NOTES_NEWS)]
+
+
+def test_105_and_1000_lines_with_the_notes_on_add_one_notes_line_and_still_drain_to_unread_zero(fullpage, standin, monkeypatch):   # tabs_seven and notes_writer as shipped
+    for n in (105, 1000):
+        count = [n]
+        patch_news(monkeypatch, count)
+        talkchat.write_state(fullpage.copy, "jonathan", talkchat.empty_state())
+        talknext.write_state(fullpage.copy, "jonathan", talknext.empty_state())
+        noteswrites.seen_path(fullpage.copy, "jonathan").unlink(missing_ok=True)               # the notes are unseen again, as for a new person
+        calls = standin.calls
+        f = feed(fullpage)
+        assert things(f) == [f"Thing {i} happened." for i in range(SHOWN)]
+        notes = notes_of(f)
+        assert len(notes) == 1 and news_of(f)[-1]["text"] == f"and {n - SHOWN} more"
+        assert f["you"]["unread"] == SHOWN + 1                                                 # the notes line counts; "and N more" does not
+        dock_read(fullpage, f)
+        again = feed(fullpage)
+        assert [m["id"] for m in notes_of(again)] == [notes[0]["id"]] and again["you"]["unread"] == SHOWN   # kept like any read line, shown once, no longer unread: only the next 40 things wait
+        ever, reads, last = drain(fullpage, n)
+        assert ever == {f"Thing {i} happened." for i in range(n)} and last["you"]["unread"] == 0
+        assert [m["id"] for m in notes_of(last)] == [notes[0]["id"]] and standin.calls == calls   # kept once, never new again, and You never calls the model
 
 
 def test_150_lines_in_one_second_drain(fullpage, standin, monkeypatch):

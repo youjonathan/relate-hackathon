@@ -208,7 +208,7 @@ def _worktrees(project: str) -> list[str]:
 
 
 def quiet(project: str | None, now: float | None = None) -> bool:
-    """True when no AI helper is mid-step on this laptop: none of the hook session files in the project's working folder,
+    """True when no agent is mid-step on this laptop: none of the hook session files in the project's working folder,
     or in any other worktree of the project (`git worktree list`), changed in the last `QUIET_SECONDS` (ten minutes).
     Every hook run (each tool call a helper makes) saves its session's file, so a recent change means a step is going
     on. A laptop with no project folder, or no session file, is quiet."""

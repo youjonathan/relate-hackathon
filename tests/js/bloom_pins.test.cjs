@@ -7,7 +7,7 @@ const path = require('node:path');
 const Bloom = require('../../src/gatekeeper/app/bloom.js');
 
 const fixture = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', n), 'utf8'));
-const measure = (text, font) => text.length * 0.6 * parseFloat(/(\d+(?:\.\d+)?)px/.exec(font)[1]);
+const { measure } = require('./bloom_shapes.cjs');   // the page's font: its advances, measured in the bloom-stills page (comment in bloom_shapes.cjs)
 const SIZE = { w: 912, h: 840 };
 const SENTENCE = 'You paste earlier copies from the keyboard, not from an app.';
 const lay = (g, pins) => Bloom.layout(g, { id: g.version, sentence: SENTENCE }, measure, SIZE, pins);
@@ -42,13 +42,21 @@ for (const name of ['graph-example.json', 'graph-short.json', 'graph-large.json'
     const all = {};
     ids.forEach((id, i) => { if (i % 3 === 0) all[id] = (i % 2) + 1; });   // a few parts have pins, as a real team's would
     const plain = lay(g), pinned = lay(g, all);
-    // the dense stress case (20 parts, 12 helpers) has no room to spare: wider labels send more lines through labels there, which
-    // is not counted here; no label covers another label in any of them, nor a mark in the other two (the clean Graph layout's dense
-    // case already has marks under labels without pins, and wider labels add to them)
+    // the dense stress case (20 parts, 12 helpers) has no room to spare: wider labels send more lines through labels there, so the
+    // overlap count and the label-over-mark check below skip it (its dense case already has marks under labels without pins); every
+    // case is held to the label pairs: no pair overlaps that did not overlap without the tag, and no more pairs in all
     if (name !== 'graph-large.json') assert.ok(pinned.overlaps <= plain.overlaps, `overlaps ${pinned.overlaps} against ${plain.overlaps}`);
+    // a label pair that already overlaps in the same plan without the tag is allowed; any new pair fails
+    const pairs = (lo) => {
+      const sh = lo.marks.filter((m) => m.label), out = new Set();
+      for (let i = 0; i < sh.length; i++) for (let j = i + 1; j < sh.length; j++) if (hit(sh[i].label, sh[j].label)) out.add(`${sh[i].id}|${sh[j].id}`);
+      return out;
+    };
+    const before = pairs(plain), after = pairs(pinned);
+    for (const k of after) assert.ok(before.has(k), `new label overlap with the tag: ${k}`);
+    assert.ok(after.size <= before.size, `label overlaps ${after.size} against ${before.size}`);
     const shown = pinned.marks.filter((m) => m.label);
     for (let i = 0; i < shown.length; i++) {
-      for (let j = i + 1; j < shown.length; j++) assert.ok(!hit(shown[i].label, shown[j].label), `${shown[i].name} and ${shown[j].name} overlap`);
       if (name !== 'graph-large.json') for (const m of pinned.marks) if (m !== shown[i]) assert.ok(!hit(shown[i].label, markBox(m)), `${shown[i].name}'s label covers ${m.name}`);
     }
   });

@@ -9,7 +9,9 @@
 
   var selection = null;   // null (automatic), {type: 'card'} or {type: 'helper', id}
   var els = {};
+  var hoverId = null;   // the node (data-node) the pointer or keyboard focus is on, or null
   var QUESTIONS_EVERY_MS = 10000;   // GET /api/questions, only while the `questions` switch is on
+  function T7() { return !!(App.switchOn && App.switchOn('tabs_seven')); }   // with the switch on, AI helpers are called Agents
   var PINS_EVERY_MS = 10000;        // GET /api/pins, only while the `pins` switch is on
   var pwatch = null;   // the pins read (its `counts` are the open pins on each part), started and stopped by the switch
   var qwatch = null;   // { watch, idea } of the questions read, started and stopped by the switch
@@ -72,7 +74,7 @@
       if (rec && rec.laptop) laptops[rec.laptop] = true;
     });
     var nLaptops = Object.keys(laptops).length;
-    var reaches = plural(rows.length, 'AI helper', 'AI helpers') +
+    var reaches = (T7() ? plural(rows.length, 'agent', 'agents') : plural(rows.length, 'AI helper', 'AI helpers')) +
       (nLaptops ? ', ' + plural(nLaptops, 'laptop', 'laptops') : '');
     var seg = '';
     rows.forEach(function (r) {
@@ -228,6 +230,62 @@
     App.redraw();
   }
 
+  // ---- neighbour lighting (docs/app-screens.md, The Graph) ----
+  // Bloom marks each mark group and label with data-node="<item id>" (the change card is "card") and each line and its tag
+  // with data-ends="<id a> <id b>". With class g-focus on the wrapper, look.css dims every one of them that lacks g-near.
+  // Only classes change here, never positions. The node lit is the one under the pointer, else the selected one.
+  function litNode() {
+    if (hoverId) return hoverId;
+    if (selection && selection.type === 'card') return 'card';
+    if (selection && selection.type === 'helper') return selection.id;
+    return null;
+  }
+  function setClass(el, name, on) {
+    var has = el.classList.contains(name);
+    if (on && !has) el.classList.add(name);
+    else if (!on && has) el.classList.remove(name);
+  }
+  function applyFocus() {
+    var g = els.gwrap;
+    if (!g || !g.classList || typeof g.querySelectorAll !== 'function') return;
+    var id = litNode();
+    var all = g.querySelectorAll('[data-node],[data-ends]');
+    var near = {}, i, ends;
+    if (id) {
+      near[id] = true;
+      for (i = 0; i < all.length; i++) {
+        ends = all[i].getAttribute('data-ends');
+        if (ends == null) continue;
+        ends = String(ends).split(/\s+/);
+        if (ends.indexOf(id) >= 0) ends.forEach(function (e) { if (e) near[e] = true; });
+      }
+    }
+    for (i = 0; i < all.length; i++) {
+      var node = all[i].getAttribute('data-node');
+      var e2 = all[i].getAttribute('data-ends');
+      var lit = false;
+      if (id) {
+        if (node != null) lit = !!near[node];
+        else if (e2 != null) lit = String(e2).split(/\s+/).indexOf(id) >= 0;
+      }
+      setClass(all[i], 'g-near', lit);
+    }
+    setClass(g, 'g-focus', !!id);
+  }
+  function setHover(id) {
+    if (id === hoverId) return;
+    hoverId = id;
+    applyFocus();
+  }
+  function nodeOf(e) {
+    var t = e && e.target;
+    var n = t && typeof t.closest === 'function' ? t.closest('[data-node]') : null;
+    return n ? n.getAttribute('data-node') : null;
+  }
+  function onGraphOver(e) { if (!e || e.pointerType !== 'touch') setHover(nodeOf(e)); }
+  function onGraphFocus(e) { setHover(nodeOf(e)); }
+  function onGraphLeave() { setHover(null); }
+
   function topbar(ctx) {
     var h = '<div class="crumb"><span>Graph</span></div>';
     if (ctx.lateCount > 0) {
@@ -255,6 +313,11 @@
     return w > 0 && h > 0 ? { w: w, h: h } : null;
   }
 
+  function lc(tone, hex) {   // a legend swatch colour from Bloom's table; the hex when Bloom is not loaded
+    var c = window.Bloom && window.Bloom.colours;
+    return (c && c[tone]) || hex;
+  }
+
   function mount(el) {
     if (kept && el.appendChild) {   // back on the Graph: the same drawing area, so the opening light does not play again
       el.appendChild(kept.view);
@@ -266,20 +329,31 @@
       '<div class="split" id="graphview"><div class="canvas" id="canvas"><div class="halo"></div>' +
       '<div class="gwrap" id="gwrap"></div>' +
       '<div id="toastbox"></div>' +
-      '<div class="glegend" style="right:16px;flex-wrap:wrap;gap:6px 16px;color:var(--text2)"><span><i></i>heard</span><span><i class="dim"></i>not affected</span>' +
-      '<span><i class="dash"></i>not heard yet</span>' +
+      // legend: one swatch per line colour in bloom.js (Bloom.colours; the hex is the fallback); dashed grey is the kind `soon`
+      // (cannot hear and still inside the wait: "not heard yet"), dashed amber is `late`; stand-in words (picks page): "not heard yet", "late"
+      '<div class="glegend" style="right:16px;flex-wrap:wrap;gap:6px 16px;color:var(--text2)">' +
+      '<span><i style="border-top-color:' + lc('stop', '#FF7A73') + '"></i>stopped</span><span><i style="border-top-color:' + lc('warned', '#C6CEDD') + '"></i>warned</span>' +
+      '<span><i style="border-top-color:' + lc('go', '#6DD6A2') + '"></i>carried on</span>' +
+      '<span><i style="border-top:2px dashed ' + lc('wait', '#97A3BC') + '"></i>not heard yet</span>' +
+      '<span><i style="border-top:2px dashed ' + lc('late', '#F2BE5C') + '"></i>late</span>' +
+      '<span><i style="border-top-color:' + lc('dim', '#2A3552') + '"></i>not on the change\'s route</span>' +
       '<span style="display:flex;align-items:center;gap:6px;margin-left:8px"><span class="mk stays"><i></i></span>part</span>' +
-      '<span style="display:flex;align-items:center;gap:6px"><span class="tk"><i></i></span>task</span>' +
-      '<span style="display:flex;align-items:center;gap:6px"><span class="av" style="width:14px;height:14px;line-height:14px;font-size:9px">T</span>AI helper</span></div>' +
+      '<span style="display:flex;align-items:center;gap:6px"><span class="tk"><i style="background:none;border:1.5px solid var(--text3);box-sizing:border-box"></i></span>task</span>' +
+      '<span style="display:flex;align-items:center;gap:6px"><span class="av" style="width:14px;height:14px;line-height:14px;font-size:9px">T</span>' + (T7() ? 'agent' : 'AI helper') + '</span></div>' +
       '</div><aside class="props" id="props" style="width:288px"></aside></div>';
     ['canvas', 'gwrap', 'toastbox', 'props'].forEach(function (id) { els[id] = el.querySelector('#' + id); });
     els.canvas.addEventListener('click', onCanvasClick);
+    els.gwrap.addEventListener('pointerover', onGraphOver);   // delegated: one listener, whatever Bloom draws
+    els.gwrap.addEventListener('pointerleave', onGraphLeave);
+    els.gwrap.addEventListener('focusin', onGraphFocus);
+    els.gwrap.addEventListener('focusout', onGraphLeave);
     watchSize();
     if (el.firstChild) kept = { view: el.firstChild, els: els };
   }
 
   function unmount() {   // the drawing is not cleared: Bloom keeps what it drew, and the elements are kept for the next visit
     els = {};
+    hoverId = null;
     qwatch = null; pwatch = null; sortRead = null;   // the frame stops every watch on leaving
     if (resizer) { resizer.disconnect(); resizer = null; }
     if (onWin) { if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onWin); onWin = null; }
@@ -320,6 +394,7 @@
     if (ver && (!graph || !work)) return;   // the newest version's graph is on its way: the drawing stays as it is
     if (!ver) {   // no change signed: Bloom clears its own area
       try { window.Bloom.render(els.gwrap, null); } catch (e) { console.error('Bloom.render failed: ' + e); }
+      applyFocus();
       return;
     }
     var helpers = {};
@@ -344,6 +419,7 @@
     var out;
     try { out = window.Bloom.render(els.gwrap, data); } catch (e) { console.error('Bloom.render failed: ' + e); }
     fitDrawing(out, size);
+    applyFocus();   // a redraw makes new elements: the lighting is put back at once
   }
 
   // The drawing is as big as Bloom laid it out (look.css says 912 x 840); in a room smaller than that it is shrunk as a whole, in a bigger one centred.

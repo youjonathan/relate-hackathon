@@ -17,7 +17,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import assistant, claudecheck, client, decided, design, handout, handoutauto, invites, invitetalk, questiondraft, queuestate, switches, talkacts, talknext, talkchat, talkrecords
+from . import assistant, claudecheck, client, decided, design, handout, handoutauto, invites, invitetalk, noteswrites, notesrecords, questiondraft, queuestate, switches, talkacts, talknext, talkchat, talkrecords
 from .appwrites import WriteError
 from .pagedata import PageDataError
 
@@ -89,7 +89,7 @@ class TalkChatWrites:
             return []
 
     def _decided(self, data) -> dict:
-        """How many choices AI helpers made without a person, read on the page server's own connection."""
+        """How many choices agents made without a person, read on the page server's own connection."""
         try:
             name = client.copy_name(self.root) or ""
             shown = data._read(lambda: decided.read_decided(data.conn, name))
@@ -156,8 +156,14 @@ class TalkChatWrites:
         pins = talknext.pins_read(data)   # empty unless the switch `pins` is on
         live = {p["id"] for p in (event or {}).get("parts") or []}
         unowned = {"pinned": u} if (u := talknext.unowned_pins(pins, helpers, live)) else {}   # the open pins no helper serves
+        notes = None
+        if self.person is not None and switches.is_on("tabs_seven", self.root) and switches.is_on(noteswrites.SWITCH, self.root):
+            try:   # the Notes edits and this person's seen mark: Talk says what changed and what is not decided yet
+                notes = {"edits": notesrecords.read_edits(data), "seen": noteswrites.read_seen(self.root, self.person)}
+            except Exception:   # a copy whose notes cannot be read says nothing about them
+                notes = None
         return talkchat.Inputs(
-            research=self._research(data, turns), pins=talknext.pin_events(pins), design=rounds,
+            notes=notes, design_tab=switches.is_on("tabs_seven", self.root), research=self._research(data, turns), pins=talknext.pin_events(pins), design=rounds,
             rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
             auto=handoutauto.enabled(self.root), pull=self._pull_offered(),
             person=self.person, turns=turns, state=cstate, found=found, news=news,
@@ -312,6 +318,7 @@ class TalkChatWrites:
                     talkchat.keep_news(inp.state, [m for m in waiting if m["id"] in ids], nstate.get("looked_at") or "", upto)
                     self._write(inp.state)
                     self._looked(nstate, upto)
+                    self._notes_seen(inp, ids)
                     feed, inp, _, _, nstate = self._feed()
             state = inp.state
             shown = [m for m in seen if m["status"] != "waiting" and not (conv == "you" and m["id"].startswith("news:"))]   # the news counts by being kept, not by being read
@@ -320,6 +327,17 @@ class TalkChatWrites:
             state["read_at"][conv] = max(state["read_at"][conv], newest)
             self._write(state)
         return 200, self._answer(self._feed()[0])
+
+    def _notes_seen(self, inp, kept_ids: list) -> None:
+        """The notes' lines a read kept move the person's notes seen mark (as `POST /api/notes/seen` writes it) to the
+        newest edit among them, so Notes and Talk agree on what was looked at."""
+        edits = (inp.notes or {}).get("edits") or []
+        done = {i[len("news:notes-"):] for i in kept_ids if i.startswith("news:notes-")}
+        newest = next((e for e in reversed(edits) if e["id"] in done), None)
+        if newest is None:
+            return
+        old = (inp.notes.get("seen") or {}).get("version") or ""
+        noteswrites.write_seen(self.root, self.person, {"edit": newest["id"], "version": old, "at": _now()})
 
     def _looked(self, nstate: dict, newest: str) -> None:
         """Reading You is looking at the news: `looked_at` moves to `newest` (`talkchat.read_news`: the newest line the read
@@ -392,7 +410,7 @@ class TalkChatWrites:
             return None
         if mid.endswith(":ask") and bid == "ask":
             return self._ask_team(mid[:-len(":ask")], inp, state)
-        if mid.endswith(":step") and mid.startswith(("take:", "next:", "invite:")):
+        if mid.endswith(":step") and mid.startswith(("take:", "next:", "invite:", "notes:")):
             return self._step(mid[:-len(":step")], bid, inp, held, nstate, state)
         if mid.startswith("take:") and mid.endswith(":q"):
             return self._take(mid[5:-2], bid, edited, inp, held, state)
@@ -402,6 +420,8 @@ class TalkChatWrites:
             return self._next(mid[5:-2], bid, nstate)
         if mid.startswith("invite:"):
             return invitetalk.reply(self, mid, bid, text, state)
+        if mid.startswith("notes:") and mid.endswith(":q"):
+            return self._notes(mid[:-2], bid, inp, state)
         if mid.startswith("news:") and bid == "later":
             state["later"] = [*state["later"], mid[5:]][-talkchat.LOCAL_KEPT:]
             return None
@@ -419,6 +439,8 @@ class TalkChatWrites:
             return self._take(item_id[5:], "notyet", None, inp, held, state)
         if item_id.startswith("invite:"):
             return invitetalk.reply(self, item_id + ":q", "notyet", None, state)
+        if item_id.startswith("notes:"):
+            return self._notes(item_id, "notyet", inp, state)
         return self._next(item_id[5:], "notyet", nstate)
 
     def _step_to_next(self, mid, bid, state):
@@ -434,6 +456,16 @@ class TalkChatWrites:
             return
         state["step"] = {**state["step"], after.id: "wait"}
         self._write(state)
+
+    def _notes(self, item_id, bid, inp, state):
+        """"Not yet" on a question the notes say is not decided: hidden for this person (that question alone) while it stands."""
+        edits = (inp.notes or {}).get("edits") or []
+        if bid != "notyet":
+            raise WriteError(404, "that message has no such button")
+        if not edits or item_id not in {talkchat.notes_id(q) for q in edits[-1]["undecided"]}:
+            raise WriteError(409, GONE)
+        state["held"] = {**state["held"], item_id: "notyet"}
+        return None
 
     def _hand_error(self, e: handout.HandoutError):
         reason = str(e)

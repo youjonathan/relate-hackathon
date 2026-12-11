@@ -192,6 +192,35 @@ def compose(edits: list[dict], seen: dict | None) -> dict:
             "newest": edits[-1]["id"] if edits else ""}
 
 
+def seen_path(root, person) -> Path:
+    return Path(root) / "notes" / "seen" / f"{person or '_'}.json"
+
+
+def read_seen(root, person) -> dict | None:
+    """The person's seen mark `{edit, version, at}` on this laptop, or None (also used by Talk's lines about the notes)."""
+    try:
+        mark = json.loads(seen_path(root, person).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if (isinstance(mark, dict) and isinstance(mark.get("edit"), str) and isinstance(mark.get("version"), str)
+            and isinstance(mark.get("at"), str)):
+        return {"edit": mark["edit"], "version": mark["version"], "at": mark["at"]}
+    return None
+
+
+def write_seen(root, person, mark: dict) -> None:
+    """Keep the seen mark written whole and moved into place; WriteError (500) when it cannot be written."""
+    path = seen_path(root, person)
+    tmp = path.with_name(f".{path.stem}.{secrets.token_hex(4)}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(mark, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise WriteError(500, "the seen mark could not be written to the notes folder") from None
+
+
 class NotesWrites:
     def __init__(self, copy_dir, person: str | None, data, log=print):
         self.root = Path(copy_dir)
@@ -418,17 +447,10 @@ class NotesWrites:
     # ---- the reads and the seen mark --------------------------------------------------------------
 
     def _seen_path(self) -> Path:
-        return self.root / "notes" / "seen" / f"{self.person or '_'}.json"
+        return seen_path(self.root, self.person)
 
     def _read_seen(self) -> dict | None:
-        try:
-            mark = json.loads(self._seen_path().read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        if (isinstance(mark, dict) and isinstance(mark.get("edit"), str) and isinstance(mark.get("version"), str)
-                and isinstance(mark.get("at"), str)):
-            return {"edit": mark["edit"], "version": mark["version"], "at": mark["at"]}
-        return None
+        return read_seen(self.root, self.person)
 
     def seen(self, body: dict) -> tuple[int, dict]:
         """`POST /api/notes/seen {"edit", "version"}`: keep the person's seen mark on this laptop, written whole and moved
@@ -445,15 +467,7 @@ class NotesWrites:
                 raise WriteError(400, BAD_SEEN)
             mark[name] = value
         mark["at"] = _now()
-        path = self._seen_path()
-        tmp = path.with_name(f".{path.stem}.{secrets.token_hex(4)}.tmp")
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_text(json.dumps(mark, indent=2) + "\n", encoding="utf-8")
-            os.replace(tmp, path)
-        except OSError:
-            tmp.unlink(missing_ok=True)
-            raise WriteError(500, "the seen mark could not be written to the notes folder") from None
+        write_seen(self.root, self.person, mark)
         return 200, {"seen": mark}
 
     def _pending(self, current_version: str) -> list[dict]:

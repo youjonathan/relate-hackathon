@@ -55,7 +55,7 @@ function draw(graph, sentence, size, kind) {
     size: out.size, scale: out.scale, overlaps: out.overlaps, lit: out.lit, dark: out.dark,
     crossings: { path: x.path, dim: x.dim, all: x.all, pairs: x.pairs.slice(0, 8) },
     extra: graph.extra == null ? shapes.stats(graph).extra : graph.extra,
-    labelProblems: shapes.labelProblems(L, view).length, outOfFrame: shapes.outOfFrame(L, out.size).length,
+    labelProblems: shapes.labelProblems(L, view).length, labelProblemList: shapes.labelProblems(L, view).slice(0, 8), tagProblemList: shapes.tagProblems ? shapes.tagProblems(L, view).slice(0, 8) : [], outOfFrame: shapes.outOfFrame(L, out.size).length,
     doublesBack: shapes.doublesBack(L, graph).length
   };
 }

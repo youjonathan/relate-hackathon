@@ -9,7 +9,7 @@
 @font-face{font-family:"Doto";font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/doto/Doto-var.woff2") format("woff2")}
 /* where the heading face is set (every rule that reads --font-heading, and the Graph's inline heads): one weight, held at Atkinson's x-height so lines keep their length, with no browser-made bold.
    !important because every heading rule sets its face with the font shorthand (some inline), which resets these properties */
-.ov-name,.d-title,.field,.np-q,.nt-t,.crumb,.hpanel .ph,.gcard .s,.dm-name,.dm-answer,.dm-sh,.hp-q,.nw-side .nw-sh,.nw-title .nw-in,.ev-name,.ev-sec,.ev-big,.ev-score .ev-text,.rs-h1,.rs-h2,.rs-short,.rs-bt,.rs-ct,.pr-evt,.pl-sh,.pl-pts,.dm-grid .dm-name,.qu-h1,.qu-h2,.qu-st,.tk-name,.tk-sh,.tn-call,#tr-card h2,.ag-ph,.ag-rt,.rt-h1,.rt-h2,[style*="var(--font-heading)"],.vd-name,.vd-st,.wk-h1,.wk-h2,.pk-dg-title,.pd-name,.pd-sent{font-variation-settings:normal !important;font-size-adjust:.496 !important;font-synthesis-weight:none !important}
+.ov-name,.d-title,.field,.np-q,.nt-t,.crumb,.hpanel .ph,.gcard .s,.dm-name,.dm-answer,.dm-sh,.hp-q,.nw-side .nw-sh,.nw-title .nw-in,.ev-name,.ev-sec,.ev-big,.ev-score .ev-text,.rs-h1,.rs-h2,.rs-short,.rs-bt,.rs-ct,.pr-evt,.pl-sh,.pl-pts,.dm-grid .dm-name,.dm-sec .dm-grid .dm-name,.st-h1,.st-h2,.qu-h1,.qu-h2,.qu-st,.tk-name,.tk-sh,.tn-call,#tr-card h2,.ag-ph,.ag-rt,.rt-h1,.rt-h2,[style*="var(--font-heading)"],.vd-name,.vd-st,.wk-h1,.wk-h2,.pk-dg-title,.pd-name,.pd-sent{font-variation-settings:normal !important;font-size-adjust:.496 !important;font-synthesis-weight:none !important}
 :root{
   /* surfaces */ --bg:#08090A; --panel:#0F1012; --raised:#16171B; --overlay:#1D1F25;
   /* lines */    --line:#23252a; --line2:#34343a;
@@ -73,6 +73,9 @@ button.btn.pri{color:var(--on-fill,#fff)}
 .lap.off .st{color:var(--attn)}
 .me{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px}
 .me .st{margin-left:auto;font-size:12px;line-height:16px;color:var(--text3)}
+.me .gear{display:flex;align-items:center;justify-content:center;width:24px;height:24px;margin-left:4px;padding:0;border:0;border-radius:6px;background:none;color:var(--text3);cursor:pointer}
+.me .gear:first-child{margin-left:auto}
+.me .gear:hover,.me .gear.act{background:var(--raised);color:var(--text)}
 .foot{display:flex;align-items:center;gap:4px;height:28px;padding:0 8px;font-size:12px;line-height:16px;color:var(--text3)}
 .foot span:first-child{margin-right:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .foot span:last-child{white-space:nowrap}
@@ -166,15 +169,6 @@ button.btn.pri{color:var(--on-fill,#fff)}
 .gn.hp.soon{border-style:dashed}
 .gn.hp.late{border:1px dashed rgba(232,180,79,.8)}
 .gn.sel{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
-.mk{width:10px;height:10px;flex:none;display:flex;align-items:center;justify-content:center}
-.mk i{display:block}
-.mk.goes i{width:8px;height:2px;border-radius:1px;background:var(--stop)}
-.mk.stays i{width:6px;height:6px;border-radius:50%;background:var(--text3)}
-.mk.new i{width:6px;height:6px;border-radius:50%;background:var(--accent)}
-.tk{width:10px;height:10px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--text3)}
-.tk i{display:block;width:6px;height:6px;border-radius:2px;background:var(--text3)}
-.gtag{position:absolute;font:600 11px/16px var(--font-text);padding:0 6px;border-radius:4px;background:var(--panel);border:1px solid var(--line2);color:var(--text2)}
-.gtxt{position:absolute;font:600 11px/16px var(--font-text);color:var(--text3)}
 .gtools{position:absolute;left:16px;top:12px;display:flex;gap:4px;align-items:center}
 .gzoom{position:absolute;right:16px;bottom:16px;display:flex;align-items:center;border:1px solid var(--line2);border-radius:6px;height:28px;font-size:12px;line-height:16px;color:var(--text2);background:var(--panel)}
 .gzoom span{padding:0 8px;height:26px;display:flex;align-items:center;gap:6px;border-right:1px solid var(--line2)}
@@ -189,19 +183,33 @@ button.btn.pri{color:var(--on-fill,#fff)}
 .stack i{display:block;height:4px;border-radius:2px}
 .chain .c{display:flex;align-items:center;gap:8px;min-height:28px}
 .chain .c .a{width:10px;color:var(--text3);text-align:center;flex:none}
-/* graph, bloom layout: small nodes with labels beside them */
-.bn{position:absolute;width:16px;height:16px;border-radius:8px;background:var(--panel);border:1px solid var(--line2);display:flex;align-items:center;justify-content:center}
-.bn.t{border-radius:5px}
-.bh{position:absolute;width:24px;height:24px;border-radius:12px;background:#232326;color:var(--text2);font:600 11px/21px var(--font-text);text-align:center;border:1.5px solid var(--core)}
-.bh.dim{border-color:rgba(230,236,255,.5)}
-.bh.soon{border:1.5px dashed var(--text3)} .bh.late{border:1.5px dashed var(--attn)}
-.bh.sel{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
-.bl{position:absolute;display:flex;flex-direction:column;white-space:nowrap}
-.bl.r{align-items:flex-end}
-.bl.c{align-items:center;transform:translateX(-50%)}
-.bl .n{font-weight:600;display:flex;align-items:center;gap:6px}
-.bl .n.goes{color:var(--text2)}
-.bl .s{font-size:11px;line-height:16px;font-weight:600;color:var(--text3);display:flex;align-items:center;gap:5px}
+.mk{width:10px;height:10px;flex:none;display:flex;align-items:center;justify-content:center}
+.mk i{display:block}
+.mk.goes i{width:8px;height:2px;border-radius:1px;background:var(--stop)}
+.mk.stays i{width:6px;height:6px;border-radius:50%;background:var(--text3)}
+.mk.new i{width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.tk{width:10px;height:10px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--text3)}
+.tk i{display:block;width:6px;height:6px;border-radius:2px;background:var(--text3)}
+/* graph, fitted rings: plain dots sized by their links, labels right beside them, one thin line style (colour says what each helper did) */
+.gwrap .bn{position:absolute;box-sizing:border-box;border-radius:50%;background:var(--warned);border:0;display:block}
+.gwrap .bn.new{background:var(--light)}
+.gwrap .bn.goes{background:var(--stop)}
+.gwrap .bn.goes::after{content:"";position:absolute;left:26%;right:26%;top:calc(50% - 1px);height:2px;border-radius:1px;background:var(--panel)}
+.gwrap .bn.t{background:var(--panel);border:1.5px solid var(--text3)}
+.gwrap .bh{position:absolute;box-sizing:border-box;width:24px;height:24px;border-radius:12px;background:var(--panel);color:var(--text);font:600 12px/21px var(--font-text);text-align:center;border:2px solid var(--core)}
+.gwrap .bh.stop{border-color:var(--stop)} .gwrap .bh.warned{border-color:var(--warned)} .gwrap .bh.go{border-color:var(--go)}
+.gwrap .bh.dim{opacity:.5}
+.gwrap .bh.soon{border:2px dashed var(--text3)} .gwrap .bh.late{border:2px dashed var(--attn)}
+.gwrap .bh.sel{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
+.gwrap .bl{position:absolute;display:flex;flex-direction:column;white-space:nowrap;background:none;box-shadow:none;border-radius:0;filter:drop-shadow(0 0 3px var(--panel)) drop-shadow(0 0 4px var(--panel))}
+.gwrap .bl.r{align-items:flex-end}
+.gwrap .bl .n{font:600 13px/18px var(--font-text);color:var(--text);display:flex;align-items:center;gap:6px}
+.gwrap .bl.tl .n{font-weight:500;color:var(--text2)}
+.gwrap .bl .n.goes{color:var(--text)}
+.gwrap .bl .s{font-size:11px;line-height:16px;font-weight:600;color:var(--text2);display:flex;align-items:center;gap:5px}
+.gwrap .gtag{position:absolute;box-sizing:content-box;height:16px;padding:0 6px;border-radius:10px;border:1px solid var(--line2);background:var(--panel);box-shadow:none;font:600 11px/16px var(--font-text);color:var(--text2);white-space:nowrap}
+.gwrap .gcard,.gwrap .bn,.gwrap .bh,.gwrap .bl,.gwrap .gtag,.gwrap svg[data-bloom] path,.gwrap svg[data-bloom] circle{transition:opacity 180ms}
+.gwrap.g-focus :is(.gcard,.bn,.bh,.bl,.gtag,svg[data-bloom] path,svg[data-bloom] circle):not(.g-near){opacity:.18}   /* the screen sets g-focus on the drawing and g-near on what stays lit */
 .tg{font:600 11px/16px var(--font-text);color:var(--text3)} .tg.goes{color:var(--stop)} .tg.new{color:var(--accent)}
 .lay{margin-left:8px;display:flex;border:1px solid var(--line2);border-radius:6px;overflow:hidden;height:24px;font:600 12px/16px var(--font-text)}
 .lay span{padding:0 8px;display:flex;align-items:center;color:var(--text3)}

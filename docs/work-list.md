@@ -1,6 +1,6 @@
 # The work list
 
-The work list (switch `work_list`, on in the shipped `switches.json`) shows every part of the current plan in one place, one row each, with where it stands. It sits beside the queue's "Your turn" list and never replaces it: "Your turn" is what a person must decide, the work list is where the work is. With the switch off nothing a person sees changes: no side bar row, no address, no route, and the hooks and the runner do nothing new. With the switch `orchestrator_decides` on the screen is not shown: there is no side bar row and `#/work` opens AI helpers, as `#/agents` does; `GET /api/work`, the give-backs and the sign-ins work as before.
+The work list (switch `work_list`, on in the shipped `switches.json`) shows every part of the current plan in one place, one row each, with where it stands. It sits beside the queue's "Your turn" list and never replaces it: "Your turn" is what a person must decide, the work list is where the work is. With the switch off nothing a person sees changes: no side bar row, no address, no route, and the hooks and the runner do nothing new. With the switch `orchestrator_decides` on the screen is not shown: there is no side bar row and `#/work` opens the Agents screen, as `#/agents` does; `GET /api/work`, the give-backs and the sign-ins work as before.
 
 ## Giving a part back, then carrying on
 

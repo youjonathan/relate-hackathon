@@ -138,7 +138,7 @@ def test_a_pin_is_refused_with_its_code(world, running):
     assert "no such picture" in ask({**pin_body(pic), "picture": 5}, 404)
     assert "not a part in the plan" in ask(pin_body(pic, parts=[LAPTOP_AGENT]), 422)
     assert "not a part in the plan" in ask(pin_body(pic, parts=["choice-laptop-nothere"]), 422)
-    assert "not an AI helper" in ask(pin_body(pic, to=[CHOICE_MATCH]), 422)
+    assert "not an agent" in ask(pin_body(pic, to=[CHOICE_MATCH]), 422)
     assert "not a list" in ask(pin_body(pic, to=CLOUD_AGENT), 422)
     assert "not a list" in ask(pin_body(pic, parts="x"), 422)
     assert "words is empty" in ask(pin_body(pic, words=" "), 422)

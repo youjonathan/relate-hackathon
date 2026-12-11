@@ -8,7 +8,19 @@ const SENTENCE = 'You paste earlier copies from the keyboard, not from an app.';
 const KINDS = ['stop', 'warned', 'go', 'soon', 'late'];
 const SIZES = [{ w: 912, h: 840 }, { w: 700, h: 840 }, { w: 1280, h: 840 }];
 const MARGIN = { x: 6, top: 52, bottom: 56 };
-const measure = (text, font) => text.length * 0.6 * parseFloat(/(\d+(?:\.\d+)?)px/.exec(font)[1]);
+// The tests' stand-in for the page's text width: the advance of each character in Atkinson Hyperlegible Next 600 (as a fraction of the
+// font size), summed, plus 5 per cent. The advances were measured with canvas measureText in the bloom-stills page (headless Chromium
+// with the app's own font files) over every character of the 5848 label strings the saved plans, the awkward shapes and 60 seeded
+// shapes make (names, second lines such as "Heard it, carried on after 59 min", tags, "dropped" and "new"). A flat per-character
+// factor cannot follow the font: over those strings width / (chars * px) averages 0.49 but reaches 0.57 for the saved plans' labels of
+// six characters or more and 0.65 for words of four or five, so a table is used. Summed, it is within -0.9 and +3.0 px of the real
+// width of a string (kerning), so with the 5 per cent on top it is never narrower than the page.
+const ADVANCE = (() => {
+  const chars = " '(),-.0124579ABCDEFGHIKLMNOPQRSTUWYabcdefghijklmnopqrstuvwxy…", adv = '0.303 0.195 0.324 0.324 0.253 0.370 0.253 0.656 0.431 0.570 0.621 0.602 0.529 0.579 0.663 0.634 0.655 0.683 0.589 0.562 0.711 0.700 0.415 0.654 0.549 0.848 0.710 0.737 0.618 0.747 0.639 0.605 0.592 0.688 0.877 0.627 0.544 0.587 0.503 0.586 0.556 0.350 0.583 0.565 0.286 0.255 0.536 0.301 0.871 0.565 0.568 0.587 0.592 0.368 0.497 0.361 0.559 0.509 0.723 0.522 0.500 0.747'.split(' ').map(Number), t = {};
+  [...chars].forEach((c, i) => { t[c] = adv[i]; });
+  return t;
+})();
+const measure = (text, font) => [...text].reduce((w, c) => w + (ADVANCE[c] == null ? 0.6 : ADVANCE[c]), 0) * 1.05 * parseFloat(/(\d+(?:\.\d+)?)px/.exec(font)[1]);
 const DRAWN = new Set(['Version', 'Choice', 'Work', 'Agent']);
 
 const fixture = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', n), 'utf8'));

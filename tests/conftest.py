@@ -154,6 +154,12 @@ def product_drawn_off(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture
+def tabs_seven_off(monkeypatch, tmp_path_factory):
+    """The `tabs_seven` switch off, every other switch as the shipped file has it, the same way as `product_drawn_off` does for `product_drawn`."""
+    _switches_off(monkeypatch, tmp_path_factory, "tabs_seven")
+
+
+@pytest.fixture
 def product_live_off(monkeypatch, tmp_path_factory):
     """The `product_live` switch off, every other switch as the shipped file has it, the same way as `product_drawn_off` does for `product_drawn`."""
     _switches_off(monkeypatch, tmp_path_factory, "product_live")

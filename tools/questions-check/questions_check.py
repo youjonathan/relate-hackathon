@@ -1,5 +1,5 @@
 """Browser check of open questions with options (switch `questions`): the real `up`, the real page server, the real
-question page, Product, the Graph and the AI helpers screen in headless Chromium with a virtual
+question page, Product, the Graph and the Agents screen in headless Chromium with a virtual
 authenticator, and two stand-in helpers (no model) building one option each on their own git branch.
 
 Run from the repo root (a worktree is fine):
@@ -427,15 +427,15 @@ def main():
                 newest_id = api("/api/changes")[1]["changes"][0]["id"]
                 cj = api("/api/changes/" + newest_id)[1]
                 say("note: /api/changes/<newest> helpers (%s): coverage=%s opening=%s helpers=%s" % (tag, json.dumps(cj.get("coverage"))[:200], json.dumps(cj.get("opening"))[:300], json.dumps(cj.get("helpers"))[:1500]))
-                say("note: AI helpers screen (%s, after %.0f s more than the first look): %s" % (tag, time.time() - t0, txt[txt.find("AI helpers Mine"):][:900]))
+                say("note: Agents screen (%s, after %.0f s more than the first look): %s" % (tag, time.time() - t0, txt[txt.find("Agents Mine"):][:900]))
                 return txt, hj
             before_txt, before_hj = helpers_screen("before the helpers step", "helpers-before-step.png")
             rows = screen_rows(before_txt)
             cov_v = lambda hj: hj.get("coverage", "").split("heard ")[-1].split(";")[0]
             check("0 of 2 have heard" in before_hj.get("coverage", "") and all(not any(e["heard"] for e in x["heard"] if e["version"] == cov_v(before_hj)) for x in before_hj["helpers"]),
                   "6: before either helper steps, /api/helpers says: %s" % before_hj.get("coverage"))
-            check("0 of 2 AI helpers have heard it" in before_txt and all("Not heard yet" in r for r in rows.values()) and len(rows) == 2,
-                  "6: before either helper steps, the screen says '0 of 2 AI helpers have heard it', each row Not heard yet")
+            check("0 of 2 agents have heard it" in before_txt and all("Not heard yet" in r for r in rows.values()) and len(rows) == 2,
+                  "6: before either helper steps, the screen says '0 of 2 agents have heard it', each row Not heard yet")
             check("Keep every copy" in rows.get("keep-every-copy", "") and "set aside by Jonathan" in rows.get("keep-every-copy", "") and "Stop." in rows.get("keep-every-copy", "")
                   and "picked by Jonathan" in rows.get("clear-each-day", ""),
                   "6: before it steps, each option helper's row says what it will hear first: set aside and Stop for Keep every copy, picked for Clear each day")
@@ -556,21 +556,21 @@ def main():
             page.screenshot(path=str(out / "question-picked.png"))
             time.sleep(3)
             ht, after_hj = helpers_screen("after both helpers stepped past the pick and the later change", "helpers-heard.png",
-                                          lambda t: "0 of 2 AI helpers have heard it" not in t)
-            if "0 of 2 AI helpers have heard it" in ht:   # stale, or wrong? a reload tells the two apart
+                                          lambda t: "0 of 2 agents have heard it" not in t)
+            if "0 of 2 agents have heard it" in ht:   # stale, or wrong? a reload tells the two apart
                 page.reload()
                 time.sleep(4)
                 rt = " ".join(page.inner_text("body").split())
-                say("note: after a reload of the page the AI helpers screen says: %s" % rt[rt.find("AI helpers Mine"):][:500])
+                say("note: after a reload of the page the Agents screen says: %s" % rt[rt.find("Agents Mine"):][:500])
                 page.screenshot(path=str(out / "helpers-heard-after-reload.png"))
-                check("0 of 2 AI helpers have heard it" not in rt, "6: after a reload the AI helpers screen counts the helpers that heard (the first look was stale)")
+                check("0 of 2 agents have heard it" not in rt, "6: after a reload the Agents screen counts the helpers that heard (the first look was stale)")
             rows = screen_rows(ht)
             newest = cov_v(after_hj)
             say("note: newest change by /api/changes %s; /api/helpers coverage names %s" % (api("/api/changes")[1]["changes"][0]["id"], newest))
             check("2 of 2 have heard " + newest in after_hj.get("coverage", "") and all(any(e["heard"] and e["version"] == newest for e in x["heard"]) for x in after_hj["helpers"]),
                   "6: after both helpers stepped, /api/helpers says: %s" % after_hj.get("coverage"))
-            check("Every AI helper has heard it" in ht and len(rows) == 2 and all("Not heard yet" not in r for r in rows.values()),
-                  "6: the AI helpers screen agrees with /api/helpers: %s" % ht[ht.find("AI helpers Mine"):][:330])
+            check("Every agent has heard it" in ht and len(rows) == 2 and all("Not heard yet" not in r for r in rows.values()),
+                  "6: the Agents screen agrees with /api/helpers: %s" % ht[ht.find("Agents Mine"):][:330])
             if args.until < 8:
                 return 0
 
@@ -618,11 +618,11 @@ def main():
                   "7: GET /api/questions holds the raise with its line, its two ways, its work and no question yet: %s" % json.dumps(raise_)[:300])
             check(questions().get("open") == 0, "7: the raise asked nobody anything: GET /api/questions still counts no open question")
             page.goto(base + "#/helpers")
-            until(lambda: "Raised a clash" in page.inner_text("body"), "the AI helpers screen to show 'Raised a clash'", 60)
+            until(lambda: "Raised a clash" in page.inner_text("body"), "the Agents screen to show 'Raised a clash'", 60)
             time.sleep(1.5)
             ht = " ".join(page.inner_text("body").split())
             check(ways[0] in ht and ways[1] in ht and "Ask the team" in ht,
-                  "7: the AI helpers screen shows 'Raised a clash', the two ways and 'Ask the team': %s" % ht[ht.find("Raised a clash"):][:260])
+                  "7: the Agents screen shows 'Raised a clash', the two ways and 'Ask the team': %s" % ht[ht.find("Raised a clash"):][:260])
             page.screenshot(path=str(out / "helpers-raised.png"))
             page.click(".hp-ask")
             until(lambda: "question/new?raised=" in page.evaluate("location.hash"), "the form to open from the raise")
@@ -652,7 +652,7 @@ def main():
             time.sleep(4)
             ht2 = " ".join(page.inner_text("body").split())
             # The row reads the newest change; Jonathan's asking change is now the newest, so the raise (on the earlier change) is no longer on the row.
-            say("note: after the question was asked the AI helpers screen says (row for the newest change): %s" % ht2[ht2.find("AI helpers Mine"):][:420])
+            say("note: after the question was asked the Agents screen says (row for the newest change): %s" % ht2[ht2.find("Agents Mine"):][:420])
             page.screenshot(path=str(out / "helpers-after-asked.png"))
             # a second raise, with no question asked from it, for the queue's item
             st, made = call(port, "POST", "/api/drafts", {"replaces": head_version(api), "sentence": "Alerts go quiet at night",
