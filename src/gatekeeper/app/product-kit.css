@@ -37,7 +37,7 @@
 /* ---- the phone, the Android phone and the tablet ---- */
 .pk-device{position:relative;width:424px;height:896px;border-radius:68px;padding:3px;
   background:linear-gradient(140deg,#a7a49b 0%,#55534e 16%,#2b2b2d 40%,#2d2d30 62%,#77746c 82%,#3a3a3c 100%);
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,.2),0 34px 70px rgba(0,0,0,.5),0 0 0 1px rgba(0,0,0,.6)}
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.22),inset 0 1.5px 0 rgba(255,255,255,.32),0 34px 70px rgba(0,0,0,.5),0 0 0 1px rgba(0,0,0,.6)}   /* a thin lighter rim, no glow */
 .pk-device>i{position:absolute;background:linear-gradient(90deg,#4d4c49,#8d8a82 45%,#4d4c49);border-radius:2px}
 .pk-btn-a{left:-3px;top:152px;width:4px;height:34px}
 .pk-btn-v1{left:-3px;top:214px;width:4px;height:62px}
@@ -45,7 +45,7 @@
 .pk-btn-p{right:-3px;top:262px;width:4px;height:100px}
 .pk-bezel{width:100%;height:100%;border-radius:65px;background:#000;padding:8px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
 .pk-screen{position:relative;overflow:hidden}
-.pk-device .pk-screen{width:402px;height:874px;border-radius:57px;background:var(--pk-bg);color:#f2f2f5;font-family:var(--pk-ui);display:flex;flex-direction:column}
+.pk-device .pk-screen{width:402px;height:874px;border-radius:57px;background:var(--pk-bg);box-shadow:0 0 0 1px rgba(255,255,255,.1);color:#f2f2f5;font-family:var(--pk-ui);display:flex;flex-direction:column}
 .pk-device .pk-screen>.pk-b{flex:none}
 .pk-status{flex:none;height:54px;display:flex;align-items:center;justify-content:space-between;padding-top:4px;font-family:var(--pk-ui)}
 .pk-time{width:134px;text-align:center;font:600 17px/22px var(--pk-ui);letter-spacing:-.2px}
@@ -57,7 +57,7 @@
 .pk-batt{position:relative;width:27px;height:13px;border:1px solid rgba(255,255,255,.4);border-radius:4.5px;margin-left:1px}
 .pk-batt::after{content:"";position:absolute;right:-3.5px;top:3.5px;width:2px;height:4px;border-radius:0 1.5px 1.5px 0;background:rgba(255,255,255,.4)}
 .pk-batt-fill{position:absolute;left:1.5px;top:1.5px;bottom:1.5px;width:78%;border-radius:2.5px;background:#f2f2f5}
-.pk-island{position:absolute;left:50%;top:11px;width:126px;height:37px;margin-left:-63px;border-radius:19px;background:#000;z-index:4;box-shadow:0 0 0 1px rgba(255,255,255,.04)}
+.pk-island{position:absolute;left:50%;top:11px;width:126px;height:37px;margin-left:-63px;border-radius:19px;background:#000;z-index:4}
 .pk-island::after{content:"";position:absolute;right:20px;top:11px;width:15px;height:15px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#1f2540,#07080d 70%)}
 .pk-home{position:absolute;left:50%;bottom:8px;width:136px;height:5px;margin-left:-68px;border-radius:3px;background:rgba(255,255,255,.92);z-index:4}
 .pk-android{width:428px;height:940px;border-radius:50px;background:linear-gradient(140deg,#5f6266,#2c2e31 40%,#3b3d41 75%,#26272a)}

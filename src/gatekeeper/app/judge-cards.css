@@ -16,13 +16,9 @@
 .jc-picks{display:flex;gap:6px}
 .jc-pick{cursor:pointer}
 .jc-pick.on{border-color:var(--accent);background:var(--accentbg)}
-.jc-in{width:100%;min-width:0;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 13px/18px var(--font-text);outline:none;padding:6px 8px;resize:vertical;overflow-wrap:anywhere}
-.jc-in:focus{border-color:var(--accent)}
-.jc-in::placeholder{color:var(--text3)}
+.jc-in{width:100%;min-width:0;resize:vertical;overflow-wrap:anywhere}
 .jc-act{gap:8px}
 .jc-foot{color:var(--attn)}
 .jc-ans{font-weight:700}
 .jc-w{overflow-wrap:anywhere;text-wrap:pretty}
 .jc-evw{display:flex;flex-direction:column;gap:2px;min-width:0}
-/* the card inside Talk's waiting item (talk-chat.js) */
-.tc-judge .jc-card{border-top:0;padding:4px 0 2px}

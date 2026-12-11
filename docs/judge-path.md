@@ -6,7 +6,7 @@ It is behind the switch `judge_path` in `src/gatekeeper/app/switches.json`, whic
 
 ## What a judge sees
 
-1. The app opens on "Sign in with GitHub". At the top of that page is a blue button, "Try this out if you're a Relate judge", with one line under it saying a judge needs no GitHub sign-in. Pressing it counts as "Continue without GitHub" (the app remembers that, see below), and the judge's path runs on that page with the same folder picker and messages. The same button is above the start and join guidance on "No team copy on this Mac yet", the page a person reaches by pressing "Continue without GitHub".
+1. The app opens on "Sign in with GitHub". At the top of that page is the button "Try this out if you're a Relate judge", with one line under it saying a judge needs no GitHub sign-in. Pressing it counts as "Continue without GitHub" (the app remembers that, see below), and the judge's path runs on that page with the same folder picker and messages. The same button is above the start and join guidance on "No team copy on this Mac yet", the page a person reaches by pressing "Continue without GitHub".
 2. Pressing it opens the Mac's folder picker (a save panel), with `~/All-Nighter Clipboard` filled in. The judge can keep it or pick another name and place.
 3. While "Making your Clipboard project…" shows, the app runs `python -m gatekeeper.judgepath make FOLDER` (about ten seconds). It:
    - copies `templates/clipboard/` (the Expo app with its ready web build in `dist/`, the Python laptop side and its tests) into the new folder, leaving out `node_modules` and caches;
