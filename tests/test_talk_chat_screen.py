@@ -32,7 +32,7 @@ def feed(*messages, you=(), decided=None, **over):
     f = {"person": "jonathan", "can_ask": True, "cannot_ask": "",
          "team": {"who": "Jonathan, Emma and Matthew see this", "unread": 1, "messages": copy.deepcopy(list(messages))},
          "you": {"who": "Only you see this", "unread": 0, "messages": list(you)},
-         "decided": decided or {"count": 2, "line": "AI helpers decided 2 things without a person.", "link": "#/product"}}
+         "decided": decided or {"count": 2, "line": "Agents decided 2 things without a person.", "link": "#/product"}}
     f.update(over)
     return f
 
@@ -183,13 +183,13 @@ def test_the_edit_is_cut_to_its_max_and_keeps_what_was_typed_across_a_redraw():
 
 def test_choice_log_line_with_and_without_a_link_and_with_count_zero():
     html, _, _ = draw(feed(msg("a", "Hi.")), switches={"decided": True})
-    assert html.rstrip().endswith('<div class="tc-decided">AI helpers decided 2 things without a person. <a class="tc-lk" href="#/product">See the choice log</a></div></div>')
-    html, _, _ = draw(feed(msg("a", "Hi."), decided={"count": 1, "line": "AI helpers decided 1 thing without a person.", "link": ""}))
+    assert html.rstrip().endswith('<div class="tc-decided">Agents decided 2 things without a person. <a class="tc-lk" href="#/product">See the choice log</a></div></div>')
+    html, _, _ = draw(feed(msg("a", "Hi."), decided={"count": 1, "line": "Agents decided 1 thing without a person.", "link": ""}))
     assert "decided 1 thing without a person.</div>" in html and "choice log" not in html
     html, _, _ = draw(feed(msg("a", "Hi."), decided={"count": 0, "line": "", "link": ""}))
     assert "tc-decided" not in html
     for link in ("https://x", "//x", "javascript:alert(1)"):   # only a link that starts with #/ is drawn
-        html, _, _ = draw(feed(msg("a", "Hi."), decided={"count": 1, "line": "AI helpers decided 1 thing without a person.", "link": link}), switches={"decided": True})
+        html, _, _ = draw(feed(msg("a", "Hi."), decided={"count": 1, "line": "Agents decided 1 thing without a person.", "link": link}), switches={"decided": True})
         assert "decided 1 thing without a person.</div>" in html and "choice log" not in html and "href" not in html
     html, _, _ = draw(feed(msg("a", "Hi."), you=[msg("y", "Yours.")]), conv="you")
     assert "Yours." in html and "tc-decided" not in html and "Hi." not in html

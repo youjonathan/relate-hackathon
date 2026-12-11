@@ -1,4 +1,4 @@
-"""Two answers to one helper question (docs/talk.md, "An AI helper's question"): two laptops that each answer before
+"""Two answers to one helper question (docs/talk.md, "An agent's question"): two laptops that each answer before
 they sync end up with the same single counted answer (the earlier, a tie to the lower id), the other kept and shown
 as a later answer with who gave it, and the helper's hook shows the counted one.
 

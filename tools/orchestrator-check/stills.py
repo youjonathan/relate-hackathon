@@ -257,21 +257,22 @@ def run(args):
             shoot(page, out, "talk-overruled")
             pic.end("Team with the person's overrule in words, the program's 'Done' answer and the hand-out now in force")
 
-            # 3. the side bar and the AI helpers screen
+            # 3. the side bar and the helpers screen
+            row = "Agents" if js(page, "() => !!(window.App && App.switchOn && App.switchOn('tabs_seven'))") else "AI helpers"   # the screen's name follows the switch `tabs_seven`
             page.evaluate("(h) => { location.hash = h; }", "#/agents")
-            S.wait_until(lambda: [a[:10] for a in js(page, SIDE)["act"]] == ["AI helpers"], "#/agents to open AI helpers", 20, 0.2)
+            S.wait_until(lambda: [a[:10] for a in js(page, SIDE)["act"]] == [row[:10]], "#/agents to open " + row, 20, 0.2)
             page.evaluate("(h) => { location.hash = h; }", "#/helpers")
-            S.settled(page, {"sel": [".hp-name"]}, "AI helpers")
+            S.settled(page, {"sel": [".hp-name"]}, row)
             S.nap(1.5)
             s = js(page, SIDE)
             pic = Pic("helpers-no-agents")
-            pic.check(not any(i.startswith("Agents") for i in s["items"]), "the side bar has no Agents row (%s)" % " | ".join(i[:14] for i in s["items"]))
-            pic.check(any(i.startswith("AI helpers") for i in s["items"]) and [a[:10] for a in s["act"]] == ["AI helpers"], "AI helpers is the lit row")
-            pic.check("Pull an all-nighter" not in s["main"] and "Start Claude Code" not in s["main"] and "Usage cap" not in s["main"], "AI helpers has no settings, no Start and no Pull an all-nighter")
+            pic.check(row == "Agents" or not any(i.startswith("Agents") for i in s["items"]), "the side bar has no overnight Agents row (%s)" % " | ".join(i[:14] for i in s["items"]))
+            pic.check(any(i.startswith(row) for i in s["items"]) and [a[:10] for a in s["act"]] == [row[:10]], row + " is the lit row")
+            pic.check("Pull an all-nighter" not in s["main"] and "Start Claude Code" not in s["main"] and "Usage cap" not in s["main"], row + " has no settings, no Start and no Pull an all-nighter")
             tonight = js(page, "() => document.querySelectorAll('.hp-tonight').length")
             S.say("  note  Tonight's run: %s" % ("shown" if tonight else "not shown (no run has been started in this throwaway world; the section appears once a run exists)"))
             shoot(page, out, "helpers-no-agents")
-            pic.end("side bar without Agents, and the AI helpers screen")
+            pic.end("side bar without the overnight Agents row, and the " + row + " screen")
 
             # 3b. the side bar alone
             box = js(page, SIDE_BOX)

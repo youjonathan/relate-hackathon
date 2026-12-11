@@ -70,7 +70,7 @@ def test_a_message_with_live_reply_buttons_is_never_folded_even_if_its_id_matche
     assert out == [waiting] and talkacts.act_of(waiting) is None
     offer = msg("t:handout", "agent", "Hand it over?", "t", buttons=[button("hand", "Hand it over")])
     assert talkacts.act_of(offer) is None
-    assert talkacts.act_of(msg("pin:abc", "agent", "Passed on.", "t", buttons=[button("pins", "Open the pins", "open", "#/pins")]))
+    assert talkacts.act_of(msg("pin:abc", "agent", "Passed on.", "t", buttons=[button("pins", "Open Design", "open", "#/pins")]))
 
 
 def test_a_pin_line_with_no_act_folds_as_a_pin_through_the_table():
