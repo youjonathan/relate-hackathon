@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import agentroutes, assistant, claudecode, drawingroutes, judgepath, pinroutes, pins, productsketch, queuestate, slips
+from . import agentroutes, assistant, claudecode, drawingroutes, firstplan, judgepath, pinroutes, pins, productsketch, queuestate, slips
 from . import switches as switch_file
 from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
@@ -44,7 +44,7 @@ MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
              "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/questions", "/api/listings",
-             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/notes", "/api/invite", "/api/room", "/api/rights", "/api/connection", "/api/work", "/api/judge",
+             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/notes", "/api/invite", "/api/room", "/api/rights", "/api/connection", "/api/work", "/api/judge", "/api/first-plan",
              "/api/agents", "/api/agents/weekly/<id>", "/api/agents/<run>/<n>/diff"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
@@ -130,6 +130,12 @@ def rights_on(copy_dir=None) -> bool:
     """Whether the Rights screen is switched on (`team_calls`), read at each request as `talk_on` reads its switch: while it
     is off `/api/rights` and `/api/rights/drafts` answer exactly as an address the server does not know."""
     return switches(copy_dir).get("team_calls") is True
+
+
+def setup_on(copy_dir=None) -> bool:
+    """Whether setup in the app is switched on (`app_setup`), read at each request as `talk_on` reads its switch: while it is
+    off `/api/first-plan` answers exactly as an address the server does not know."""
+    return switches(copy_dir).get("app_setup") is True
 
 
 def room_on(copy_dir=None) -> bool:
@@ -552,6 +558,20 @@ class Handler(BaseHTTPRequestHandler):
             self.server.talk.note_version(turn, out["id"])
         return code, out
 
+    def _first_plan(self, data) -> None:
+        """`GET /api/first-plan` (the switch `app_setup`): the empty-project walk's `setup.json`, the event's lines and
+        whether an assistant is connected (`firstplan.page_state`); 404 as an unknown address when the home holds no
+        `setup.json`."""
+        try:
+            event = data.event(None, self.server.person, self.server.writes.project)
+        except (EventStateError, PageDataError):   # no event, or several ideas: the plan is drafted without its lines
+            event = None
+        answer = firstplan.page_state(data.root.parent, event, assistant.connected())
+        if answer is None:
+            self._json(404, {"ok": False, "reason": "not found"})
+        else:
+            self._json(200, answer)
+
     def do_GET(self):
         if not self._gate():
             return
@@ -610,6 +630,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(self.server.invite.get)
             elif path == "/api/judge" and judge_on(self.server.data.root):
                 self._json(200, judgepath.page_state(data.root))
+            elif path == "/api/first-plan" and setup_on(data.root):
+                self._first_plan(data)
             elif path == "/api/rights" and rights_on(self.server.data.root):
                 self._answer(self.server.writes.get_rights)
             elif (path == "/api/video" or path.startswith("/api/video/")) and video_on(self.server.data.root):
