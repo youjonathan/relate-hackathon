@@ -151,9 +151,9 @@ def test_a_draft_that_is_not_the_one_asked_for_is_not_confirmed(stub):
 
 
 def test_the_source_line_says_starter_or_signed_and_by_whom(stub):
-    assert "starter" in text(run(stub)["screen"])
+    assert "These are the starting rules. No one has confirmed them yet." in text(run(stub)["screen"])
     signed = text(run(stub, rights_answer("signed", "jonathan"))["screen"])
-    assert "confirmed by jonathan." in signed and "starter" not in signed
+    assert "confirmed by jonathan." in signed and "starting rules" not in signed
     assert "A confirmed record is in force." in text(run(stub, rights_answer("signed"))["screen"])
 
 
