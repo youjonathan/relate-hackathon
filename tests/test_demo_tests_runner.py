@@ -162,7 +162,7 @@ def test_the_test_gets_an_allowlist_and_no_secrets(tmp_path, monkeypatch):
     assert not names & {"ANTHROPIC_API_KEY", "GITHUB_TOKEN", "CLAUDE_CODE_ENTRYPOINT", "RELATE_SWITCHES_ON"}
     allowed = set(demotests.ENV_ALLOWED) | {"DEMO_TEST_STEP", "DEMO_TEST_CHECKOUT", "CI", "RELATE_NO_BROWSER",
                                             "PWD", "SHLVL", "_", "OLDPWD", "LC_CTYPE", "__CF_USER_TEXT_ENCODING"}
-    assert names <= allowed | {n for n in names if n.startswith("LC_")}
+    assert names <= allowed | {"DEMO_TEST_STILL"} | {n for n in names if n.startswith("LC_")}
 
 
 def test_the_step_and_checkout_are_passed_and_the_test_runs_in_the_checkout(tmp_path):

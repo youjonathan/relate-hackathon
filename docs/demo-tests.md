@@ -62,6 +62,9 @@ A result's laptop, and whether it is this laptop's own, come from the `copy` of 
 ## The template
 `src/gatekeeper/demotests_templates/web_step.py` is a data file `--init` copies; the repo's code and tests never import it. It is a short script an AI helper fills in for a web step: it reads `DEMO_URL` (default `http://localhost:3000`), starts Chromium headless only, goes to the page, has three marked example steps (click by role, wait for text, click a link and check the address), gives up after a total time limit, prints what it checked, exits 0 on success and 1 with the page's visible text (capped) on a failure. It uses `playwright.sync_api` only.
 
+## A test's picture
+With the switch `pins` on, the runner gives a test's command `DEMO_TEST_STILL`, a path in the run's own temporary folder. A test that saves a PNG there leaves the step's picture: `up` stores it and records it as a Picture of the step (`demotests.record_still`, source `demo-step`) after the result is recorded. It never changes the result and never raises; with the switch off the variable is not given and nothing is recorded. The web step template saves a picture of the whole window there (`docs/pins.md`, "Demo step stills"). `tests/test_pins_demo_still.py` checks it.
+
 ## What the reads show
 With the switch on, each step's newest result (`test`, with its one-sentence `line`) and the reasons to test it again (`test_again`) are read from the graph, and a step whose newest test failed or timed out is "broken (test failed)". A passing test never makes a step "worked": that stays a person's confirmed "I ran it and it worked". Where they show:
 - The Demo screen ("Can we demo right now?"): each step's test line, the reasons to test again and the test's output one click away.

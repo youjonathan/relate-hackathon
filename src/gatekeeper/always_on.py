@@ -129,7 +129,8 @@ class AlwaysOn:
                      "start": self._op_start, "choice": self._op_choice,
                      "heard": self._op_heard, "may_decide": self._op_may_decide,
                      "rights": self._op_rights, "built": self._op_built, "option": self._op_option,
-                     "holders": self._op_holders}
+                     "holders": self._op_holders,
+                     "pin_heard": self._op_pin_heard}
 
     # -- state file --
 
@@ -523,6 +524,7 @@ class AlwaysOn:
             self._tests_error(f"{test.step}: {e}")
         else:
             self._tests_error(None)
+            demotests.record_still(self.copy.root, test.step, result)
             self.sync_now.set()
         self._tests_info["last"] = {"step": test.step, "result": result["result"], "at": _now(), "recorded": recorded}
         self._write_state_quietly()
@@ -723,6 +725,7 @@ class AlwaysOn:
         kinds = self.gk.copy.kinds
         messages = hooks.may_hear_messages(kinds, book)  # the same, for a message heard: none is sent unless it can be recorded
         handouts = handoutheard.may_hear(kinds, book)  # the same, for a hand-off heard
+        pins = hooks.may_hear_pins(kinds, book)  # the same, for a pin heard and answered
         asks = hooks.kinds_allow_asks(kinds) and hooks.slip_allows_asks(book)  # whether this copy can take an Ask (the hooks skip the rights check when not)
         overturns = hooks.kinds_allow_overturns(kinds)  # whether a person's overturn of a helper's line can be told
         from . import questionhooks
@@ -735,7 +738,7 @@ class AlwaysOn:
             if since is not None and since == last:
                 return {"ok": True, "last_change": last, "unchanged": True, "sessions": sessions, "decided": decided,
                         "asks": asks, "overturns": overturns}
-            view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live, kinds, messages, self.gk.copy.root, handouts)
+            view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live, kinds, messages, self.gk.copy.root, handouts, pins)
             return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "say_back_overturn": say_back_overturn,
                     "notes": notes,
                     "sessions": sessions, "decided": decided, "asks": asks, "overturns": overturns,
@@ -777,6 +780,16 @@ class AlwaysOn:
         hid = hooks.heard_item_id(self.copy.name, agent, version)
         return self._read(lambda conn, last: {"ok": True, "heard": bool(sorting.run(
             conn, hooks.HEARD_QUERY, {"a": agent, "h": hid, "v": version}))})
+
+    def _op_pin_heard(self, request) -> dict:
+        """Whether an Agent has heard a pin: a Heard item it HEARD that is OF the pin. The pin-reply command asks before
+        it records a reply. Never writes."""
+        agent, pin = request.get("agent"), request.get("pin")
+        if not isinstance(agent, str) or not agent or not isinstance(pin, str) or not pin:
+            return _error('this needs an "agent" and a "pin" (text)')
+        from . import sorting
+        return self._read(lambda conn, last: {"ok": True, "heard": bool(sorting.run(
+            conn, "MATCH (a:Agent {id: $a})-[:HEARD]->(:Heard)-[:OF]->(p:Pin {id: $p}) RETURN p.id AS id", {"a": agent, "p": pin}))})
 
     def _op_may_decide(self, request) -> dict:
         """Whether this gatekeeper, with the kinds in force and the slip it holds now, would take a
