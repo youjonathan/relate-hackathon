@@ -599,6 +599,11 @@ def build_events(changes: list, questions: list, helpers: list, handouts: dict, 
     held |= {q["asked_in"] for q in questions if q.get("asked_in")}
     cap = SECTION["news_line_max"]
     out = []
+    from . import design
+    full = {a["id"]: a.get("name") or a["id"] for a in helpers}   # every helper passed in, so a name reads the same in every line
+    for m in messages:
+        full.setdefault(m["agent"], m.get("agent_name") or m["agent"])
+    shown = design.shown_names(full)
 
     def add(id_, kind, item, line, at, parts=()):
         if at:
@@ -628,11 +633,11 @@ def build_events(changes: list, questions: list, helpers: list, handouts: dict, 
         end = (f" It said back at {m['said_back']['at']}: “{_fit(m['said_back']['line'], QUOTE_MAX)}”" if m.get("said_back")
                else f" It heard it at {m['heard_at']}." if m.get("heard_at") else " It has not heard it yet.")
         add(f"message:{m['id']}", "Agent", m["agent"],
-            f"{who} sent {m.get('agent_name') or m['agent']} a message at {m.get('at')}: “{_fit(m['words'], QUOTE_MAX)}”.{end}", when)
+            f"{who} sent {shown[m['agent']]} a message at {m.get('at')}: “{_fit(m['words'], QUOTE_MAX)}”.{end}", when)
     for a in helpers:
         if a.get("tool") == "talk box":
             continue
-        name = a.get("name") or a["id"]
+        name = shown[a["id"]]
         parts = [(c["id"], c.get("title") or c["id"]) for w in a.get("works") or [] for c in w.get("choices") or []]
         for w in a.get("works") or []:
             add(f"claim:{w['id']}", "Work", w["id"], f"{name} started “{_fit(w.get('title') or w['id'], QUOTE_MAX)}” at {w.get('at')}", w.get("at"),
