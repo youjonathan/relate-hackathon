@@ -43,8 +43,7 @@ laptop's one helper identity after a person's click (or the assistant's finished
 a person's signature, never a passkey prompt (`productdrawing.record_drawing`, which refuses with `ProductDrawingError`, one
 plain line, nothing recorded). The slip lines are `productdrawing.SLIP_LINES`, appended to `hooks.SLIP_LINES` after pins'.
 
-The graph never draws these: `ProductDrawing`, `DRAWS` and `DRAWN_ON` are in `pagedata.PIN_KINDS` and `PIN_LINKS`, mirrored in
-`web/answers/pagedata.js`.
+The graph never draws these: `ProductDrawing`, `DRAWS` and `DRAWN_ON` are in `pagedata.PIN_KINDS` and `PIN_LINKS`.
 
 ## The switch
 
