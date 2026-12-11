@@ -413,10 +413,10 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, env):
         raise S.Failure("the owner heard no design job; notes were: %s" % notes)
     jobs = heard[0][heard[0].index("asked for options") - 40:] if "asked for options" in heard[0] else heard[0]
     start_cmd = re.search(r"First make a branch and a folder for each version: (.+)$", jobs, re.M).group(1)
-    done_cmd = re.search(r"with a short title for each version: (.+)$", jobs, re.M).group(1)
     shell_env = dict(full_env)
     started = subprocess.run(start_cmd, shell=True, capture_output=True, text=True, cwd=proj, env=shell_env, timeout=300)
     S.say("design-start printed: " + started.stdout.strip().replace("\n", " | ") + started.stderr.strip())
+    done_cmd = re.search(r"with a short title for each version: (.+)$", started.stdout, re.M).group(1)   # design-start prints the design-done command
     step(started.returncode == 0 and started.stdout.count("branch design/") == 4, "design-start made four branches and folders")
     hexed = rid.rsplit("-", 1)[1][:8]
     for n in range(1, 5):
