@@ -411,4 +411,4 @@ html,body{width:1440px;height:900px;margin:0;padding:0;overflow:hidden;backgroun
 /* the judge's path (tour.js): the strip along the foot takes its own space, and the tour card sits in the side bar's column */
 #root.jt-on .screen{height:calc(900px - var(--jt-h,36px))}
 .jt-card .tourcard{position:static;width:210px;box-sizing:border-box}
-.jt-card .tourcard .tcode{display:block;white-space:nowrap;overflow-x:auto;font:400 10px/16px var(--font-mono,ui-monospace,monospace);color:var(--text);background:rgba(255,255,255,.06);border-radius:6px;padding:4px 6px}
+.jt-card .tourcard .tcode{display:block;white-space:normal;overflow-wrap:normal;font:400 10px/16px var(--font-mono,ui-monospace,monospace);color:var(--text);background:rgba(255,255,255,.06);border-radius:6px;padding:4px 6px}

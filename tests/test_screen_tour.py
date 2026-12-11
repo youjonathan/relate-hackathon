@@ -178,7 +178,8 @@ def test_the_install_line_is_its_own_code_line_and_a_card_with_claude_code_has_n
     assert out["values"][1] == 6   # the app draws its own side bar once a card moves on (no Design, no Agents): seven cards
     html = out["steps"][1]["els"]["judge-tour"]
     assert "7 of 7" in html and "Building on Clipboard needs your own Claude Code.</span>" in html
-    assert '<code class="tcode">curl -fsSL https://claude.ai/install.sh | bash</code><span class="tx">then run claude once to sign in</span>' in html
+    assert ('<code class="tcode"><span style="white-space:nowrap">curl</span> <span style="white-space:nowrap">-fsSL</span> <span style="white-space:nowrap">https://claude.ai/install.sh</span> '
+            '<span style="white-space:nowrap">|</span> <span style="white-space:nowrap">bash</span></code><span class="tx">then run claude once to sign in</span>') in html
     out = setup_tour(BAR_SEVEN, assistant={"source": "claude"}, steps=[{"eval": "JudgeTour.current()[7]"}])
     assert out["values"][1].get("code") is None and out["values"][1].get("after") is None
 

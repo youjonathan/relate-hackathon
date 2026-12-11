@@ -126,7 +126,7 @@
       '<div class="th2">' + esc(String(i + 1) + WORDS.of + String(list.length)) +
       '<span class="skip" role="button" tabindex="0" data-jt="skip" style="cursor:pointer">' + esc(WORDS.skip) + '</span></div>' +
       '<b>' + esc(c.title) + '</b><span class="tx">' + esc(c.text) + '</span>' +
-      (c.code ? '<code class="tcode">' + esc(c.code) + '</code>' : '') + (c.after ? '<span class="tx">' + esc(c.after) + '</span>' : '') +
+      (c.code ? '<code class="tcode">' + c.code.split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</code>' : '') + (c.after ? '<span class="tx">' + esc(c.after) + '</span>' : '') +
       '<div style="display:flex;gap:6px;justify-content:flex-end;margin-top:4px">' +
       (i > 0 ? '<span class="btn sm" role="button" tabindex="0" data-jt="back">' + esc(WORDS.back) + '</span>' : '') +
       '<span class="btn sm pri" role="button" tabindex="0" data-jt="' + (c.last ? 'done' : 'next') + '">' +

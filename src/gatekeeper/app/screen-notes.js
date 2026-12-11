@@ -341,7 +341,7 @@
       else if (!notes.source) {   // not connected
         if (App.switchOn('app_setup') && step() === 'install') {
           h += '<div class="note">The assistant needs Claude Code on this laptop, and it is not installed. Open Terminal and paste this line:<br>' +
-            '<code style="white-space:nowrap;font-size:11px">' + esc(lineSaid) + '</code><br>Then run claude once and sign in.</div>';   // stand-in words (picks page)
+            '<code style="font-size:11px">' + lineSaid.split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</code><br>Then run claude once and sign in.</div>';   // stand-in words (picks page)
         } else {
           h += '<div class="note">The assistant needs Claude Code on this laptop. Open Terminal, run claude once and sign in.</div>';
         }

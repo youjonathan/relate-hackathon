@@ -248,7 +248,7 @@ def test_with_app_setup_on_the_box_says_the_servers_step_and_off_it_keeps_the_fe
         return out["els"]["td-foot"]
     on = {"talk": True, "app_setup": True}
     install = foot("install", on)
-    assert "it is not installed" in install and '<code style="white-space:nowrap;font-size:11px">paste-this-line --now</code>' in install
+    assert "it is not installed" in install and '<code style="font-size:11px"><span style="white-space:nowrap">paste-this-line</span> <span style="white-space:nowrap">--now</span></code>' in install
     assert "Open Terminal, run claude once" not in install and "Then run claude once and sign in." in install
     assert claude in foot("signin", on) and "curl" not in foot("signin", on)
     assert claude in foot("install", {"talk": True}) and "curl" not in foot("install", {"talk": True})   # app_setup off: exactly as today

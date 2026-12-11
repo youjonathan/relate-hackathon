@@ -340,7 +340,7 @@ def test_with_app_setup_on_the_panel_shows_the_servers_step_the_install_line_or_
         a["/api/assistant"] = {"source": "none", "model": "m", "relay_host": None, "step": step, **({"install_line": "paste-this-line --now <b>"} if step == "install" else {})}
         return panel(run(a, steps=[{"eval": "0"}]))
     p = on("install")
-    assert "it is not installed" in p and '<code style="white-space:nowrap;font-size:11px">paste-this-line --now &lt;b&gt;</code>' in p   # shown as text, never markup
+    assert "it is not installed" in p and '<code style="font-size:11px"><span style="white-space:nowrap">paste-this-line</span> <span style="white-space:nowrap">--now</span> <span style="white-space:nowrap">&lt;b&gt;</span></code>' in p   # shown as text, never markup
     p = on("signin")
     assert "The assistant needs Claude Code on this laptop. Open Terminal, run claude once and sign in." in p and "curl" not in p
     a = with_notes(notes(source=None, log=[]))   # app_setup off: the same words as before, whatever the server says
