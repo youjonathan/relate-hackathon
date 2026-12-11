@@ -1,64 +1,52 @@
 # All-Nighter
 
-All-Nighter is a hackathon setup for people who work with AI agents. The agents do the research, practice the judging, build, and draft the demo, so you can keep iterating on the idea the whole time.
+Remember your last hackathon? Everyone had their own AI agents, and half the night went to getting them to agree.
 
-Iterating has a catch: agents keep working on the old plan. When I counted my own last month, [21 of my 71](docs/evidence.md#the-authors-own-count-the-readmes-21-of-my-71) changes of plan landed while an agent was already working on that exact thing.
+All-Nighter is one app where your team's agents work from one plan, kept in a Relate graph on every laptop. It takes care of the logistics of building with a team, so you can bring a bigger idea.
 
-With All-Nighter, each change you make reaches every agent on every laptop at its next step, with what it means for that agent's own task, and you can see which ones haven't caught up. Decisions that need a person, like whether the idea is useful, come back to you. When you go to sleep, the agents keep going ([docs/overnight.md](docs/overnight.md)).
+**Research and the rubric.** The Event screen holds the deadline and the judging rubric. Paste the contest's rules page and Claude fills in the scoring lines and required items for a person to check. Research agents read sources, challenge your idea and draft rubric scores for a person to sign. Under each scoring line, the Event screen says which parts of your product answer it.
 
-A signed change (one a person approved with their own key) reached a teammate in a median of about 5.6 seconds, and the slowest of 20 took 12.7 seconds; this was measured with both laptops' copies running on one Mac, sending through a private GitHub repo ([Speed in docs/sync.md](docs/sync.md#speed)). <!-- stand-in words (picks page) -->
+![The Event screen: the deadline and the scoring lines, each with the parts that answer it](docs/screens/readme-event.png)
+
+**Building, with the work split up.** Each agent takes a part of the plan, and the Agents screen shows who has what. <!-- waits on landing: the Agents panels -->
+
+![The Agents screen: each agent and the part of the plan it works on](docs/screens/readme-agents.png)
+
+**The Graph.** The Graph screen puts a change in the middle and lights a line to every agent that has heard it. An agent that has not heard yet keeps a dark line.
+
+![The Graph screen: a change in the middle, with lit lines to the agents that heard it](docs/screens/readme-graph.png)
+
+**Design.** On the Design screen you point at a spot in your product, and the agent that owns that part builds three or four versions in real code, side by side, and names its pick. Click a version to see it up close. <!-- waits on landing: the Design close-up --> Press "Use this" and the agent builds that one.
+
+![The Design screen: four versions of one spot side by side, the agent's pick outlined](docs/screens/readme-design.png)
+
+**Is the demo ready?** "Can we demo right now?" on the Event screen walks your demo step by step: what works, what to run again, what a change broke. Each step can have its own test, run on your laptop.
+
+**Teammates.** Teammates join with the owner's join code, a GitHub sign-in or one Terminal line, and bring the agents they already pay for (Claude Code, Codex or OpenCode). Your designers' and writers' subscriptions get used too.
+
+**When the plan changes.** A person signs the change (approves it with their own key), and each agent hears it at its next step without anyone telling it, with what it means for its own task. In the example team, Jonathan, Matthew and Emma are building Clipboard, an iPhone app that keeps everything you copy. Jonathan drops background saving, because iPhone apps can't read the clipboard in the background. The two agents on dropped parts stop, the others carry on, and one that was away stays dark on the Graph until it hears. I counted my own Claude Code sessions for a month: 21 of my 71 changes of plan landed while an agent was already working on that exact thing.
+
+**You stay in charge.** Talk is the app's chat with Claude. You talk a change through there, Talk drafts it, and only a person signs it. <!-- waits on landing: Talk as plain chat, with New change inside it --> Choices that need a person, like whether the idea is any good, come back to you as one line in Talk.
+
+![Talk: the chat with Claude, with a drafted change under it](docs/screens/readme-talk.png)
+
+**Overnight.** Claude Code or Codex agents work through the plan's next parts while you sleep, stopping an hour before the deadline (8 AM if the deadline isn't that night). Work merges only when its tests pass, and the morning summary says what waits for you.
 
 This is an entry in the Relate by Neo4j hackathon.
 
-## Start here
+## Try it
 
-- Watch the film: FILM-LINK
-- On a Mac, paste this in Terminal. It builds the app on your own Mac and opens it. Then press "Continue without GitHub" and the blue button "Try this out if you're a Relate judge". The app asks where to save the example (the default, `~/All-Nighter Clipboard`, is fine), then opens it with a short tour. Nothing leaves your Mac.
+![The page "No team copy on this Mac yet", with the button "Try this out if you're a Relate judge"](docs/screens/readme-signin.png)
 
-  ```
-  curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash
-  ```
+On a Mac (macOS 13 or newer, about 2 GB free), paste this into Terminal and press Return. It builds and opens the app in about a minute (if macOS offers its developer tools, press Install and wait a few minutes more).
 
-  That line installs the newest release. To install exactly release v1.0.0: <!-- pending: release-v1.0.0 -->
+```
+curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash
+```
 
-  ```
-  curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/v1.0.0/install.sh | bash -s -- --release v1.0.0
-  ```
-  <!-- pending: release-v1.0.0 -->
+Then press "Try this out if you're a Relate judge". <!-- waits on landing: the judge's button with no GitHub needed --> The app saves the example team to a folder you pick and opens it with a short tour. Nothing leaves your Mac.
 
-- On any Mac or Linux, in a terminal:
-
-  ```
-  git clone https://github.com/youjonathan/relate-hackathon.git
-  cd relate-hackathon
-  ./setup
-  ./try
-  ```
-
-Stuck? Open an issue on this repo's GitHub page.
-
-## Use case
-
-The problem: when someone changes their mind, an agent keeps building the old thing, and nobody can see who has heard. The story used throughout is a small team: Jonathan, Matthew and Emma are building Clipboard, an app that keeps everything you copy on your iPhone so you can paste it again later. Their agents (Claude Code, Codex, OpenCode) each work on one task. Jonathan changes his mind, and the question is who needs to know, and what it means for each of them.
-
-The relationships that carry the answer: a signed version (one statement of the plan) drops parts; a part (one piece of the product) sits under or needs another part; an agent's work serves a part; an agent took that work; and an agent heard the version (or has not).
-
-## How it uses Relate
-
-Why a graph: each answer is a path through the graph, such as `version 2 -DROPS-> part "Background saver" <-PART_OF- part "Copy alerts" <-SERVES- work "Copy alerts" <-TOOK- emma-claude`, found by a read-only Cypher query that `./try` prints beside each answer. A part dropped deep in the tree still reaches the right agent, because the query follows `PART_OF`.
-
-Every laptop keeps its own plan in a Relate graph store, a directory on disk, and one program, the gatekeeper, is the only thing that writes to it. The gatekeeper checks each request from an agent, writes it and keeps a signed record. The app's page reads the same store while the gatekeeper holds it.
-
-- Mode: directory
-- Why this mode:
-  - The gatekeeper is the only writer (`src/gatekeeper/store.py`). The app's page reads the same store live through Relate's read-only server (`relate serve --mcp stdio --read-only=live`, `src/gatekeeper/pagedata.py`) while the gatekeeper holds it.
-  - A reader can open a directory store while its writer holds it. A single-file `.rl` store refuses a reader while a writer holds it: [docs/relate-notes.md](docs/relate-notes.md), "Opening a directory store" (the directory half is checked in [checks/output/a_writer_and_readers.txt](checks/output/a_writer_and_readers.txt)), and Relate's page [choose a store layout](https://relatedb.ai/docs/guides/storage/choose-a-store-layout), which says "a `--read-only` open of a directory works beside its writer, and a `.rl` file refuses it".
-  - Each laptop keeps its own store, so there is nothing to host.
-- What the graph models: the links on that path (`DROPS`, `PART_OF`, `SERVES`, `TOOK`), plus `NEEDS` (a part needs another), `REPLACES` (a version replaces an earlier one), `SIGNED_BY`, `CHANGED` (a file the work changed), `HEARD` (an agent heard a version), `SAID` (what it said back), and `BASED_ON` and `SUPPORTS` (research notes). The rest (103 links, 62 kinds) are in `kinds/team.toml`, the file that says what kinds of item exist and which links are allowed.
-
-## Setup and run
-
-Needs `curl`, and either `uv` or a Python from 3.11 to 3.13. No sudo. On a Mac the install line above needs macOS 13 or newer and about 2 GB.
+On any Mac or Linux with git, curl, and uv or Python 3.11 to 3.13:
 
 ```
 git clone https://github.com/youjonathan/relate-hackathon.git
@@ -67,135 +55,80 @@ cd relate-hackathon
 ./try
 ```
 
-`./setup` makes a `.venv` folder and a `.tools/` folder inside the clone, installs the pinned Python packages and downloads the `relate` 1.3.0 program, checking it against the release's `SHA256SUMS`. Machines it was run on and the steps: [docs/install.md](docs/install.md).
+## Use case
 
-`./try` plays a saved example session (Jonathan, Matthew and Emma's weekend) into a temporary copy, prints what Jonathan's signed change means for each agent, and removes the copy. It takes a few seconds. The start of its output:
+A hackathon team of three or four, each person with their own AI agents, building fast and changing the plan often. Every time the plan changes, someone has to work out which agents it touches, what it means for each, and which of them have heard. All-Nighter answers that from the graph. The example used throughout is the Clipboard team above: five agents, one change of plan, two agents that must stop.
 
-```
-Version 2 (the current version of Clipboard), made by Jonathan: "You paste earlier copies from the keyboard, not from an app."
-It drops: Account sign-in, Background saver, Copy alerts.
+## How it uses Relate
 
-STOP: 2 of 5 helpers
-  emma-claude (work: "Copy alerts"): its work serves "Copy alerts", dropped by version 2
-    version 2 -DROPS-> part "Background saver" <-PART_OF- part "Copy alerts" <-SERVES- work "Copy alerts" <-TOOK- emma-claude
-  matthew-codex-1 (work: "Account sign-in", "Sign-in button"): its work serves "Account sign-in", dropped by version 2
-    version 2 -DROPS-> part "Account sign-in" <-SERVES- work "Account sign-in" <-TOOK- matthew-codex-1
-```
+**Mode: directory.** Every laptop keeps the team's plan in its own Relate store, so there is nothing to host. One program, the gatekeeper, is the only writer: it checks each agent's request before writing it and keeps a signed record. The app reads the same store live through Relate's read-only server while the gatekeeper holds it, which a directory store allows and a single-file store refuses.
 
-The coverage line reads `5 of 5 helpers with work sorted; 4 of 5 have heard version 2; 1 cannot hear`. The one that cannot hear is jonathan-opencode: it is listed by hand, and its laptop has no OpenCode plugin ([docs/listed-helpers.md](docs/listed-helpers.md)). The whole output, with the warned, carry-on, not-heard, heard-late and said-back answers: [docs/example.md](docs/example.md). `KEEP=1 ./try` leaves the Relate store on disk to query yourself. Other ways to run it: [docs/try-more.md](docs/try-more.md).
-
-### The Mac app
-
-The install line builds `All-Nighter.app` on your own Mac, so macOS shows no warning. It installs git (through Apple's Command Line Tools window, only if missing), uv, Python 3.12, the project's packages, the `relate` program and Node.js for the build, and takes [36 seconds](docs/desktop.md#how-long-it-takes) on a fast connection with git already there. It installs the newest release; with no release yet it installs `main` as it stands. It opens the app at the end, on "Sign in with GitHub". Step by step: [docs/desktop.md](docs/desktop.md).
-
-The app's GitHub sign-in asks for one permission, `write:ssh_signing_key`, the right to add a signing key to your account. It gives git no access and cannot read or change your repositories.
-
-The app opens on "Sign in with GitHub"; "Continue without GitHub" is below it, and the blue judge's button follows. The judge's copy is a viewer of the saved example: nothing can be signed in it.
-
-To use All-Nighter on your own project, the owner starts the team in Terminal: `cd` into the project folder and run `~/All-Nighter/start --github LOGIN` (your GitHub user name) within 30 minutes of signing in to the app. To invite a teammate, run `~/All-Nighter/join invite --github TEAMMATE --person NAME` in the project folder, say yes to the key id, compare the fingerprint with them by voice or video, and type your passphrase. The teammate joins with the owner's line (or the team's repo). The invite is finished in Terminal. [docs/start.md](docs/start.md) and [docs/join.md](docs/join.md) have the steps.
-
-If joining fails, the owner adds the teammate to the repository on GitHub, and the teammate signs in to git on their Mac once, with GitHub's `gh` tool ([cli.github.com](https://cli.github.com), then `gh auth login`) or with an SSH key they already have on GitHub. The app's GitHub sign-in only adds a signing key, so it does not do this.
-
-**Windows:** a one-line PowerShell install exists (`irm https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.ps1 | iex`, [docs/windows.md](docs/windows.md)). It installs the kit and, from release v1.0.0, the Windows app. <!-- pending: release-v1.0.0 --> No person has clicked through Windows yet. Linux and an Intel Mac were not run on real hardware.
-
-### Talk and the Notes assistant
-
-Talk (the app's chat with Claude about your plan) and the Notes assistant (which drafts a change from pasted text) use Claude. They need Claude Code installed and signed in on that laptop (install with `curl -fsSL https://claude.ai/install.sh | bash`, then run `claude` once), or your own Anthropic key. The app reads and stores no login or key. Without either, everything else works. To run them with your own key from a terminal, see [docs/assistant.md](docs/assistant.md).
-
-## Where the data lives
-
-`demo/store/graph` is the played example's Relate store, committed in this repo. `demo/store/make_store.py` makes it again, and a test keeps it in step with the saved example. After `./setup`, this runs on it (more queries, and a copy of your own: [docs/look-at-the-graph.md](docs/look-at-the-graph.md)):
+What a change means for an agent is a path. Version 2 of the plan DROPS the part "Background saver"; "Copy alerts" is PART_OF it; emma-claude's work SERVES "Copy alerts"; so emma-claude stops, however deep the dropped part sits:
 
 ```
-export DO_NOT_TRACK=1
+version 2 -DROPS-> part "Background saver" <-PART_OF- part "Copy alerts" <-SERVES- work "Copy alerts" <-TOOK- emma-claude
+```
+
+One query, run on the example's store after `./setup`:
+
+```
 .tools/relate --database demo/store/graph --read-only --mode table "MATCH (v:Version {id: 'version-jonathan-2'})-[:DROPS]->(d:Choice) RETURN v.sentence AS sentence, d.title AS dropped ORDER BY dropped"
 ```
 
-```
-+----------------------------------------------------------------+--------------------+
-| sentence                                                       | dropped            |
-+----------------------------------------------------------------+--------------------+
-| "You paste earlier copies from the keyboard, not from an app." | "Account sign-in"  |
-| "You paste earlier copies from the keyboard, not from an app." | "Background saver" |
-+----------------------------------------------------------------+--------------------+
-```
+Every link kind, the second query and the checks on Relate itself: [docs/relate-in-detail.md](docs/relate-in-detail.md).
 
-That is one link followed, from Jonathan's signed version to the parts it drops (a third dropped part, "Copy alerts", sits under "Background saver" and is dropped through `PART_OF`).
+## Setup and run
 
-The research notes are in the same store. This query lists the notes a signed change cites and the notes that back a part some version dropped (in the saved example the table has one row: the note that version 2 cites. No note backs a dropped part):
+Needs git, `curl`, and either `uv` or a Python from 3.11 to 3.13. No sudo.
 
 ```
-.tools/relate --database demo/store/graph --read-only --mode table "MATCH (n:ResearchNote) OPTIONAL MATCH (v:Version)-[:BASED_ON]->(n) OPTIONAL MATCH (n)-[:SUPPORTS]->(c:Choice)<-[:DROPS]-(d:Version) WITH n, v, c, d WHERE v IS NOT NULL OR c IS NOT NULL RETURN n.title AS note, v.id AS cited_by, c.title AS backs_dropped_part, d.id AS dropped_by ORDER BY note"
+git clone https://github.com/youjonathan/relate-hackathon.git
+cd relate-hackathon
+./setup
+./try
 ```
 
+`./setup` installs the pinned Python packages and the `relate` 1.3.0 program inside the clone. `./try` plays the example team's weekend into a temporary copy, prints what Jonathan's signed change means for each of the five agents with the graph path beside each answer, and removes the copy. It takes a few seconds.
+
+Your own Anthropic key is optional. A key, or Claude Code signed in on that laptop, runs Talk, drafting a change, the news lines and the Event fill-in. The Research screen needs Claude Code, and the Design versions and the overnight run need Claude Code or Codex on that laptop. To keep the key off the screen and out of your shell history, open a new Terminal window and type:
+
 ```
-+----------------------------------------------------------+----------------------+--------------------+------------+
-| note                                                     | cited_by             | backs_dropped_part | dropped_by |
-+----------------------------------------------------------+----------------------+--------------------+------------+
-| "iPhone apps can't read the clipboard in the background" | "version-jonathan-2" | <null>             | <null>     |
-+----------------------------------------------------------+----------------------+--------------------+------------+
+read -rs "ANTHROPIC_API_KEY?Paste your Anthropic key, then press Return: "; export ANTHROPIC_API_KEY
 ```
 
-The same store holds one scripted research crew run (agents that read sources and save notes) with its checks and questions, Jonathan's signed answer to one question, and twelve notes about this repository's own entry, each titled "This entry:" and kept apart from the made-up team (what is scripted, made up and real is in [docs/example.md](docs/example.md)). On a real laptop each copy's store (a copy is one laptop's folder with its graph, change log and keys) is `<copy folder>/graph` ([docs/gatekeeper.md](docs/gatekeeper.md)).
+Then start the app's pages from that same window, with the commands in Setup in detail (linked below).
 
-## The app's screens
+For your own team, the owner starts the team and finishes each invite in Terminal.
+<!-- if setup screens land by 16:30: For your own team, the owner starts the team and invites teammates from the app's own setup screens. -->
 
-Seven tabs down the left side. The typeface ships in the repo (`src/gatekeeper/app/fonts/`), so the app needs no network to draw itself. The app's name and mark sit in the top-left corner. <!-- pending: brand-top-left -->
+The Mac app, the start and invite steps, Windows, and the commands for the key: [docs/setup-in-detail.md](docs/setup-in-detail.md).
 
-- **Talk:** one conversation with Claude, with one box at the bottom. You make a change here, and the change goes out from the same place. <!-- pending: talk-chat --> <!-- pending: change-in-talk -->
-- **Event:** the contest or demo you are building for: its deadline, its scoring lines, its required items, and "Can we demo right now?".
-- **Product:** what the team is building, as parts in plain words.
-- **Design:** the options for a screen side by side, with a close look at one. <!-- pending: design-closer -->
-- **Research:** the notes the research crew found, and which change cites them.
-- **Agents:** who heard a change and how fast, and each agent's work. <!-- pending: agents-fill -->
-- **Graph:** the change in the middle, a line of light to each agent that has heard it, and a dark line to each that has not. The glow marks the lines of agents that have heard. <!-- pending: graph-glow -->
+## Where the data lives
 
-![The page for one change](docs/screens/change.png)
+The example team's Relate store is committed in this repo at [demo/store/graph](demo/store/graph), and a test keeps it in step with the saved example. On a real laptop each person's store is the `graph` folder inside their team folder, written only by the gatekeeper. The research notes, the event and every signed change sit in the same store.
 
-![Agents: each agent, whether it heard, and when](docs/screens/helpers.png)
+## What has not been tested
 
-![Graph: the change and a line of light to each agent that has heard](docs/screens/graph.png)
-
-The app's own screens on the saved example, 48 seconds after Jonathan signed, with `matthew-codex-1` not yet heard. All the pictures and how each was made: [docs/screens/README.md](docs/screens/README.md).
-
-## What it shows
-
-In the example, Jonathan signs a change of mind, and `./try` reports what it means for each of five agents.
-
-1. **Who has heard, and who heard late.** `./try` has a HEARD LATE section: an agent that heard 30 seconds or more after the signing. In the example `matthew-codex-1` heard six minutes late; the other three agents that can hear heard seven seconds after. jonathan-opencode cannot hear, so it is listed as "Cannot hear" ([docs/example.md](docs/example.md)).
-2. **Which work was built before its agent heard.** Each piece of work is labelled built before the change, built before the agent heard, or built after it heard, worked out from the signed log ([docs/labels.md](docs/labels.md)). In the example "Sign-in button" (taken by matthew-codex-1 after Jonathan signed and before it heard) reads "built before it heard".
-3. **Each agent's own reading of the change.** A Claude Code, Codex or OpenCode agent that has heard a version can record one line saying what it means for its task, and the app shows it as `Said back` ([docs/hooks.md](docs/hooks.md)). The example's lines are written by its script (`demo/sessions/make_example.py`). In the real check, real agents wrote one only when the project's `CLAUDE.md` asked: 0 of 4 without, 4 of 4 with.
-4. **An agent that misses a change shows as unheard.** One agent can be made to miss a change on purpose: its line stays dark while it is down and lights when it comes back and hears ([docs/darkline.md](docs/darkline.md)).
-5. **Can we demo right now?** `./try` prints each of the example's demo steps as worked or to run again, and each step as broken by a cut, run it again, or never run, with the reason and the queries ([docs/demo-check.md](docs/demo-check.md)). In the app the Event screen has the same section, where a person signs "I ran it and it worked". In the example those runs are written by the example's script, not by a person.
-6. **The contest this entry is for.** `./try` ends with an EVENT section for the saved example's own event, "Relate by Neo4j Hackathon": its deadline, each of its five scoring lines with the parts that answer it, and each of its eleven required items with the demo step that shows it or "nothing in the record shows it yet". `python -m gatekeeper event DIR` reads the same from any copy ([docs/event-check.md](docs/event-check.md)).
-
-In the saved example the agents are scripted records played through the real gatekeeper, not live AI sessions. One real Claude Code agent was checked for hearing a change, four for saying it back, and one real Codex agent for hearing a change ([docs/evidence.md](docs/evidence.md)).
-
-## What was checked
-
-- **Tests:** the full set ran on Modal at commit `TESTCOUNT`: TESTCOUNT passed, TESTCOUNT skipped, 0 failed. Run it again with `modal run checks/modal_tests.py`. <!-- pending: TESTCOUNT -->
-- **A fresh clone** was checked on 12/3 at commit `edfabf0`, on the earlier example story, on macOS arm64 and in Linux containers (amd64 and arm64), with `./try` identical to the main checkout's (`checks/fresh_clone.sh`, `checks/output/fresh-clone-mac.txt`, `checks/output/fresh-clone-linux.txt`).
-- **Real agents:** one real Claude Code agent heard a signed change in about 5 seconds; four real agents said it back; one real Codex agent heard a change at its next step and stopped its task; real OpenCode ran the plugin's six cases with a stand-in model. Every claim and its evidence: [docs/evidence.md](docs/evidence.md).
-- **Relate itself:** what was checked about it is in [docs/relate-notes.md](docs/relate-notes.md) and [checks/README.md](checks/README.md). The page's read-only server is checked in [checks/output/f_readonly_server_writes-mac.txt](checks/output/f_readonly_server_writes-mac.txt).
-
-## Not yet
-
-The full table, with where each item is stated: [docs/evidence.md](docs/evidence.md).
-
-- Two real laptops have never been run together; the tests run several copies on one Mac.
-- No person has clicked through Windows. An Intel Mac and Linux on real hardware were not run.
-- Signing with a real fingerprint reader: only software passkeys and Chromium's virtual authenticator are tested.
-- The owner still finishes starting a team and every invite in Terminal; the app's setup screens are not on.
-- The Mac app has no icon of its own yet.
-- OpenCode's plugin has limits of its own ([docs/limits.md](docs/limits.md)). The switch `wake` (an on/off setting in `src/gatekeeper/app/switches.json`, on by default) wakes an idle Codex agent; it was tested only with a stand-in model ([docs/always-on.md](docs/always-on.md)).
-- The relay (a Cloudflare Worker that could hold a key for you) is not deployed, and the app does not use it.
-
-## Documents
-
-The ones a judge would open: [how it works](docs/how-it-works.md), [the example](docs/example.md), [judge path](docs/judge-path.md), [evidence](docs/evidence.md), [limits](docs/limits.md), [hooks](docs/hooks.md), [sync](docs/sync.md) and [overnight](docs/overnight.md). The rest are in `docs/`.
+- Two real laptops have never run together. The tests run several copies on one Mac.
+- The example team's five agents follow a script. Live Claude Code and Codex agents were checked one at a time.
+- No person has clicked through Windows, and an Intel Mac and Linux on real hardware were not run.
+- Signing with a real fingerprint reader. Passkeys were tested in software only.
+- The owner still starts a team and finishes each invite in Terminal.
+<!-- if setup screens land by 16:30: in place of the line above: The overnight run has its own tests, and no real night is recorded yet. -->
 
 ## Outside tools, AI use and licence
 
-- **Outside tools:** Relate (the graph database, run on each laptop), Python packages from PyPI, Node.js to build the app and run its screen tests, Chromium for the tools that take pictures and check signing, and, for Talk and the Notes assistant only, your own Claude Code or Anthropic's API. The assistant sends what a person says or pastes in Talk, with the product's signed state, to Anthropic ([docs/assistant.md](docs/assistant.md)).
-- **AI use:** Claude Code (Anthropic) was used to plan, build and review this project. The app also calls Anthropic's Claude at run time, through the person's own Claude Code or their own key, only for the Notes assistant, Talk and the event suggestion. What was and was not reused: [DISCLOSURES.md](DISCLOSURES.md).
+- **Outside tools:** Relate on each laptop, Python packages from PyPI, Node.js and Electron for the Mac app, Chromium for the picture and signing checks, and your own Claude Code, Codex or Anthropic key for the parts that call a model.
+- **AI use:** Claude Code planned, built and reviewed this project with me. At run time the app calls Claude through the person's own key or Claude Code.
 - **Licence:** MIT ([LICENSE](LICENSE)).
+
+## More
+
+- The film: FILM-LINK <!-- waits on landing: the film's link -->
+- [Evidence and checks](docs/evidence-and-checks.md): what was measured, the test runs, the fresh clone, the real agents, and what is not done yet.
+- [Every screen in detail](docs/screens-in-detail.md)
+- [Setup in detail](docs/setup-in-detail.md): the Mac app, your own team, Windows, Talk and the key.
+- [Relate in detail](docs/relate-in-detail.md): the mode, every link kind, the queries and their output.
+- [More queries, and a copy of the store of your own to query](docs/look-at-the-graph.md)
+- [What was and was not reused](DISCLOSURES.md)
+- [The example, whole](docs/example.md), [how it works](docs/how-it-works.md), [the judge path](docs/judge-path.md), [hooks](docs/hooks.md), [sync](docs/sync.md) and [overnight](docs/overnight.md). The rest are in `docs/`.
