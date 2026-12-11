@@ -340,8 +340,8 @@
         (m[1] !== 'agents' || switchOn('overnight')) &&   // so is Agents' while the All-Nighter's switch is off
         (m[1] !== 'review' || switchOn('overnight')) &&   // and the review of a part's
         (m[1] !== 'rights' || switchOn('team_calls')) &&   // and Rights' while the team calls switch is off
-        (m[1] !== 'work' || switchOn('work_list')) &&   // and the work list's while its switch is off
         (m[1] !== 'pins' || switchOn('pins')) &&   // and Pins' while the pins switch is off
+        (m[1] !== 'work' || switchOn('work_list')) &&   // and the work list's while its switch is off
         !(screens[m[1]].unknownWhenOff && !screens[m[1]].built)) {   // a screen that is switched off has no address
       try {
         var rest = m[2].replace(/^\//, '').replace(/\/$/, '');   // "#/helpers/" has no params
@@ -892,7 +892,7 @@
   function pollSlow() {
     Promise.all([
       get('/api/switches').then(function (j) { state.switches = j && typeof j === 'object' ? j : {}; },
-        function () { state.switches = {}; }),   // a failed request switches every screen off
+        function () { if (!state.switches) state.switches = {}; }),   // a failed read keeps the last good answer
       get('/api/helpers').then(function (h) { state.helpers = h; }, function () {}),
       get('/api/copies').then(function (c) { state.copies = c; state.copiesAt = performance.now(); }, function () {})
     ]).then(function () {

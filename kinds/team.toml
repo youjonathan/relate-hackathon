@@ -288,6 +288,16 @@ fields = ["at", "by", "words"]
 [kinds.PinState]
 fields = ["at", "by", "state"]
 
+# the drawing of the product for one signed version (docs/product-drawing.md): `source` (`drawn`, the assistant's tree of
+# blocks, or `picture`, a teammate's screenshot with each part boxed; the plain fallback is worked out on each read and never
+# recorded), `frame` (phone, browser, desktop, terminal, diagram, or android, tablet, windows), `hash` (the sha256 hex of the
+# stored file) and `ext` (`json` for a drawn tree, `png` or `jpg` for a picture), `regions` (at most 2000 characters of JSON:
+# for a picture the list of {"part","x","y","w","h"} fractions 0 to 1, for a drawn tree the sorted list of part ids it
+# tagged). The newest one for a version is in force. A helper's record, written through the gatekeeper by the laptop's helper
+# identity: the team's word, not a person's signature
+[kinds.ProductDrawing]
+fields = ["at", "by", "source", "frame", "hash", "ext", "regions"]
+
 # a person's message to one named agent, sent from the talk box after the person's click: when (`at`, UTC),
 # who clicked (`by`) and the words (`words`, 1 to 500 characters). A helper's record, written through the
 # gatekeeper by the laptop's helper identity: the team's word, not a person's signature. It changes no plan
@@ -392,6 +402,8 @@ CARRIES       = [["Handout", "GiveBack"]]
 SENT_TO       = [["Message", "Agent"], ["Pin", "Agent"]]
 PINNED_ON     = [["Pin", "Picture"]]
 REPLIED       = [["Agent", "PinReply"]]
+DRAWS         = [["ProductDrawing", "Version"]]
+DRAWN_ON      = [["ProductDrawing", "Picture"]]
 ASKED_IN      = [["Message", "TalkTurn"]]
 FOR           = [["TalkTurn", "Person"]]
 MENTIONS      = [["TalkTurn", "Choice"]]

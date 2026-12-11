@@ -90,9 +90,10 @@ NOT_DRAWN_LINKS = ("SAID",)
 # and so are the taking-work records (switch `runner_next`) and the run changes (switch `orchestrator_decides`): which laptops take work and what a person changed tonight are for the runners, not a picture
 ROOM_KINDS = ("Room", "Taking", "RunChange")
 ROOM_LINKS = ("READ_ROOM", "TAKES", "CHANGES_RUN")
-# pins (switch `pins`) are shown on their own screens and as a count on a part, never as loose dots on the Graph
-PIN_KINDS = ("Picture", "Pin", "PinReply", "PinState")
-PIN_LINKS = ("PINNED_ON", "REPLIED")
+# pins (switch `pins`) are shown on their own screens and as a count on a part, never as loose dots on the Graph;
+# nor are the product drawings (switch `product_drawn`), which the Product screen draws from `GET /api/product/drawing`
+PIN_KINDS = ("Picture", "Pin", "PinReply", "PinState", "ProductDrawing")
+PIN_LINKS = ("PINNED_ON", "REPLIED", "DRAWS", "DRAWN_ON")
 # the Graph screen draws questions from `GET /api/questions` (its overlay, switch on only), so `graph()` leaves them out:
 # every link that touches one of these kinds goes with it (a link is read only between two drawn kinds)
 QUESTION_KINDS = ("Question", "Option", "Pick", "Raised")

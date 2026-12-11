@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bloom stills</title>
+<link rel="stylesheet" href="/src/gatekeeper/app/look.css">
+<style>
+  html, body { margin: 0; padding: 0; background: var(--bg); }
+  body { padding: 0; }
+  .gwrap { position: absolute; left: 0; top: 0; color: var(--text); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased; }
+</style>
+<script src="/src/gatekeeper/app/bloom.js"></script>
+</head>
+<body>
+<div class="gwrap" id="gwrap"></div>
+<script>
+// The page the stills tool drives: draw(graph, sentence, size, kinds) renders the graph with the app's own bloom.js, look.css and
+// fonts, and answers the numbers of the same layout (the measures of tests/js/bloom_shapes.cjs, run here so they match the picture).
+var KINDS = ['stop', 'warned', 'go', 'soon', 'late'];
+var LINES = { stop: 'Heard it, stopped after 7 s', warned: 'Heard it, warned after 7 s', go: 'Heard it, carried on after 7 s', soon: 'Not heard yet', late: 'Not heard for 40 s' };
+var shapes = null;
+
+async function setup() {
+  await document.fonts.load('600 13px "Atkinson Hyperlegible Next"');
+  await document.fonts.load('600 11px "Atkinson Hyperlegible Next"');
+  await document.fonts.ready;
+  window.Bloom.fontsChanged();
+  var src = await (await fetch('/tests/js/bloom_shapes.cjs')).text();
+  var mod = { exports: {} };
+  new Function('require', 'module', 'exports', '__dirname', src)(function () { return {}; }, mod, mod.exports, '');
+  shapes = mod.exports;
+  return document.fonts.check('600 13px "Atkinson Hyperlegible Next"');
+}
+
+function canvasMeasure(text, font) {
+  var c = canvasMeasure.ctx || (canvasMeasure.ctx = document.createElement('canvas').getContext('2d'));
+  c.font = font;
+  return c.measureText(text).width;
+}
+
+function draw(graph, sentence, size, kind) {
+  var wrap = document.getElementById('gwrap');
+  window.Bloom.render(wrap, null);
+  var ids = graph.items.filter(function (i) { return i.kind === 'Agent'; }).map(function (i) { return i.id; });
+  var helpers = {};
+  ids.forEach(function (id, n) { var k = kind || KINDS[n % KINDS.length]; helpers[id] = { kind: k, line: LINES[k] }; });
+  var view = { helpers: helpers, focus: null, cardSelected: false, justSigned: false };
+  var vid = typeof graph.version === 'string' ? graph.version : graph.version.id;
+  var out = window.Bloom.render(wrap, { graph: graph, version: { id: vid, sentence: sentence }, view: view, size: size, reducedMotion: true });
+  wrap.style.width = out.size.w + 'px';
+  wrap.style.height = out.size.h + 'px';
+  var L = window.Bloom.layout(graph, { id: vid, sentence: sentence }, canvasMeasure, out.size);
+  var x = shapes.crossings(L, view);
+  return {
+    size: out.size, scale: out.scale, overlaps: out.overlaps, lit: out.lit, dark: out.dark,
+    crossings: { path: x.path, dim: x.dim, all: x.all, pairs: x.pairs.slice(0, 8) },
+    extra: graph.extra == null ? shapes.stats(graph).extra : graph.extra,
+    labelProblems: shapes.labelProblems(L, view).length, outOfFrame: shapes.outOfFrame(L, out.size).length,
+    doublesBack: shapes.doublesBack(L, graph).length
+  };
+}
+</script>
+</body>
+</html>

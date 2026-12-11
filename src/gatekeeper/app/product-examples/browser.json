@@ -1,0 +1,47 @@
+{
+  "type": "group",
+  "children": [
+    {
+      "type": "nav_bar",
+      "text": "Trailhead",
+      "items": [
+        "Trips",
+        "Gear",
+        "Friends"
+      ]
+    },
+    {
+      "type": "text",
+      "text": "Weekend in the Sierra"
+    },
+    {
+      "type": "map_tile",
+      "part": "route",
+      "text": "Day 1: Lake trailhead to the ridge camp, 9.4 miles"
+    },
+    {
+      "type": "group",
+      "children": [
+        {
+          "type": "list",
+          "part": "gear",
+          "text": "Packing list",
+          "items": [
+            "Tent and ground sheet",
+            "Water filter",
+            "Stove and fuel"
+          ]
+        },
+        {
+          "type": "card",
+          "part": "forecast",
+          "text": "Saturday, clear",
+          "items": [
+            "High 61, low 38",
+            "Wind 8 mph from the west"
+          ]
+        }
+      ]
+    }
+  ]
+}

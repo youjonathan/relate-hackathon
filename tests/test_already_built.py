@@ -20,10 +20,10 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def test_the_slip_lines_are_the_three_and_hooks_carries_them():
     assert ab.SLIP_LINES == ("add Dependency (name)", "link Work ADDED Dependency", "link Work CREATED File")
-    from gatekeeper import giveback, notesrecords, pins, runchange, signins
+    from gatekeeper import giveback, notesrecords, productdrawing, runchange, signins
     tail = (len(room.SLIP_LINES) + len(taking.SLIP_LINES) + len(runchange.SLIP_LINES) + len(signins.SLIP_LINES) + len(giveback.SLIP_LINES)
-            + len(notesrecords.SLIP_LINES) + len(pins.SLIP_LINES))
-    assert hooks.SLIP_LINES[-3 - tail:-tail] == ab.SLIP_LINES   # room's lines, then taking's, then the work list's, then the Notes lines, then pins', come last
+            + len(notesrecords.SLIP_LINES) + len(pins.SLIP_LINES) + len(productdrawing.SLIP_LINES))
+    assert hooks.SLIP_LINES[-3 - tail:-tail] == ab.SLIP_LINES   # room's lines, then taking's, the work list's, the Notes lines, pins' and the product drawing's, come last
     assert set(hooks._HOOK_SLIP_LINES) <= set(hooks.SLIP_LINES)
 
 
