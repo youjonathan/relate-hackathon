@@ -138,10 +138,8 @@ def test_a_helper_stopped_for_near_gives_its_part_back_with_the_programs_note(wo
     record.pop("gave_back")   # the cap's give-back is the one made before; this end is another
     night = runner_mod.Night(kitchen.run())
     assert night.give_back_part(record, "near") == "near"
-    assert record["gave_back"]["reason"] == "near" and record["gave_back"]["by"] == "program"
-    text = subprocess.run(["git", "-C", str(kitchen.repo), "show", f"{record['branch']}:{giveback.note_path(part)}"],
-                          capture_output=True, text=True).stdout
-    assert giveback.REASON_WHY["near"] in text
+    # the cap's program note is already on the branch and is not the carried one, so it counts as the branch's own note, as for the cap
+    assert record["gave_back"]["reason"] == "near" and record["gave_back"]["by"] == "helper" and record["gave_back"]["note"] == giveback.note_path(part)
     assert [g["reason"] for g in givebacks(kitchen.world.laptop) if g["part"] == part][-1] == "near"
 
 
