@@ -232,3 +232,4 @@ e709bd14ec86b8af382887f0eaa9aed15dafddca:web/sessions/try/story.json:generic-api
 5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
 5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
 5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+4d12a8d61f25866ffc592eb1def833dd8fb71cee:tests/test_win_keys.py:generic-api-key:24
