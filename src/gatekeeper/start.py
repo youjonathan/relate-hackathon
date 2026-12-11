@@ -13,6 +13,7 @@ everything in place asks nothing and changes nothing.
 
 import argparse
 import contextlib
+import errno
 import hashlib
 import io
 import json
@@ -158,6 +159,24 @@ def is_started_up(pid, proc: subprocess.Popen) -> bool:
     if pid == proc.pid:
         return True
     return bool(oscompat.IS_WINDOWS and isinstance(pid, int) and oscompat.parent_pid(pid) == proc.pid)
+
+
+def stop_process(pid: int) -> None:
+    """Ask the process with this recorded id to stop: SIGTERM on POSIX. On Windows the venv's `python.exe` is a launcher
+    that runs the real Python as its child, so the recorded id may be the launcher's: `taskkill /T` ends it and everything
+    it started. Raises what `os.kill` raises: `ProcessLookupError` when there is no such process, else `OSError`."""
+    if not oscompat.IS_WINDOWS:
+        os.kill(pid, 15)
+        return
+    try:
+        done = subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        raise OSError(errno.ETIMEDOUT, "taskkill did not finish in 30 seconds") from None
+    if done.returncode == 128:   # taskkill's code for 'no such process'
+        raise ProcessLookupError(pid)
+    if done.returncode != 0:
+        raise OSError(errno.EPERM, (done.stderr or done.stdout or b"taskkill failed").decode("utf-8", "replace").strip())
 
 
 def spawn(argv: list[str], log_path: Path, cwd: Path, drop: tuple = ()) -> subprocess.Popen:
@@ -1172,7 +1191,7 @@ def stop_bridge(home: Home, label: str = "The bridge") -> int:
             f"{home.plan}; stopped nothing of it. If it died, run the start or join command again.")
         return 1
     try:
-        os.kill(pid, 15)
+        stop_process(pid)
     except ProcessLookupError:
         pass
     except OSError as e:
@@ -1931,7 +1950,7 @@ def stop_everything(home: Home) -> int:
             problems += 1
             continue
         try:
-            os.kill(pid, 15)
+            stop_process(pid)
         except ProcessLookupError:
             pass   # it ended between the check and the stop: that is what was asked for
         except OSError as e:
@@ -1958,7 +1977,7 @@ def stop_up(home: Home) -> None:
     if pid is None:
         raise StartError(f"`up` is not the program its file says; its new slip is not in force until you {how}")
     try:
-        os.kill(pid, 15)
+        stop_process(pid)
     except ProcessLookupError:
         return
     except OSError as e:
