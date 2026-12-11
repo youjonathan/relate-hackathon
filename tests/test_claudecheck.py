@@ -204,7 +204,7 @@ def test_a_person_who_has_just_signed_in_is_not_told_to_sign_in(lone, tmp_path, 
 
 
 def test_a_read_never_waits_for_a_slow_status_check(lone, tmp_path, monkeypatch):
-    program(lone / ".local" / "bin" / "claude", "#!/bin/sh\nsleep 2\necho '{\"loggedIn\": false}'\nexit 1\n")
+    program(lone / ".local" / "bin" / "claude", "#!/bin/sh\n/bin/sleep 3\necho '{\"loggedIn\": false}'\nexit 1\n")
     claudecode.enable()
     monkeypatch.setattr(claudecode, "_checked_at", time.monotonic() - claudecode.RECHECK_AFTER - 1)
     monkeypatch.setattr(claudecode, "_checking", False)
