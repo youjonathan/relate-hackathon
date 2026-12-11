@@ -31,7 +31,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import copy as copy_mod, githubadmit, githubkeys, hooks, invitecodes, keys, kindsupgrade, launcher, oscompat, passkeys, secretstore, setupkit, slips, teamrelease
+from . import copy as copy_mod, githubadmit, githubkeys, hooks, invitecodes, keys, kindsupgrade, launcher, launcher_win, oscompat, passkeys, secretstore, setupkit, slips, teamrelease
 from .cli import (CliError, _ask_passphrase, _make_owner_key,
                   _new_passphrase, default_key_path, new_key_example)
 from .copy import Copy, CopyError
@@ -123,6 +123,8 @@ def bridge_pid(home: Home) -> int | None:
 
 
 def pid_gone(pid: int) -> bool:
+    if oscompat.IS_WINDOWS:   # `os.kill(pid, 0)` would end the process there
+        return oscompat.pid_alive(pid) is False   # an ended process is not 'still active' even before it is collected
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -486,7 +488,9 @@ def processes_in(folders: list[Path]) -> list[tuple[int, str, str]] | None:
     """(process id, program name, command) of every process whose working folder is inside one of
     `folders`, from `lsof` (no sudo, no package; its `c` field is the program name: whole on this Mac, but other
     systems may cut it, so `looks_like_helper` also takes a cut name); None when `lsof` is missing or fails. Best effort: it sees only what the person's own
-    account may see."""
+    account may see. Windows has no `lsof`: None, "cannot tell" (see `codex_found`, `check_helpers`)."""
+    if oscompat.IS_WINDOWS:
+        return None
     try:
         done = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fpcn"], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
@@ -541,22 +545,12 @@ def looks_like_helper(command: str, name: str = "") -> bool:
 
 
 def parent_of(pid: int) -> int | None:
-    try:
-        out = subprocess.run(["ps", "-p", str(pid), "-o", "ppid="], capture_output=True, text=True,
-                             timeout=10).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return int(out) if out.isdigit() else None
+    return oscompat.parent_pid(pid)
 
 
 def program_name_of(pid: int) -> str:
     """The program's base name from `ps -o comm=` (whole path, spaces kept)."""
-    try:
-        out = subprocess.run(["ps", "-p", str(pid), "-o", "comm="], capture_output=True, text=True,
-                             timeout=10).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return os.path.basename(out)
+    return oscompat.process_name(pid)
 
 
 def helper_parents(pid: int, stop_at: set[int], levels: int = PARENT_LEVELS) -> list[tuple[int, str]]:
@@ -583,7 +577,9 @@ def check_helpers(project: Path, skip: set[int]) -> None:
         folders += hooks.worktrees(project)
     seen = processes_in(folders)
     if seen is None:
-        say("The check for running helpers could not run (lsof did not work here); carrying on. The "
+        # stand-in words (picks page)
+        why = "Windows cannot list which programs work in a folder" if oscompat.IS_WINDOWS else "lsof did not work here"
+        say(f"The check for running helpers could not run ({why}); carrying on. The "
             "fingerprint comparison still protects the admission.")
         return
     mine = {os.getpid(), os.getppid(), *skip}
@@ -1487,9 +1483,14 @@ def hook_rows(project: Path):
     return rows
 
 
-def shared_files(codex: bool = False, opencode: bool = False) -> list[Path]:
+def shared_files(codex: bool = False, opencode: bool = False, main: Path | None = None) -> list[Path]:
+    """The files `hooks install --shared` writes into the project. `.gitattributes` is there on every system (the
+    launchers' line ends, for a Windows teammate's checkout); `.relate-hook.cmd` where it is (and on Windows, where
+    the install writes it)."""
+    cmd = launcher_win.LAUNCHER_CMD_PATH
     return ([hooks.LAUNCHER_PATH, hooks.SHARED_SETTINGS] + ([hooks.CODEX_SETTINGS] if codex else [])
-            + ([hooks.OPENCODE_PLUGIN_PATH] if opencode else []))
+            + ([hooks.OPENCODE_PLUGIN_PATH] if opencode else []) + [launcher_win.ATTRIBUTES]
+            + ([cmd] if oscompat.IS_WINDOWS or (main is not None and (main / cmd).exists()) else []))
 
 
 def hooks_in_place(project: Path, copy_root: Path, person: str, mode: str, codex: bool = False,
@@ -1505,7 +1506,11 @@ def hooks_in_place(project: Path, copy_root: Path, person: str, mode: str, codex
         if not (main / hooks.LAUNCHER_PATH).is_file() or \
                 (main / hooks.LAUNCHER_PATH).read_bytes() != launcher.LAUNCHER.encode("utf-8"):
             return False
-    except OSError:
+        have = {line.strip() for line in (main / launcher_win.ATTRIBUTES).read_text(encoding="utf-8").splitlines()} \
+            if (main / launcher_win.ATTRIBUTES).exists() else set()
+        if not set(launcher_win.ATTRIBUTE_LINES) <= have:
+            return False   # the line-end rules for a Windows checkout are still to be written
+    except (OSError, ValueError):
         return False
     if not hooks.shared_current(main, hooks.SHARED_SETTINGS, False, copy_root) or \
             (codex and not hooks.shared_current(main, hooks.CODEX_SETTINGS, True, copy_root)):
@@ -1521,7 +1526,7 @@ def hooks_in_place(project: Path, copy_root: Path, person: str, mode: str, codex
 
 def shared_bytes(main: Path, codex: bool, opencode: bool = False) -> dict:
     out = {}
-    for rel in shared_files(codex, opencode):
+    for rel in shared_files(codex, opencode, main):
         try:
             out[rel] = (main / rel).read_bytes()
         except OSError:
@@ -1564,7 +1569,7 @@ def install_hooks(project: Path, copy_root: Path, person: str, mode: str, codex:
         if line.startswith("warning:") or ": left " in line:
             say(line)
     after = shared_bytes(main, codex, opencode)
-    return [rel for rel in after if after[rel] != before[rel]]
+    return [rel for rel in after if after[rel] != before.get(rel)]
 
 
 CODEX_PROGRAM = "codex"

@@ -124,11 +124,12 @@ def test_on_a_posix_system_the_shared_install_writes_no_windows_files(tmp_path):
         pytest.skip("POSIX only")
     repo, copy = repo_in(tmp_path)
     out = install(repo, copy)
-    assert sorted(p.name for p in repo.iterdir() if p.name != ".git") == [".claude", ".relate-hook"]
-    assert not (repo / ".relate-hook.cmd").exists() and not (repo / ".gitattributes").exists()
+    assert sorted(p.name for p in repo.iterdir() if p.name != ".git") == [".claude", ".gitattributes", ".relate-hook"]
+    assert not (repo / ".relate-hook.cmd").exists()
+    assert (repo / ".gitattributes").read_text() == ".relate-hook text eol=lf\n.relate-hook.cmd text eol=crlf\n"
     assert (repo / ".relate-hook").read_text() == launcher.LAUNCHER
     settings = str(hooks.SHARED_SETTINGS)
-    assert any(f"commit these 2 files: .relate-hook, {settings}" in line for line in out), out
+    assert any(f"commit these 3 files: .relate-hook, {settings}, .gitattributes" in line for line in out), out
 
 
 def test_the_windows_shared_install_adds_the_cmd_and_the_line_end_rules(tmp_path, monkeypatch):

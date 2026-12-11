@@ -681,7 +681,7 @@ def test_first_run_ready_to_sign_then_run_twice_stop_and_restart(world):
     assert hooks.read_kit(world.second) == kit
     flat_out = " ".join(out.split())   # the commit note, once, with the real file names and the why
     assert flat_out.count("Commit these files in") == 1
-    assert f"Commit these files in {world.project}: {hooks.LAUNCHER_PATH}, {hooks.SHARED_SETTINGS}." in flat_out
+    assert f"Commit these files in {world.project}: {hooks.LAUNCHER_PATH}, {hooks.SHARED_SETTINGS}, .gitattributes." in flat_out
     assert "so every working folder made from a commit that has them gets the hooks" in flat_out
     assert "folders on older commits are told once those folders take the commit" in flat_out
     assert subprocess.run(["git", "status", "--porcelain"], cwd=world.project, capture_output=True,
@@ -787,10 +787,10 @@ def test_a_working_folder_made_after_start_and_a_commit_is_covered_and_a_rerun_c
     rows = start.hooks_step(repo, kit_home, state, JONATHAN, "tell")
     said = " ".join(capsys.readouterr().out.split())
     assert said.count("Commit these files in") == 1
-    assert f"Commit these files in {repo.resolve()}: {hooks.LAUNCHER_PATH}, {hooks.SHARED_SETTINGS}." in said
+    assert f"Commit these files in {repo.resolve()}: {hooks.LAUNCHER_PATH}, {hooks.SHARED_SETTINGS}, .gitattributes." in said
     assert "so every working folder made from a commit that has them gets the hooks" in said and "Nothing is committed for you" in said
     assert [r["installed"] for r in rows] == [True]
-    assert hooks_git("status", "--porcelain", "--untracked-files=all", cwd=repo).count("\n") == 2   # the two files, uncommitted
+    assert hooks_git("status", "--porcelain", "--untracked-files=all", cwd=repo).count("\n") == 3   # the two files and .gitattributes, uncommitted
     # the shared files hold no laptop path, mode, copy or person
     shared_text = (repo / hooks.SHARED_SETTINGS).read_text()
     assert all(x not in shared_text for x in (str(world.laptop), JONATHAN, "tell", sys.executable))

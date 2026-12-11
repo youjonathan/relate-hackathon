@@ -512,8 +512,11 @@ def codex_headless() -> bool:
     if _HEADLESS is None:
         _HEADLESS = False
         with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError):
-            args = subprocess.run(["ps", "-o", "args=", "-p", str(os.getppid())], capture_output=True, text=True,
-                                  timeout=2).stdout.split()
+            if oscompat.IS_WINDOWS:   # no `ps`: the parent's command line from the platform layer
+                args = (oscompat.process_command(os.getppid()) or "").split()
+            else:
+                args = subprocess.run(["ps", "-o", "args=", "-p", str(os.getppid())], capture_output=True, text=True,
+                                      timeout=2).stdout.split()
             _HEADLESS = subcommand_of(args) in HEADLESS_WORDS
     return _HEADLESS
 
@@ -3849,6 +3852,11 @@ class Replaced(Exception):
 
 
 def pid_alive(pid) -> bool:
+    if oscompat.IS_WINDOWS:   # `os.kill(pid, 0)` would end the process there; None (cannot tell) counts as alive
+        try:
+            return oscompat.pid_alive(int(pid)) is not False
+        except (ValueError, TypeError):
+            return True
     try:
         os.kill(int(pid), 0)
     except ProcessLookupError:
@@ -3860,6 +3868,11 @@ def pid_alive(pid) -> bool:
 
 def command_of(pid) -> str | None:
     """The command line of a process, or None when it cannot be read."""
+    if oscompat.IS_WINDOWS:
+        try:
+            return oscompat.process_command(int(pid))
+        except (ValueError, TypeError):
+            return None
     try:
         done = subprocess.run(["ps", "-o", "command=", "-p", str(int(pid))], capture_output=True, text=True, timeout=2)
     except (OSError, subprocess.SubprocessError, ValueError, TypeError):
@@ -5208,7 +5221,9 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool, openco
         launcher.write_bytes(LAUNCHER.encode("utf-8"))
         out.append(f"{folder}: wrote {LAUNCHER_PATH}")
     launcher.chmod(0o755)
-    extras = launcher_win.write_extras(folder) if oscompat.IS_WINDOWS else ([], [])  # Windows: the .cmd form and the line endings git keeps
+    # the line endings git keeps for the launchers go in on every system (a Windows teammate clones what a Mac owner
+    # committed); the .cmd form only on Windows
+    extras = launcher_win.write_extras(folder) if oscompat.IS_WINDOWS else write_attribute_lines(folder)
     out += extras[0]
     if is_our_statusline(claude_data.get("statusLine")):
         del claude_data["statusLine"]  # an earlier install put it in the committed file; it lives in the local file now
@@ -5279,6 +5294,22 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool, openco
         # stand-in words (picks page)
         out.append(OPENCODE_NOTE.format(plugin=OPENCODE_PLUGIN_PATH))
     return out
+
+
+def write_attribute_lines(folder) -> tuple[list[str], list[str]]:
+    """The part of `launcher_win.write_extras` that every system writes: the launchers' line-end lines in the project's
+    `.gitattributes` (so a Windows checkout keeps `.relate-hook` with LF ends). Returns (what was written, the files to commit)."""
+    folder = Path(folder)
+    attrs = folder / launcher_win.ATTRIBUTES
+    text = attrs.read_text(encoding="utf-8") if attrs.exists() else ""
+    have = [line.strip() for line in text.splitlines()]
+    missing = [line for line in launcher_win.ATTRIBUTE_LINES if line not in have]
+    out = []
+    if missing:
+        text = text + ("" if not text or text.endswith("\n") else "\n") + "".join(line + "\n" for line in missing)
+        attrs.write_text(text, encoding="utf-8", newline="\n")
+        out.append(f"{folder}: added {len(missing)} line(s) to {launcher_win.ATTRIBUTES}")
+    return out, [str(launcher_win.ATTRIBUTES)]
 
 
 def refuse_below_top(folder) -> None:
