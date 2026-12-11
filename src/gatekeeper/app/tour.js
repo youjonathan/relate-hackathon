@@ -22,7 +22,7 @@
     { go: 'research', title: 'Research', text: 'The shelf of reports the helpers wrote from what they read for the project, each one open to read.', only: 'research' },   // stand-in words (picks page)
     { go: 'helpers', title: 'AI helpers', text: 'Each coding helper, what it is working on, and whether it has heard the latest change.' },
     { go: 'demo', title: 'Demo', text: 'The steps of the demo, and whether each still works after the latest changes.' },
-    { go: 'talk', title: 'Now build on it', text: 'Talk is where you ask what to build next. It needs Claude Code on this laptop; without it you can still read everything here.', only: 'talk', last: true }
+    { go: 'talk', title: 'Ask Talk', text: 'Talk answers questions about Clipboard when this Mac has Claude Code. Everything here can be read without it.', only: 'talk', last: true }   // stand-in words (picks page)
   ];
   // stand-in words (picks page): the Event card, with `tabs_seven` on (it covers what the Demo card said)
   var EVENT_TEXT = 'The event, how its scoring lines stand, and the demo steps with whether each still works after the latest changes.';

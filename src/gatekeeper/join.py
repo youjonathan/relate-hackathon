@@ -989,12 +989,14 @@ def check_repo_sign_in(url: str, config=(), prefix: str = LEGACY_PREFIX) -> None
     said = "" if done is None else done.stderr.decode("utf-8", "replace").lower()
     if said and not any(x in said for x in NOT_SIGNED_IN) and any(x in said for x in NOT_ADDED):
         # stand-in words (picks page)
-        raise JoinError(f"git on this laptop is signed in, but {url} was not found or was refused for that sign-in: "
-                        "you may not have been added to the repo yet. Ask the owner to add you to the repo, then run the "
-                        "same join line again. Nothing was made")
+        raise JoinError(f"git on this Mac is signed in, but {url} was not found or was refused for that sign-in: "
+                        "the owner may not have added you to the repo yet. Ask the owner to add you on GitHub (the repo's "
+                        "Settings, then Collaborators), then run the same join line again. Nothing was made")
     # stand-in words (picks page)
-    raise JoinError(f"git on this laptop has no sign-in that reaches {url}. Sign in to GitHub on this laptop once with "
-                    "`gh auth login`, then run the same join line again. Nothing was made")
+    raise JoinError(f"git on this Mac cannot reach {url}: it has no GitHub sign-in, or the owner has not added you to the "
+                    "repo yet. Ask the owner to add you on GitHub (the repo's Settings, then Collaborators). Then sign in to git "
+                    "on this Mac once, with GitHub Desktop (https://desktop.github.com) or GitHub's `gh` tool "
+                    "(https://cli.github.com, then run `gh auth login`), and run the same join line again. Nothing was made")
 
 
 def release_gate(code: dict) -> int | None:
