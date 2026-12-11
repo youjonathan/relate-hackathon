@@ -344,7 +344,7 @@ def test_ticking_changes_the_marks_and_review_posts_exactly_the_ticked_pairs(stu
 
 
 def test_with_no_parts_or_steps_the_marks_editor_says_so_and_links_to_where_they_are_made():
-    out = run(answer(parts=[], steps=[], marks=[]), [click("marks")])
+    out = run(answer(parts=[], steps=[], marks=[]), [click("marks")], talk=True)
     t = text(out["steps"][0]["screen"])
     assert "No part of the product is live yet" in t and "The demo has no steps yet" in t
     assert 'data-go="#/talk/change"' in out["steps"][0]["screen"] and 'data-go="#/demo"' in out["steps"][0]["screen"]
