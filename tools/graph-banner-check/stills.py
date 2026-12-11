@@ -2,8 +2,8 @@
 
     /opt/miniconda3/bin/python tools/graph-banner-check/stills.py OUT_DIR [--browser PATH] [--size WxH] [--scale N]
 
-Plays the saved example (demo/sessions/example) as tools/screen-stills/stills.py does, opens `#/graph` at the moment that tool
-takes `graph.png`, and takes two pictures there: Talk's docked chat closed (`graph-dock-closed.png`) and open
+Plays the saved example (demo/sessions/example) as tools/screen-stills/stills.py does, opens `#/graph` at session time 11:02:10 (`--at`; the banner shows only in the 30 s after the
+signing at 11:02:00, so not at 11:02:48 where screen-stills takes `graph.png`), and takes two pictures there: Talk's docked chat closed (`graph-dock-closed.png`) and open
 (`graph-dock-open.png`). In each, the page measures the canvas, the banner and every mark and label inside `#gwrap`
 (`[data-node]`, `.bl`, `.bn`, `.bh`, `.gcard`, the link tags) and prints one line per state:
 `PASS graph-dock-closed canvas=WxH banner=x,y,w,h` or `FAIL graph-dock-closed banner overlaps <name> label`.
@@ -67,7 +67,10 @@ def run(args):
         ss.say("Started headless Chromium at %dx%d, scale %s, time zone UTC." % (ss.WIDTH, ss.HEIGHT, ss.SCALE))
         try:
             port = args.port or ss.free_port()
-            play, server, folder = ss.play_and_serve("graph", ss.PACE_AFTER, port)
+            h, m, sec = (int(x) for x in args.at.split(":"))
+            at = ss.datetime.timedelta(hours=h, minutes=m, seconds=sec)
+            pace = "instant until 11:01:30, 1x until %s, 0.0001x" % args.at   # the play stands still at the moment while the pictures are taken
+            play, server, folder = ss.play_and_serve("graph", pace, port)
             ss.wait_until(lambda: len(ss.get_json(port, "/api/changes")["changes"]) == 2, "version 2 in /api/changes", 120, 0.3)
             context = browser.new_context(**ss.context_args())
             page = context.new_page()
@@ -77,8 +80,8 @@ def run(args):
 
             def at_moment():
                 c = ss.session_clock(port)
-                return c is not None and c - c.replace(hour=0, minute=0, second=0, microsecond=0) >= ss.MOMENT - ss.datetime.timedelta(seconds=2)
-            ss.wait_until(at_moment, "the session clock to reach 11:02:46", 150, 0.2)
+                return c is not None and c - c.replace(hour=0, minute=0, second=0, microsecond=0) >= at - ss.datetime.timedelta(seconds=1)
+            ss.wait_until(at_moment, "the session clock to reach %s" % args.at, 150, 0.2)
             page.evaluate("(h) => { location.hash = h; }", "#/graph")
             want = {"sel": [".gwrap .gcard", "[data-helper]"]}   # what screen-stills waits for before its graph.png
             for name, dock_open in STATES:
@@ -122,6 +125,8 @@ def main():
     ap = argparse.ArgumentParser(description="Check that the Graph screen's banner covers no label, dock closed and open.")
     ap.add_argument("out_dir")
     ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--at", default="11:02:10", metavar="HH:MM:SS",
+                    help="the session time of the pictures (default 11:02:10; the banner shows only in the 30 s after the signing at 11:02:00)")
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
     ss.add_size_args(ap)
     args = ap.parse_args()
