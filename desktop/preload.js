@@ -45,7 +45,7 @@ if (location.protocol === 'file:') {
     state: () => ipcRenderer.invoke('relate:setup-state'),
     start: () => ipcRenderer.invoke('relate:setup-start'),
     openGitHub: () => ipcRenderer.invoke('relate:setup-open'),
-    continueWithout: () => ipcRenderer.invoke('relate:setup-skip'),
+    continueWithout: (o) => ipcRenderer.invoke('relate:setup-skip', { remember: Boolean(o) && o.remember === true, stay: Boolean(o) && o.stay === true, forget: Boolean(o) && o.forget === true }),   // remember: only the sign-in page asks; stay: keep this page (the judge's button runs on it); forget: take the remembered skip back
     recheck: () => ipcRenderer.invoke('relate:setup-recheck'),
     signOut: () => ipcRenderer.invoke('relate:setup-signout'),
     commands: () => ipcRenderer.invoke('relate:setup-commands'),

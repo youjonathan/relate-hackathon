@@ -397,11 +397,14 @@ class World:
         self.standin = StandIn()
         self.standin.reply = reply
         self.env = {"RELATE_SWITCHES_ON": "talk", "ANTHROPIC_API_KEY": FAKE_KEY, "RELATE_ANTHROPIC_URL": self.standin.url,
-                    "RELATE_NO_BROWSER": "1"}
+                    "RELATE_NO_BROWSER": "1",
+                    "RELATE_HOLDERS_EVERY": str(10 ** 9)}   # the "let go" holders timer (60 s, started by the first sync round) is the story's to run, never a timer's
         self._old = {k: os.environ.get(k) for k in self.env}
         os.environ.update(self.env)
         self._every = handoutauto.EVERY_SECONDS
         handoutauto.EVERY_SECONDS = 10 ** 9   # `up`'s 30-second hand-out timer is the story's to run (`hand_out`), never a timer's: it would tick between the story's own rounds
+        self._watch_every = pageserver.DrawingWatch.EVERY
+        pageserver.DrawingWatch.EVERY = 10 ** 9   # the page server's 20-second drawing look would start a background drawing (a thread that takes counter ids) whenever the story runs past 20 seconds: only on a slow run
         pageserver.log = lambda *a, **k: None
         self.server = self.thread = None
         try:
@@ -419,6 +422,7 @@ class World:
             self.port = free_port()
             self.server = pageserver.make_server(root / CAST.jonathan, self.port, CAST.jonathan)
             self.server.headsup.stop()   # the 30-second heads-up check is the story's to run, never a timer's
+            self.server.answers.stop()   # and so is the 30-second talk-box answers check
             self.server.writes.origin = ORIGIN   # the example's passkey slip is for this origin
             self.thread = threading.Thread(target=self.server.serve_forever, daemon=True, name="page server")
             self.thread.start()
@@ -468,6 +472,7 @@ class World:
                 gk.close()
         self.standin.close()
         handoutauto.EVERY_SECONDS = self._every
+        pageserver.DrawingWatch.EVERY = self._watch_every
         for k, v in self._old.items():
             if v is None:
                 os.environ.pop(k, None)

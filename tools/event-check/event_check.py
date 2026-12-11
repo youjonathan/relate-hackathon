@@ -237,7 +237,7 @@ def main():
                 page.wait_for_selector('[data-f="name"]')
                 page.fill('[data-f="name"]', "Clipboard")
                 page.fill('[data-f="sentence"]', "An app saves everything you copy, so you can paste it again later")
-                page.fill('[data-f="product"]', "Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; you sign in so your copies follow you to your laptop.")
+                page.fill('[data-f="product"]', "A phone app for iPhone users who miss clipboard history. It saves everything you copy so you can find it again on any of your devices.")
                 for i, n in enumerate(["Background saver", "Account sign-in", "Laptop link"], 1):
                     page.click('[data-nw="add"]')
                     page.fill('[data-f="at:%d"]' % i, n)
@@ -500,8 +500,8 @@ def main():
             c1 = page.inner_text('[data-item="%s"]' % i1["id"])
             c2 = page.inner_text('[data-item="%s"]' % i2["id"])
             c1all = page.text_content('[data-item="%s"]' % i1["id"])   # the step's name sits behind the item's fold
-            check("Background saver answers it." in r1 and "Nothing answers it." in r2 and "Nothing answers it." not in r1,
-                  "the read view: the marked line shows its part, the other says Nothing answers it.")
+            check("Background saver answers it." in r1 and "Nothing in the plan answers it yet." in r2 and "Nothing in the plan answers it yet." not in r1,
+                  "the read view: the marked line shows its part, the other says Nothing in the plan answers it yet.")
             check("Shown by" in c1all and words[0] in c1all and "never run" in c1.lower() and "Not shown yet" in c2 and I2 in c2,
                   "the read view: the shown item names its step with its state, the other says Not shown yet.")
             page.screenshot(path=str(out / "event-signed.png"))

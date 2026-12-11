@@ -54,7 +54,7 @@
 
   function fresh() {
     return { pins: null, des: null, drawing: null, verId: '', loaded: false, bad: false, compares: {}, cmpBusy: {}, card: null, next: '', nextBusy: false,
-      nextErr: '', back: null, timer: null };
+      nextErr: '', back: null, timer: null, zoom: null, zoomRound: '', docOn: false, zoomFocus: '', refocus: null };
   }
 
   function list(x) { return Array.isArray(x) ? x : []; }
@@ -288,11 +288,47 @@
     return h;
   }
 
+  // ---- the large view of one version (design-zoom.js): S.zoom is the shown version's number, kept across redraws ----
+  function zoomItems() {   // the items of the stage's round, or [] when there is no stage; the large view is cleared with the stage it opened over
+    var round = stageRound(), have = round && S.compares[round.id];
+    if (S.zoom != null && (!have || S.zoomRound !== round.id || App.designZoom.indexOf(have.spec, S.zoom) < 0)) S.zoom = null;
+    return have ? list(have.spec.items) : [];
+  }
+  function zoomHtml(round) {
+    zoomItems();   // clears the large view when its round is gone
+    if (S.zoom == null || !App.designZoom) return '';
+    var who = round.owner && (round.owner.name || round.owner.id) || '';
+    return App.designZoom.html(S.compares[round.id].spec, S.zoom, { who: who });
+  }
+  function zoom(n) {   // open version n large (null closes it)
+    if (!S) return;
+    if (n == null) { closeZoom(); return; }
+    var round = stageRound(), have = round && S.compares[round.id];
+    if (!have || !App.designZoom || App.designZoom.indexOf(have.spec, n) < 0) return;
+    S.zoom = Number(n); S.zoomRound = round.id;
+    if (!S.zoomFocus) S.zoomFocus = '[data-dz="zoom-close"]';
+    App.redraw();
+  }
+  function closeZoom() {
+    if (!S || S.zoom == null) return;
+    S.refocus = S.zoom; S.zoom = null; S.zoomFocus = '';
+    App.redraw();
+  }
+  function stepZoom(d, focus) {   // the next (d = 1) or previous (d = -1) version, round the ends
+    var items = zoomItems();
+    if (S.zoom == null || !items.length) return;
+    var i = App.designZoom.indexOf(S.compares[S.zoomRound].spec, S.zoom);
+    S.zoom = Number(items[(i + d + items.length) % items.length].n);
+    S.zoomFocus = focus || '[data-dz="zoom-close"]';
+    App.redraw();
+  }
+
   function html() {
+    zoomItems();   // the large view goes with the stage it opened over
     var h = '<div class="dz-wrap"><div class="dz-main">';
     if (!S.loaded) return h + (S.bad ? '<div class="dz-working s13 t2">' + esc(W.unreadable) + '</div>' : '') + '</div></div>';
     var round = stageRound();
-    if (round && S.compares[round.id]) return h + stageHtml(round) + '</div></div>';
+    if (round && S.compares[round.id]) return h + stageHtml(round) + '</div></div>' + zoomHtml(round);
     var prod = product();
     h += prod ? pointingHtml(prod) : '<div class="dz-working s13 t2">' + esc(W.none) + '</div>';
     return h + '</div></div>';
@@ -388,6 +424,9 @@
     if (t) {
       var what = t.getAttribute('data-dz');
       if (t.hasAttribute('disabled')) return;
+      if (what === 'zoom-close') { if (!(S.openedAt && Date.now() - S.openedAt < 300)) closeZoom(); return; }
+      if (what === 'zoom-prev') { stepZoom(-1, '[data-dz="zoom-prev"]'); return; }
+      if (what === 'zoom-next') { stepZoom(1, '[data-dz="zoom-next"]'); return; }
       if (what === 'change') send(false);
       else if (what === 'options') send(true);
       else if (what === 'close') { S.card = null; App.redraw(); }
@@ -396,6 +435,8 @@
       return;
     }
     if (e.target.closest('.dz-card')) return;
+    var tile = e.target.closest('.cv-item');   // the stage's tile, anywhere but its buttons, links and folds, opens the large view
+    if (tile && !e.target.closest('button,a,summary,details,textarea,input') && !e.target.closest('.dz-zoom')) { zoom(tile.getAttribute('data-cv-n')); return; }
     var pic = e.target.closest('.dz-pic');
     if (!pic || !pic.getBoundingClientRect) return;
     var rect = pic.getBoundingClientRect();
@@ -412,6 +453,26 @@
     else if (f === 'part' && S.card) { S.card.part = v; App.redraw(); }
   }
   function onKey(e) {
+    if (S && S.zoom != null && App.designZoom) {
+      var tag = e.target && e.target.tagName ? String(e.target.tagName).toUpperCase() : '';
+      var typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'IFRAME' || !!(e.target && e.target.isContentEditable);
+      if (e.key === 'Escape') { if (e.preventDefault) e.preventDefault(); closeZoom(); return; }
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.preventDefault) e.preventDefault();
+        stepZoom(e.key === 'ArrowRight' ? 1 : -1, activeZoomKey());
+        return;
+      }
+      if (e.key === 'Tab') {
+        var root = scr && scr.querySelector ? scr.querySelector('.dz-zoom') : null;
+        App.designZoom.trapTab(e, root, typeof document !== 'undefined' ? document.activeElement : null);
+        return;
+      }
+    } else if (S && (e.key === 'Enter' || e.key === ' ') && e.target && e.target.matches && e.target.matches('.cv-item') && !(e.target.closest && e.target.closest('.dz-zoom'))) {
+      if (e.preventDefault) e.preventDefault();
+      zoom(e.target.getAttribute('data-cv-n'));
+      S.openedAt = Date.now();   // a Space key's release must not press the button focus has just moved to
+      return;
+    }
     if (S && (e.key === 'Enter' || e.key === ' ') && e.target && e.target.closest && e.target.closest('[data-dz="back"]')) {
       if (e.preventDefault) e.preventDefault();
       goBack();
@@ -431,6 +492,43 @@
     if (q && S.card) { q.value = S.card.words || ''; if (focus === 'words' && q.focus) q.focus(); }
     var n = el.querySelector ? el.querySelector('textarea.dz-next-t') : null;
     if (n) { n.value = S.next || ''; if (focus === 'next' && n.focus) n.focus(); }
+  }
+  function activeZoomKey() {   // a selector for the large view's focused button, so a redraw puts focus back on it
+    var a = typeof document !== 'undefined' ? document.activeElement : null;
+    if (!a || !a.closest || !a.getAttribute || !a.closest('.dz-zoom')) return '';
+    var k = a.getAttribute('data-dz');
+    return k ? '[data-dz="' + k + '"]' : a.hasAttribute('data-cv-pick') ? '[data-cv-pick]' : '';
+  }
+  function zoomFocus(el, want, again) {   // focus in the large view: on the button asked for, else back on "Back to all versions"; the view itself when no button took it
+    var root = el.querySelector ? el.querySelector('.dz-zoom') : null;
+    if (!root) return;
+    var b = want ? root.querySelector('button' + want) : null;   // buttons only: the backdrop carries data-dz="zoom-close" too and cannot take focus
+    if (!b || b.disabled) b = root.querySelector('button[data-dz="zoom-close"]');
+    if (b && b.focus) b.focus();
+    var a = typeof document !== 'undefined' ? document.activeElement : null;
+    if (a && root.contains && !root.contains(a) && root.focus) root.focus();   // the page kept focus on the body or the old tile: the view takes it, so the keys reach it
+    // A real browser settles focus after the click that opened the view has finished; once more a frame later, if focus is still outside.
+    if (!again && typeof window !== 'undefined' && window.requestAnimationFrame) {
+      window.requestAnimationFrame(function () {
+        var now = typeof document !== 'undefined' ? document.activeElement : null;
+        if (S && scr === el && S.zoom != null && now && root.contains && !root.contains(now)) zoomFocus(el, '[data-dz="zoom-close"]', true);
+      });
+    }
+  }
+  // While the view is open the keys are also heard on the document: a click on the picture or the side text leaves focus on the page's body, outside the screen.
+  function onDocKey(e) {
+    if (!S || S.zoom == null || !e || e.defaultPrevented) return;
+    var t = e.target, root = scr && scr.querySelector ? scr.querySelector('.dz-zoom') : null;
+    if (t && t.nodeType && root && root.contains && root.contains(t)) return;   // the screen's own listener has had it
+    if (t && t.nodeType && scr && scr.contains && scr.contains(t)) return;
+    if (t && t.tagName && !/^(BODY|HTML)$/i.test(String(t.tagName)) && t.nodeType) return;   // a box elsewhere on the page keeps its keys
+    onKey(e);
+  }
+  function syncDocKey() {
+    if (typeof document === 'undefined' || !document.addEventListener) return;
+    var want = !!(S && S.zoom != null);
+    if (want && !S.docOn) { document.addEventListener('keydown', onDocKey); S.docOn = true; }
+    else if (!want && S && S.docOn) { document.removeEventListener('keydown', onDocKey); S.docOn = false; }
   }
   function focused() {
     var a = typeof document !== 'undefined' ? document.activeElement : null;
@@ -483,19 +581,23 @@
   }
   // A redraw rebuilds the markup, and a fresh <img> shows nothing until it is fetched again: the pictures already on the screen
   // are kept (by their address) and put back in place of the fresh ones, so a redraw never blanks a phone.
-  var PICS = 'img.dz-img,img.cv-img';
+  var PICS = 'img.dz-img,img.cv-img,img.dz-zoom-img';
+  function picKey(n) {   // the picture's address, apart for the large view's picture, which shares it with the tile's
+    var u = n.getAttribute('src');
+    return u && n.classList && n.classList.contains('dz-zoom-img') ? 'zoom|' + u : u;
+  }
   function savePics(el) {
     var out = {};
     if (!el.querySelectorAll) return out;
     var all = el.querySelectorAll(PICS);
-    for (var i = 0; i < all.length; i++) { var u = all[i].getAttribute('src'); if (u && !out[u]) out[u] = all[i]; }
+    for (var i = 0; i < all.length; i++) { var u = picKey(all[i]); if (u && !out[u]) out[u] = all[i]; }
     return out;
   }
   function putPics(el, kept) {
     if (!el.querySelectorAll) return;
     var all = el.querySelectorAll(PICS);
     for (var i = 0; i < all.length; i++) {
-      var n = all[i], u = n.getAttribute('src'), old = u && kept[u];
+      var n = all[i], u = picKey(n), old = u && kept[u];
       if (!old || old === n || !n.parentNode) continue;
       old.className = n.className;
       if (n.getAttribute('style')) old.setAttribute('style', n.getAttribute('style')); else old.removeAttribute('style');
@@ -517,18 +619,19 @@
     a.style.setProperty('--dz-gl', Math.round(14 + Math.max(0, p.left - d.left)) + 'px');
   }
 
-  var off = null, ro = null, raf = 0;
+  var off = null, ro = null, raf = 0, scr = null;
   var def = {
     built: true, nav: 'design',
     topbar: function () { return '<div class="crumb"><span>' + esc(W.crumb) + '</span></div><span class="grow"></span>'; },
     mount: function (el, ctx) {
       S = fresh();
+      scr = el;
       S.verId = ctx && ctx.ver ? ctx.ver.id : '';
       el.addEventListener('click', onClick);
       el.addEventListener('input', onInput);
       el.addEventListener('change', onInput);
       el.addEventListener('keydown', onKey);
-      off = App.compare.onPicked(function () { kick(); });
+      off = App.compare.onPicked(function () { closeZoom(); kick(); });
       if (typeof window !== 'undefined' && typeof window.ResizeObserver === 'function' && window.requestAnimationFrame) {
         // The kit's own observer rescales the phone in a frame it asks for when its holder changes, and it may be called after this
         // one; the anchor is placed one frame after that frame, so it always measures the picture where the phone has settled.
@@ -549,8 +652,16 @@
       App.compare.attach(el);
       typed(el);
       var h = html(), changed = el._html !== h, f = changed ? focused() : '', kept = changed ? savePics(el) : null;
+      var zk = changed ? activeZoomKey() : '';
       U.setHtml(el, h);
       if (changed) { phones(el); putPics(el, kept); restore(el, f); }
+      syncDocKey();
+      if (S.zoom != null && (changed || S.zoomFocus)) { zoomFocus(el, S.zoomFocus || zk); S.zoomFocus = ''; }
+      else if (S.zoom == null && S.refocus != null) {   // closed: focus goes back to the tile of the version last shown
+        var tl = el.querySelector ? el.querySelector('.cv-item[data-cv-n="' + S.refocus + '"]') : null;
+        if (tl && tl.focus) tl.focus();
+        S.refocus = null;
+      }
       placeAnchor(el);
       placeCard(el);
     },
@@ -559,9 +670,10 @@
         el.removeEventListener('click', onClick); el.removeEventListener('input', onInput);
         el.removeEventListener('change', onInput); el.removeEventListener('keydown', onKey);
       }
+      if (S && S.docOn && typeof document !== 'undefined') document.removeEventListener('keydown', onDocKey);
       if (S && S.timer) clearTimeout(S.timer);
       if (off) off();
-      off = null; S = null;
+      off = null; S = null; scr = null;
       if (ro) ro.disconnect();
       if (raf && window.cancelAnimationFrame) window.cancelAnimationFrame(raf);
       ro = null; raf = 0;
@@ -570,6 +682,7 @@
     // the plain functions, so tests can call them
     state: function () { return S; },
     onPoint: onPoint,
+    zoom: zoom,
     placeCard: placeCard
   };
   App.screen('design', def);

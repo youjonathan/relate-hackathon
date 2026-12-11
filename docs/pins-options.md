@@ -112,6 +112,17 @@ by side (the compare view with its `stage` option, below), the agent's pick outl
 the row starts round 2 as a new options pin on the version's picture. "Back to the product" shows the product again. The screen
 lists no comments. Its full description is `docs/app-screens.md`, "Design".
 
+A click on a version's tile (anywhere but its buttons, links and folds), or Enter or Space on a focused tile, opens that version
+large (`design-zoom.js`, `design-zoom.css`, prefix `dz-zoom`; `S.zoom` in the screen's state is the version's number). The large
+view lies over the screen's own area on a near-solid backdrop, so the stage under it does not show through and the Talk dock stays as it
+is. The drawn iPhone (the same as the product's, at least as tall) and a solid side panel stand together in the middle. `designtalk.compare` sends `"try": null` for every design version today, so a design version opens as its large picture. The live
+page shows only for an item that carries a `try` that is a safe address (starting with `/` or `http`), in a sandboxed frame with the
+sandbox of `product-live.js`; an item with no `try` shows its picture, or says that no picture was taken. The view shows the number and title, the helper's pick mark, "Picked" or "Kept", the stage's own "Use this" button, Previous
+and Next with a line such as "2 of 4" (they wrap round the ends), and "Back to all versions". Escape, that button and a click on
+the backdrop (anywhere but the phone, the side panel and that button, the gap between them too) close it, and focus goes back to the tile. The arrow keys step, except in a text field or the live page, and Tab stays
+inside the view. The view's root takes focus (`tabindex="-1"`) when a click on its picture or text leaves focus off the buttons, and
+while the view is open the keys are also heard on the document, so Escape and the arrows work from the page's body too. After a pick the view closes and the stage shows the pick outlined.
+
 ## The compare view
 
 `compare-view.js` and `compare-view.css` (prefix `cv-`) define `App.compare = { html(spec, opts), attach(rootEl) }`. `html`

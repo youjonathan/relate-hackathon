@@ -1,9 +1,11 @@
 // The product drawn (docs/product-drawing.md): the Product screen's 50/50 split, shown only while the switch `product_drawn` is on.
-// The text is on the left (the name, the product sentence, the version, the parts in it with what each does and who builds it,
-// and a quiet line for what sits underneath and what was dropped); the drawing of the product is on the right: the assistant's
-// drawing in a hand-made frame (product-kit.js), or a teammate's picture with each part boxed on it. Selecting a row lights its
-// spot on the drawing and pressing a spot selects its row (the selected part is the address `#/product/<part id>`, as on the
-// ordinary Product screen). Every text is set with textContent, never as markup. `draw` answers false when it cannot draw
+// The text is on the left: the main view (`#/product`) has the name, the product sentence (what it is and who it is for), the
+// version and a link "Product requirements"; the requirements view (`#/product/requirements`) has every part with what it does and
+// who builds it, what sits underneath and what was dropped and why. The drawing of the product is on the right in both: the
+// assistant's drawing in a hand-made frame (product-kit.js), or a teammate's picture with each part boxed on it. Selecting a row lights its
+// spot on the drawing and pressing a spot selects its row, in the requirements view (the selected part is the address
+// `#/product/<part id>`, which shows the requirements view with that part selected, as the
+// ordinary Product screen takes it for a selected row). Every text is set with textContent, never as markup. `draw` answers false when it cannot draw
 // (screen-product.js then draws as it always does). A classic script that registers with window.App; class names start with pd-.
 (function () {
   'use strict';
@@ -19,8 +21,10 @@
   var W = {
     inIt: 'IN IT',
     noOne: 'No one yet',
-    under: 'Underneath:',
-    dropped: 'Dropped:',
+    under: 'Underneath',
+    dropped: 'Dropped',
+    req: 'Product requirements',
+    back: 'Back to Product',
     why: 'Why',
     noGround: 'no one yet',
     beingDrawn: 'being drawn',
@@ -44,6 +48,8 @@
     handed: 'Handed to '
   };
   var GROUNDWORK = /^groundwork$/i;   // the part that holds the project's setup sits under the rest, not among them, and has no spot on the drawing (its title is the only mark the plan gives it; the same rule as productdrawing.is_underneath)
+
+  var REQUIREMENTS = 'requirements';
 
   var S = null;   // the one screen's state, made on the first draw and kept while the screen is shown
 
@@ -207,20 +213,8 @@
     return w;
   }
 
-  function drawLeft(model, ans, selected) {
-    var left = S.left;
-    var focus = null;   // the focused row keeps its focus through the redraw
-    if (typeof document !== 'undefined' && document.activeElement && document.activeElement.getAttribute && S.left.contains &&
-        S.left.contains(document.activeElement)) focus = document.activeElement.getAttribute('data-part');
-    var scrolled = left.scrollTop;   // the left column scrolls; a redraw keeps it where it was
-    clear(left);
-    var top = el('div', 'pd-top', '', left);
-    el('div', 'pd-name ov-name', model.name, top);
-    if (model.sentence !== '') el('div', 'pd-sent', model.sentence, top);
-    var ver = el('div', 'pd-ver', '', top);
-    ver.appendChild(document.createTextNode(model.number != null ? 'Version ' + model.number + ', from ' : 'From '));   // stand-in words (picks page)
-    var link = el('span', 'pd-lk', model.how, ver);
-    attr(attr(attr(link, 'data-go', '#/change/' + enc(model.id)), 'role', 'link'), 'tabindex', '0');
+  // The requirements view: every part with its whole description and who builds it, what sits underneath, what was dropped and why.
+  function drawRequirements(left, model, ans, selected) {
     if (model.rows.length) el('div', 'pd-lab', W.inIt, left);
     var list = el('div', 'pd-rows', '', left);
     model.rows.forEach(function (r) {
@@ -236,34 +230,60 @@
       if (r.desc !== '') el('div', 'pd-d', r.desc, main);
       whoLine(r, row);
     });
-    var quiet = el('div', 'pd-quiet', '', left);
     if (model.ground.length) {
-      var u = el('span', 'pd-qline', '', quiet);
-      el('b', '', W.under, u);
-      u.appendChild(document.createTextNode(' '));
-      model.ground.forEach(function (g, i) {
-        if (i) u.appendChild(document.createTextNode(', '));
-        var s = el('span', 'pd-qp' + (selected === g.id ? ' pd-on' : ''), g.title, u);
-        attr(attr(attr(s, 'data-part', g.id), 'role', 'button'), 'tabindex', '0');
-        var note = String(g.desc || '').replace(/\.$/, '');
-        if (note !== '') u.appendChild(document.createTextNode(', ' + (/^[A-Z][a-z]/.test(note) ? note.charAt(0).toLowerCase() + note.slice(1) : note)));
-        if (!g.owned) { u.appendChild(document.createTextNode(', ')); el('span', 'pd-gapt', W.noGround, u); }
+      el('div', 'pd-lab', W.under, left);
+      var ul = el('div', 'pd-rows', '', left);
+      model.ground.forEach(function (g) {
+        var row = el('div', 'pd-ur' + (!g.owned ? ' pd-gap' : '') + (selected === g.id ? ' pd-on' : ''), '', ul);
+        attr(attr(attr(row, 'data-part', g.id), 'role', 'button'), 'tabindex', '0');
+        attr(row, 'aria-pressed', selected === g.id ? 'true' : 'false');
+        var main = el('div', 'pd-main', '', row);
+        el('div', 'pd-t', g.title, main);
+        if (g.desc !== '') el('div', 'pd-d', g.desc, main);
+        whoLine(g, row);
       });
-      u.appendChild(document.createTextNode('.'));
     }
     if (model.dropped.length) {
-      var d = el('span', 'pd-qline', '', quiet);
-      if (model.ground.length) d.appendChild(document.createTextNode(' '));
-      el('b', '', W.dropped, d);
-      d.appendChild(document.createTextNode(' '));
-      model.dropped.forEach(function (x, i) {
-        if (i) d.appendChild(document.createTextNode(', '));
-        el('span', stateOfPart(ans, x.id) === 'dropped' ? 'pd-gone' : 'pd-dropped', x.title, d);   // struck while the drawing shown still has the part
+      el('div', 'pd-lab', W.dropped, left);
+      var dl = el('div', 'pd-rows', '', left);
+      model.dropped.forEach(function (x) {
+        var row = el('div', 'pd-dr', '', dl);
+        var main = el('div', 'pd-main', '', row);
+        el('div', 'pd-t ' + (stateOfPart(ans, x.id) === 'dropped' ? 'pd-gone' : 'pd-dropped'), x.title, main);   // struck while the drawing shown still has the part
+        if (x.why !== '') el('div', 'pd-d', x.why, main);
       });
-      d.appendChild(document.createTextNode('. '));
-      var why = el('span', 'pd-lk', W.why, d);
+      var why = el('span', 'pd-lk pd-why', W.why, el('div', 'pd-whyline', '', left));
       attr(attr(attr(why, 'data-go', '#/change/' + enc(model.id)), 'role', 'link'), 'tabindex', '0');
     }
+  }
+
+  function drawLeft(model, ans, selected, view) {
+    var left = S.left;
+    var focus = null;   // the focused row keeps its focus through the redraw
+    if (typeof document !== 'undefined' && document.activeElement && document.activeElement.getAttribute && S.left.contains &&
+        S.left.contains(document.activeElement)) focus = document.activeElement.getAttribute('data-part');
+    var scrolled = left.scrollTop;   // the left column scrolls; a redraw keeps it where it was
+    clear(left);
+    var prd = view === 'prd';
+    var top = el('div', 'pd-top', '', left);
+    if (prd) {
+      var back = el('span', 'pd-back pd-lk', W.back, top);
+      attr(attr(attr(back, 'data-go', '#/product'), 'role', 'link'), 'tabindex', '0');
+      el('div', 'pd-name ov-name pd-head', W.req, top);
+    } else {
+      el('div', 'pd-name ov-name', model.name, top);
+    }
+    if (model.sentence !== '') el('div', 'pd-sent', model.sentence, top);
+    if (!prd) {
+      var ver = el('div', 'pd-ver', '', top);
+      ver.appendChild(document.createTextNode(model.number != null ? 'Version ' + model.number + ', from ' : 'From '));   // stand-in words (picks page)
+      var link = el('span', 'pd-lk', model.how, ver);
+      attr(attr(attr(link, 'data-go', '#/change/' + enc(model.id)), 'role', 'link'), 'tabindex', '0');
+      var n = model.rows.length;
+      var req = el('div', 'pd-req', W.req + (n ? ' · ' + n + (n === 1 ? ' part' : ' parts') : ''), left);   // stand-in words (picks page)
+      attr(attr(attr(req, 'data-go', '#/product/requirements'), 'role', 'link'), 'tabindex', '0');
+    }
+    if (prd) drawRequirements(left, model, ans, selected);
     if (focus != null && left.querySelectorAll) {
       var all = left.querySelectorAll('[data-part]');
       for (var i = 0; i < all.length; i++) if (all[i].getAttribute('data-part') === focus && all[i].focus) { all[i].focus(); break; }
@@ -276,7 +296,7 @@
 
   // ---- selecting ----
   function select(id) {   // the selected part is the address, as on the ordinary Product screen; pressing it again clears it
-    var to = S.selected === id ? '#/product' : '#/product/' + enc(id);
+    var to = S.selected === id ? '#/product/requirements' : '#/product/' + enc(id);   // the requirements view, with the part selected or not
     window.App.go(to);
   }
   function selectFromRegion(id) {   // a press on a spot selects its part (and leaves it selected)
@@ -652,7 +672,7 @@
     if (!alive()) return;
     if (e.key === 'Escape') {
       if (S.pick) { cancelPick(); return; }
-      if (S.selected) { if (inField(e)) return; window.App.go('#/product'); }
+      if (S.selected) { if (inField(e)) return; window.App.go('#/product/requirements'); }
       return;
     }
     if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.getAttribute && e.target.getAttribute('data-part') != null && S.root && S.root.contains && S.root.contains(e.target)) {
@@ -728,7 +748,9 @@
     S.lastDraw = now();
     S.liveOn = liveOn();
     if (S.liveOn) window.App.productLive.sync(ctx.ver.id, { redraw: function () { if (S) { S.rightKey = null; window.App.redraw(); } } });
-    var selected = ctx.params && ctx.params[0] ? String(ctx.params[0]) : null;
+    var param = ctx.params && ctx.params[0] ? String(ctx.params[0]) : null;   // `#/product/requirements` is the view itself, never a part id
+    var selected = param === REQUIREMENTS ? null : param;
+    var view = param ? 'prd' : 'main';
     S.selected = selected;
     if (S.verId !== ctx.ver.id) {
       S.verId = ctx.ver.id;
@@ -739,8 +761,8 @@
     var model = modelOf(ctx);
     S.model = model || { id: ctx.ver.id, name: String(ctx.ver.idea || ''), sentence: String(ctx.ver.product || ''), number: null, how: '', rows: [], ground: [], dropped: [] };
     var ans = S.answer;   // an older version's answer stays until the asked version's arrives
-    var leftKey = JSON.stringify([S.model, selected, ans ? answerParts(ans).map(function (p) { return [p.id, p.state]; }) : null]);
-    if (S.leftKey !== leftKey) { S.leftKey = leftKey; drawLeft(S.model, ans, selected); }
+    var leftKey = JSON.stringify([S.model, selected, view, ans ? answerParts(ans).map(function (p) { return [p.id, p.state]; }) : null]);
+    if (S.leftKey !== leftKey) { S.leftKey = leftKey; drawLeft(S.model, ans, selected, view); }
     drawRight(S.model, ans);
     el_._html = NS_MARK;
     return true;

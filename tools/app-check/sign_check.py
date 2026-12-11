@@ -17,10 +17,10 @@ REPO = Path(os.getcwd())
 PY = str(REPO / ".venv" / "bin" / "python")
 ENV = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1", RELATE_NO_BROWSER="1")
 # the spec's words for Clipboard's first and second version
-V1_PRODUCT = ("Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; "
-              "you sign in so your copies follow you to your laptop.")
-V2_PRODUCT = ("Everything you copied today is one tap away, in a row above the keyboard. Copies you pin stay at the top, and what you copy on your laptop "
-              "shows up on your phone, with no account to sign in to.")
+V1_PRODUCT = ("A phone app for iPhone users who miss clipboard history. It saves everything you copy so you can find it "
+              "again on any of your devices.")  # stand-in words (picks page)
+V2_PRODUCT = ("A phone app for iPhone users who miss clipboard history. What you copied today is one tap away while you "
+              "type, on your phone and your laptop.")  # stand-in words (picks page)
 V2_REASON = "iOS doesn't let an app read the clipboard in the background, so the app missed most copies; people paste from the keyboard"
 SAVER_NOTE = "The app watches the clipboard and saves each copy."
 HISTORY_NOTE = "Where copies are kept, with when and where each was copied."
