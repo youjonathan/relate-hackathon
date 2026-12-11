@@ -84,6 +84,10 @@ From then on, a change you make in the app's page (a new change, a new part, a d
 
 Every other copy of the team checks your signature on its own, without going to GitHub. The app's own how-to, for people who code, is `desktop/README.md`; the checks behind GitHub signing are in `docs/github-signin.md`.
 
+### Setting up in the app (the switch `app_setup`)
+
+With the switch `app_setup` on, a Mac with no team copy opens the setup screens in place of the "No team copy" page, one screen at a time: first a check that Claude Code is installed and signed in (with the one line to paste in Terminal when it is not), then the GitHub sign-in, then a choice between starting a project (a folder that already has one, or an empty one the app walks you through) and joining with a code, with the judge's button on top. Skipping the sign-in brings you back to that choice. A project started this way keeps its owner key in the Mac's login Keychain: the app makes it, never shows it and never asks for a passphrase, and macOS asks for Touch ID or your Mac's password whenever the key is used. An owner key you already made with a passphrase keeps the Terminal way, and the app shows you the one line to paste. The owner also confirms a teammate in the app (a window with the key id and the fingerprint, then macOS's prompt) instead of in Terminal. With the switch off the app is as described in the rest of this page. `docs/app-setup.md` has the pieces.
+
 ## Setting up GitHub sign-in, once (the repo's owner only)
 
 This is done one time, by the person who owns the project's repository on GitHub, so that the app can ask GitHub for the sign-in code. Nobody else can do it, and nothing here is secret: the Client ID you copy is public.

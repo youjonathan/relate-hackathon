@@ -44,6 +44,7 @@ from .invitecodes import (CODE_PREFIX, team_release_fields, install_script_line,
                           slip_names_in, group4, HEX16, HEX64, parse_code, install_line, person_problem,
                           projectless_home, publish_invite, LEGACY_PREFIX)
 from .name import DISPLAY_NAME
+from .ownerkeyio import OwnerKeyError, read_owner_key
 from .start import StartError, ask, need_terminal, read_json, say, write_json
 
 REPO = start.REPO
@@ -127,7 +128,18 @@ WORDS.update({
     "update_line": "To bring this laptop to it, run: {line}",
 })
 
+# stand-in words (picks page)
+OWNER_KEY_KEPT_BY_APP = "This project's owner key is kept by the app, so invite from the app. Nothing was made"
+
 ANSWER_KEYS = ("opencode", "sentences", "sentences_agents")
+
+
+class Refused(JoinError):
+    """The owner did not confirm (or the check failed): nothing was admitted. `--events` sends it as `refused`."""
+
+    def __init__(self, text: str, copy: str | None = None):
+        super().__init__(text)
+        self.copy = copy
 
 
 class StoppedWaiting(StartError):
@@ -208,15 +220,18 @@ def exchange(copy: Copy, shared: Path, state: sync.SlipSharing) -> None:
 
 # ---- the owner's side: `join invite` ---------------------------------------------------------------------
 
-def owner_home(args) -> tuple[JoinHome, dict, Path]:
+def owner_home(args) -> tuple[JoinHome, dict, Path | None]:
     project = start.project_of(Path.cwd())
     home = JoinHome(Path(args.home).expanduser().resolve() if args.home else start.default_home(project))
     saved = read_json(home.state)
     if saved is None:
         raise JoinError(f"no kit was started with this --home ({home.root}): {home.state} is missing. Run start "
                         "there first (or give --home); nothing was made")
-    key_path = Path(args.key).expanduser().resolve() if args.key else Path(saved["key"])
-    if str(key_path) != saved["key"]:
+    kept = saved.get("key")   # a home the app owns has no key file: its owner key is in the Keychain
+    if kept is None and not args.owner_key_stdin:
+        raise JoinError(OWNER_KEY_KEPT_BY_APP)
+    key_path = Path(args.key).expanduser().resolve() if args.key else (Path(kept) if kept else None)
+    if kept and str(key_path) != kept:
         raise JoinError(f"this project's kit uses the owner key at {saved['key']}, not {key_path}; "
                         "nothing was changed")
     return home, saved, key_path
@@ -272,6 +287,98 @@ def wait_for_request(home: JoinHome, name: str, invite: str, kinds_sha256: str, 
         raise stopped from None
 
 
+# ---- who answers the owner's two questions: the Terminal (default) or the desktop app (`--events`) ----------
+
+def key_file_kind(key_path: Path) -> str:
+    """"encrypted", "plain" or "none": what is at the owner key's path (the app uses it to word what it shows)."""
+    if not key_path.exists():
+        return "none"
+    try:
+        return "encrypted" if keys.is_encrypted(key_path) else "plain"
+    except (OSError, keys.KeyFileError):
+        return "none"
+
+
+class TerminalAnswers:
+    """The plain command line: both trust checks are asked in Terminal, and the passphrase after them."""
+
+    def key_id(self, name: str, who: str, key_id: str, data: dict, request_file: Path) -> None:
+        need_terminal("answer the key id question")
+        answer = ask(f"The machine {name}{who} should show the key id {group4(key_id)}. Does it? (yes/no) ")
+        if answer.lower() not in ("yes", "y"):
+            # stand-in words (picks page)
+            raise Refused(f"Nothing was admitted. {name} is not admitted; if its key id differs, something else "
+                          f"wrote that request: delete {request_file} and run the machine's "
+                          f"join again, then `join invite --name {name}`.", name)
+
+    def finish_checks(self, data: dict) -> None:
+        pass
+
+    def fingerprint(self, name: str, user, chosen, data: dict) -> bool:
+        return ask(githubadmit.FINGERPRINT_QUESTION.format(name=data["person"])).lower() in ("yes", "y")
+
+    def sign(self, key_path: Path, copy: Copy, name: str, datas: list[bytes]) -> list[str]:
+        return sign_slips_with_owner_key(key_path, copy, name, datas)
+
+
+def read_answer_line() -> str:
+    """One JSON line from stdin: {"answer": "yes"|"no"}. Anything else, or no line, is an error (never a yes)."""
+    line = sys.stdin.readline(4096)
+    try:
+        found = json.loads(line) if line.strip() else None
+    except ValueError:
+        found = None
+    if not isinstance(found, dict) or found.get("answer") not in ("yes", "no"):
+        raise JoinError("the app's answer did not come as one line of JSON with answer yes or no; nothing was admitted")
+    return found["answer"]
+
+
+class EventsAnswers:
+    """`--events --owner-key-stdin`: the app asks both questions at once on one sheet and answers with one line;
+    the owner key comes on stdin after a yes. Nothing is ever asked in a terminal."""
+
+    def __init__(self, key_file_state: str):
+        self.key_file_state = key_file_state
+        self.pending, self.asked = None, False
+
+    def _ask(self, name: str, key_id: str, data: dict, user=None, chosen=None) -> None:
+        self.asked = True
+        fields = {"copy": name, "key_id": group4(key_id), "owner_key_file": self.key_file_state}
+        if "github" in data:
+            fields.update(github=user.login if user else data["github"], person=data["person"],
+                          fingerprint=chosen.fingerprint if chosen else None, key_title=chosen.title if chosen else None)
+        event("request", **fields)
+        if read_answer_line() != "yes":
+            # stand-in words (picks page)
+            raise Refused(f"Not confirmed. Nothing was admitted. {name} is not admitted.", name)
+
+    def key_id(self, name: str, who: str, key_id: str, data: dict, request_file: Path) -> None:
+        self.pending = (name, key_id)
+        if "github" not in data:
+            self._ask(name, key_id, data)
+
+    def finish_checks(self, data: dict) -> None:
+        """A GitHub request whose person slip is already installed has no fingerprint to check: ask the key id alone."""
+        if not self.asked:
+            self._ask(self.pending[0], self.pending[1], data)
+
+    def fingerprint(self, name: str, user, chosen, data: dict) -> bool:
+        self._ask(self.pending[0], self.pending[1], data, user, chosen)
+        return True
+
+    def sign(self, key_path: Path, copy: Copy, name: str, datas: list[bytes]) -> list[str]:
+        try:
+            private = read_owner_key(sys.stdin)
+        except OwnerKeyError as e:
+            raise JoinError(f"{e} Nothing was signed.") from None
+        try:
+            if keys.public_key_b64(private.public_key()) != keys.public_key_b64(copy.owner_public_key):
+                raise JoinError("the owner key given is not the one this copy was made with; nothing was signed")
+            return [keys.sign(private, data) for data in datas]
+        finally:
+            private = None
+
+
 def sign_slips_with_owner_key(key_path: Path, copy: Copy, name: str, datas: list[bytes]) -> list[str]:
     """Ask the passphrase on the terminal once (three tries), sign each slip, and let the key go."""
     need_terminal("ask the owner key's passphrase")
@@ -316,7 +423,7 @@ def person_slip_matches(copy: Copy, name: str, data: dict) -> bool:
 
 
 def github_person_slip(copy: Copy, home: JoinHome, state: dict, name: str, data: dict, fingerprint: str | None = None,
-                       git_url: str | None = None):
+                       git_url: str | None = None, answers=None):
     """The owner's side of a request for a GitHub person: refuse a name in use, read the login's `Relate `
     key from GitHub, show its fingerprint and ask the owner to compare it by voice, video or in person,
     warn when the login cannot reach the project's repo. Returns the unsigned GitHub-form slip text (None
@@ -332,7 +439,9 @@ def github_person_slip(copy: Copy, home: JoinHome, state: dict, name: str, data:
     if held:   # an earlier run signed her slip and stopped before the helper's: nothing new is signed for her
         say(f"The slip for {person} is already installed in this copy; nothing new is signed for {person}.")
         return None, None
-    need_terminal("check the key's fingerprint")
+    if answers is None:
+        need_terminal("check the key's fingerprint")
+        answers = TerminalAnswers()
     try:
         user = githubkeys.read_user(data["github"])
         if git_url is not None:
@@ -346,8 +455,9 @@ def github_person_slip(copy: Copy, home: JoinHome, state: dict, name: str, data:
         raise JoinError(f"{e}. Nothing was admitted") from None
     say(f"{user.login}'s key for {person}: {chosen.title}")
     say(f"The key's fingerprint:  {chosen.fingerprint}")
-    if ask(githubadmit.FINGERPRINT_QUESTION.format(name=person)).lower() not in ("yes", "y"):
-        raise JoinError("Not confirmed. Nothing was admitted.")
+    if not answers.fingerprint(name, user, chosen, data):
+        # stand-in words (picks page)
+        raise Refused("Not confirmed. Nothing was admitted.", name)
     if git_url is None:
         start.warn_repo_access(user.login, start.project_of(Path.cwd()))
     try:
@@ -386,9 +496,19 @@ def cmd_invite(args) -> int:
     if args.github and not args.person:
         raise JoinError("--github needs --person NAME, the name the team will know them by (a name nobody on the "
                         "team has); nothing was made")
+    if args.events != args.owner_key_stdin:
+        raise JoinError("--events and --owner-key-stdin go together (the app answers the questions and gives the "
+                        "owner key on stdin); nothing was made")
     home, saved, key_path = owner_home(args)
-    pub_path = key_path.parent / "owner.pub"
-    start.check_owner_key(key_path)
+    pub_path = key_path.parent / "owner.pub" if key_path else None
+    if args.events:   # the owner key comes on stdin; a file here is only looked at to say what it is
+        key_file_state = key_file_kind(key_path) if key_path else "none"
+        answers = EventsAnswers(key_file_state)
+        if pub_path is not None and not pub_path.exists():
+            pub_path = None
+    else:
+        start.check_owner_key(key_path)
+        answers = TerminalAnswers()
     if not start.check_copy(home, saved["copy"], pub_path):
         raise JoinError(f"{home.copy} holds no copy; nothing was made")
     git_url = saved.get("git_url") if saved.get("share") == "git" else None
@@ -419,6 +539,7 @@ def cmd_invite(args) -> int:
                 save_entry(home, name, entry)
             say(f"{name} is already admitted (its helper slip is in this copy and in the shared folder). "
                 "Nothing new was admitted.")
+            event("admitted", copy=name, person=entry.get("person"), github=entry.get("github"), already=True)
             return 0
         person_only = True   # the machine joined earlier; its request now asks for a GitHub person too
     if entry is None:
@@ -438,6 +559,9 @@ def cmd_invite(args) -> int:
     code = make_code(copy.owner_public_key, kinds_sha, name, invite, git_url, saved.get("branch_prefix"),
                      **team_release_fields(copy))
 
+    install = install_line(code, name, entry) if switches.is_on("join_paths", copy.root) else None
+    event("invite", code=code, join_line=invite_line(code, name, entry), install_line=install, copy=name,
+          github=entry.get("github"), person=entry.get("person"), already_admitted_as_machine=person_only)
     if person_only:
         say(f"{name} is already admitted as a machine; its request now also asks to admit a person.")
     else:
@@ -469,6 +593,7 @@ def cmd_invite(args) -> int:
         else:
             say(f"Everything else travels through the shared folder ({home.shared}), by the bridge or any synced folder.")
         say(f"Waiting for {name}'s request. Press Ctrl-C to stop; `join invite --name {name}` carries on.")
+    event("waiting", copy=name)
 
     raw, data, key = wait_for_request(home, name, invite, kinds_sha, args.wait_seconds,
                                       keys.public_key_b64(copy.owner_public_key))
@@ -480,15 +605,12 @@ def cmd_invite(args) -> int:
         who = f", for the person {data['person']} with the GitHub account {data['github']},"
     else:
         who = ""
-    need_terminal("answer the key id question")
-    answer = ask(f"The machine {name}{who} should show the key id {group4(key_id)}. Does it? (yes/no) ")
-    if answer.lower() not in ("yes", "y"):
-        raise JoinError(f"Nothing was admitted. {name} is not admitted; if its key id differs, something else "
-                        f"wrote that request: delete {home.requests / (name + '.json')} and run the machine's "
-                        f"join again, then `join invite --name {name}`.")
+    answers.key_id(name, who, key_id, data, home.requests / f"{name}.json")
     person_text, github_user = None, None
     if "github" in data:
-        person_text, github_user = github_person_slip(copy, home, state, name, data, args.key_fingerprint, git_url)
+        person_text, github_user = github_person_slip(copy, home, state, name, data, args.key_fingerprint, git_url,
+                                                      answers if args.events else None)
+    answers.finish_checks(data)
     again = read_small(home.requests / f"{name}.json")
     if again != raw:
         raise JoinError(f"The request from {name} changed while you were answering, so nothing was admitted. Run "
@@ -500,7 +622,7 @@ def cmd_invite(args) -> int:
         jobs.append((helper, text))
     if person_text is not None:
         jobs.insert(0, (data["person"], person_text))
-    sigs = sign_slips_with_owner_key(key_path, copy, name, [t for _n, t in jobs])
+    sigs = answers.sign(key_path, copy, name, [t for _n, t in jobs])
     for (who, slip_text), sig in zip(jobs, sigs):
         try:
             copy_mod.install_slip(copy, slip_text, sig)
@@ -511,6 +633,7 @@ def cmd_invite(args) -> int:
     if "github" in data:
         entry.update(person=data["person"], github=data["github"])
     save_entry(home, name, entry)
+    event("admitted", copy=name, person=data.get("person"), github=data.get("github"), already=False)
     if person_only:
         say(f"Signed and installed the slip for {data['person']} (GitHub account {github_user.login}), and put it "
             f"in {home.slips}.")
@@ -1216,6 +1339,10 @@ def invite_parser() -> argparse.ArgumentParser:
                    "to admit, when the newest was not made in the last 30 minutes or there are several")
     p.add_argument("--wait-seconds", type=float, default=WAIT_SECONDS, metavar="N",
                    help=f"how long to wait for the other machine (default {WAIT_SECONDS})")
+    p.add_argument("--events", action="store_true", help="for the desktop app (with --owner-key-stdin): one JSON object "
+                   "per line on stdout, nothing else, and never a question in a terminal")
+    p.add_argument("--owner-key-stdin", action="store_true", help="for the desktop app (with --events): the answers "
+                   "come as JSON lines on stdin, then the owner key as one more line (docs/join.md)")
     return p
 
 
@@ -1258,7 +1385,11 @@ def main(argv: list[str] | None = None) -> int:
     global EVENTS
     try:
         if argv and argv[0] == "invite":
-            return cmd_invite(invite_parser().parse_args(argv[1:]))
+            invite_args = invite_parser().parse_args(argv[1:])
+            if invite_args.events:
+                signal.signal(signal.SIGINT, signal.default_int_handler)   # a background run may have it ignored
+                EVENTS = Events()
+            return cmd_invite(invite_args)
         parser = join_parser()
         args = parser.parse_args(argv)
         if args.stop:
@@ -1278,7 +1409,10 @@ def main(argv: list[str] | None = None) -> int:
             stopped = isinstance(e, StoppedWaiting)
             if stopped and e.interrupted:
                 say(WORDS["stopped"])
-            event("error", text=str(e), stopped_waiting=stopped)
+            if isinstance(e, Refused):
+                event("refused", copy=e.copy, text=str(e))
+            else:
+                event("error", text=str(e), stopped_waiting=stopped)
         return 1
     except KeyboardInterrupt:
         if EVENTS is None:

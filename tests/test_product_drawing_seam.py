@@ -50,7 +50,7 @@ def no_person(copy, monkeypatch):
 def test_the_switch_is_shipped_on_and_before_the_live_one(monkeypatch):
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     shipped = json.loads(switches.FILE.read_text(encoding="utf-8"))
-    assert list(shipped)[-7:] == ["product_drawn", "fresh_helper", "part_reports", "pins_options", "product_live", "signin_lines", "tabs_seven"] and shipped["product_drawn"] is True
+    assert list(shipped)[-8:] == ["product_drawn", "fresh_helper", "part_reports", "pins_options", "product_live", "signin_lines", "app_setup", "tabs_seven"] and shipped["product_drawn"] is True
     assert pageserver.switches()["product_drawn"] is True
 
 

@@ -33,7 +33,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import actions, assistant, client, decided, hooks, research, talk, talkheadsup, talkrecords
+from . import actions, assistant, claudecheck, client, decided, hooks, research, talk, talkheadsup, talkrecords
 
 SECTION = assistant.CONTRACT["talk_answers"]
 PLAN_MAX = SECTION["plan_lines_max"]
@@ -170,7 +170,7 @@ def body(question: str, plan: list[dict], team: list[dict]) -> dict:
 def ask_model(question: str, plan: list[dict], team: list[dict]):
     """The model's answer, not yet checked. Raises `talk.TalkError` (one plain line) when it could not be had."""
     if not assistant.connected():
-        raise talk.TalkError(talk.NO_KEY)
+        raise talk.TalkError(claudecheck.not_connected_words(talk.NO_KEY))
     return talk._call(lambda: assistant._anthropic_answer(body(question, plan, team)))
 
 

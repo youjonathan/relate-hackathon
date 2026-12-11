@@ -1,0 +1,18 @@
+/* The first plan after setup: only fp- names and the design's own classes (docs/first-plan.md). Product's grid: the content
+   starts 49 px in and runs up to 760 px, no centring. */
+.fp{align-items:flex-start;padding-left:49px;padding-right:24px;overflow-y:auto;justify-content:flex-start}
+.fp-col{width:760px;max-width:100%;padding-top:32px;padding-bottom:40px;flex:none}
+.fp-lead{font-size:12px;line-height:16px;font-weight:600}
+.fp-name{margin:4px 0 0;font-size:26px;line-height:32px;font-weight:700;overflow-wrap:anywhere}
+.fp-sentence{margin-top:8px;font-size:15px;line-height:22px;text-wrap:pretty;overflow-wrap:anywhere}
+.fp-kind{margin-top:6px;font-size:13px;line-height:19px}
+.fp-status{margin-top:24px}
+.fp-status .note{font-size:13px;line-height:19px;text-wrap:pretty}
+.fp-status .acts{margin-top:12px}
+.fp-warn{color:var(--attn)}
+.fp-team{margin-top:32px}
+.fp-row{display:flex;align-items:center;gap:10px;min-height:36px;border-bottom:1px solid var(--line2)}
+.fp-who{font-weight:600;font-size:13px}
+.fp-ok{font-size:12px;color:var(--light)}
+.fp-err{font-size:12px;color:var(--attn)}
+.fp-row .btn.off{opacity:.55}

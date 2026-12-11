@@ -38,11 +38,13 @@
 
   // stand-in words (picks page)
   var W = {
-    noPicture: 'The picture could not be saved.'
+    noPicture: 'The picture could not be saved.',
+    installHead: 'Talk needs Claude Code on this laptop, and it is not installed. Open Terminal and paste this line:',
+    installTail: 'Then run claude once and sign in. You can still read the chat.'
   };
 
   var ui = { open: null, tab: 'team', feed: null, rev: 0, text: '', busy: false, err: '', started: false,
-    reading: {}, readDone: {}, seq: 0, newest: {}, scrolled: 0, route: '', at: null, seen: {}, quote: null, picked: [], titles: {}, focus: false, pin: false, saving: false };
+    reading: {}, readDone: {}, step: null, line: '', seq: 0, newest: {}, scrolled: 0, route: '', at: null, seen: {}, quote: null, picked: [], titles: {}, focus: false, pin: false, saving: false };
 
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; } }
   function isOpen() {
@@ -102,7 +104,18 @@
         var was = JSON.stringify(ui.feed);
         if (was !== JSON.stringify(f)) { ui.feed = f; ui.rev++; App.redraw(); }
       }
-    }, function () { /* keep the last good answer */ }).then(function () { setTimeout(load, EVERY_MS); });
+    }, function () { /* keep the last good answer */ }).then(readStep).then(function () { setTimeout(load, EVERY_MS); });
+  }
+  // With `app_setup` on and Talk unable to ask, the server's own step (`/api/assistant` `step`: "install" or "signin") decides
+  // which words the box shows; the feed's line is kept for "signin" and for everything that is not Claude Code (no person).
+  function readStep() {
+    var f = ui.feed;
+    if (!App.switchOn('app_setup') || !f || f.can_ask !== false) { if (ui.step) { ui.step = null; ui.line = ''; App.redraw(); } return null; }
+    return App.get('/api/assistant').then(function (a) {
+      var step = a && (a.step === 'install' && typeof a.install_line === 'string' && a.install_line || a.step === 'signin') ? a.step : null;
+      var line = step === 'install' ? a.install_line : '';   // the answer's own line, shown as text
+      if (step !== ui.step || line !== ui.line) { ui.step = step; ui.line = line; ui.rev++; App.redraw(); }
+    }, function () { /* the feed's own line stays */ });
   }
   function start() { if (!ui.started) { ui.started = true; load(); } }
 
@@ -254,7 +267,10 @@
     var f = ui.feed;
     if (!f) return '';
     var who = f[ui.tab] && f[ui.tab].who ? '<div class="td-who">' + esc(f[ui.tab].who) + '</div>' : '';   // who sees the open conversation, small and grey under the box
-    if (f.can_ask === false) return '<div class="td-cant">' + esc(f.cannot_ask || '') + '</div>' + who;
+    if (f.can_ask === false && ui.step === 'install' && /^Talk needs Claude Code/.test(f.cannot_ask || '')) {
+      return '<div class="td-cant">' + esc(W.installHead) + '<br><code style="font-size:11px">' + ui.line.split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</code><br>' + esc(W.installTail) + '</div>' + who;
+    }
+    if (f.can_ask === false) return '<div class="td-cant">' + (f.cannot_ask || '').split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</div>' + who;
     var hint = ui.picked.length ? HINT_PICKED : App.switchOn('research') ? HINT_RESEARCH : HINT;
     return '<div class="td-box">' + quoteHtml() + chipsHtml() + '<div class="td-line"><textarea id="td-in" class="td-in" rows="1" data-td="in" placeholder="' + esc(hint) +
       '" aria-label="' + esc(hint) + '">' + esc(ui.text) + '</textarea><button class="td-ask' + (ui.busy ? ' off' : '') +

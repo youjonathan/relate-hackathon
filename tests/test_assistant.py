@@ -122,11 +122,32 @@ def test_the_relay_copy_of_the_contract_is_byte_identical_when_it_exists():
     assert relay.read_bytes() == assistant.CONTRACT_PATH.read_bytes()
 
 
+def test_with_source_none_the_answer_says_which_step_is_left_install_or_signin(monkeypatch, tmp_path):
+    from gatekeeper import claudecheck, claudecode
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("RELATE_RELAY_URL", raising=False)
+    monkeypatch.setattr(claudecode, "command", lambda: None)
+    assert assistant.info()["step"] == "install"
+    assert assistant.info()["install_line"] == claudecheck.INSTALL_LINE   # the one source of the line to paste
+    monkeypatch.setattr(claudecode, "command", lambda: [str(tmp_path / "no-such-claude")])
+    assert assistant.info()["step"] == "install"   # a path with no file is not installed
+    there = tmp_path / "claude"
+    there.write_text("#!/bin/sh\n")
+    monkeypatch.setattr(claudecode, "command", lambda: [str(there)])
+    assert assistant.info()["step"] == "signin"
+    assert "install_line" not in assistant.info()   # only with step install
+    monkeypatch.setenv("RELATE_RELAY_URL", "https://relay.example.org/suggest")
+    assert "step" not in assistant.info()   # only with source none
+
+
 def test_the_source_is_the_key_then_the_relay_then_none(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("RELATE_RELAY_URL", raising=False)
     assert assistant.RELAY_URL == ""
-    assert assistant.info() == {"source": "none", "model": "claude-opus-5-5", "relay_host": None}
+    none = assistant.info()
+    assert none.pop("step") in ("install", "signin")   # which one depends on this laptop; the next test pins both
+    none.pop("install_line", None)   # present only with step install
+    assert none == {"source": "none", "model": "claude-opus-5-5", "relay_host": None}
     monkeypatch.setenv("RELATE_RELAY_URL", "https://relay.example.org/suggest")
     assert assistant.info() == {"source": "relay", "model": "claude-opus-5-5", "relay_host": "relay.example.org"}
     monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
@@ -512,7 +533,9 @@ def listing(root: Path) -> dict:
 def test_with_no_key_and_no_relay_it_says_none_and_posting_is_503(copy_dir):
     page = SPage(copy_dir, free_port(), clean_env())
     try:
-        assert page.get("/api/assistant") == (200, {"source": "none", "model": "claude-opus-5-5", "relay_host": None})
+        status, answer = page.get("/api/assistant")
+        assert status == 200 and answer.pop("step") in ("install", "signin")
+        assert answer == {"source": "none", "model": "claude-opus-5-5", "relay_host": None}
         status, answer = page.post("/api/suggestions", {"pasted": PASTED, "version": "version-2"})
         assert status == 503 and answer["ok"] is False and answer["reason"] == assistant.NOT_CONNECTED
         assert page.get("/api/suggestions")[1]["suggestions"] == []

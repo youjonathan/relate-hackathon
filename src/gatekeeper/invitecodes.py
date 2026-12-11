@@ -673,7 +673,10 @@ def parse_join_line(text: str) -> dict:
             check_person(person)
         except StartError as e:
             raise JoinError(str(e)) from None
-    return {"code": codes[0], "github": github, "person": person, "copy": parsed["copy"]}
+    owner = parsed["owner_copy"]   # the code carries the owner's copy name: `<person>-laptop` for a kit made by start
+    if owner and owner.endswith(COPY_SUFFIX) and len(owner) > len(COPY_SUFFIX):
+        owner = owner[:-len(COPY_SUFFIX)]
+    return {"code": codes[0], "github": github, "person": person, "copy": parsed["copy"], "owner": owner}
 
 
 # ---- the invite file: how a GitHub invite reaches the other machine through the shared folder ------------

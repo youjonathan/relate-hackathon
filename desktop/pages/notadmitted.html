@@ -34,5 +34,16 @@
     document.getElementById('login2').textContent = id.login || 'LOGIN';
   });
   document.getElementById('asbefore').onclick = () => api.continueWithout();
-  document.getElementById('check').onclick = () => { document.getElementById('msg').textContent = 'Checking…'; api.recheck(); };
+  // Check again reloads this same page when the owner has not admitted you yet, which wiped the "Checking…" line: the press
+  // looked like it did nothing and people pressed twice. The page remembers the press for its own reload and says the answer.
+  // stand-in words (picks page)
+  const STILL = 'Checked just now: the owner has not admitted you yet. Press the button again once the owner says you are in.';
+  const KEY = 'relate-checked-again';
+  const asked = (() => { try { const v = sessionStorage.getItem(KEY); sessionStorage.removeItem(KEY); return v === '1'; } catch (e) { return false; } })();
+  if (asked) document.getElementById('msg').textContent = STILL;
+  document.getElementById('check').onclick = () => {
+    try { sessionStorage.setItem(KEY, '1'); } catch (e) {}
+    document.getElementById('msg').textContent = 'Checking…';
+    api.recheck();
+  };
 </script>

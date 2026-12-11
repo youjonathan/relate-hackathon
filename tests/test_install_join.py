@@ -371,3 +371,21 @@ def test_a_shared_folder_holding_invites_changes_nothing_in_sync(tmp_path):
         assert (invites / "emma-gh.0123456789abcdef.json").read_text() == '{"invite": 1}'
     finally:
         pair.close()
+
+
+# ---- the installer ends by opening the app --------------------------------------------------------------
+
+def test_the_installer_ends_by_opening_the_app_not_a_markdown_file(world):
+    r = run_main(world, RELATE_NO_BROWSER="0")
+    assert r.returncode == 0, r.stderr
+    assert world.open_log.read_text().splitlines() == [f"{world.kit}/Fake.app"]
+    assert "docs/desktop.md" not in r.stdout and "Opening the app now." in r.stdout
+
+
+def test_a_join_that_signs_in_opens_the_app_once_and_a_dry_or_quiet_run_never(world):
+    r = run_main(world, "--join", CODE, "--github", "emma-gh", "--person", "emma", RELATE_NO_BROWSER="0")
+    assert r.returncode == 0, r.stderr
+    assert world.open_log.read_text().splitlines() == [f"{world.kit}/Fake.app"]
+    world.open_log.unlink()
+    assert run_main(world).returncode == 0 and not world.open_log.exists()   # RELATE_NO_BROWSER=1 is the fixture's default
+    assert run_main(world, "--dry", RELATE_NO_BROWSER="0").returncode == 0 and not world.open_log.exists()

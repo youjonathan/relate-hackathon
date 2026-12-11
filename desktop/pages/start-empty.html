@@ -1,0 +1,210 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Start a project</title>
+<style>
+  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 36em; margin: 9vh auto; padding: 0 1.5em; color: #222; }
+  code { background: #eee; padding: 0.1em 0.4em; border-radius: 4px; }
+  button { font: inherit; padding: 0.55em 1.1em; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
+  button.main { background: #0b5fd9; border-color: #0b5fd9; color: #fff; }
+  [hidden] { display: none !important; }
+  h1 { font-size: 22px; }
+  input[type=text] { font: inherit; width: 100%; box-sizing: border-box; padding: 0.5em 0.6em; border-radius: 8px; border: 1px solid #999; background: #fff; color: inherit; }
+  .small { font-size: 13px; color: #666; overflow-wrap: anywhere; }
+  .warn { color: #a05a00; }
+  .row { display: flex; gap: 0.5em; margin: 0.4em 0; }
+  .kinds button { display: block; width: 100%; text-align: left; margin: 0.4em 0; }
+  ul { padding-left: 1.2em; }
+  #steps { list-style: none; padding-left: 0; }
+  #steps li { margin: 0.3em 0; }
+  #code { font: 600 22px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } code { background: #333; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } input[type=text] { background: #2a2a2c; border-color: #666; } .small { color: #aaa; } .warn { color: #ffb347; } }
+</style>
+<!-- Every line of this page is stand-in words (picks page). One question on each screen; Back is on every screen. -->
+<div id="q1">
+  <h1>What is your project called?</h1>
+  <p><input id="name" type="text" autocomplete="off" spellcheck="false" maxlength="60" aria-label="Project name"></p>
+  <p id="q1msg" class="warn" hidden></p>
+  <p><button id="q1back">Back</button> <button id="q1next" class="main">Next</button></p>
+</div>
+<div id="q2" hidden>
+  <h1>What is it, in one sentence?</h1>
+  <p><input id="sentence" type="text" autocomplete="off" maxlength="300" aria-label="One sentence about the project"></p>
+  <p id="q2msg" class="warn" hidden></p>
+  <p><button id="q2back">Back</button> <button id="q2next" class="main">Next</button></p>
+</div>
+<div id="q3" hidden>
+  <h1>Where should it live?</h1>
+  <p>All-Nighter makes a new folder for it. Choose the folder it goes in.</p>
+  <p><button id="parentpick">Choose a folder</button> <span id="parentshown" class="small"></span></p>
+  <p><label><input id="makerepo" type="checkbox"> Make a private GitHub repo for the team</label></p>
+  <p class="small">The repo is yours and private. GitHub asks you to type a short code on its own page; that is the only extra step.</p>
+  <p id="q3msg" class="warn" hidden></p>
+  <p><button id="q3back">Back</button> <button id="q3next" class="main">Next</button></p>
+</div>
+<div id="q4" hidden>
+  <h1>What kind of product is it?</h1>
+  <div class="kinds">
+    <button id="kindwebsite">A website</button>
+    <button id="kindcli">A command-line tool</button>
+    <button id="kindphone">A phone app</button>
+  </div>
+  <p><button id="q4back">Back</button></p>
+</div>
+<div id="q5" hidden>
+  <h1>Who is on the team?</h1>
+  <p>Add each teammate&rsquo;s GitHub login and the name you call them. You can also add people later.</p>
+  <ul id="teamlist"></ul>
+  <div class="row"><input id="tgithub" type="text" autocomplete="off" spellcheck="false" placeholder="GitHub login" aria-label="GitHub login"><input id="tperson" type="text" autocomplete="off" placeholder="Name" aria-label="Name"></div>
+  <p><button id="teamadd">Add</button></p>
+  <p id="q5msg" class="warn" hidden></p>
+  <p><button id="q5back">Back</button> <button id="later">Later</button> <button id="start" class="main">Start</button></p>
+</div>
+<div id="q6" hidden>
+  <h1 id="q6title">Starting your project&hellip;</h1>
+  <div id="repobox" hidden>
+    <p>To make the private repo, open <span id="repoaddress"></span> and type this code:</p>
+    <p id="code"></p>
+  </div>
+  <ul id="steps"></ul>
+  <p id="q6msg" class="warn" hidden></p>
+  <p id="q6again" hidden><button id="q6back">Back</button></p>
+</div>
+<script>
+  const api = window.relateSetup;
+  const $ = (id) => document.getElementById(id);
+  const WORDS = {
+    // stand-in words (picks page)
+    needName: 'Give it a name: letters, numbers, spaces, dots, dashes and underscores, up to 60 characters.',
+    // stand-in words (picks page)
+    needSentence: 'Say in one sentence what it is.',
+    // stand-in words (picks page)
+    needParent: 'Choose the folder it goes in.',
+    // stand-in words (picks page)
+    needTeam: 'Type a GitHub login and a name, or choose Later.',
+    // stand-in words (picks page)
+    teamFull: 'That is the most people this screen takes. Add the rest later.',
+    // stand-in words (picks page)
+    noPick: 'The app could not open the folder picker.',
+    // stand-in words (picks page)
+    noStart: 'The app could not start the project. Try again.',
+    // stand-in words (picks page)
+    working: 'Starting your project…',
+    // stand-in words (picks page)
+    failedTitle: 'The project did not start',
+    // stand-in words (picks page)
+    doneTitle: 'Your project is running',
+  };
+  const answers = { name: '', sentence: '', parent: null, makeRepo: false, kind: null, team: [] };
+  const SCREENS = ['q1', 'q2', 'q3', 'q4', 'q5', 'q6'];
+  const MAX_TEAM = 20;
+  let timer = null;
+
+  function show(id) { for (const s of SCREENS) $(s).hidden = s !== id; }
+  function say(id, text) { $(id).textContent = text || ''; $(id).hidden = !text; }
+  function leave() { api.setupGo('choose'); }
+
+  $('q1back').onclick = leave;
+  $('q1next').onclick = () => {
+    const name = $('name').value.trim();
+    if (!/^[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,58}[A-Za-z0-9._-])?$/.test(name)) return say('q1msg', WORDS.needName);
+    say('q1msg', '');
+    answers.name = name;
+    show('q2');
+  };
+  $('q2back').onclick = () => show('q1');
+  $('q2next').onclick = () => {
+    const sentence = $('sentence').value.replace(/\s+/g, ' ').trim();
+    if (!sentence || sentence.length > 300) return say('q2msg', WORDS.needSentence);
+    say('q2msg', '');
+    answers.sentence = sentence;
+    show('q3');
+  };
+  $('parentpick').onclick = async () => {
+    let r = null;
+    try { r = await api.startPick('parent'); } catch { r = null; }
+    if (!r) return say('q3msg', WORDS.noPick);
+    if (typeof r.folder === 'string') { answers.parent = r.folder; $('parentshown').textContent = r.folder; say('q3msg', ''); }
+  };
+  $('q3back').onclick = () => show('q2');
+  $('q3next').onclick = () => {
+    if (!answers.parent) return say('q3msg', WORDS.needParent);
+    say('q3msg', '');
+    answers.makeRepo = $('makerepo').checked === true;
+    show('q4');
+  };
+  const KINDS = { kindwebsite: 'website', kindcli: 'cli', kindphone: 'phone' };
+  for (const id of Object.keys(KINDS)) $(id).onclick = () => { answers.kind = KINDS[id]; show('q5'); };
+  $('q4back').onclick = () => show('q3');
+
+  function drawTeam() {
+    const list = $('teamlist');
+    list.textContent = '';
+    answers.team.forEach((m, i) => {
+      const li = document.createElement('li');
+      li.append(document.createTextNode(`${m.person} (${m.github}) `));
+      const remove = document.createElement('button');
+      remove.textContent = 'Remove';
+      remove.onclick = () => { answers.team.splice(i, 1); drawTeam(); };
+      li.append(remove);
+      list.append(li);
+    });
+  }
+  $('teamadd').onclick = () => {
+    const github = $('tgithub').value.trim();
+    const person = $('tperson').value.replace(/\s+/g, ' ').trim();
+    if (!/^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/.test(github) || !person || person.length > 60) return say('q5msg', WORDS.needTeam);
+    if (answers.team.length >= MAX_TEAM) return say('q5msg', WORDS.teamFull);
+    say('q5msg', '');
+    answers.team.push({ github, person });
+    $('tgithub').value = '';
+    $('tperson').value = '';
+    drawTeam();
+  };
+  $('q5back').onclick = () => show('q4');
+  $('later').onclick = () => { answers.team = []; drawTeam(); go(); };
+  $('start').onclick = () => go();
+
+  async function go() {
+    // a half-typed row is not added by itself: say so instead of starting without the person
+    if ($('tgithub').value.trim() || $('tperson').value.trim()) return say('q5msg', WORDS.needTeam);
+    say('q5msg', '');
+    let r = null;
+    try {
+      r = await api.startProject({ way: 'empty', name: answers.name, sentence: answers.sentence, parent: answers.parent, kind: answers.kind, team: answers.team, makeRepo: answers.makeRepo });
+    } catch { r = null; }
+    if (!r || r.ok !== true) return say('q5msg', (r && r.reason) || WORDS.noStart);
+    $('q6title').textContent = WORDS.working;
+    say('q6msg', '');
+    $('q6again').hidden = true;
+    show('q6');
+    poll();
+  }
+  $('q6back').onclick = () => { $('q6again').hidden = true; show('q5'); };
+
+  function draw(s) {
+    const list = $('steps');
+    list.textContent = '';
+    for (const step of s.steps || []) {
+      const li = document.createElement('li');
+      li.textContent = `${step.done ? '✓' : '○'} ${step.text}`;
+      list.append(li);
+    }
+    const code = s.repoCode;
+    $('repobox').hidden = !code;
+    if (code) { $('repoaddress').textContent = code.address; $('code').textContent = code.userCode; }
+    if (s.phase === 'failed') {
+      $('q6title').textContent = WORDS.failedTitle;
+      say('q6msg', s.error || WORDS.noStart);
+      $('q6again').hidden = false;
+    } else if (s.phase === 'done') {
+      $('q6title').textContent = WORDS.doneTitle;
+    }
+  }
+  async function poll() {
+    let s = null;
+    try { s = await api.startState(); } catch { s = null; }
+    if (s) draw(s);
+    if (!s || (s.phase !== 'failed' && s.phase !== 'done')) timer = setTimeout(poll, 1000);
+  }
+</script>

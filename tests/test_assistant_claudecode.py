@@ -151,7 +151,7 @@ def test_without_claude_code_the_stand_in_is_never_called_even_when_it_says_sign
     page = start(copy_dir, env, claude_code=False)
     try:
         time.sleep(1.5)
-        assert page.get("/api/assistant") == (200, {"source": "none", "model": MODEL, "relay_host": None})
+        assert page.get("/api/assistant") == (200, {"source": "none", "model": MODEL, "relay_host": None, "step": "signin"})
         status, answer = page.post("/api/suggestions", {"pasted": PASTED, "version": "version-2"})
         assert status == 503 and answer["reason"] == assistant.NOT_CONNECTED
         status, answer = page.post("/api/event/suggest", {"source": "a", "paste": RULES})
@@ -190,7 +190,7 @@ def test_a_stand_in_that_is_not_signed_in_gives_none_and_the_plain_line(copy_dir
     try:
         until(lambda: statuses(env), "the sign-in check never ran")
         time.sleep(0.5)
-        assert page.get("/api/assistant") == (200, {"source": "none", "model": MODEL, "relay_host": None})
+        assert page.get("/api/assistant") == (200, {"source": "none", "model": MODEL, "relay_host": None, "step": "signin"})
         status, answer = page.post("/api/suggestions", {"pasted": PASTED, "version": "version-2"})
         assert status == 503 and answer["ok"] is False
         assert answer["reason"] == ("The assistant needs Claude Code on this laptop. "

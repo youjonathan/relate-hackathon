@@ -117,6 +117,113 @@ def test_every_word_is_marked_stand_in_and_set_as_text():
     assert "innerHTML = html()" in source and "esc(" in source
 
 
+# ---- app_setup on: the seven side bar rows (docs/judge-path.md) ----
+SETUP_ON = {"talk": True, "research": True, "judge_path": True, "app_setup": True}
+ROWS_SEVEN = ["talk", "event", "product", "design", "research", "agents", "graph"]
+BAR_SEVEN = "".join('<div class="ni" data-go="#/%s">x</div>' % r for r in ROWS_SEVEN)   # what the side bar draws with tabs_seven on
+BAR_TODAY = "".join('<div class="ni" data-go="#/%s">x</div>' % r for r in ["talk", "event", "product", "demo", "pins", "notes", "research", "helpers", "overnight", "graph"])
+
+
+def setup_tour(bar, steps=(), assistant=None, switches=None):
+    spec = {"hash": "#/product", "answers": {"/api/switches": switches or SETUP_ON, "/api/judge": JUDGE,
+                                             **({"/api/assistant": assistant} if assistant is not None else {})},
+            "steps": [{"eval": "document.getElementById('sb').innerHTML = %s; 0" % json_text(bar)}, *steps]}
+    return run_app(spec, "tour.js")
+
+
+def json_text(s):
+    import json
+    return json.dumps(s)
+
+
+def test_with_tabs_seven_on_the_tour_has_seven_cards_for_the_seven_rows_and_the_last_says_now_build_on_it():
+    out = setup_tour(BAR_SEVEN, steps=[{"eval": "JudgeTour.current()"}], assistant={"source": "claude"})
+    cards = out["values"][1]
+    assert [c["go"] for c in cards] == ROWS_SEVEN + ["talk"]
+    assert [c["title"] for c in cards] == ["Talk", "Event", "Product", "Design", "Research", "Agents", "Graph", "Now build on it"]
+    assert cards[-1]["last"] is True and "add a dark mode" in cards[-1]["text"] and "your own Claude Code helper" in cards[-1]["text"]
+    assert all(len(c["text"]) < 200 for c in cards[:-1])   # one or two sentences each
+
+
+def test_with_tabs_seven_off_design_is_pins_and_agents_is_ai_helpers_and_an_absent_row_is_skipped():
+    out = setup_tour(BAR_TODAY, steps=[{"eval": "JudgeTour.current().map(function (c) { return c.go; })"}])
+    assert out["values"][1] == ["talk", "event", "product", "pins", "research", "helpers", "graph", "talk"]
+    no_research = BAR_TODAY.replace('<div class="ni" data-go="#/research">x</div>', "")
+    out = setup_tour(no_research, steps=[{"eval": "JudgeTour.current().map(function (c) { return c.go; })"}])
+    assert out["values"][1] == ["talk", "event", "product", "pins", "helpers", "graph", "talk"]
+    no_talk = BAR_TODAY.replace('<div class="ni" data-go="#/talk">x</div>', "")
+    out = setup_tour(no_talk, steps=[{"eval": "JudgeTour.current().map(function (c) { return c.go; })"}])
+    assert out["values"][1][-1] == "product" and "talk" not in out["values"][1]   # Talk absent: no Talk card, the last opens Product
+
+
+def test_the_last_card_says_plainly_that_building_needs_claude_code_with_the_one_step():
+    out = setup_tour(BAR_SEVEN, steps=[{"eval": "JudgeTour.current()[7]"}])   # /api/assistant not answered: no Claude Code
+    last = out["values"][1]
+    assert last["text"].startswith("Building on Clipboard needs your own Claude Code")
+    assert last["text"] == "Building on Clipboard needs your own Claude Code."   # one short sentence
+    assert last.get("code") is None and last["after"] == "then run claude once to sign in"   # no answer: no line to show, the server owns it
+    assert "dark mode" not in last["text"]
+    out = setup_tour(BAR_SEVEN, assistant={"source": "none"}, steps=[{"eval": "JudgeTour.current()[7].last"}])
+    assert out["values"][1] is True
+
+
+def test_the_last_card_follows_the_servers_step():
+    def last(answer):
+        return setup_tour(BAR_SEVEN, assistant=answer, steps=[{"eval": "JudgeTour.current()[7]"}])["values"][1]
+    install = last({"source": "none", "step": "install", "install_line": "paste-this-line --now"})
+    assert install["text"] == "Building on Clipboard needs your own Claude Code."
+    assert install["code"] == "paste-this-line --now" and install["after"] == "then run claude once to sign in"
+    signin = last({"source": "none", "step": "signin"})
+    assert signin["text"] == "Claude Code is installed but not signed in: open Terminal, type claude and sign in once"
+    assert signin.get("code") is None and signin.get("after") is None   # no install line
+    key = last({"source": "key", "step": "signin"})   # an API key, no Claude Code: by step
+    assert key["text"] == signin["text"] and key.get("code") is None
+    key = last({"source": "key"})   # no step given: install
+    assert key["text"] == install["text"] and key["after"] == install["after"]
+    assert "dark mode" in last({"source": "claude"})["text"]
+
+
+def test_the_install_line_is_its_own_code_line_and_a_card_with_claude_code_has_none():
+    out = setup_tour(BAR_SEVEN, assistant={"source": "none", "step": "install", "install_line": "curl -fsSL https://claude.ai/install.sh | bash"},
+                     steps=[{"eval": "for (var i = 0; i < 9; i++) JudgeTour.act('next'); JudgeTour.state().at"}])
+    assert out["values"][1] == 6   # the app draws its own side bar once a card moves on (no Design, no Agents): seven cards
+    html = out["steps"][1]["els"]["judge-tour"]
+    assert "7 of 7" in html and "Building on Clipboard needs your own Claude Code.</span>" in html
+    assert ('<code class="tcode"><span style="white-space:nowrap">curl</span> <span style="white-space:nowrap">-fsSL</span> <span style="white-space:nowrap">https://claude.ai/install.sh</span> '
+            '<span style="white-space:nowrap">|</span> <span style="white-space:nowrap">bash</span></code><span class="tx">then run claude once to sign in</span>') in html
+    out = setup_tour(BAR_SEVEN, assistant={"source": "claude"}, steps=[{"eval": "JudgeTour.current()[7]"}])
+    assert out["values"][1].get("code") is None and out["values"][1].get("after") is None
+
+
+def test_the_seven_card_tour_opens_by_itself_rings_the_row_and_skips_at_any_card():
+    out = setup_tour(BAR_SEVEN, assistant={"source": "claude"}, steps=[
+        {"eval": "[JudgeTour.state().open, JudgeTour.state().at]"},
+        {"eval": "JudgeTour.act('next'); JudgeTour.act('next'); [location.hash, JudgeTour.state().at]"},
+        {"eval": "JudgeTour.act('skip'); JudgeTour.state().open"}])
+    assert out["values"][1] == [True, 0] and out["values"][2] == ["#/product", 2] and out["values"][3] is False
+    # the app draws its own side bar once a card moves on (tabs_seven and pins are off here: no Design, no Agents), so the cards are the rows it drew
+    assert "3 of 7" in out["steps"][2]["els"]["judge-tour"] and "<b>Product</b>" in out["steps"][2]["els"]["judge-tour"]
+    assert [p["path"] for p in out["posted"]] == ["/api/judge/tour-seen"]
+
+
+def test_the_bar_keeps_its_from_the_examples_story_mark_with_app_setup_on():
+    out = setup_tour(BAR_SEVEN)
+    assert MARK.replace("'", "&#39;") in out["els"]["judge-tour"]
+
+
+def test_with_app_setup_off_the_old_cards_stand_even_when_the_bar_has_the_seven_rows():
+    out = setup_tour(BAR_SEVEN, switches={"talk": True, "research": True, "judge_path": True, "app_setup": False},
+                     steps=[{"eval": "JudgeTour.current().map(function (c) { return c.go; })"}])
+    assert out["values"][1] == ["product", "graph", "notes", "research", "helpers", "demo", "talk"]
+    assert "assistant" not in " ".join(out["fetched"])   # the Claude Code question is asked only with the switch on
+
+
+def test_every_new_tour_line_is_marked_stand_in():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "src" / "gatekeeper" / "app" / "tour.js").read_text(encoding="utf-8")
+    assert source.count("stand-in words (picks page)") >= 16
+
+
 def test_the_last_card_opens_wide_talk_at_the_talk_address_and_rings_the_talk_row_of_the_side_bar(tmp_path):
     # Talk is the dock, wide at #/talk (talk-dock.js); there is no second Talk screen to open, so the tour's last card
     # must land on the dock's wide view and ring the side bar's Talk row (`.ni[data-go="#/talk"]`).

@@ -26,9 +26,29 @@
   ];
   // stand-in words (picks page): the Event card, with `tabs_seven` on (it covers what the Demo card said)
   var EVENT_TEXT = 'The event, how its scoring lines stand, and the demo steps with whether each still works after the latest changes.';
+  // With the switch `app_setup` on the tour walks the side bar's seven rows (one or two sentences each) and ends on "Now build on it".
+  // Each card names the routes its row may have: the first one present in the side bar is used (the bar is being rebuilt
+  // by the switch `tabs_seven`, which renames Design and Agents), and a card whose row is absent is left out.
+  // stand-in words (picks page): every card below, and the two endings
+  var SETUP_CARDS = [
+    { routes: ['talk'], title: 'Talk', text: 'Ask for what to build next, in plain words. Talk reads this project and answers from it.' },   // stand-in words (picks page)
+    { routes: ['event'], title: 'Event', text: 'What the event asks for, and how Clipboard answers each of its scoring lines.' },   // stand-in words (picks page)
+    { routes: ['product'], title: 'Product', text: 'What Clipboard is, drawn on the right, and on the left the IN IT list of parts with who builds each.' },   // stand-in words (picks page)
+    { routes: ['design', 'pins'], title: 'Design', text: 'How Clipboard should look and feel, and the pins the team left on it.' },   // stand-in words (picks page)
+    { routes: ['research'], title: 'Research', text: 'What helpers read for Clipboard, and how the event’s scoring lines stand.' },   // stand-in words (picks page)
+    { routes: ['agents', 'helpers'], title: 'Agents', text: 'Each coding helper, what it is working on, and whether it has heard the latest change.' },   // stand-in words (picks page)
+    { routes: ['graph'], title: 'Graph', text: 'Every part, helper, file and change, and how one change reached each helper.' }   // stand-in words (picks page)
+  ];
+  var BUILD = {   // stand-in words (picks page): the last card, with Claude Code and without it
+    title: 'Now build on it',
+    withClaude: 'Talk is where you ask for the next thing. Try: add a dark mode. Talk hands that part to your own Claude Code helper.',
+    withoutClaude: 'Building on Clipboard needs your own Claude Code.',
+    signIn: 'then run claude once to sign in',
+    signInFirst: 'Claude Code is installed but not signed in: open Terminal, type claude and sign in once'
+  };
   var RING_MS = 500;
 
-  var S = { judge: null, open: false, at: 0, timer: null, ringed: null, wired: false };
+  var S = { judge: null, sw: null, assist: null, open: false, at: 0, timer: null, ringed: null, wired: false };
 
   function esc(t) {
     return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) {
@@ -52,6 +72,43 @@
 
   function switchOn(name) { return !!(window.App && window.App.switchOn && window.App.switchOn(name)); }
 
+  // The switches this file read itself at the start (so `app_setup` is known before the first card), else the page's own.
+  function swOn(name) { return S.sw ? S.sw[name] === true : switchOn(name); }
+
+  // The routes of the side bar's rows now drawn (null while the bar is not drawn yet).
+  function barRoutes() {
+    var sb = document.getElementById && document.getElementById('sb'), h = sb && typeof sb.innerHTML === 'string' ? sb.innerHTML : '', out = [];
+    h.replace(/data-go="#\/([a-z-]+)"/g, function (m, r) { out.push(r); return m; });
+    return out.length ? out : null;
+  }
+
+  // Whether a route has a row: in the drawn side bar, or (bar not drawn yet) by the switches that decide it.
+  function routeThere(route, rows, on) {
+    if (rows) return rows.indexOf(route) >= 0;
+    var by = { talk: 'talk', research: 'research', pins: 'pins', design: 'tabs_seven', agents: 'tabs_seven' };
+    return by[route] ? on(by[route]) : true;
+  }
+
+  // The seven cards for the side bar's rows (first present route each, absent rows left out) and the last "Now build on it"
+  // card, which opens Talk (Product when Talk has no row) and says what building needs. `rows` is a list of routes or null.
+  function setupCards(on, rows, assist) {
+    var out = [];
+    SETUP_CARDS.forEach(function (c) {
+      var go = c.routes.filter(function (r) { return routeThere(r, rows, on); })[0];
+      if (go) out.push({ go: go, title: c.title, text: c.text, last: false });
+    });
+    var a = assist && typeof assist === 'object' ? assist : {}, claude = a.source === 'claude', signin = !claude && a.step === 'signin';   // the answer's `step`: "signin", else (install, or none given) install
+    var last = { go: routeThere('talk', rows, on) ? 'talk' : 'product', title: BUILD.title, text: claude ? BUILD.withClaude : signin ? BUILD.signInFirst : BUILD.withoutClaude, last: true };
+    if (!claude && !signin) { last.after = BUILD.signIn; if (typeof a.install_line === 'string' && a.install_line) last.code = a.install_line; }
+    out.push(last);
+    return out;
+  }
+
+  // The cards now: the seven rows with `app_setup` on, else the old per-screen cards.
+  function current() {
+    return swOn('app_setup') ? setupCards(swOn, barRoutes(), S.assist) : cards(switchOn);
+  }
+
   // The bar is a strip along the page's foot that takes its own space (look.css `#root.jt-on .screen` ends above it, by
   // the height this file measures into `--jt-h`); a note from the server is a line in the same strip.
   function barHtml(j) {
@@ -74,6 +131,7 @@
       '<div class="th2">' + esc(String(i + 1) + WORDS.of + String(list.length)) +
       '<span class="skip" role="button" tabindex="0" data-jt="skip" style="cursor:pointer">' + esc(WORDS.skip) + '</span></div>' +
       '<b>' + esc(c.title) + '</b><span class="tx">' + esc(c.text) + '</span>' +
+      (c.code ? '<code class="tcode">' + c.code.split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</code>' : '') + (c.after ? '<span class="tx">' + esc(c.after) + '</span>' : '') +
       '<div style="display:flex;gap:6px;justify-content:flex-end;margin-top:4px">' +
       (i > 0 ? '<span class="btn sm" role="button" tabindex="0" data-jt="back">' + esc(WORDS.back) + '</span>' : '') +
       '<span class="btn sm pri" role="button" tabindex="0" data-jt="' + (c.last ? 'done' : 'next') + '">' +
@@ -85,7 +143,7 @@
     if (!S.judge) return '';
     var h = barHtml(S.judge);
     if (S.open) {
-      var list = cards(switchOn);
+      var list = current();
       h += '<div class="tour jt-card" style="position:fixed;left:12px;top:380px;width:210px;z-index:7">' + cardHtml(list, Math.min(S.at, list.length - 1)) + '</div>';
     }
     return h;
@@ -114,7 +172,7 @@
   function ring() {
     if (!document.querySelector) return;
     var root = document.getElementById('root');
-    var list = cards(switchOn), c = S.open ? list[Math.min(S.at, list.length - 1)] : null;
+    var list = current(), c = S.open ? list[Math.min(S.at, list.length - 1)] : null;
     var row = c ? document.querySelector('.ni[data-go="#/' + c.go + '"]') : null;
     if (S.ringed && S.ringed !== row && S.ringed.classList) S.ringed.classList.remove('tt');
     if (row && row.classList) row.classList.add('tt');
@@ -146,7 +204,7 @@
   }
 
   function goTo(i) {
-    var list = cards(switchOn);
+    var list = current();
     S.at = Math.max(0, Math.min(i, list.length - 1));
     if (window.App && window.App.go) window.App.go('#/' + list[S.at].go);
     show();
@@ -179,7 +237,7 @@
     else if (what === 'next') goTo(S.at + 1);
     else if (what === 'back') goTo(S.at - 1);
     else if (what === 'done') {
-      var list = cards(switchOn), last = list[list.length - 1];
+      var list = current(), last = list[list.length - 1];
       close();
       if (window.App && window.App.go) window.App.go('#/' + last.go);
     }
@@ -191,11 +249,14 @@
       if (!j || j.judge !== true) return;   // any other copy: nothing at all
       S.judge = { mark: typeof j.mark === 'string' ? j.mark : WORDS.mark, tour_seen: j.tour_seen === true,
         notes: Array.isArray(j.notes) ? j.notes.filter(function (n) { return n && typeof n.line === 'string' && typeof n.fix === 'string'; }) : [] };
-      if (!S.judge.tour_seen) open(); else show();
+      // with `app_setup` on, the last card says whether this laptop has Claude Code (what Talk answers with)
+      return window.App.get('/api/switches').then(function (sw) { S.sw = sw && typeof sw === 'object' ? sw : null; }, function () { /* the page's own switches */ })
+        .then(function () { return swOn('app_setup') ? window.App.get('/api/assistant').then(function (a) { S.assist = a && typeof a === 'object' ? a : null; }, function () { S.assist = null; }) : null; })
+        .then(function () { if (!S.judge.tour_seen) open(); else show(); });
     }).catch(function () { /* switched off (404) or not reached: nothing at all */ });
   }
 
-  window.JudgeTour = { cards: cards, html: html, act: act, begin: begin, state: function () { return { open: S.open, at: S.at, judge: S.judge }; }, WORDS: WORDS };
+  window.JudgeTour = { cards: cards, setupCards: setupCards, current: current, html: html, act: act, begin: begin, state: function () { return { open: S.open, at: S.at, judge: S.judge }; }, WORDS: WORDS };
   if (document.readyState === 'loading' && document.addEventListener) document.addEventListener('DOMContentLoaded', begin);   // after app.js's own start, so App is there
   else setTimeout(begin, 0);
 })();
