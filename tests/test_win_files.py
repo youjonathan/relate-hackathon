@@ -421,7 +421,7 @@ def test_bridge_windows_branch_uses_taskkill_and_a_process_group(monkeypatch):
     bridge._kill_tree(child)
     assert killed == [True, True]
     monkeypatch.setattr(bridge.os, "killpg", lambda *a: pytest.fail("killpg on Windows"), raising=False)
-    bridge.GitBridge.end_child(child, wait=0)
+    bridge.GitBridge.end_child(child, kill=True)
 
 
 def test_bridge_run_group_raises_the_timeout_after_ending_the_tree_on_windows(monkeypatch):
