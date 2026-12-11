@@ -18,9 +18,9 @@ SETUP = {"v": 1, "name": "Pocket Planner", "sentence": "Pocket Planner lets a fa
          "kind": "website", "team": [{"github": "emma-example", "person": "Emma"}, {"github": "matthew-example", "person": "Matthew"}],
          "made_at": "2026-12-10T20:00:00Z"}
 EVENT = {"ok": True, "idea": None, "event": {"id": "event-1", "name": "A hackathon"}, "clock": {},
-         "lines": [{"id": "line-1", "name": "Usefulness", "points": 20, "words": "Usefulness (20 points): How useful it is."},
-                   {"id": "line-2", "name": "Creativity", "points": 10, "words": "Creativity (10 points): How fresh it is."}],
-         "items": [{"id": "item-1", "words": "A short video."}]}
+         "lines": [{"id": "line-1", "name": "Usefulness", "points": 20, "words": "Usefulness (20 points): How useful it is.", "answered_by": []},
+                   {"id": "line-2", "name": "Creativity", "points": 10, "words": "Creativity (10 points): How fresh it is.", "answered_by": []}],
+         "items": [{"id": "item-1", "words": "A short video.", "shown_by": []}]}
 
 
 @pytest.fixture
