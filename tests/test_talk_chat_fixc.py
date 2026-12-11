@@ -48,7 +48,7 @@ def test_another_persons_hand_off_is_not_drawn_under_this_persons_earlier_tap():
     # the hand-off is an action inside a group (flattened here); its summary line is "Handed out 1 part"
     texts = [m["text"] for m in talkacts.flat(talkchat.build(inputs(state, [matthew_tap], handed, people=["jonathan", "matthew"]))["team"]["messages"])]
     assert texts == ["emma-claude is free. Who takes Keyboard row?", "emma-claude", "matthew-codex-1",
-                     "Handed out 1 part"], texts   # the hand-off is one act in a group of acts
+                     "Handed Keyboard row to matthew-codex-1 on matthew's laptop."], texts
     # the hand-off that tap did make still goes right under it
     handed[0]["handout"] = "handout-1"
     # the hand-off is an action inside a group (flattened here); its summary line is "Handed out 1 part"
