@@ -7,3 +7,7 @@
 .st-h1{font-size:26px;line-height:32px;letter-spacing:-.01em}
 .st-h2{font-size:20px;line-height:26px}
 .st-sky .foot{height:40px;padding:0;font-size:14px;line-height:20px;color:var(--text);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.st-p,.st-now{margin:0;font-size:14px;line-height:20px;color:var(--text2)}
+.st-now{color:var(--text)}
+.st-line{display:flex;align-items:flex-start;gap:8px}
+.st-code{flex:1;min-width:0;font:12px/16px ui-monospace,Menlo,monospace;background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:6px 8px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}

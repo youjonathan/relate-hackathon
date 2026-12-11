@@ -88,6 +88,33 @@
     if (s) { try { s.setItem(TAB_KEY + (ui.route || ui.at || ''), tab); } catch (e) { /* the choice just is not kept */ } }
   }
 
+  // ---- which one answers (GET /api/assistant `source`, read once when the dock mounts and again when can_ask changes) ----
+  var answer = { src: null, ask: undefined };   // src: what the server said, '' when the call failed; null until the first read
+  var ANSWER_WORDS = {
+    key: 'Answering: your Anthropic key',   // stand-in words (picks page)
+    claude: 'Answering: your Claude Code'   // stand-in words (picks page)
+  };
+  var ANSWER_NONE = 'None connected. Settings shows how to connect.';   // stand-in words (picks page)
+  var answerSeq = 0;   // the newest read started; an answer to an older one is dropped
+  function readAnswer(ask) {   // `ask` (the feed's can_ask) is marked as read only once the read succeeded, so a failed one is tried again
+    var mine = ++answerSeq;
+    return App.get('/api/assistant').then(function (a) { return a && typeof a.source === 'string' ? { ok: true, src: a.source } : { ok: false, src: '' }; }, function () { return { ok: false, src: '' }; }).then(function (r) {
+      if (mine !== answerSeq) return;
+      if (r.ok) answer.ask = ask;
+      if (r.src !== answer.src) { answer.src = r.src; App.redraw(); }
+    });
+  }
+  function answerHtml() {   // nothing until the first read is in; under the feed's own cannot_ask line orKeyHtml draws its own
+    if (answer.src === null || !ui.feed || ui.feed.can_ask === false) return '';
+    return '<div class="td-who td-answer">' + esc(ANSWER_WORDS[answer.src] || ANSWER_NONE) + '</div>';
+  }
+
+  var OR_KEY = ['Or use an Anthropic key. ', 'See Settings', '.'];   // stand-in words (picks page)
+  function orKeyHtml() {   // under the feed's own cannot_ask box: only once the read is in and neither a key nor Claude Code answers
+    if (answer.src === null || answer.src === 'key' || answer.src === 'claude') return '';
+    return '<div class="td-who td-answer td-orkey">' + esc(OR_KEY[0]) + '<a class="td-lk" href="#/settings">' + esc(OR_KEY[1]) + '</a>' + esc(OR_KEY[2]) + '</div>';
+  }
+
   // ---- reading ----
   function fresh(f, began) {
     // an answer the server worked out before a read of a conversation finished may still count it as unread: keep it read
@@ -104,6 +131,7 @@
         f = fresh(f, began);
         var was = JSON.stringify(ui.feed);
         if (was !== JSON.stringify(f)) { ui.feed = f; ui.rev++; App.redraw(); }
+        if (f.can_ask !== answer.ask) readAnswer(f.can_ask);   // a change of can_ask (Claude Code connected) reads who answers again
       }
     }, function () { /* keep the last good answer */ }).then(readStep).then(function () { setTimeout(load, EVERY_MS); });
   }
@@ -261,13 +289,13 @@
     if (!f) return '';
     var who = f[ui.tab] && f[ui.tab].who ? '<div class="td-who">' + esc(f[ui.tab].who) + '</div>' : '';   // who sees the open conversation, small and grey under the box
     if (f.can_ask === false && ui.step === 'install' && /^Talk needs Claude Code/.test(f.cannot_ask || '')) {
-      return '<div class="td-cant">' + esc(W.installHead) + '<br><code style="font-size:11px">' + ui.line.split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</code><br>' + esc(W.installTail) + '<br>' + writeLink() + '</div>' + who;
+      return '<div class="td-cant">' + esc(W.installHead) + '<br><code style="font-size:11px">' + ui.line.split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</code><br>' + esc(W.installTail) + '<br>' + writeLink() + '</div>' + who + orKeyHtml();
     }
-    if (f.can_ask === false) return '<div class="td-cant">' + (f.cannot_ask || '').split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '<br>' + writeLink() + '</div>' + who;
+    if (f.can_ask === false) return '<div class="td-cant">' + (f.cannot_ask || '').split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '<br>' + writeLink() + '</div>' + who + orKeyHtml();
     var hint = ui.picked.length ? HINT_PICKED : App.switchOn('research') ? HINT_RESEARCH : HINT;
     return '<div class="td-box">' + quoteHtml() + chipsHtml() + '<div class="td-line"><textarea id="td-in" class="td-in" rows="1" data-td="in" placeholder="' + esc(hint) +
       '" aria-label="' + esc(hint) + '">' + esc(ui.text) + '</textarea><button class="td-ask' + (ui.busy ? ' off' : '') +
-      '" data-td="ask" aria-label="' + (ui.busy ? 'Asking…' : 'Ask') + '">' + SEND + '</button></div></div>' + who +
+      '" data-td="ask" aria-label="' + (ui.busy ? 'Asking…' : 'Ask') + '">' + SEND + '</button></div></div>' + who + answerHtml() +
       (ui.err ? '<div class="td-err">' + esc(ui.err) + '</div>' : '');
   }
 
