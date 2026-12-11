@@ -36,16 +36,29 @@
   var ANNEAL_STEPS = 1500;   // the random search's steps, when the first arrangements leave an overlap
   // the arrangements tried in turn (see build): px added to (or taken from) the wide ring gaps, a turn in degrees, whether marks may leave their sector for a
   // label (relaxed: only ring neighbours bound them) and how much of the outer ring a helper's slot takes (more room for the wide
-  // labels); none of them changes the order of the marks round the centre
+  // labels); none of them changes the order of the marks round the centre. The first stays first (the others keep its order of siblings);
+  // the next three are the ones that came out clean most often over the generated shapes and the example at its sizes (measured one by one)
   var VARIANTS = [
-    { grow: -40, turn: 0, relaxed: false, hw: 1 }, { grow: -28, turn: 0, relaxed: true, hw: 1.2 },
-    { grow: -16, turn: 0, relaxed: true, hw: 1.2 }, { grow: -4, turn: 0, relaxed: true, hw: 1.4 },
-    { grow: -28, turn: -10, relaxed: true, hw: 1.2 }, { grow: -28, turn: 10, relaxed: true, hw: 1.2 },
-    { grow: 10, turn: 0, relaxed: true, hw: 1.4 }, { grow: 30, turn: 0, relaxed: true, hw: 1.4 }, { grow: 60, turn: 0, relaxed: true, hw: 1.4 },
-    { grow: 30, turn: 10, relaxed: true, hw: 1.4 }, { grow: 30, turn: -10, relaxed: true, hw: 1.4 }, { grow: -16, turn: 6, relaxed: true, hw: 1.2 }, { grow: -16, turn: -6, relaxed: true, hw: 1.2 },
-    { grow: -4, turn: -14, relaxed: true, hw: 1.4 }, { grow: -4, turn: 14, relaxed: true, hw: 1.4 }, { grow: 0, turn: 20, relaxed: true, hw: 1.2 },
-    { grow: 0, turn: -20, relaxed: true, hw: 1.2 },
-    { grow: -8, turn: 4, relaxed: true, hw: 1.8 }, { grow: 0, turn: -8, relaxed: true, hw: 1.8 }, { grow: -12, turn: -8, relaxed: true, hw: 1.8 }
+    { grow: -40, turn: 0, relaxed: false, hw: 1 },
+    { grow: -8, turn: 4, relaxed: true, hw: 1.8 },
+    { grow: -12, turn: -8, relaxed: true, hw: 1.8 },
+    { grow: 0, turn: -8, relaxed: true, hw: 1.8 },
+    { grow: -28, turn: 0, relaxed: true, hw: 1.2 },
+    { grow: -16, turn: 0, relaxed: true, hw: 1.2 },
+    { grow: -4, turn: 0, relaxed: true, hw: 1.4 },
+    { grow: -28, turn: -10, relaxed: true, hw: 1.2 },
+    { grow: -28, turn: 10, relaxed: true, hw: 1.2 },
+    { grow: 10, turn: 0, relaxed: true, hw: 1.4 },
+    { grow: 30, turn: 0, relaxed: true, hw: 1.4 },
+    { grow: 60, turn: 0, relaxed: true, hw: 1.4 },
+    { grow: 30, turn: 10, relaxed: true, hw: 1.4 },
+    { grow: 30, turn: -10, relaxed: true, hw: 1.4 },
+    { grow: -16, turn: 6, relaxed: true, hw: 1.2 },
+    { grow: -16, turn: -6, relaxed: true, hw: 1.2 },
+    { grow: -4, turn: -14, relaxed: true, hw: 1.4 },
+    { grow: -4, turn: 14, relaxed: true, hw: 1.4 },
+    { grow: 0, turn: 20, relaxed: true, hw: 1.2 },
+    { grow: 0, turn: -20, relaxed: true, hw: 1.2 }
   ];
   var TAG_LINE = 13, TAG_CARD = 17;   // a link tag stands this far (px) from every other line and from the card
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
@@ -719,6 +732,8 @@
     n.y = C.y + f * C.ry * s * Math.sin(a);
     n.side = n.flip ? (primarySide(n) === 'R' ? 'L' : 'R') : primarySide(n);   // flip: the label took the other side (it had no clear place on its own)
   }
+  // a label stands at least 4 px clear of a task's small mark (a part's 2, a helper's 0), the clearance the tests measure; the search keeps 2 px more of a task
+  function taskGap(m) { return m.type === 'task' ? 2 : 0; }
   function markBox(n) { var r = n.r; return { x: n.x - r, y: n.y - r, w: 2 * r, h: 2 * r }; }
   // a label stands right beside its mark: to the right of it on the right half, to the left of it on the left half, the same place every time
   function primarySide(n) { return Math.cos(rad(n.angle + n.da)) >= 0 ? 'R' : 'L'; }
@@ -855,7 +870,7 @@
     if (outside(box, size)) c++;
     if (hit(box, model.card, pad)) c++;
     placed.forEach(function (p) { if (p.node !== n && hit(box, p.box, pad)) c++; });
-    model.list.forEach(function (m) { if (m !== n && hit(box, markBox(m), pad - 1)) c++; });
+    model.list.forEach(function (m) { if (m !== n && hit(box, markBox(m), pad - 1 + taskGap(m))) c++; });
     (extra || []).forEach(function (f) { if (hit(box, f, pad - 1)) c++; });
     model.specs.forEach(function (sp) { if (lineHits(sp, box, n)) c++; });
     (model.specsOf[n.id] || []).forEach(function (sp) { placed.forEach(function (p) { if (p.node !== n && lineHits(sp, p.box, p.node)) c++; }); });
@@ -975,7 +990,7 @@
       for (j = 0; j < list.length; j++) {
         m = list[j];
         if (m === n) continue;
-        t += inter(b, markBox(m), pad - 1) * 2;
+        t += inter(b, markBox(m), pad - 1 + taskGap(m)) * 2;
         if (m.label.show) { lb = labelBox(m, m.side); t += inter(b, lb, pad); }
       }
       for (j = 0; j < fu.length; j++) t += inter(b, fu[j], pad - 1) * 2;
@@ -1128,7 +1143,7 @@
     for (i = 0; i < model.list.length; i++) {
       var m = model.list[i];
       if (m === n) continue;
-      if (hit(b, markBox(m), pad - 1)) return true;
+      if (hit(b, markBox(m), pad - 1 + taskGap(m))) return true;
       if (m.label.show && hit(b, labelBox(m, m.side), pad)) return true;
     }
     return false;
@@ -1142,7 +1157,7 @@
     placed.forEach(function (p) {
       if (outside(p.box, model.size)) sc++;
       if (hit(p.box, model.card, 0)) sc++;
-      model.list.forEach(function (m) { if (m !== p.node && hit(p.box, markBox(m), 0)) sc++; });
+      model.list.forEach(function (m) { if (m !== p.node && hit(p.box, markBox(m), taskGap(m) ? 4 : m.type === 'part' ? 2 : 0)) sc++; });
       fu.forEach(function (f) { if (hit(p.box, f, 0)) sc++; });
     });
     for (var i = 0; i < placed.length; i++) for (var j = i + 1; j < placed.length; j++) if (hit(placed[i].box, placed[j].box, 0)) sc++;
