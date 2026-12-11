@@ -163,7 +163,7 @@
     (a.items || []).forEach(function (it, i) { h += itemHtml(it, i); });
     h += '</div>' + crewMarksHtml() + writeUpHtml();
     if (!signer()) h += '<div class="note ev-warn">No one is set to confirm changes on this laptop, so nothing here can be confirmed. <span class="lk ev-link" data-go="#/new">Open New change</span></div>';
-    return h + '</div></div><aside class="ev-side">' + side + '</aside></div>';
+    return h + slotHtml() + '</div></div><aside class="ev-side">' + side + '</aside></div>';
   }
 
   function emptyHtml() {
@@ -171,7 +171,23 @@
       '<b style="color:var(--text)">No event is set yet</b>' +
       '<span class="s12">The event is the hackathon this work is for: its deadline, its scoring lines with their points and the items a submission must have, ' +
       'copied word for word from the hackathon\u2019s own page and confirmed with your passkey. Once it is confirmed, this page says what answers each line and what shows each item.</span>' +
-      '<div class="acts" style="gap:8px">' + btn('Set the event', 'start-edit', '', 'pri') + '</div></div></div></div></div>';
+      '<div class="acts" style="gap:8px">' + btn('Set the event', 'start-edit', '', 'pri') + '</div></div></div>' + slotHtml() + '</div></div>';
+  }
+
+  // ---- Demo's content as a section (the switch tabs_seven): Demo keeps its own element and this slot receives it after each draw ----
+  function demoSec() { return App.switchOn('tabs_seven') && App.demoSection ? App.demoSection : null; }
+  function slotHtml() { return demoSec() ? '<div class="ev-demo" id="ev-demo-slot"></div>' : ''; }
+  function attachSection(el, ctx) {
+    var sec = demoSec();
+    if (!sec) { if (S.sec) { App.demoSection.unmount(); S.sec = false; } return; }
+    var slot = el.querySelector ? el.querySelector('#ev-demo-slot') : null;
+    if (!S.sec) { sec.mount(slot, ctx); S.sec = true; }
+    sec.draw(slot, ctx);
+  }
+  function revealSection(el, ctx) {   // opened from #/demo: the section scrolls into view once
+    var sec = demoSec(), slot = sec && el.querySelector ? el.querySelector('#ev-demo-slot') : null;
+    if (!slot || ctx.section !== 'demo') { S.revealed = false; return; }
+    if (!S.revealed && sec.ready() && slot.scrollIntoView) { slot.scrollIntoView({ block: 'start' }); S.revealed = true; }
   }
 
   // ---- the event editor ----
@@ -956,12 +972,15 @@
         S.research = S.rw.last();
       }
       var out = html();
-      if (el._html === out) { syncTimer(el); return; }
+      if (el._html === out) { syncTimer(el); attachSection(el, ctx); revealSection(el, ctx); return; }
+      var keep = S.sec && App.demoSection ? App.demoSection.keep() : null;
       var cols = ['.ev-wrap', '.ev-side'], scrolls = cols.map(function (c) { var b = el.querySelector ? el.querySelector(c) : null; return b ? b.scrollTop : 0; });
       var a = typeof document !== 'undefined' ? document.activeElement : null;
       var key = a && a.getAttribute ? a.getAttribute('data-f') : null, s0, s1;
       if (key != null) { s0 = a.selectionStart; s1 = a.selectionEnd; }
       App.keepJudgeFocus(el, function () { U.setHtml(el, out); });
+      attachSection(el, ctx);
+      if (keep) keep();
       cols.forEach(function (c, i) {   // a redraw keeps each column's scroll position
         var again = el.querySelector ? el.querySelector(c) : null;
         if (again && scrolls[i]) again.scrollTop = scrolls[i];
@@ -972,6 +991,7 @@
       }
       stopTimer();   // a redraw makes a new timer node: the old tick ends and a new one starts on it
       syncTimer(el);
+      revealSection(el, ctx);
     },
     unmount: function () {
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
@@ -980,6 +1000,7 @@
       stopTimer();
       if (S && S.watch) S.watch.stop();
       if (S && S.rw) S.rw.stop();
+      if (S && S.sec && App.demoSection) App.demoSection.unmount();
       S = null;
     },
     // the plain functions, so tests can call them
