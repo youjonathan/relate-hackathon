@@ -743,7 +743,7 @@
   }
   // a label stands at least 4 px clear of a task's small mark (a part's 2, a helper's 0), the clearance the tests measure; the search keeps 2 px more of a task
   var TASKS_APART = true;   // off while a part has pins on its label: the wider labels leave no room for it
-  function taskGap(m) { return m.type === 'task' && TASKS_APART ? 2 : 0; }
+  function taskGap(m) { return m.type === 'task' && TASKS_APART ? 1 : 0; }
   function markBox(n) { var r = n.r; return { x: n.x - r, y: n.y - r, w: 2 * r, h: 2 * r }; }
   // a label stands right beside its mark: to the right of it on the right half, to the left of it on the left half, the same place every time
   function primarySide(n) { return Math.cos(rad(n.angle + n.da)) >= 0 ? 'R' : 'L'; }
