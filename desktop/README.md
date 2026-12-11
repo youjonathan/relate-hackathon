@@ -56,6 +56,14 @@ The preload exposes only this to the team's page (no function signs arbitrary by
 ### The Confirm window
 `pages/confirm.html` with its own preload (`preload-confirm.js`, which exposes only `view()`, `answer(true|false)` and `onShown(callback)` (main tells the page the window was really shown and focused)), in a `BrowserWindow` that is a modal child of the main window, with `contextIsolation` and `sandbox` on, no navigation (`will-navigate`, `will-redirect` and new windows refused) and its own bundled page, never the page server. It scrolls. Confirm is disabled until the person has scrolled to the end and at least a second has passed since main said the window was shown and focused, and a click whose press (mouse-down or Enter/Space) began before Confirm turned on is ignored; Cancel is the focused button; Escape and closing the window mean Cancel. Main takes an answer only from that window (`e.sender` and the page's address). In a self-test it is hidden and offscreen like the main window.
 
+## The judge's path
+Behind the switch `judge_path` (`docs/judge-path.md`; read by main through `gatekeeper.desktop switches`, given to the page by `relate:join-switches` as `judge_path`; with it off `none.html` is exactly as before). `pages/none.html` shows "Try this out if you're a Relate judge" above its other guidance. The press runs `relate:judge-start`, which:
+- opens the Mac's save panel with `~/All-Nighter Clipboard` filled in (`lib.judgeFolderDefault`), never in a self-test; an unpackaged run may name the folder in `RELATE_DESKTOP_TEST_JUDGE_FOLDER` instead;
+- runs `python -m gatekeeper.judgepath make FOLDER` with a 300-second limit;
+- cuts its answer to plain `{line, fix}` items (`lib.judgeVerdict`); on success it writes `choice.json` and shows the new home.
+
+A home of kind `judge` gets no person check (`lib.needsPersonCheck`) and opens on `#/product` (`lib.homeUrl`).
+
 ## Joining in the app
 Behind the switch `join_paths` (`gatekeeper.desktop switches`; with it off the pages and the flow are exactly as before). With no team copy on this Mac, `pages/none.html` offers two ways to join, beside its Terminal lines. Both end in the owner's confirmation: the owner hears this Mac's key id and says yes, compares the GitHub key fingerprint by voice, and types the owner key's passphrase in Terminal.
 

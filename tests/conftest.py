@@ -299,6 +299,12 @@ def pytest_collection_modifyitems(config, items):
 
 
 @pytest.fixture
+def judge_path_off(monkeypatch, tmp_path_factory):
+    """The `judge_path` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "judge_path")
+
+
+@pytest.fixture
 def work_list_off(monkeypatch, tmp_path_factory):
     """The `work_list` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
     _switches_off(monkeypatch, tmp_path_factory, "work_list")
