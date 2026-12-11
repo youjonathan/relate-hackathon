@@ -180,3 +180,5 @@ a54bb7b8d592562832af4f33867ec4ce5b4e7278:web/sessions/example/replay.json:generi
 67b63d705c2a57cfc2e4985f85f1a55b31366390:web/sessions/try/story.json:generic-api-key:1
 dfbec21933db1fc97e947f89a07d34844cd53ff1:web/sessions/example/replay.json:generic-api-key:1
 dfbec21933db1fc97e947f89a07d34844cd53ff1:web/sessions/try/story.json:generic-api-key:1
+# the remade Try story's made-up passkey authenticator data and credential (the PartReport kind remake)
+25c922915c2bd776e207165ca34d3d37817c27f3:web/sessions/try/story.json:generic-api-key:1
