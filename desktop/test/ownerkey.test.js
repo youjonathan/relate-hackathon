@@ -210,3 +210,13 @@ test('no Keychain program: available() is false, has() false, the others refuse'
   setup({ withStandin: false, env: { RELATE_DESKTOP_TEST_STORE: 'plain' } });
   assert.equal(ownerkey.available(), false, 'the plain test key store never reaches the Keychain');
 });
+
+// the one choice the judge path and Start share
+test('prepare: an item is used; an unencrypted file is imported; no file makes a key; anything else is locked', async () => {
+  const mk = (item) => { const calls = []; return { calls, has: async () => item, make: async () => { calls.push('make'); }, importFile: async (f) => { calls.push(['importFile', f]); } }; };
+  const file = '/h/.config/p/owner.key';
+  const a = mk(true); assert.equal(await ownerkey.prepare(a, file, () => { throw new Error('unread'); }), 'ready'); assert.deepEqual(a.calls, []);
+  const b = mk(false); assert.equal(await ownerkey.prepare(b, file, () => Buffer.from('-----BEGIN PRIVATE KEY-----\nx')), 'ready'); assert.deepEqual(b.calls, [['importFile', file]]);
+  const c = mk(false); assert.equal(await ownerkey.prepare(c, file, () => { throw new Error('ENOENT'); }), 'ready'); assert.deepEqual(c.calls, ['make']);
+  const d = mk(false); assert.equal(await ownerkey.prepare(d, file, () => Buffer.from('  {"format":"x"}')), 'locked'); assert.deepEqual(d.calls, []);
+});

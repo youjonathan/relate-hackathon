@@ -9,16 +9,17 @@ const jm = require('../judgemain.js');
 const OK = JSON.stringify({ ok: true, copy_dir: '/h/judge-x/copy', problems: [], notes: [] });
 const PEM = '-----BEGIN PRIVATE KEY-----\nSECRETSECRET\n-----END PRIVATE KEY-----\n';
 
-function fakes({ available = true, has = true, locked = false, pythonAnswer = OK, denyUse = false, pythonFails = false } = {}) {
+function fakes({ available = true, has = true, locked = false, plain = false, pythonAnswer = OK, denyUse = false, pythonFails = false } = {}) {
   const log = { python: [], ownerkey: [] };
   const ownerkey = {
     available: () => { log.ownerkey.push('available'); return available; },
     has: async () => { log.ownerkey.push('has'); return has; },
     make: async () => { log.ownerkey.push('make'); has = true; return { publicKeyB64: 'x', keyId: 'k' }; },
+    importFile: async (file) => { log.ownerkey.push(['importFile', file]); has = true; return { encrypted: false }; },
     use: async (reason, fn) => { log.ownerkey.push('use:' + reason); if (denyUse) throw new Error('denied'); const b = Buffer.from(PEM); try { await fn(b); } finally { b.fill(0); } },
   };
   const python = async (args, input, timeout) => { log.python.push({ args, input, timeout }); if (pythonFails) throw new Error('boom ' + PEM); return pythonAnswer; };
-  const read = () => Buffer.from(locked ? '{"format":"x"}' : PEM);
+  const read = () => { if (locked) return Buffer.from('{"format":"x"}'); if (plain) return Buffer.from(PEM); throw new Error('ENOENT'); };   // no file unless asked
   return { log, deps: { python, ownerkey, read, folder: '/Users/emma/All-Nighter Clipboard', homedir: '/Users/emma', product: 'relate-hackathon', setup: true, github: null } };
 }
 
@@ -99,13 +100,10 @@ test('judgemain: an existing passphrase-locked owner.key keeps the Terminal way 
   assert.equal((await jm.runMake(g.deps)).ok, true);
 });
 
-test('judgemain: lockedKeyFile reads only the first characters; a missing or plain file is not locked', () => {
-  assert.equal(jm.lockedKeyFile('/h', 'p', () => Buffer.from('  {"format":"a"}')), true);
-  assert.equal(jm.lockedKeyFile('/h', 'p', () => Buffer.from(PEM)), false);
-  assert.equal(jm.lockedKeyFile('/h', 'p', () => { throw new Error('ENOENT'); }), false);
-  let seen = null;
-  jm.lockedKeyFile('/home/e', 'relate-hackathon', (f) => { seen = f; return Buffer.from(''); });
-  assert.equal(seen, '/home/e/.config/relate-hackathon/owner.key');
+test('judgemain: an existing unencrypted owner.key is imported, not replaced by a new key', async () => {
+  const f = fakes({ has: false, plain: true });
+  assert.equal((await jm.runMake(f.deps)).ok, true);
+  assert.deepEqual(f.log.ownerkey, ['available', 'has', ['importFile', '/Users/emma/.config/relate-hackathon/owner.key'], 'use:' + lib.JUDGE_WORDS.unlockReason]);
 });
 
 test('judgemain: a refused Mac prompt makes nothing and says so; a failed make is the plain failure with no key in it', async () => {

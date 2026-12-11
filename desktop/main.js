@@ -480,7 +480,7 @@ async function switchesNow() {
 }
 async function joinPathsOn() { return (await switchesNow()).join_paths === true; }
 // Setup in the app (switch app_setup): `step` is one of 'claude', 'signin', 'choose', 'join', 'start-folder', 'start-empty'.
-// For now every step loads pages/setup.html; piece P1 adds the step handling (relate:setup-go) in setupflow.js.
+// Every step loads pages/setup.html; setupflow.js (relate:setup-go) moves between the steps.
 async function showSetup(step) {
   if (!win) return;
   await stopServer();
@@ -498,11 +498,13 @@ async function runJoin() {
     await runner.start({ ...lib.joinRunOptions(joinState), appPermission: permission.appPermission, env: permission.env });
   } catch (e) { joinState = lib.endedJoinState(joinState, false); saveJoin(); throw e; }
 }
+let joinSetupOn = false;   // the switch app_setup, read each time the join page loads; the page's "Waiting for … to confirm" heading is behind it
 async function showJoin() {
   if (!win) return;
   if (win.webContents.getURL().endsWith('/pages/join.html')) return;
   if (follower.active()) return showUpdating();
   await stopServer();
+  joinSetupOn = (await switchesNow()).app_setup === true;
   win.setTitle(DISPLAY);
   if (runner.state().phase === 'idle') {                // a launch with a join left unfinished: it carries on
     try { await runJoin(); } catch { return doShow(); }
@@ -514,7 +516,7 @@ function joinView() {
   const step = lib.joinReadyStep(s, joinState);
   return { way: joinState.way, confirmed: joinState.confirmed, github: joinState.github, person: joinState.person, owner: joinState.owner, project: joinState.project,
     phase: s.phase, keyId: s.keyId, grouped: s.grouped, shared: s.shared, admitted: s.admitted, lines: s.lines.slice(-5), error: s.error,
-    stoppedWaiting: s.stoppedWaiting, offers: step === 'offers' ? s.offers : [], wrote: step === 'wrote' ? lib.keptWrote(joinState, s.wrote) : [], ownFingerprint: identity ? identity.fingerprint : null, notice: joinNotice, release: s.release };
+    stoppedWaiting: s.stoppedWaiting, offers: step === 'offers' ? s.offers : [], wrote: step === 'wrote' ? lib.keptWrote(joinState, s.wrote) : [], ownFingerprint: identity ? identity.fingerprint : null, notice: joinNotice, release: s.release, appSetup: joinSetupOn };
 }
 
 ipcMain.handle('relate:join-switches', async (e) => {

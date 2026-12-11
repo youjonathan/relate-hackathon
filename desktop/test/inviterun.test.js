@@ -183,14 +183,14 @@ test('the three channels answer the app\'s own team page only', async () => {
   const ipcMain = { handle: (ch, fn) => { handlers[ch] = fn; } };
   const made = [];
   const runner = { make: async (o) => { made.push(o); return { ok: true, state: {} }; }, state: () => ({ phase: 'waiting' }), cancel: async () => ({ phase: 'cancelled' }) };
-  run.registerChannels({ ipcMain, runner, fromOwnTeamPage: (e) => e.good === true });
+  run.registerChannels({ ipcMain, runner, fromOwnTeamPage: (e) => e.good === true, switchesNow: async () => ({ app_setup: true }) });
   assert.deepEqual(Object.keys(handlers).sort(), ['relate:invite-cancel', 'relate:invite-make', 'relate:invite-state']);
   assert.equal((await handlers['relate:invite-make']({ good: false }, { github: 'a', person: 'b' })).ok, false);
   assert.equal(made.length, 0);
   assert.equal((await handlers['relate:invite-make']({ good: true }, { github: 'a', person: 'b' })).ok, true);
   assert.equal(made.length, 1);
-  assert.equal(handlers['relate:invite-state']({ good: false }).phase, 'idle');
-  assert.equal(handlers['relate:invite-state']({ good: true }).phase, 'waiting');
+  assert.equal((await handlers['relate:invite-state']({ good: false })).phase, 'idle');
+  assert.equal((await handlers['relate:invite-state']({ good: true })).phase, 'waiting');
   assert.equal((await handlers['relate:invite-cancel']({ good: false })).phase, 'idle');
   assert.equal((await handlers['relate:invite-cancel']({ good: true })).phase, 'cancelled');
 });
@@ -200,4 +200,18 @@ test('an owner key store whose has() rejects never signs: it is the same as no k
   await s.child.event(REQUEST);
   await flush(); await flush();
   assert.equal(s.runner.state().phase, 'needs-terminal');
+});
+
+test('with the switch app_setup off the three channels answer null and run nothing, even from the team page', async () => {
+  const handlers = {};
+  const ipcMain = { handle: (ch, fn) => { handlers[ch] = fn; } };
+  const made = [];
+  const runner = { make: async (o) => { made.push(o); return { ok: true }; }, state: () => ({ phase: 'waiting' }), cancel: async () => { made.push('cancel'); return {}; } };
+  for (const sw of [async () => ({ app_setup: false }), async () => ({}), async () => { throw new Error('python'); }]) {
+    run.registerChannels({ ipcMain, runner, fromOwnTeamPage: () => true, switchesNow: sw });
+    assert.equal(await handlers['relate:invite-make']({}, { github: 'a', person: 'b' }), null);
+    assert.equal(await handlers['relate:invite-state']({}), null);
+    assert.equal(await handlers['relate:invite-cancel']({}), null);
+  }
+  assert.equal(made.length, 0);
 });
