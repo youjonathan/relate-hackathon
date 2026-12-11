@@ -159,7 +159,7 @@ def test_an_offer_a_draft_and_the_teams_call_become_messages_with_the_buttons_th
     got = {m["id"].split(":", 1)[1]: m for m in talkacts.flat(f["you"]["messages"]) if m["id"].startswith(TURN)}
     draft = got["draft"]
     assert draft["text"] == "Drafted change: Drop Background saver." and draft["note"] == "Nothing changes until someone confirms it."
-    assert draft["buttons"] == [{"id": "open", "label": "Open in New change", "kind": "open", "href": "#/new/suggested/suggestion-1"}]
+    assert draft["buttons"] == [] and draft["change"] == "suggested/suggestion-1"   # the change block, not an "open" button
     hand = got["handout"]
     assert hand["buttons"] == [{"id": "hand", "label": "Hand it over", "kind": "reply"}]
     assert hand["edit"] == {"label": "Brief for the helper", "text": "Build it.", "max": 2000}
@@ -222,8 +222,8 @@ def test_ask_the_team_drafts_the_open_question_and_opens_it_in_new_change(page, 
     assert status == 200, body
     assert asked[0]["ask"] == {"title": "Which colour?", "options": ["Blue", "Green"], "under": ""} and asked[0]["idea"] == "idea-jonathan-clipboardapp"
     drafted = by_id(body, "you", "said:version-jonathan-q1")
-    assert drafted["text"] == "Drafted: “Which colour?”. It waits in New change until a person confirms it."
-    assert drafted["buttons"][0]["kind"] == "open" and drafted["buttons"][0]["label"] == "Open in New change"
+    assert drafted["text"] == "Drafted: “Which colour?”. It waits in Talk until a person confirms it."
+    assert drafted["buttons"] == [] and drafted["change"] == "question/version-jonathan-q1"
     assert by_id(body, "you", f"{TURN}:ask")["buttons"] == []   # asked once
 
 
