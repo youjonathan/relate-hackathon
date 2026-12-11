@@ -48,7 +48,9 @@ helpers/<nn>/record.json:
      "end_reason" (null|"finished"|"needs-person"|"error"|"max-turns"|"stopped"|"cap"|"stop-time"
                    |"dropped"|"claim-missing"|"checklist-failed"|"checks-failed"|"given-back"),
      "signin" (the work list: {"id","label"} of the sign-in a Handout gave the part to), "carried_from" ({"giveback",
-     "branch","tip"}: the branch a carried part's worktree started from), "gave_back" ({"id","reason","by","note"}),
+     "branch","tip"}: the branch a carried part's worktree started from), "gave_back" ({"id","reason","by","note"}: a helper that
+     could not finish, its part back on the open list), "given_back" ({"note","commit","line"}: the run's own check
+     failed, the part is given back with a note file; `commit` is null when none was made),
      "exit_code", "argv", "wip_commit", "merge": null|{"commit","at","tests_passed"},
      "hooks_json_sha256" (a Codex helper: the hash of its worktree's `.codex/hooks.json` at start; a change stops it),
      "hooks_check_failed" (true on a Codex helper the hooks check refused: Codex is off for the night, the part is not skipped),

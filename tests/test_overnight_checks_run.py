@@ -253,11 +253,70 @@ def test_a_codex_helper_whose_hooks_or_settings_changed_is_not_sent_back(tmp_pat
     assert rnd3["not_sent_back"] == "its folder is gone" and started == []
 
 
+def a_signin_night(tmp, programs, signin_tool, record):
+    """A `ResumeNight` on a laptop whose signins file holds a `school` sign-in of `signin_tool`; `record` names it the
+    way the start does (id and label)."""
+    from gatekeeper import signins
+    (tmp / "copy.toml").write_text('name = "laptop"\n', encoding="utf-8")
+    home, folder = tmp / "home", tmp / "signin-folder"
+    home.mkdir(exist_ok=True)
+    folder.mkdir(exist_ok=True)
+    signins.add(home, signin_tool, "school", str(folder))
+    night = ResumeNight(tmp, programs=programs)
+    night.kit.home = home
+    night.environ = {"PATH": os.environ.get("PATH", ""), "CLAUDE_CONFIG_DIR": "/the/usual/folder",
+                     "CODEX_HOME": "/the/usual/codex-folder"}
+    record["signin"] = {"id": signins.signin_id("laptop", signin_tool, "school"), "label": "school"}
+    return night, str(folder)
+
+
+def test_a_claude_helper_sent_back_is_resumed_under_its_sign_in_with_no_stored_token(tmp_path, monkeypatch):
+    from gatekeeper.overnight import safety
+    monkeypatch.setattr(safety, "stored_token", lambda: "stored-token-value")
+    seen = []
+    monkeypatch.setattr(checks.procs, "spawn_stamped", lambda argv, cwd, env, paths: seen.append(env) or 77)
+    record = a_resumable(tmp_path)
+    night, folder = a_signin_night(tmp_path, ("claude",), "claude", record)
+    layout.write_json(night.run.helper(1).record, {**record, "ended_at": "t", "end_reason": "finished", "checks": []})
+    assert checks.send_back(night, record, {"round": 1, "failing": ["x"]}) is True
+    (env,) = seen
+    assert env["CLAUDE_CONFIG_DIR"] == folder and "CLAUDE_CODE_OAUTH_TOKEN" not in env
+    assert "stored-token-value" not in json.dumps(env)
+
+
+def test_a_codex_helper_sent_back_is_resumed_under_its_sign_in_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(checks.codex, "verify_hooks", lambda kit, worktree: (True, "ok"))
+    seen = []
+    monkeypatch.setattr(checks.procs, "spawn_stamped", lambda argv, cwd, env, paths: seen.append(env) or 77)
+    record = a_resumable(tmp_path, "codex")
+    record["argv"] = ["codex", "exec", "--json", "-s", "workspace-write", "-C", str(tmp_path / "wt"), "(the prompt: prompt.md)"]
+    night, folder = a_signin_night(tmp_path, ("codex",), "codex", record)
+    layout.write_json(night.run.helper(1).record, {**record, "ended_at": "t", "end_reason": "finished", "checks": []})
+    assert checks.send_back(night, record, {"round": 1, "failing": ["x"]}) is True
+    (env,) = seen
+    assert env["CODEX_HOME"] == folder
+
+
+@pytest.mark.parametrize("program", ["claude", "codex"])
+def test_a_helper_whose_sign_in_is_gone_is_not_resumed_on_another_account(tmp_path, monkeypatch, program):
+    from gatekeeper import signins
+    monkeypatch.setattr(checks.codex, "verify_hooks", lambda kit, worktree: (True, "ok"))
+    started = []
+    monkeypatch.setattr(checks.procs, "spawn_stamped", lambda *a, **k: started.append(a) or 1)
+    record = a_resumable(tmp_path, program)
+    night, _folder = a_signin_night(tmp_path, (program,), program, record)
+    assert signins.drop(night.kit.home, program, "school")
+    rnd = {"round": 1, "failing": ["x"]}
+    assert checks.send_back(night, record, rnd) is False
+    assert rnd["not_sent_back"] == "the sign-in it started under cannot be found, so it is not resumed on another account"
+    assert started == []
+
+
 def test_a_branch_merged_on_disk_meanwhile_is_not_resumed_and_not_given_back(tmp_path, monkeypatch):
     started, gave = [], []
     monkeypatch.setattr(checks.procs, "spawn_stamped", lambda *a, **k: started.append(a) or 1)
     monkeypatch.setattr(checks, "give_back", lambda *a: gave.append(a))
-    monkeypatch.setattr(checks.claude, "helper_env", lambda environ, cmd: {})  # no Keychain read here
+    monkeypatch.setattr(checks.claude, "helper_env", lambda environ, cmd, signin=None: {})  # no Keychain read here
     night = ResumeNight(tmp_path)
     record = a_resumable(tmp_path)
     layout.write_json(night.run.helper(1).record, {**record, "checks": [], "merge": {"commit": "abc", "at": "t"}})
@@ -273,7 +332,7 @@ def test_a_merge_click_that_finished_before_the_send_back_is_not_given_back_and_
     """The real click's order: `merge` written to the disk record and the helper's folder removed."""
     started = []
     monkeypatch.setattr(checks.procs, "spawn_stamped", lambda *a, **k: started.append(a) or 1)
-    monkeypatch.setattr(checks.claude, "helper_env", lambda environ, cmd: {})  # no Keychain read here
+    monkeypatch.setattr(checks.claude, "helper_env", lambda environ, cmd, signin=None: {})  # no Keychain read here
     night = ResumeNight(tmp_path)
     record = a_resumable(tmp_path)
     layout.write_json(night.run.helper(1).record, {**record, "checks": [], "merge": {"commit": "abc", "at": "t"}})
@@ -309,7 +368,7 @@ def test_the_send_back_holds_the_merge_lock_while_it_starts_the_helper_and_a_cli
         return 4242
 
     monkeypatch.setattr(checks.procs, "spawn_stamped", spawn)
-    monkeypatch.setattr(checks.claude, "helper_env", lambda environ, cmd: {})
+    monkeypatch.setattr(checks.claude, "helper_env", lambda environ, cmd, signin=None: {})
     monkeypatch.setattr(agentroutes.layout, "find_kit", lambda project, home: SimpleNamespace(copy=tmp_path))
     night, record = ResumeNight(tmp_path), a_resumable(tmp_path)
     layout.write_json(night.run.helper(1).record, {**record, "ended_at": "t", "end_reason": "finished", "checks": []})
@@ -328,7 +387,7 @@ def test_the_send_back_holds_the_merge_lock_while_it_starts_the_helper_and_a_cli
 def test_a_click_that_holds_the_merge_lock_first_and_merges_stops_the_send_back_from_starting_the_helper(tmp_path, monkeypatch):
     started = []
     monkeypatch.setattr(checks.procs, "spawn_stamped", lambda *a, **k: started.append(a) or 1)
-    monkeypatch.setattr(checks.claude, "helper_env", lambda environ, cmd: {})
+    monkeypatch.setattr(checks.claude, "helper_env", lambda environ, cmd, signin=None: {})
     night, record = ResumeNight(tmp_path), a_resumable(tmp_path)
     paths = night.run.helper(1)
     layout.write_json(paths.record, {**record, "ended_at": "t", "end_reason": "finished", "checks": []})
@@ -356,7 +415,7 @@ def test_a_merge_that_appears_between_the_two_re_reads_in_the_send_back_stops_th
     paths = night.run.helper(1)
     layout.write_json(paths.record, {**record, "ended_at": "t", "end_reason": "finished", "checks": []})
 
-    def settings_read(environ, cmd):  # a click merges after the first re-read and before the start
+    def settings_read(environ, cmd, signin=None):  # a click merges after the first re-read and before the start
         layout.write_json(paths.record, {**layout.read_json(paths.record), "merge": {"commit": "abc", "at": "t"}})
         return {}
 

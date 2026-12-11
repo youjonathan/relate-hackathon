@@ -18,7 +18,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from gatekeeper import actions, client, demotests, hooks, switches, talkrecords
+from gatekeeper import actions, client, demotests, hooks, signins, switches, talkrecords
 
 from . import cards, claude, codex, layout, merge, procs, safety
 
@@ -464,8 +464,11 @@ def write_note(night, record: dict, rnd: dict) -> tuple[str, str | None, str | N
     if not worktree.is_dir():
         return rel, None, "its folder is gone, so no note was written"  # stand-in words (picks page)
     tip = merge.branch_tip(night.kit.project, record.get("branch", ""))
+    file = worktree / rel
+    for link in (file.parent, file):  # a link a helper left would send the note, written by the run, outside its folder
+        if link.is_symlink():
+            return rel, None, "a link stands where the note goes, so no note was written"  # stand-in words (picks page)
     try:
-        file = worktree / rel
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(note_text(part, record, rnd, record.get("checks") or [rnd], tip, night.kit.project),
                         encoding="utf-8")
@@ -657,6 +660,11 @@ def send_back(night, record: dict, rnd: dict) -> bool:
     program = record.get("program") or "claude"
     if program not in night.programs():
         return _not_sent(rnd, _off_reason(night, program))
+    signin = None
+    if record.get("signin"):  # the helper started under one of the laptop's sign-ins: it is resumed under the same one
+        signin = _signin_of(night, record, program)
+        if signin is None:
+            return _not_sent(rnd, "the sign-in it started under cannot be found, so it is not resumed on another account")  # stand-in words (picks page)
     message = resume_message(rnd["failing"])
     worktree = Path(record["worktree"])
     try:
@@ -670,12 +678,13 @@ def send_back(night, record: dict, rnd: dict) -> bool:
             if not thread:
                 return _not_sent(rnd, "it has no session to resume")  # stand-in words (picks page)
             argv = codex_resume_argv(list(record.get("argv") or []), thread, message)
-            env = codex.helper_env(night.environ)
+            env = codex.helper_env({**night.environ, **signins.environ_for(signin)} if signin else night.environ)
         else:
             if not record.get("session"):
                 return _not_sent(rnd, "it has no session to resume")  # stand-in words (picks page)
             argv = claude_resume_argv(list(record.get("argv") or []), message)
-            env = claude.helper_env(night.environ, night.settings.get("claude_cmd") or "claude")
+            env = claude.helper_env({**night.environ, **signins.environ_for(signin)} if signin else night.environ,
+                                    night.settings.get("claude_cmd") or "claude", signin)
         if argv is None:
             return _not_sent(rnd, "its first start cannot be resumed")  # stand-in words (picks page)
         with _merge_held(night):  # the start and the record that marks it running are one step for a Merge click
@@ -702,6 +711,22 @@ def send_back(night, record: dict, rnd: dict) -> bool:
     night.say(f"helper {n:02d} ({part.get('title', '')}): sent back once: "  # stand-in words (picks page)
               f"{rnd['failing'][0] if rnd['failing'] else 'a check failed'}")  # stand-in words (picks page)
     return True
+
+
+def _signin_of(night, record: dict, program: str) -> dict | None:
+    """The sign-in entry (`signins.load`'s shape) the helper's record names (by its id), or None when it is no longer
+    in the laptop's signins file, is for another program or has no folder. The start finds it the same way."""
+    wanted = (record.get("signin") or {}).get("id")
+    try:
+        entries = signins.load(night.kit.home)
+        copy = client.copy_name(night.kit.copy) or ""
+    except (signins.SignInError, OSError):
+        return None
+    for entry in entries:
+        if (entry.get("tool") == program and entry.get("folder") and entry.get("label")
+                and signins.signin_id(copy, entry["tool"], entry["label"]) == wanted):
+            return entry
+    return None
 
 
 def _not_sent(rnd: dict, reason: str) -> bool:

@@ -153,13 +153,13 @@ def helper_prompt(part: dict, version: dict, program: str, claim_command: str | 
             "Before you end, check each item. In your last message write one line per item: "
             "`DONE-WHEN <k>: PASS - <proof>` or `DONE-WHEN <k>: FAIL - <what is missing>`. "
             "The proof is a command and its output, a file, or a test. An item with no line counts as failed."]
-        if part.get("checks"):
-            lines.append(CHANGED_LINE)
     else:
         lines += [
             "", "This part has no 'done when' list. If you can say what must be true for it to be finished, "
             "write it in your last message as lines of the form `DONE-WHEN DRAFT: <item>`, one per item. "
             "A person reads the draft and accepts it or not."]
+    if part.get("checks"):  # with a list or without
+        lines.append(CHANGED_LINE)
     brief = str(part.get("brief") or "").strip()
     if brief:  # after the done-when list; each line quoted, so the note can never close or open anything of ours
         lines += ["", BRIEF_HEADING, *[f"> {line}" for line in brief.splitlines()], "", BRIEF_FRAMING]

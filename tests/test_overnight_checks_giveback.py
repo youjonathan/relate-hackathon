@@ -233,3 +233,47 @@ def test_a_merge_that_lands_before_the_give_back_takes_the_lock_means_nothing_is
     saved = layout.read_json(paths.record)
     assert saved["merge"]["commit"] == "abc" and "given_back" not in saved and saved.get("end_reason") is None
     assert rnd["then"] == "merged" and cards.load(night.run) == [] and night.skipped == set() and night.said == []
+
+
+def a_worktree_with(tmp, plant):
+    """A real folder for the helper with `plant(worktree, outside)` run in it, and `outside`, a folder beside it."""
+    worktree, outside = tmp / "wt", tmp / "outside"
+    worktree.mkdir()
+    outside.mkdir()
+    plant(worktree, outside)
+    return worktree, outside
+
+
+def plant_note_link(worktree, outside):
+    (outside / "target.md").write_text("precious\n", encoding="utf-8")
+    (worktree / "all-nighter-notes").mkdir()
+    (worktree / "all-nighter-notes" / f"{CHOICE_MATCH}.md").symlink_to(outside / "target.md")
+
+
+def plant_folder_link(worktree, outside):
+    (outside / "target.md").write_text("precious\n", encoding="utf-8")
+    (worktree / "all-nighter-notes").symlink_to(outside)
+
+
+@pytest.mark.parametrize("plant", [plant_note_link, plant_folder_link])
+def test_a_link_a_helper_left_where_the_note_goes_is_never_written_through(world, ups, tmp_path, plant, monkeypatch):
+    with_agents(world, ups)
+    worktree, outside = a_worktree_with(tmp_path, plant)
+    night, record = FakeNight(tmp_path, world.laptop, tmp_path), a_record(tmp_path, gone=True)
+    record["worktree"] = str(worktree)
+    called = []
+    real_commit = checks.merge.commit_wip
+    monkeypatch.setattr(checks.merge, "commit_wip", lambda *a, **k: called.append(a) or real_commit(*a, **k))
+    checks.give_back(night, record, dict(ROUND))
+    assert (outside / "target.md").read_text(encoding="utf-8") == "precious\n"
+    assert sorted(p.name for p in outside.iterdir()) == ["target.md"]  # nothing new written outside
+    assert called == []  # no note was committed
+    assert [line for line in night.said if "the note was not committed: a link stands where the note goes" in line]
+    saved = json.loads(night.run.helper(1).record.read_text())
+    assert saved["given_back"]["commit"] is None and saved["end_reason"] == "checks-failed"
+    assert len(list(night.run.cards.glob("*.json"))) == 1 and len(turns(world.laptop)) == 1
+
+
+def test_a_part_id_with_dots_and_slashes_cannot_leave_the_notes_folder():
+    assert checks.note_path("../../etc/x") == "all-nighter-notes/etcx.md"
+    assert checks.note_path("..") == "all-nighter-notes/part.md"
