@@ -18,8 +18,7 @@ SWITCH_OFF = "design options are switched off on this laptop: switches.json"  # 
 JOB_ASK = ("{who} asked for options on this picture: “{words}”. Make {count} clearly different versions, each a real change "
            "to the team's own code, never a mock-up.")
 JOB_START = "First make a branch and a folder for each version: {command}"
-JOB_BUILD = ("If the project has a build step (the Clipboard template's `npm run build:web` writes dist/), run it in each "
-             "version's folder before committing, so its picture shows its change.")   # stand-in words (picks page)
+JOB_BUILD = "Run the project's build step, if any (Clipboard: `npm run build:web`), in each folder before committing."   # stand-in words (picks page)
 JOB_KEEP = "Your own branch stays as it is until a person picks."
 JOB_WORDS_MAX = 80
 # stand-in words (picks page): what the commands print and refuse with

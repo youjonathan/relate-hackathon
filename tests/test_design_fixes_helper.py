@@ -141,5 +141,5 @@ def test_the_job_lines_stay_short_the_command_included(world):
     rnd = {"id": "designround-laptop-0123456789abcdef", "count": "4", "owner": None}
     lines = designhooks.job_lines(world.laptop, rnd, agent_id(world), SESSION, {"by": "Emma", "words": words})
     command = [l for l in lines if "design-start" in l][0].split(": ", 1)[1]
-    assert len("\n".join(lines)) - len(command) <= 340, lines   # the words
-    assert len(lines) == 3 and "design-done" not in "\n".join(lines)
+    assert len("\n".join(lines)) - len(command) <= 440, lines   # the words: with a ~270-character command, under 750
+    assert len(lines) == 4 and "design-done" not in "\n".join(lines)
