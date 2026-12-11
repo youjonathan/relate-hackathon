@@ -237,3 +237,6 @@ f592524d5fcf6a108d03140be53eb4b413c06a67:web/sessions/example/replay.json:generi
 5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
 5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
 5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+# the remade example and Try story after merging main: the example passkey fields authenticator_data and credential (test data, no secret)
+95195743ec0c9fa650a0261b9dce9b9ce839e03f:web/sessions/example/replay.json:generic-api-key:1
+95195743ec0c9fa650a0261b9dce9b9ce839e03f:web/sessions/try/story.json:generic-api-key:1
