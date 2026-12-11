@@ -15,7 +15,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from . import assistant, client, decided, handout, invites, invitetalk, questiondraft, queuestate, switches, talknext, talkchat, talkrecords
+from . import assistant, client, decided, design, handout, invites, invitetalk, questiondraft, queuestate, switches, talknext, talkchat, talkrecords
 from .appwrites import WriteError
 from .pagedata import PageDataError
 
@@ -145,7 +145,7 @@ class TalkChatWrites:
         live = {p["id"] for p in (event or {}).get("parts") or []}
         unowned = {"pinned": u} if (u := talknext.unowned_pins(pins, helpers, live)) else {}   # the open pins no helper serves
         return talkchat.Inputs(
-            pins=talknext.pin_events(pins), rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
+            pins=talknext.pin_events(pins), design=design.read(self.root, data, self.person)["rounds"] if design.switched_on(self.root) else [], rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
             person=self.person, turns=turns, state=cstate, found=found, news=news,
             take=talkchat.take_part(helpers, event, held, versions, cstate["held"], **unowned), handed=talkchat.handed_of(held, titles),
             people=self._team_people(), decided=self._decided(data), asks=asks, invites=listed), helpers, held, nstate
