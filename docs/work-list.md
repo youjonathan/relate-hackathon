@@ -24,6 +24,18 @@ Room is read and handed out per sign-in, not per laptop and tool (`src/gatekeepe
 
 **Who counts as a taker, on every laptop.** A sign-in's `helpers` is in its laptop's own `signins.json` only, so the rule uses what every laptop can read: a sign-in of a laptop taking work is a taker when it holds no part, or when its laptop's newest live `Taking` says `free` is above 0. A laptop with no live `Taking` is seen by no other laptop, so only for its own sign-ins `helpers` decides then. A sign-in of this laptop that is a taker by that rule yet holds as many parts as its own `helpers` stays in the list (so all laptops agree who is ahead) and the part it is given is simply not taken here: a part can wait a round, and no part is handed to two laptops. This laptop is always counted for itself, as before; its own `Taking` is the one published fact, so a stale `free` of 0 can still differ between the laptops until the next refresh (a few seconds).
 
+## Lines per sign-in
+
+Switch `signin_lines` (off in the shipped `switches.json`; `RELATE_SWITCHES_ON=signin_lines` turns it on for one run). It builds on the work list (`work_list`, on) and on room readings (`room`, off), and changes nothing a person sees or a helper hears while it is off.
+
+1. **Three numbers a person sets for each sign-in**, in the laptop's own `signins.json` and nowhere else (they never leave the laptop and are never in the plan): `stop_new_at` (default 85: at or above this percent used, the sign-in takes no new part), `give_back_at` (default 95: at or above it, its helpers finish their step and give their parts back) and `starts` (default 2: at most this many new helpers are handed to the sign-in in any 10 minutes, `signins.STAGGER_MINUTES`). A file with older entries keeps working: a missing number is the default. `1 <= stop_new_at < give_back_at <= 100` and `1 <= starts <= 8`, whole numbers. They are set with `python -m gatekeeper.signins add ... --stop-new-at N --give-back-at N --starts N`, or changed on an entry already there with `python -m gatekeeper.signins set --home KIT_HOME --tool claude --label personal --stop-new-at 80 --give-back-at 90 --starts 1`; `list` shows each sign-in's lines. Percent used is 100 minus `left` of the sign-in's precise local reading (before `room.coarse` rounds it).
+2. **Other laptops learn of a crossed line through the plan's existing reading.** With the lines on, `up` writes the sign-in's `Room` reading as `near` once its use is at or above `stop_new_at` (`left` stays the coarse value), so every laptop's `handout.assign` already passes the sign-in over. The numbers themselves are never written.
+3. **A sign-in with no reading has no lines.** With `room` off, or a reading of `unknown`, the lines do not apply and the run's cap of helper-hours holds the sign-in instead; the run says so in one note line for each such sign-in.
+4. **Staggered start.** A sign-in that was handed `starts` parts (Handouts `TO_SIGNIN` it) in the last 10 minutes takes no new part this round.
+5. **The reset.** When a sign-in's reading drops after its window resets, the parts it gave back that no one took go back to it by files first (already built), and the Handout's `why` says so in one line.
+6. **The give-back line.** At `give_back_at`, each helper running under the sign-in is told once, at its next hook, to finish its step, commit its state note and give the part back. The runner waits up to `GIVE_BACK_GRACE_MINUTES` (10) for it, then stops the helper and gives the part back the program's way, with reason `near`.
+7. **The screen.** The work list shows this laptop's own sign-ins' lines beside each reading (`GET /api/work` carries them for this laptop's sign-ins only).
+
 ## Sign-in setup
 
 ```
@@ -63,5 +75,5 @@ With `work_list` off: no `Work list` row, `#/work` opens what an unknown address
 
 ## Tests
 
-`tests/test_giveback.py`, `tests/test_signins.py`, `tests/test_work_list_handout.py`, `tests/test_work_list_hooks.py`, `tests/test_work_list_room.py`, `tests/test_work_list_runner.py`, and `tests/test_work_list_e2e.py`: one laptop, two Claude sign-ins; one runs out with seven parts in progress, each is given back with a note, the other carries five on until it is full, and the first takes the last two back by files first when its room returns. Stand-in helpers and stand-in room readings only.
+`tests/test_giveback.py`, `tests/test_signins.py`, `tests/test_work_list_handout.py`, `tests/test_work_list_hooks.py`, `tests/test_work_list_room.py`, `tests/test_work_list_runner.py`, and `tests/test_work_list_e2e.py`, and `tests/test_signin_lines.py` (the lines' numbers, `line_state`, `read_now` and the `near` reading): one laptop, two Claude sign-ins; one runs out with seven parts in progress, each is given back with a note, the other carries five on until it is full, and the first takes the last two back by files first when its room returns. Stand-in helpers and stand-in room readings only.
 `tests/test_work_state.py` (the five states, the sign-ins, the route with the switch off and on) and `tests/test_screen_work.py` (the screen in node through `tests/js/app_harness.cjs`, the switch-off case included).

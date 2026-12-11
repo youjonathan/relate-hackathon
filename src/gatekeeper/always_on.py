@@ -803,19 +803,10 @@ class AlwaysOn:
             print(f"room: {line}", file=sys.stderr, flush=True)
 
     def _room_transcripts(self, config_dir=None) -> list[str]:
-        """This project's Claude Code transcript folders (`<Claude config dir, CLAUDE_CONFIG_DIR or ~/.claude>/projects/
-        <the project folder's path with every character that is not a letter or digit as a hyphen>`, and the same name
-        with more after it, which are its worktrees). The project is `up --project`; without it the working folder as
-        `hooks.find_folder` finds it. Folder paths only; none is read."""
-        import glob
-        import re
-        from . import hooks
-        folder = getattr(self, "project", None) or hooks.find_folder(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
-        if folder is None:
-            return []
-        base = Path(config_dir or os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser() / "projects"
-        name = re.sub(r"[^A-Za-z0-9]", "-", str(folder))
-        return [str(p) for p in sorted(base.glob(glob.escape(name) + "*")) if p.is_dir()]
+        """This project's Claude Code transcript folders (`signins.transcripts`; the project is `up --project`, else the
+        working folder as `hooks.find_folder` finds it). Folder paths only; none is read."""
+        from . import signins
+        return signins.transcripts(getattr(self, "project", None), config_dir)
 
     def _room_look(self) -> None:
         try:
@@ -858,14 +849,12 @@ class AlwaysOn:
             return self._room_say_once(room.NO_SLIP, "_signin_said")
         now = datetime.now(timezone.utc)
         only_claude = sum(1 for e in entries if e["tool"] == "claude") == 1
+        lines = signins.lines_on(self.copy.root)
         for entry in entries:
-            if entry["tool"] == "claude":
-                status = room.status_file(self.copy.root) if only_claude else Path(entry["folder"]) / ".no-status-file"
-                reading = room.read_claude(status, self._room_transcripts(entry["folder"]), now)
-            elif entry["tool"] == "codex":
-                reading = room.read_codex(entry["folder"], now)
-            else:
+            if entry["tool"] not in ("claude", "codex"):
                 continue  # OpenCode has no reading
+            reading = signins.read_now(entry, self.copy.root, getattr(self, "project", None), now, only_claude,
+                                       self._room_transcripts)
             records = room.coarse([reading] if reading else [])
             if not records:
                 continue
@@ -874,7 +863,10 @@ class AlwaysOn:
             if sid not in ensured:  # the SignIn item is made once for each run of `up`; being there already counts as done
                 signins.ensure(self.copy.root, entry["tool"], entry["label"])
                 ensured.add(sid)
-            signins.record_room(self.copy.root, sid, records[0]["reading"], records[0]["left"])
+            seen = records[0]["reading"]
+            if lines and signins.line_state(reading, entry) in ("stop_new", "give_back"):
+                seen = "near"  # the sign-in's own line is crossed: every laptop's hand-out passes it over
+            signins.record_room(self.copy.root, sid, seen, records[0]["left"])
 
     def _room_look_laptop(self) -> None:
         from datetime import datetime, timezone

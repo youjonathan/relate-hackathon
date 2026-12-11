@@ -6,7 +6,9 @@ folder the tool keeps that sign-in in (Claude Code's `CLAUDE_CONFIG_DIR`, Codex'
 
 What lives where:
 - The laptop's own signins file, `<kit home>/signins.json` (mode 600, never synced, never committed): a list of
-  `{"tool", "label", "folder", "helpers"}` (`helpers`: how many helpers may run under it at once, 1 to 8, default 1).
+  `{"tool", "label", "folder", "helpers", "stop_new_at", "give_back_at", "starts"}` (`helpers`: how many helpers may run
+  under it at once, 1 to 8, default 1; the three lines of switch `signin_lines` are in "Lines per sign-in" of
+  docs/work-list.md, defaults 85, 95 and 2).
   Only this laptop ever reads a folder.
 - The plan: one `SignIn` item per sign-in (`tool`, `label`, `at`; id `signin-<copy>-<16 hex>` from `signin_id`), the
   link `RUNS_UNDER` from each helper's Agent to the sign-in it runs under, `READ_ROOM` from the SignIn to each of its
@@ -51,6 +53,7 @@ DEFAULT_FOLDER = {"claude": ".claude", "codex": ".codex", "opencode": ".local/sh
 BAD_LABEL = ("A sign-in's label is 1 to 40 letters, digits, spaces, dots, hyphens or underscores, "   # stand-in words (picks page)
              "starting with a letter or digit.")
 BAD_TOOL = "A sign-in's tool is claude, codex or opencode."   # stand-in words (picks page)
+NOT_THERE = "This laptop has no {tool} sign-in called {label}."   # stand-in words (picks page)
 TWICE = "This laptop already has a sign-in with that tool and label."   # stand-in words (picks page)
 OFF = "Sign-ins are switched off here (the switch work_list in src/gatekeeper/app/switches.json)."   # stand-in words (picks page)
 NO_KINDS = "This copy's kinds have no sign-ins yet; ./start offers the upgrade."   # stand-in words (picks page)
@@ -59,7 +62,17 @@ NOT_UP = "The gatekeeper is not running, so nothing was recorded."   # stand-in 
 BAD_HELPERS = "A sign-in's helpers is a whole number from 1 to 8."   # stand-in words (picks page)
 BAD_FOLDER = "A sign-in's folder is the full path of a folder that exists."   # stand-in words (picks page)
 BAD_READING = "A reading is room, near or unknown, and what is left is digits from 0 to 100 or nothing."   # stand-in words (picks page)
+BAD_STOP_NEW = "A sign-in's stop-new line is a whole number from 1 to 100, below its give-back line."   # stand-in words (picks page)
+BAD_GIVE_BACK = "A sign-in's give-back line is a whole number from 1 to 100, above its stop-new line."   # stand-in words (picks page)
+BAD_STARTS = "A sign-in's starts is a whole number from 1 to 8."   # stand-in words (picks page)
+NO_READING_LINE = ("{tool} {label} has no room reading, so its lines do not apply; "   # stand-in words (picks page)
+                   "the run's cap of helper-hours holds it instead.")
 HELPERS_MAX = 8
+STARTS_MAX = 8
+STOP_NEW_AT = 85
+GIVE_BACK_AT = 95
+STARTS = 2
+STAGGER_MINUTES = 10
 
 
 class SignInError(Exception):
@@ -86,7 +99,8 @@ def check_label(label) -> str:
     return label.strip()
 
 
-def _entry(tool, label, folder, helpers, n=None, path=None) -> dict:
+def _entry(tool, label, folder, helpers, n=None, path=None, stop_new_at=STOP_NEW_AT, give_back_at=GIVE_BACK_AT,
+           starts=STARTS) -> dict:
     where = f"Entry {n} of {FILE_NAME}: " if n else ""   # stand-in words (picks page)
     try:
         if tool not in TOOLS:
@@ -96,9 +110,18 @@ def _entry(tool, label, folder, helpers, n=None, path=None) -> dict:
             raise SignInError(BAD_FOLDER)
         if isinstance(helpers, bool) or not isinstance(helpers, int) or not 1 <= helpers <= HELPERS_MAX:
             raise SignInError(BAD_HELPERS)
+        if isinstance(stop_new_at, bool) or not isinstance(stop_new_at, int):
+            raise SignInError(BAD_STOP_NEW)
+        if isinstance(give_back_at, bool) or not isinstance(give_back_at, int):
+            raise SignInError(BAD_GIVE_BACK)
+        if not 1 <= stop_new_at < give_back_at <= 100:
+            raise SignInError(BAD_STOP_NEW if not 1 <= stop_new_at < 100 or stop_new_at >= give_back_at else BAD_GIVE_BACK)
+        if isinstance(starts, bool) or not isinstance(starts, int) or not 1 <= starts <= STARTS_MAX:
+            raise SignInError(BAD_STARTS)
     except SignInError as e:
         raise SignInError(where + str(e)) from None
-    return {"tool": tool, "label": label, "folder": folder, "helpers": helpers}
+    return {"tool": tool, "label": label, "folder": folder, "helpers": helpers, "stop_new_at": stop_new_at,
+            "give_back_at": give_back_at, "starts": starts}
 
 
 def _write(home, entries: list) -> None:
@@ -123,8 +146,8 @@ def _write(home, entries: list) -> None:
 
 
 def load(home) -> list[dict]:
-    """The laptop's sign-ins from `<home>/signins.json`, each `{"tool", "label", "folder", "helpers"}` (`helpers` 1 when
-    the entry has none); [] when there is no file.
+    """The laptop's sign-ins from `<home>/signins.json`, each `{"tool", "label", "folder", "helpers", "stop_new_at",
+    "give_back_at", "starts"}` (`helpers` 1, the lines 85 and 95 and `starts` 2 when the entry has none); [] when there is no file.
     A file that cannot be read or has a bad entry raises SignInError with one plain line (nothing is guessed) that names
     the file as `signins.json`, never the folder it is in: the line reaches a run's notes and summary."""
     path = Path(home) / FILE_NAME
@@ -144,7 +167,8 @@ def load(home) -> list[dict]:
     for n, e in enumerate(found, 1):
         if not isinstance(e, dict):
             raise SignInError(f"Entry {n} of {FILE_NAME} is not an object.")   # stand-in words (picks page)
-        entry = _entry(e.get("tool"), e.get("label"), e.get("folder"), e.get("helpers", 1), n, path)
+        entry = _entry(e.get("tool"), e.get("label"), e.get("folder"), e.get("helpers", 1), n, path,
+                       e.get("stop_new_at", STOP_NEW_AT), e.get("give_back_at", GIVE_BACK_AT), e.get("starts", STARTS))
         if (entry["tool"], entry["label"]) in seen:
             raise SignInError(f"Entry {n} of {FILE_NAME} repeats a tool and label.")   # stand-in words (picks page)
         seen.add((entry["tool"], entry["label"]))
@@ -152,10 +176,11 @@ def load(home) -> list[dict]:
     return out
 
 
-def add(home, tool: str, label: str, folder: str, helpers: int = 1) -> dict:
+def add(home, tool: str, label: str, folder: str, helpers: int = 1, *, stop_new_at: int = STOP_NEW_AT,
+        give_back_at: int = GIVE_BACK_AT, starts: int = STARTS) -> dict:
     """Add one sign-in to the laptop's file (written atomically, mode 600). The folder must be an absolute path to a
     folder that exists. Refuses a bad tool or label, or one already there (`TWICE`)."""
-    entry = _entry(tool, label, folder, helpers)
+    entry = _entry(tool, label, folder, helpers, stop_new_at=stop_new_at, give_back_at=give_back_at, starts=starts)
     if not Path(entry["folder"]).is_dir():
         raise SignInError(BAD_FOLDER)
     entries = load(home)
@@ -163,6 +188,89 @@ def add(home, tool: str, label: str, folder: str, helpers: int = 1) -> dict:
         raise SignInError(TWICE)
     _write(home, [*entries, entry])
     return entry
+
+
+def change(home, tool: str, label: str, *, stop_new_at=None, give_back_at=None, starts=None) -> dict:
+    """Change the lines of one sign-in already in the file (written atomically like `add`); a value left None stays as
+    it is. Refuses a sign-in that is not there (`NOT_THERE`) and a value `add` would refuse."""
+    entries = load(home)
+    label = label.strip() if isinstance(label, str) else label
+    for n, e in enumerate(entries):
+        if e["tool"] == tool and e["label"] == label:
+            new = _entry(e["tool"], e["label"], e["folder"], e["helpers"],
+                         stop_new_at=e["stop_new_at"] if stop_new_at is None else stop_new_at,
+                         give_back_at=e["give_back_at"] if give_back_at is None else give_back_at,
+                         starts=e["starts"] if starts is None else starts)
+            entries[n] = new
+            _write(home, entries)
+            return new
+    raise SignInError(NOT_THERE.format(tool=tool, label=label))
+
+
+def lines_on(copy_dir) -> bool:
+    """Whether switches `signin_lines` and `work_list` are both on for this copy."""
+    from . import switches
+    return switches.is_on("signin_lines", copy_dir) and switches.is_on("work_list", copy_dir)
+
+
+def readings_on(copy_dir) -> bool:
+    """Whether the lines are on and `room` is on too (without readings the lines do not apply)."""
+    from . import switches
+    return lines_on(copy_dir) and switches.is_on("room", copy_dir)
+
+
+def transcripts(project, config_dir=None) -> list[str]:
+    """A project's Claude Code transcript folders (`<Claude config dir, CLAUDE_CONFIG_DIR or ~/.claude>/projects/
+    <the project folder's path with every character that is not a letter or digit as a hyphen>`, and the same name
+    with more after it, which are its worktrees). `project` None: the working folder as `hooks.find_folder` finds it.
+    Folder paths only; none is read."""
+    import glob
+    from . import hooks
+    folder = project or hooks.find_folder(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    if folder is None:
+        return []
+    base = Path(config_dir or os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser() / "projects"
+    name = re.sub(r"[^A-Za-z0-9]", "-", str(folder))
+    return [str(p) for p in sorted(base.glob(glob.escape(name) + "*")) if p.is_dir()]
+
+
+def read_now(entry: dict, copy_dir, project, now, only_claude: bool, transcripts_of=None) -> dict:
+    """One sign-in's precise local reading (`room.read_claude` / `room.read_codex` shape: `reading`, `left`, ...), the
+    one `up` takes. Claude Code reads the copy's status file only when `only_claude` (this laptop has one Claude
+    sign-in), else a status path that is not there, with the transcripts of the entry's folder (`transcripts_of(folder)`
+    when given, else `transcripts(project, folder)`); Codex reads its rollouts; OpenCode and anything that fails read
+    `unknown`. Never raises."""
+    from . import room
+    unknown = {"tool": entry.get("tool"), "reading": "unknown", "left": None, "at": None, "resets_at": None}
+    try:
+        if entry["tool"] == "claude":
+            status = room.status_file(Path(copy_dir)) if only_claude else Path(entry["folder"]) / ".no-status-file"
+            dirs = transcripts_of(entry["folder"]) if transcripts_of else transcripts(project, entry["folder"])
+            return room.read_claude(status, dirs, now) or unknown
+        if entry["tool"] == "codex":
+            return room.read_codex(entry["folder"], now) or unknown
+    except Exception:
+        pass
+    return unknown
+
+
+def line_state(reading: dict, entry: dict) -> str:
+    """`unknown` when the reading is unknown or has no `left`; else, with used = 100 - left, `give_back` at or above the
+    entry's `give_back_at`, `stop_new` at or above its `stop_new_at`, else `room`. Pure."""
+    left = reading.get("left") if isinstance(reading, dict) else None
+    if reading.get("reading") == "unknown" or left is None:
+        return "unknown"
+    used = 100 - left
+    if used >= entry.get("give_back_at", GIVE_BACK_AT):
+        return "give_back"
+    if used >= entry.get("stop_new_at", STOP_NEW_AT):
+        return "stop_new"
+    return "room"
+
+
+def lines_text(entry: dict) -> str:
+    """One sign-in's lines in words."""
+    return f"takes nothing new at {entry.get('stop_new_at', STOP_NEW_AT)}%, gives back at {entry.get('give_back_at', GIVE_BACK_AT)}%"   # stand-in words (picks page)
 
 
 def drop(home, tool: str, label: str) -> bool:
@@ -404,17 +512,20 @@ def for_assign(signin_rows: list[dict]) -> dict:
 # ---- the command line ---------------------------------------------------------------------------
 
 def main(argv=None) -> int:
-    """`python -m gatekeeper.signins add|list|drop --home DIR ...`: the laptop's own signins file. Exit 0, or 1 with one
+    """`python -m gatekeeper.signins add|set|list|drop --home DIR ...`: the laptop's own signins file. Exit 0, or 1 with one
     `error:` line."""
     parser = argparse.ArgumentParser(prog="python -m gatekeeper.signins",
                                      description="The sign-ins of this laptop (docs/work-list.md).")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("add", "list", "drop"):
+    for name in ("add", "set", "list", "drop"):
         p = sub.add_parser(name)
         p.add_argument("--home", required=True, help="the kit home that holds signins.json")
         if name != "list":
             p.add_argument("--tool", required=True, choices=TOOLS)
             p.add_argument("--label", required=True)
+        if name in ("add", "set"):
+            for flag in ("--stop-new-at", "--give-back-at", "--starts"):
+                p.add_argument(flag, type=int, default=None)
         if name == "add":
             p.add_argument("--folder", help="the tool's folder for this sign-in (default: the one this environment uses)")
             p.add_argument("--helpers", type=int, default=1)
@@ -426,12 +537,18 @@ def main(argv=None) -> int:
         if args.command == "list":
             entries = load(args.home)
             for e in entries:
-                print(f"{e['tool']} {e['label']}: {e['folder']} ({e['helpers']} helpers)")   # stand-in words (picks page)
+                print(f"{e['tool']} {e['label']}: {e['folder']} ({e['helpers']} helpers; {lines_text(e)})")   # stand-in words (picks page)
             if not entries:
                 print("This laptop has no sign-ins.")   # stand-in words (picks page)
         elif args.command == "add":
-            e = add(args.home, args.tool, args.label, args.folder or folder_of(args.tool), args.helpers)
-            print(f"Added {e['tool']} {e['label']}: {e['folder']} ({e['helpers']} helpers).")   # stand-in words (picks page)
+            lines = {k: v for k, v in (("stop_new_at", args.stop_new_at), ("give_back_at", args.give_back_at),
+                                       ("starts", args.starts)) if v is not None}
+            e = add(args.home, args.tool, args.label, args.folder or folder_of(args.tool), args.helpers, **lines)
+            print(f"Added {e['tool']} {e['label']}: {e['folder']} ({e['helpers']} helpers; {lines_text(e)}).")   # stand-in words (picks page)
+        elif args.command == "set":
+            e = change(args.home, args.tool, args.label, stop_new_at=args.stop_new_at, give_back_at=args.give_back_at,
+                       starts=args.starts)
+            print(f"Changed {e['tool']} {e['label']}: {lines_text(e)}, {e['starts']} new starts in {STAGGER_MINUTES} minutes.")   # stand-in words (picks page)
         else:
             if drop(args.home, args.tool, args.label):
                 print(f"Dropped {args.tool} {args.label}.")   # stand-in words (picks page)
