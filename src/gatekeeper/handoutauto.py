@@ -38,10 +38,12 @@ def enabled(copy_dir) -> bool:
     return switches.is_on(SWITCH, copy_dir) and switches.is_on("talk", copy_dir)
 
 
-def pinned(data):
-    """The hook for open pins: what `talkchat.take_part` gets as `pinned=`, so a part with an open pin is offered too
-    (the pins build's `talknext.unowned_pins` plugs in here). None here: `take_part` is then called without it."""
-    return None
+def pinned(data, helpers, event):
+    """What `talkchat.take_part` gets as `pinned=`, read as Talk's "Who takes" item reads it: `talknext.unowned_pins` over
+    `talknext.pins_read(data)` (nothing unless the switch `pins` is on), the open pins no helper serves, so a part with
+    one is offered even when it answers no scoring line. None when there are none: `take_part` is then called without it."""
+    live = {p["id"] for p in (event or {}).get("parts") or []}
+    return talknext.unowned_pins(talknext.pins_read(data), helpers, live) or None
 
 
 def _pin_who(pins) -> str:
@@ -178,7 +180,7 @@ def tick(copy_dir, now=None, project=None) -> list[str]:
         versions = [c["id"] for c in data.changes()["changes"] if c.get("current")]
         rooms = settled_rooms(data.rooms(), when) if switches.is_on("room", copy_dir) else None
         alive = alive_laptops(me, data.copies(), helpers, when)
-        extra_pins = pinned(data)
+        extra_pins = pinned(data, helpers, event)
     finally:
         data.close()
     key = str(copy_dir)
