@@ -422,13 +422,19 @@ function relaunchApp() {
   else process.stderr.write('update: the app would relaunch here\n');
   app.quit();
 }
-const resumed = follow.takeResume(RESUME_FILE);   // read once, then gone
+// The resume file is read only by the instance that holds the single-instance lock: a second instance must leave it, and the join file, alone.
+const haveLock = app.requestSingleInstanceLock();
+const resumed = haveLock ? follow.takeResume(RESUME_FILE) : null;   // read once, then gone
 if (resumed && resumed.kind === 'join') { joinState = resumed.join; saveJoin(); }
 const follower = follow.createFollower({
   makeUpdater, relaunch: relaunchApp, saveResume: (data) => follow.saveResume(RESUME_FILE, data), tried: resumed ? [resumed.release] : [],
   readRelease: async () => (updaterMode && server && currentHome ? JSON.parse(await python(['-m', 'gatekeeper.desktop', 'release', currentHome])) : null),
   isBusy: () => !joinIdle() || Boolean(confirmWin),
-  onChange: (s) => { if (s.phase === 'updating' && win && !onUpdatingPage()) showUpdating(); if (win) buildMenu(); } });
+  onChange: (s) => {
+    if (s.phase === 'updating' && win && !onUpdatingPage()) showUpdating();
+    else if (s.phase === 'idle' && onUpdatingPage()) show();   // Back, or a stopped wait: the team page returns
+    if (win) buildMenu();
+  } });
 const onUpdatingPage = () => Boolean(win && win.webContents.getURL().endsWith('/pages/updating.html'));
 async function showUpdating() {
   if (!win || onUpdatingPage()) return;
@@ -440,7 +446,7 @@ function startJoinUpdate(release) {
   if (!updaterMode || follower.state().phase !== 'idle') return;
   follower.begin(release.team, { kind: 'join', join: joinState });
 }
-const updateView = () => { const s = follower.state(); return { phase: s.phase, ref: s.ref, lines: s.lines, words: s.words, canBack: s.phase === 'failed' }; };
+const updateView = () => { const s = follower.state(); return { phase: s.phase, ref: s.ref, lines: s.lines, words: s.words, canBack: follow.canGoBack(s) }; };
 ipcMain.handle('relate:update-state', (e) => (fromBundledPage(e) ? updateView() : null));
 ipcMain.handle('relate:update-retry', async (e) => { if (fromBundledPage(e)) await follower.retry(); });
 ipcMain.handle('relate:update-back', async (e) => {
@@ -710,7 +716,7 @@ function buildMenu() {
 }
 
 // ---- start and quit ----------------------------------------------------------------------
-if (!app.requestSingleInstanceLock()) {
+if (!haveLock) {
   app.quit();
 } else {
   app.on('second-instance', () => { if (win && !selfTestPath) { if (win.isMinimized()) win.restore(); win.focus(); } });

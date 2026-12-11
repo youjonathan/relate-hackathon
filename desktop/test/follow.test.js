@@ -110,7 +110,7 @@ test('resume file: bad content is ignored and still removed', () => {
   assert.equal(follow.takeResume(file), null);   // no file at all
 });
 
-test('offline then online: the offline words show, it retries by itself, then updates and relaunches', async () => {
+test('a join, offline then online: the offline words show, it retries by itself, then updates and relaunches', async () => {
   const dir = tmp();
   const env = { RELATE_STANDIN_UPDATER: 'offline-once', RELATE_STANDIN_UPDATER_MARK: path.join(dir, 'mark'), RELATE_STANDIN_UPDATER_LOG: path.join(dir, 'log') };
   const seen = []; const log = [];
@@ -120,7 +120,7 @@ test('offline then online: the offline words show, it retries by itself, then up
       spawn: (n, a, o) => spawn(n, a, { ...o, env: { ...process.env, ...env } }), sleep: async () => { slept += 1; } }),
     saveResume: () => log.push('save'), relaunch: () => log.push('relaunch'), readRelease: async () => null, isBusy: () => false,
     onChange: (s) => seen.push([s.phase, s.words]) });
-  assert.equal(await f.begin('v1.2.0', { kind: 'team' }), true);
+  assert.equal(await f.begin('v1.2.0', { kind: 'join', join: joinState() }), true);
   assert.ok(seen.some(([p, w]) => p === 'offline' && w === OFFLINE('v1.2.0')));
   assert.equal(slept, 1);
   assert.deepEqual(log, ['save', 'relaunch']);
@@ -254,4 +254,104 @@ test('main.js: the real relaunch only in a packaged, non-self-test run; the upda
   assert.match(main, /readRelease: async \(\) => \(updaterMode && server/);
   assert.match(main, /if \(updaterMode\) follower\.start\(\)/);
   assert.match(main, /function startJoinUpdate\(release\) \{\n  if \(!updaterMode/);
+});
+
+// ---- review fixes: offline later updates, no retry loop, the owner, the resume file's order ----
+
+const reachOf = (reached, calls = []) => (onLine) => ({ reachable: async (ref) => { calls.push(['reach', ref]); return reached(); },
+  async updateWhenOnline(ref, opts) { calls.push(['update', ref, opts.later]); return { ok: true, relaunch: true }; } });
+
+test('a later update offline stays where it is: nothing switches to the updating page, the menu line says so, the next check tries again', async () => {
+  let up = false; const calls = []; const seen = [];
+  const { f, log } = follower({ makeUpdater: reachOf(() => up, calls), readRelease: async () => answer(), onChange: (s) => seen.push(s.phase) });
+  await f.check();
+  assert.deepEqual(calls, [['reach', 'v1.2.0']]);
+  assert.equal(f.state().phase, 'idle');
+  assert.ok(!seen.includes('updating'));
+  assert.equal(f.state().behind.words, "Can't reach GitHub to get v1.2.0. All-Nighter tries again when you're online.");
+  assert.doesNotMatch(f.state().behind.words, /Joining/);
+  assert.deepEqual(log, []);
+  up = true;
+  await f.check();   // quietly again, now it can
+  assert.deepEqual(calls.map((c) => c[0]), ['reach', 'reach', 'update']);
+  assert.equal(calls[2][2], true);   // told it is a later update
+  assert.deepEqual(log.map((l) => l[0]), ['save', 'relaunch']);
+});
+
+test('pressing Update offline changes nothing but the menu line; pressing it online updates', async () => {
+  let up = false; const calls = [];
+  const { f, log } = follower({ makeUpdater: reachOf(() => up, calls), readRelease: async () => answer({ quiet: false }) });
+  await f.check();
+  assert.equal(await f.press(), false);
+  assert.match(f.state().behind.words, /^Can't reach GitHub/);
+  assert.equal(f.state().phase, 'idle');
+  up = true;
+  assert.equal(await f.press(), true);
+  assert.deepEqual(log.map((l) => l[0]), ['save', 'relaunch']);
+});
+
+test('a join update never waits for the first question: it runs on the updating page', async () => {
+  const calls = [];
+  const { f } = follower({ makeUpdater: reachOf(() => false, calls) });
+  assert.equal(await f.begin('v1.2.0', { kind: 'join', join: joinState() }), true);
+  assert.deepEqual(calls.map((c) => c[0]), ['update']);
+});
+
+test('after a failure the update is not started again by itself; Update starts it, a new launch forgets it', async () => {
+  const calls = [];
+  const results = [{ ok: false, words: 'The build stopped.' }, { ok: true, relaunch: true }];
+  const { f, log } = follower({ makeUpdater: updaterOf(results, calls), readRelease: async () => answer() });
+  await f.check();
+  assert.equal(f.state().phase, 'failed');
+  await f.check(); await f.check();   // the 5-minute checks
+  assert.deepEqual(calls, ['v1.2.0']);
+  assert.equal(f.state().phase, 'failed');
+  assert.equal(await f.press(), true);   // the person picks Update
+  assert.deepEqual(calls, ['v1.2.0', 'v1.2.0']);
+  assert.deepEqual(log.map((l) => l[0]), ['save', 'relaunch']);
+});
+
+test('going back from an update is not undone by the next check', async () => {
+  const calls = [];
+  const { f } = follower({ readRelease: async () => answer(), makeUpdater: (onLine) => ({ updateWhenOnline: (ref, { signal }) => new Promise((res) => { calls.push(ref); onLine(OFFLINE(ref)); signal.addEventListener('abort', () => res({ ok: false, aborted: true, words: 'x' })); }) }) });
+  const running = f.check();
+  await tick(); await tick();
+  assert.equal(f.state().phase, 'offline');
+  f.cancel(); await running;
+  await f.check();
+  assert.deepEqual(calls, ['v1.2.0']);
+});
+
+test('an owner laptop is never behind: no menu line, no update', async () => {
+  const calls = [];
+  const { f } = follower({ calls, readRelease: async () => answer({ owner: true }) });
+  await f.check();
+  assert.equal(f.state().behind, null);
+  assert.equal(await f.press(), false);
+  assert.deepEqual(calls, []);
+  assert.equal(follow.checkedRelease(answer({ owner: true })).behind, false);
+  assert.equal(follow.checkedRelease(answer({ owner: false })).behind, true);
+  assert.equal(follow.checkedRelease(answer()).behind, true);   // no owner field: as before
+});
+
+test('Back is there whenever nothing has changed yet', () => {
+  const g = (phase, lines = []) => follow.canGoBack({ phase, lines });
+  assert.equal(g('failed'), true);
+  assert.equal(g('offline', ["Can't reach GitHub to get v1.2.0. All-Nighter tries again when you're online."]), true);
+  assert.equal(g('updating', ['Getting All-Nighter v1.2.0, the version your team uses']), true);
+  assert.equal(g('updating', ['Getting All-Nighter v1.2.0, the version your team uses', 'Step 1 of 5: Getting uv']), false);
+  assert.equal(g('relaunching'), false);
+  assert.equal(g('idle'), false);
+});
+
+test('main.js: the resume file is read only after the single-instance lock is held; Back shows the team page again', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const lock = main.indexOf('const haveLock = app.requestSingleInstanceLock()');
+  assert.ok(lock > 0);
+  assert.equal((main.match(/requestSingleInstanceLock\(/g) || []).length, 1);
+  assert.match(main, /const resumed = haveLock \? follow\.takeResume\(RESUME_FILE\) : null/);
+  assert.ok(lock < main.indexOf('follow.takeResume(RESUME_FILE)'));
+  assert.match(main, /if \(!haveLock\) \{\n  app\.quit\(\);/);
+  assert.match(main, /canBack: follow\.canGoBack\(s\)/);
+  assert.match(main, /s\.phase === 'idle' && onUpdatingPage\(\)\) show\(\)/);
 });
