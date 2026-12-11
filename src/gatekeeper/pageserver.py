@@ -61,6 +61,8 @@ FRAME_FILES = {"talk-record.js": "text/javascript", "talk-record.css": "text/css
                "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css",
                "pin-layer.js": "text/javascript", "pin-layer.css": "text/css",
                "compare-view.js": "text/javascript", "compare-view.css": "text/css",
+          "design-zoom.js": "text/javascript", "design-zoom.css": "text/css",
+               "design-zoom.js": "text/javascript", "design-zoom.css": "text/css",
                "screen-product-drawn.js": "text/javascript", "screen-product-drawn.css": "text/css",
                "product-kit.js": "text/javascript", "product-kit.css": "text/css",
                "people.js": "text/javascript", "people.css": "text/css", "judge-cards.css": "text/css",   # the people's colours and the judgment cards' lines (docs/research-shelf.md)
