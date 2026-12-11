@@ -36,6 +36,7 @@ def scene_shipped(ctx, at):
     page.goto("http://localhost:%d/#/product" % port)
     D.settled(page)
     D.shoot(page, ctx["out"], "product-as-shipped", ctx["files"])
+    page.goto("about:blank")   # the page stops asking the server before the server stops
     base.stop_one(server)
 
 
@@ -54,6 +55,7 @@ def scene_judge(ctx, at):
     base.wait_until(lambda: page.evaluate("() => !!document.querySelector('#judge-tour .tourcard')"), "the tour's first card", 40)
     D.settled(page)
     D.shoot(page, ctx["out"], "judge-tour-product", ctx["files"])
+    page.goto("about:blank")
     base.stop_one(server)
 
 
