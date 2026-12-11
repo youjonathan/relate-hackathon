@@ -185,8 +185,7 @@ def test_a_clone_whose_default_branch_is_trunk_agrees_between_find_and_the_check
     clone = tmp_path / "clone"
     subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True, capture_output=True)
     _git(clone, "checkout", "-q", "-b", "feat")
-    (clone / "dist" / "index.html").unlink()
-    _git(clone, "add", "-A")
+    _git(clone, "rm", "-q", "--cached", "dist/index.html")   # the branch does not hold it; the file stays in the folder
     _git(clone, "commit", "-q", "-m", "drop the build on the branch")
     found = pl.find(clone)
     assert found is not None and (found.how, found.static_dir) == ("static", "dist")

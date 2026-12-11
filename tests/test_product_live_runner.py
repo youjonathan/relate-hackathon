@@ -698,7 +698,8 @@ def test_state_hands_a_dead_product_to_a_worker_and_answers_at_once(tmp_path, ru
     r = runner(web_project(tmp_path))
     r.start()
     wait(lambda: r.state()["running"], what="the product")
-    pgid = r._proc.pid
+    proc = r._proc
+    pgid = proc.pid
     real = pl._stop_group_confirmed
 
     def slow(proc):
@@ -707,7 +708,7 @@ def test_state_hands_a_dead_product_to_a_worker_and_answers_at_once(tmp_path, ru
 
     monkeypatch.setattr(pl, "_stop_group_confirmed", slow)
     os.killpg(pgid, signal.SIGKILL)
-    wait(lambda: r._proc.poll() is not None, 5, "the product to die")
+    wait(lambda: proc.poll() is not None, 5, "the product to die")
     t0 = time.monotonic()
     st = r.state()
     assert time.monotonic() - t0 < 0.5 and not st["running"] and "stopped by itself" in st["error"]
