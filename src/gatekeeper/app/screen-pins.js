@@ -14,9 +14,12 @@
   var EVERY_MS = 5000;           // the pins are read again this often while the screen is shown
   var CAPTURE_EVERY_MS = 1500;   // a capture's progress is read again this often
 
+  function T7() { return !!(App.switchOn && App.switchOn('tabs_seven')); }   // the screen is called Design with the switch on
+  function home() { return T7() ? '#/design' : '#/pins'; }
+
   // stand-in words (picks page)
   var W = {
-    heading: 'Pins',
+    get heading() { return T7() ? 'Design' : 'Pins'; },
     lead: 'Notes dropped on a picture, kept with the picture and the spot.',
     unreadable: 'The pins could not be read just now.',
     drop: 'Paste a screenshot with Cmd+V, or drop one here.',
@@ -215,7 +218,7 @@
     var thumb;
     if (!pic) thumb = '';
     else if (pic.here === false) thumb = '<div class="pn-away s12 t3">' + esc(W.onItsWay) + '</div>';
-    else thumb = '<div class="pn-thumb" data-go="#/pins/' + encodeURIComponent(pic.id) + '"><div class="pn-lay" id="pn-th-' + domId(p.id) + '"></div></div>';
+    else thumb = '<div class="pn-thumb" data-go="' + home() + '/' + encodeURIComponent(pic.id) + '"><div class="pn-lay" id="pn-th-' + domId(p.id) + '"></div></div>';
     var h = '<li class="pn-row' + (isOpen(p) ? '' : ' pn-fin') + '" data-pin="' + esc(p.id) + '">' + thumb + '<div class="pn-body">';
     h += '<div class="pn-top"><span class="pn-num">' + esc(p.n) + '</span><span class="pn-words">' + esc(p.words) + '</span>' +
       '<span class="pill pn-st pn-st-' + esc(p.state) + '">' + esc(W.state[p.state] || p.state) + '</span></div>';
@@ -306,7 +309,7 @@
     var h = '<h2 class="pn-h2" style="font-family:var(--font-heading);font-weight:var(--weight-heading)">' + esc(W.pictures) + '</h2><ul class="pn-strip">';
     pics.forEach(function (pic) {
       var n = pinsOn(pic.id).length;
-      h += '<li class="pn-pic' + (pic.id === S.bigId ? ' on' : '') + '" data-go="#/pins/' + encodeURIComponent(pic.id) + '">' +
+      h += '<li class="pn-pic' + (pic.id === S.bigId ? ' on' : '') + '" data-go="' + home() + '/' + encodeURIComponent(pic.id) + '">' +
         (pic.here === false ? '<div class="pn-away s12 t3">' + esc(W.onItsWay) + '</div>' : '<img class="pn-pimg" alt="" src="' + esc(App.pins.url(pic)) + '">') +
         '<div class="pn-pcap s12 t2">' + esc(titleOf(pic)) + '</div><div class="pn-pn s12 t3">' + esc(n === 1 ? W.pictureCount[0] : n + W.pictureCount[1]) + '</div></li>';
     });
@@ -316,7 +319,7 @@
   // ---- the big picture ----
   function bigHtml() {
     var pic = pictureById(S.bigId);
-    var h = '<div class="pn-big"><div class="pn-bighead"><span class="pn-back" data-go="#/pins" role="link" tabindex="0">' + U.ico('<path d="M8.5 3.5L5 7l3.5 3.5"/>') + esc(W.back) + '</span>' +
+    var h = '<div class="pn-big"><div class="pn-bighead"><span class="pn-back" data-go="' + home() + '" role="link" tabindex="0">' + U.ico('<path d="M8.5 3.5L5 7l3.5 3.5"/>') + esc(W.back) + '</span>' +
       (pic ? '<span class="pn-bigtitle">' + esc(titleOf(pic)) + '</span>' : '') + '</div>';
     if (!pic) return h + '<div class="note">' + esc(S.loaded ? W.bigMissing : '') + '</div></div>';
     if (pic.here === false) return h + '<div class="pn-away s12 t3">' + esc(W.onItsWay) + '</div></div>';
@@ -475,7 +478,7 @@
       if (S !== mounted) return null;
       if (r.status === 200 && r.body && r.body.picture) {
         mounted.draft = null;
-        return read(mounted).then(function () { if (S === mounted) App.go('#/pins/' + encodeURIComponent(r.body.picture)); });
+        return read(mounted).then(function () { if (S === mounted) App.go(home() + '/' + encodeURIComponent(r.body.picture)); });
       }
       mounted.draft = { status: 'failed', why: reason(r) };
       App.redraw();
@@ -550,7 +553,7 @@
       if (S !== mounted || !mounted.cap || mounted.cap.id !== id) return null;
       if (c && c.state === 'done' && c.picture) {
         mounted.cap = null;
-        return read(mounted).then(function () { if (S === mounted) App.go('#/pins/' + encodeURIComponent(c.picture)); });
+        return read(mounted).then(function () { if (S === mounted) App.go(home() + '/' + encodeURIComponent(c.picture)); });
       }
       if (c && c.state === 'failed') { mounted.cap = { state: 'failed', why: c.why || '' }; App.redraw(); return null; }
       setTimeout(function () { pollCapture(mounted, id); }, CAPTURE_EVERY_MS);

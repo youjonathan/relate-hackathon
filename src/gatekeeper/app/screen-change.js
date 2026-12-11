@@ -15,6 +15,7 @@
   var ov = null;              // the Overturn box of a said-back line (App.overturns), made on mount
   var st = null;              // { id, answer, graph, missing } for the version shown
 
+  function T7() { return !!(App.switchOn && App.switchOn('tabs_seven')); }   // with the switch on, AI helpers are called Agents
   function ms(iso) { var t = Date.parse(iso); return isNaN(t) ? null : t; }
   function byId(list, id) {
     for (var i = 0; i < (list || []).length; i++) if (list[i].id === id) return list[i];
@@ -326,7 +327,7 @@
     h += basedOnHtml(a.based_on);
     if (!replaced) {
       var onParts = st.tab === 'parts';
-      h += '<div class="tabs" id="ch-tabs"><span class="tab' + (onParts ? '' : ' act') + '" data-ch-tab="helpers">AI helpers<span class="n">' + helpers.length + '</span></span>' +
+      h += '<div class="tabs" id="ch-tabs"><span class="tab' + (onParts ? '' : ' act') + '" data-ch-tab="helpers">' + (T7() ? 'Agents' : 'AI helpers') + '<span class="n">' + helpers.length + '</span></span>' +
         (nParts ? '<span class="tab' + (onParts ? ' act' : '') + '" data-ch-tab="parts">Parts<span class="n">' + nParts + '</span></span>' : '') + '</div>';
       h += onParts ? partsHtml(st.graph, a) : tableHtml(ctx, helpers, at, f);
     }

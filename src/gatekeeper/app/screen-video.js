@@ -15,6 +15,7 @@
   var CHECKS = ['frames', 'transcript', 'timing', 'eye'];
 
   // stand-in words (picks page): every line a person reads on this screen, the row and Talk's button
+  function T7() { return !!(window.App && App.switchOn && App.switchOn('tabs_seven')); }   // with the switch on, the Pins screen is called Design (its links go to #/design)
   var W = {
     title: 'Demo video',
     make: 'Make our demo video',
@@ -102,14 +103,14 @@
       var count = pinsOf(f.picture).length, away = (pictureOf(f.picture) || {}).here === false;
       return '<div class="vd-pfi">' + (away ? '<div class="vd-away s12 t3">' + esc(W.onItsWay) + '</div>' : '<div class="vd-pl" data-pl="' + esc(f.picture) + '"></div>') +
         '<div class="vd-pfb">' + atHtml(Number(f.seconds) || 0, true) +
-        ' <span class="t3">' + esc(W.pinsOn(count)) + '</span> <span class="vd-a vd-c" role="link" tabindex="0" data-go="#/pins/' + esc(encodeURIComponent(f.picture)) + '">' + esc(W.pinOpen) + '</span></div></div>';
+        ' <span class="t3">' + esc(W.pinsOn(count)) + '</span> <span class="vd-a vd-c" role="link" tabindex="0" data-go="' + (T7() ? '#/design' : '#/pins') + '/' + esc(encodeURIComponent(f.picture)) + '">' + esc(W.pinOpen) + '</span></div></div>';
     }).join('') + '</div>';
   }
   function layerOpts(pic) {
     var id = pic.id;
     return { picture: { hash: pic.hash, ext: pic.ext, width: pic.width, height: pic.height }, mode: 'view', selected: null,
       pins: pinsOf(id).map(function (p) { return { id: p.id, n: p.n, x: Number(p.x), y: Number(p.y), w: Number(p.w), h: Number(p.h), words: p.words, state: p.state }; }),
-      onSelect: function () { App.go('#/pins/' + encodeURIComponent(id)); } };
+      onSelect: function () { App.go((T7() ? '#/design/' : '#/pins/') + encodeURIComponent(id)); } };
   }
   function mountLayers(el) {   // the pin layer draws into each placeholder the last drawing left
     (S.layers || []).forEach(function (l) { try { l.destroy(); } catch (e) { /* already gone */ } });
@@ -439,7 +440,7 @@
       if (t == null) { S.foot.pin = W.pinNoPlayer; App.redraw(); return; }
       body = { folder: ans.make && ans.make.id, cut: cutNumber(cut), seconds: t };
     }
-    send(key, '/api/video/frame', body, function (b) { if (b && b.picture) App.go('#/pins/' + encodeURIComponent(b.picture)); });
+    send(key, '/api/video/frame', body, function (b) { if (b && b.picture) App.go((T7() ? '#/design/' : '#/pins/') + encodeURIComponent(b.picture)); });
   }
   function act(n) {
     var a = n.getAttribute('data-vd'), id = n.getAttribute('data-id'), note = n.getAttribute('data-note');

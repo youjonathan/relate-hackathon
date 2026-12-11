@@ -10,6 +10,7 @@
   var selection = null;   // null (automatic), {type: 'card'} or {type: 'helper', id}
   var els = {};
   var QUESTIONS_EVERY_MS = 10000;   // GET /api/questions, only while the `questions` switch is on
+  function T7() { return !!(App.switchOn && App.switchOn('tabs_seven')); }   // with the switch on, AI helpers are called Agents
   var PINS_EVERY_MS = 10000;        // GET /api/pins, only while the `pins` switch is on
   var pwatch = null;   // the pins read (its `counts` are the open pins on each part), started and stopped by the switch
   var qwatch = null;   // { watch, idea } of the questions read, started and stopped by the switch
@@ -72,7 +73,7 @@
       if (rec && rec.laptop) laptops[rec.laptop] = true;
     });
     var nLaptops = Object.keys(laptops).length;
-    var reaches = plural(rows.length, 'AI helper', 'AI helpers') +
+    var reaches = (T7() ? plural(rows.length, 'Agent', 'Agents') : plural(rows.length, 'AI helper', 'AI helpers')) +
       (nLaptops ? ', ' + plural(nLaptops, 'laptop', 'laptops') : '');
     var seg = '';
     rows.forEach(function (r) {
@@ -270,7 +271,7 @@
       '<span><i class="dash"></i>not heard yet</span>' +
       '<span style="display:flex;align-items:center;gap:6px;margin-left:8px"><span class="mk stays"><i></i></span>part</span>' +
       '<span style="display:flex;align-items:center;gap:6px"><span class="tk"><i></i></span>task</span>' +
-      '<span style="display:flex;align-items:center;gap:6px"><span class="av" style="width:14px;height:14px;line-height:14px;font-size:9px">T</span>AI helper</span></div>' +
+      '<span style="display:flex;align-items:center;gap:6px"><span class="av" style="width:14px;height:14px;line-height:14px;font-size:9px">T</span>' + (T7() ? 'Agent' : 'AI helper') + '</span></div>' +
       '</div><aside class="props" id="props" style="width:288px"></aside></div>';
     ['canvas', 'gwrap', 'toastbox', 'props'].forEach(function (id) { els[id] = el.querySelector('#' + id); });
     els.canvas.addEventListener('click', onCanvasClick);
