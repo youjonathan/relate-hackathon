@@ -20,15 +20,19 @@ THIS_PART = "this part"   # stand-in words (picks page)
 STEP_TITLE_MAX = 60
 
 
-def _step(round: dict) -> str:
-    """The step's name as a phrase (`the step “Paste”`, the title cut to `STEP_TITLE_MAX` characters), or "" when the round's picture has no step."""
-    title = ((round.get("picture") or {}).get("step_title") or "").strip()
-    if not title:
-        return ""
+def step_title(title: str) -> str:
+    """A step's title as it reads inside quotes: no trailing full stop, cut to `STEP_TITLE_MAX` characters with a …."""
+    title = (title or "").strip()
     title = title[:-1].rstrip() if title.endswith(".") else title
     if len(title) > STEP_TITLE_MAX:
         title = title[:STEP_TITLE_MAX - 1].rstrip() + "…"
-    return f"the step “{title}”"
+    return title
+
+
+def _step(round: dict) -> str:
+    """The step's name as a phrase (`the step “Paste”`, the title cut to `STEP_TITLE_MAX` characters), or "" when the round's picture has no step."""
+    title = step_title((round.get("picture") or {}).get("step_title") or "")
+    return f"the step “{title}”" if title else ""
 
 
 def about(round: dict) -> str:
@@ -81,8 +85,10 @@ def messages(rounds: list, person) -> list:
             count = f"{len(versions)} version{'' if len(versions) == 1 else 's'}"
             text = READY.format(owner=owner or advice.get("who") or advice["by"] or DISPLAY_NAME, count=count, about=about(r))
             text += READY_ADVICE.format(name=owner or advice.get("who") or DISPLAY_NAME, n=advice["n"], why=advice["why"])
+            waits = person is not None and r["state"] == "ready" and not r.get("pick")   # a pick is typed (`talkchat.REPLY_PICK`) only while the round waits for one
             line = msg(f"design:{r['id']}:ready", "agent", text, advice["at"] or r["at"],
-                       buttons=[button("open", OPEN_SIDE_BY_SIDE, "open", f"#/compare/{r['id']}")])
+                       buttons=[button("open", OPEN_SIDE_BY_SIDE, "open", f"#/compare/{r['id']}"),
+                                *[button(f"pick:{v['n']}", v["title"] or str(v["n"]), "reply") for v in versions if waits]])
             line["compare"] = compare(r, person is not None and r["state"] in ("ready", "picked"))
             out.append(line)
         k = r.get("pick")

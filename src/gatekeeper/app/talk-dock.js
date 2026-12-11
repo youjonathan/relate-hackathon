@@ -3,8 +3,8 @@
 // unread messages and is not open) and Hide (the panel folds into a small "Talk" opener at the top right; the choice is
 // kept in localStorage). Which tab opens: Team, except You on the first open of the day (the local date is kept in
 // localStorage) and when You has unread lines as the dock first draws on a screen; a tab the person picks by hand is
-// kept for that screen and replaces only the Team default afterwards. Its body is App.talkChat(el, conversation, feed, onReply) (talk-chat.js),
-// which draws the turns; until that script is loaded a plain list of each message's text stands in. Its foot is the
+// kept for that screen and replaces only the Team default afterwards. Its body is App.talkChat(el, conversation, feed) (talk-chat.js),
+// which draws the turns (no button and no box in them: this foot box is the one place to type, and a question in the chat is answered here); until that script is loaded a plain list of each message's text stands in. Its foot is the
 // box with its round send arrow, and under it the small grey line of who sees the open conversation: in Team the post
 // carries everyone: true, in You it does not; when the feed says can_ask is false the feed's cannot_ask line takes the
 // box's place. It reads GET /api/talk/chat when the frame first draws it and every 4 s while the switch is on, and
@@ -24,8 +24,8 @@
   var KEY = 'td-open';      // localStorage: '0' when the person hid the panel
   var TAB_KEY = 'td-tab-';  // localStorage: the tab the person picked by hand on a screen (this plus the screen's name)
   var DAY_KEY = 'td-day';   // localStorage: the local date of the last day the dock opened
-  var HINT = 'Ask about the plan, or ask for a change';
-  var HINT_RESEARCH = 'Ask the team, or ask for research…';   // the final mock's words, with the switch `research` on
+  var HINT = 'Ask, ask for a change, or answer a question';   // stand-in words (picks page)
+  var HINT_RESEARCH = 'Ask, ask for research, or answer a question…';   // stand-in words (picks page), with the switch `research` on
   var HINT_PICKED = 'Reply, or pick more reports…';   // the final mock's words, while report chips are in the box
   var QUOTE_GONE = 'Remove the quote';   // stand-in words (picks page)
   var CHIP_GONE = 'Leave this report out';   // stand-in words (picks page)
@@ -40,7 +40,8 @@
   var W = {
     noPicture: 'The picture could not be saved.',
     installHead: 'Talk needs Claude Code on this laptop, and it is not installed. Open Terminal and paste this line:',
-    installTail: 'Then run claude once and sign in. You can still read the chat.'
+    installTail: 'Then run claude once and sign in. You can still read the chat.',
+    writeChange: 'Write a change yourself'   // stand-in words (picks page)
   };
 
   var ui = { open: null, tab: 'team', feed: null, rev: 0, text: '', busy: false, err: '', started: false,
@@ -87,6 +88,33 @@
     if (s) { try { s.setItem(TAB_KEY + (ui.route || ui.at || ''), tab); } catch (e) { /* the choice just is not kept */ } }
   }
 
+  // ---- which one answers (GET /api/assistant `source`, read once when the dock mounts and again when can_ask changes) ----
+  var answer = { src: null, ask: undefined };   // src: what the server said, '' when the call failed; null until the first read
+  var ANSWER_WORDS = {
+    key: 'Answering: your Anthropic key',   // stand-in words (picks page)
+    claude: 'Answering: your Claude Code'   // stand-in words (picks page)
+  };
+  var ANSWER_NONE = 'None connected. Settings shows how to connect.';   // stand-in words (picks page)
+  var answerSeq = 0;   // the newest read started; an answer to an older one is dropped
+  function readAnswer(ask) {   // `ask` (the feed's can_ask) is marked as read only once the read succeeded, so a failed one is tried again
+    var mine = ++answerSeq;
+    return App.get('/api/assistant').then(function (a) { return a && typeof a.source === 'string' ? { ok: true, src: a.source } : { ok: false, src: '' }; }, function () { return { ok: false, src: '' }; }).then(function (r) {
+      if (mine !== answerSeq) return;
+      if (r.ok) answer.ask = ask;
+      if (r.src !== answer.src) { answer.src = r.src; App.redraw(); }
+    });
+  }
+  function answerHtml() {   // nothing until the first read is in; under the feed's own cannot_ask line orKeyHtml draws its own
+    if (answer.src === null || !ui.feed || ui.feed.can_ask === false) return '';
+    return '<div class="td-who td-answer">' + esc(ANSWER_WORDS[answer.src] || ANSWER_NONE) + '</div>';
+  }
+
+  var OR_KEY = ['Or use an Anthropic key. ', 'See Settings', '.'];   // stand-in words (picks page)
+  function orKeyHtml() {   // under the feed's own cannot_ask box: only once the read is in and neither a key nor Claude Code answers
+    if (answer.src === null || answer.src === 'key' || answer.src === 'claude') return '';
+    return '<div class="td-who td-answer td-orkey">' + esc(OR_KEY[0]) + '<a class="td-lk" href="#/settings">' + esc(OR_KEY[1]) + '</a>' + esc(OR_KEY[2]) + '</div>';
+  }
+
   // ---- reading ----
   function fresh(f, began) {
     // an answer the server worked out before a read of a conversation finished may still count it as unread: keep it read
@@ -103,6 +131,7 @@
         f = fresh(f, began);
         var was = JSON.stringify(ui.feed);
         if (was !== JSON.stringify(f)) { ui.feed = f; ui.rev++; App.redraw(); }
+        if (f.can_ask !== answer.ask) readAnswer(f.can_ask);   // a change of can_ask (Claude Code connected) reads who answers again
       }
     }, function () { /* keep the last good answer */ }).then(readStep).then(function () { setTimeout(load, EVERY_MS); });
   }
@@ -126,21 +155,6 @@
     }, function () { /* the next poll will show it */ });
   }
 
-  // A reply button (talk-chat.js calls this with the message, the button and any edited text): the server does what the
-  // button stands for and answers the whole feed again, which the dock shows; a refusal rejects with its one plain line.
-  function onReply(message, button, text) {
-    var body = { message: message, button: button };
-    if (text !== undefined && text !== null) body.text = text;
-    return App.post('/api/talk/reply', body).then(function (r) {
-      var f = r.body;
-      if (r.status === 200 && f && f.team && f.you) {
-        ui.feed = Object.assign({}, ui.feed || {}, f); ui.rev++; App.redraw();
-        return ui.feed;
-      }
-      throw new Error((f && f.reason) || REASONS[r.status] || 'The server answered ' + r.status + '.');
-    });
-  }
-
   function markRead() {   // the shown conversation is read: tell the server once, and show it as read at once
     var c = ui.feed && ui.feed[ui.tab];
     if (!c || !(c.unread > 0) || ui.reading[ui.tab]) return;
@@ -149,7 +163,12 @@
     ui.feed = Object.assign({}, ui.feed); ui.feed[tab] = Object.assign({}, c, { unread: 0 });
     var done = function () { ui.reading[tab] = false; ui.readDone[tab] = ++ui.seq; };
     var body = { conversation: tab };
-    if (tab === 'you') body.news = (c.messages || []).filter(function (m) { return m && typeof m.id === 'string' && m.id.indexOf('news:') === 0; }).map(function (m) { return m.id; });   // the news lines it drew: the server keeps and counts read only those
+    if (tab === 'you') {   // the news lines it drew, those folded into a news group too: the server keeps and counts read only those
+      body.news = [];
+      (c.messages || []).forEach(function (m) {
+        (m && m.kind === 'news' && Array.isArray(m.lines) ? m.lines : [m]).forEach(function (l) { if (l && typeof l.id === 'string' && l.id.indexOf('news:') === 0) body.news.push(l.id); });
+      });
+    }
     App.post('/api/talk/chat/read', body).then(done, done);
   }
 
@@ -164,7 +183,7 @@
     ui.busy = true; ui.err = '';
     App.post('/api/talk', body).then(function (r) {
       ui.busy = false;
-      if (r.status === 202 && r.body && r.body.id) { ui.text = ''; ui.err = ''; ui.quote = null; setPicked([]); reload(); }
+      if (r.status === 202 && r.body && (r.body.id || r.body.replied === true)) { ui.text = ''; ui.err = ''; ui.quote = null; setPicked([]); reload(); }
       else ui.err = (r.body && r.body.reason) || REASONS[r.status] || 'The server answered ' + r.status + '.';
       App.redraw();
     }, function () { ui.busy = false; ui.err = 'The server could not be reached.'; App.redraw(); });
@@ -263,18 +282,20 @@
     if (ui.picked.length) nameThe(ui.picked);
   }
 
+  function writeLink() { return '<a class="tc-lk" href="' + App.changeHref('') + '">' + esc(W.writeChange) + '</a>'; }   // a change is made in Talk without the assistant
+
   function footHtml() {
     var f = ui.feed;
     if (!f) return '';
     var who = f[ui.tab] && f[ui.tab].who ? '<div class="td-who">' + esc(f[ui.tab].who) + '</div>' : '';   // who sees the open conversation, small and grey under the box
     if (f.can_ask === false && ui.step === 'install' && /^Talk needs Claude Code/.test(f.cannot_ask || '')) {
-      return '<div class="td-cant">' + esc(W.installHead) + '<br><code style="font-size:11px">' + ui.line.split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</code><br>' + esc(W.installTail) + '</div>' + who;
+      return '<div class="td-cant">' + esc(W.installHead) + '<br><code style="font-size:11px">' + ui.line.split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</code><br>' + esc(W.installTail) + '<br>' + writeLink() + '</div>' + who + orKeyHtml();
     }
-    if (f.can_ask === false) return '<div class="td-cant">' + (f.cannot_ask || '').split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</div>' + who;
+    if (f.can_ask === false) return '<div class="td-cant">' + (f.cannot_ask || '').split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '<br>' + writeLink() + '</div>' + who + orKeyHtml();
     var hint = ui.picked.length ? HINT_PICKED : App.switchOn('research') ? HINT_RESEARCH : HINT;
     return '<div class="td-box">' + quoteHtml() + chipsHtml() + '<div class="td-line"><textarea id="td-in" class="td-in" rows="1" data-td="in" placeholder="' + esc(hint) +
       '" aria-label="' + esc(hint) + '">' + esc(ui.text) + '</textarea><button class="td-ask' + (ui.busy ? ' off' : '') +
-      '" data-td="ask" aria-label="' + (ui.busy ? 'Asking…' : 'Ask') + '">' + SEND + '</button></div></div>' + who +
+      '" data-td="ask" aria-label="' + (ui.busy ? 'Asking…' : 'Ask') + '">' + SEND + '</button></div></div>' + who + answerHtml() +
       (ui.err ? '<div class="td-err">' + esc(ui.err) + '</div>' : '');
   }
 
@@ -284,7 +305,9 @@
 
   function newestKey(c) {
     var m = c && c.messages && c.messages.length ? c.messages[c.messages.length - 1] : null;
-    return m ? m.id + ':' + m.status : '';
+    if (!m) return '';
+    var inside = m.lines || m.acts;   // a group's key also holds its line count and end lines, so a line joining it counts as new
+    return m.id + ':' + m.status + (inside && inside.length ? ':' + inside.length + ':' + inside[0].id + ':' + inside[inside.length - 1].id : '');
   }
 
   function freshCompare(c) {   // a design round's message whose id the dock has not shown before, wherever it sits in the list
@@ -311,25 +334,28 @@
     return true;
   }
 
+  function changeKey() {   // the block opened by hand (#/talk/change/<key>) is part of what the chat draws
+    var p = ui.ctx && ui.ctx.route === 'talk' && ui.ctx.params;
+    return p && p[0] === 'change' ? p.join('/') : '';
+  }
+
   function drawBody(el) {
     var f = ui.feed;
     if (!f) return;
-    var key = ui.rev + ':' + ui.tab;
+    var key = ui.rev + ':' + ui.tab + ':' + changeKey();
     var wasNear = el._tdTab !== ui.tab || !(el.scrollHeight > 0) || el.scrollHeight - el.scrollTop - el.clientHeight < 40;   // before a redraw changes the height
     // a person who scrolled since the pin was set (or who changed tab) ends it: the list is theirs from then on
     if (el._tdPin && (el._tdPin.tab !== ui.tab || Math.abs(el.scrollTop - el._tdPin.top) > 2)) { el._tdLeft = el._tdPin.tab === ui.tab; el._tdPin = null; }
     var redrawn = el._tdKey !== key;
     if (redrawn) {
       el._tdKey = key;
-      if (App.talkChat) App.talkChat(el, ui.tab, f, onReply); else plainBody(el, f[ui.tab]);
-    }
+      if (App.talkChat) App.talkChat(el, ui.tab, f, null, ui.ctx); else plainBody(el, f[ui.tab]);
+    } else if (App.talkChat && App.talkChat.changes) App.talkChat.changes(el, ui.ctx);   // a change block draws its own answers
     var fresh = freshCompare(f[ui.tab]) && !!cmpRow(el);   // a design round's versions: its top, not its end, is what the person reads first
-    var a = typeof document !== 'undefined' ? document.activeElement : null;   // not while the person types in a box of the chat
-    var inBox = !!(a && a.getAttribute && a.getAttribute('data-tc-edit') != null && el._tdTab === ui.tab);
     if (fresh) {
       markCompareSeen(f[ui.tab]);
       ui.newest[ui.tab] = newestKey(f[ui.tab]); el._tdTab = ui.tab;
-      if (wasNear && !inBox) { el._tdPin = { tab: ui.tab, top: 0 }; alignCmp(el); }
+      if (wasNear) { el._tdPin = { tab: ui.tab, top: 0 }; alignCmp(el); }
       return;
     }
     var n = newestKey(f[ui.tab]);   // a new message (or a waiting one that is ready) scrolls the chat to the newest
@@ -338,12 +364,13 @@
       el._tdTab = ui.tab;
       if (el._tdPin) {   // later lines come after the round: its top stays in view until the person scrolls
         alignCmp(el);
-      } else if (!inBox && !(el._tdLeft && !wasNear)) { el._tdLeft = false; el.scrollTop = el.scrollHeight || 0; ui.scrolled++; }   // a person who scrolled away from the round keeps their place
+      } else if (!(el._tdLeft && !wasNear)) { el._tdLeft = false; el.scrollTop = el.scrollHeight || 0; ui.scrolled++; }   // a person who scrolled away from the round keeps their place
     } else if (redrawn && el._tdPin) alignCmp(el);
   }
 
-  function render(host, mode, route) {   // mode: 'panel' or 'wide'; route: the screen's name
+  function render(host, mode, route, ctx) {   // mode: 'panel' or 'wide'; route: the screen's name; ctx: the frame's, for the change block
     var wide = mode === 'wide';
+    ui.ctx = ctx || null;
     if (host._tdMode !== mode) {
       host._tdMode = mode;
       var sk = '<div class="td-in-wrap' + (wide ? ' td-wide-wrap' : '') + '"><div class="td-head" id="td-head"></div>' +
@@ -401,7 +428,7 @@
     if (wide) { host.style.display = 'none'; if (host._tdMode) { host.innerHTML = ''; host._html = ''; host._tdMode = null; } return; }
     host.style.display = '';
     host.className = open ? 'td' : 'td td-shut';
-    if (open) render(host, 'panel', ctx && ctx.route); else shut(host);
+    if (open) render(host, 'panel', ctx && ctx.route, ctx); else shut(host);
   }
   // The frame calls this when the switch is off or unknown: nothing of the dock stays.
   function off(host) {
@@ -415,7 +442,7 @@
     var t = target(e);
     if (!t) return;
     var what = t.getAttribute('data-td');
-    if (what === 'tabnow') { var n = t.getAttribute('data-tab'); if (n === 'team' || n === 'you') { ui.tab = n; App.redraw(); } }   // a line that points to the other conversation: switch for now, not remembered
+    if (what === 'tabnow') { if (e.preventDefault) e.preventDefault(); var n = t.getAttribute('data-tab'); if (n === 'team' || n === 'you') { ui.tab = n; App.redraw(); } }   // a line that points to the other conversation: switch for now, not remembered
     else if (what === 'tab') { var k = t.getAttribute('data-tab'); if (k === 'team' || k === 'you') { pick(k); App.redraw(); } }
     else if (what === 'hide') { setOpen(false); App.redraw(); }
     else if (what === 'show') { setOpen(true); App.redraw(); }
@@ -450,8 +477,8 @@
   App.screen('talk', {
     built: true, nav: 'talk',
     topbar: function () { return '<div class="crumb"><span>Talk</span></div><span class="grow"></span>' + U.topRight('Search'); },
-    mount: function (el) { start(); render(el, 'wide', 'talk'); },
-    draw: function (el) { render(el, 'wide', 'talk'); },
+    mount: function (el, ctx) { start(); render(el, 'wide', 'talk', ctx); },
+    draw: function (el, ctx) { render(el, 'wide', 'talk', ctx); },
     unmount: function (el) { el._tdMode = null; }
   });
 })();

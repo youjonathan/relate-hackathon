@@ -39,7 +39,7 @@
     rights: '<path d="M7 2.5v9M3.5 11.5h7M3 4.5h8M4.2 4.5L2.8 8h2.8L4.2 4.5zM9.8 4.5L8.4 8h2.8L9.8 4.5z"/>',
     work: '<path d="M3 3.5h8M3 7h8M3 10.5h8"/><path d="M1.6 3.5h.1M1.6 7h.1M1.6 10.5h.1"/>',
     agents: '<rect x="2.5" y="2.5" width="9" height="9" rx="2"/><path d="M5 7.2l1.5 1.5L9.2 5.6"/>',
-    gear: '<circle cx="7" cy="7" r="1.8"/><path d="M7 2v1.4M7 10.6V12M2 7h1.4M10.6 7H12M3.5 3.5l1 1M9.5 9.5l1 1M3.5 10.5l1-1M9.5 4.5l1-1"/>',
+    gear: '<path d="M6.4 3.0L6.4 1.2L7.6 1.2L7.6 3.0L9.4 3.7L10.7 2.5L11.5 3.3L10.3 4.6L11.0 6.4L12.8 6.4L12.8 7.6L11.0 7.6L10.3 9.4L11.5 10.7L10.7 11.5L9.4 10.3L7.6 11.0L7.6 12.8L6.4 12.8L6.4 11.0L4.6 10.3L3.3 11.5L2.5 10.7L3.7 9.4L3.0 7.6L1.2 7.6L1.2 6.4L3.0 6.4L3.7 4.6L2.5 3.3L3.3 2.5L4.6 3.7Z"/><circle cx="7" cy="7" r="1.8"/>',
     pins: '<path d="M7 12V8"/><circle cx="7" cy="5.2" r="2.7"/>',
     event: '<path d="M4 12V2.5"/><path d="M4 3h6.2l-1.4 2.3 1.4 2.3H4"/>',
     copy: '<rect x="5" y="5" width="6.5" height="6.5" rx="1.2"/>' +
@@ -105,8 +105,8 @@
     }
     return n;
   }
-  function topRight() {   // the right side of the top bar: the New change button (its key label C works: see onKeyC)
-    return '<span class="btn" data-go="#/new" role="link" tabindex="0">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span>';
+  function topRight() {   // the right side of the top bar: nothing; a change is made in Talk (key C, onKeyC)
+    return '';
   }
   // A real button that copies `text`; one click handler on the page does the copying (copyPress) and shows "Copied" for 2 s
   function copyButtonHtml(text, label) {
@@ -157,19 +157,24 @@
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!t.isContentEditable ||
       (t.getAttribute && /^(|true|plaintext-only)$/.test(t.getAttribute('contenteditable') == null ? 'no' : t.getAttribute('contenteditable')));
   }
-  function newChangeShown() {   // false where the page hides New change (the judges' page): its key does nothing there
-    var b = document.querySelector && document.querySelector('[data-go="#/new"]');
-    if (!b || typeof getComputedStyle !== 'function') return true;
-    return getComputedStyle(b).display !== 'none';
+  function newChangeShown() {   // false on the judges' page (it has its own control bar): its key does nothing there
+    return !(document.querySelector && document.querySelector('#rp-bar'));
   }
-  function onKeyC(e) {   // "c" with no modifier opens New change, unless a field has the focus or New change is open
+  function onKeyC(e) {   // "c" with no modifier opens a change in Talk (New change while Talk is off), unless a field has the focus or a change is open
     if (e.key !== 'c' && e.key !== 'C') return;
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented) return;
     if (typingTarget(e.target)) return;
-    if (/^#\/new(\/|$)/.test(location.hash)) return;
+    if (/^#\/(new|talk\/change)(\/|$)/.test(location.hash)) return;
     if (!newChangeShown()) return;
     e.preventDefault();
-    go('#/new');
+    go(changeHref(''));
+  }
+  // The address a change is made at: Talk's change block with `talk` on and the Talk screen loaded, the New change screen otherwise.
+  function changeHref(rest) { return (screens.talk && switchOn('talk') ? '#/talk/change' : '#/new') + (rest || ''); }
+  function changeIn() { return screens.talk && switchOn('talk') ? 'Talk' : 'New change'; }   // the name of the place changeHref goes to
+  function newRoute(hash) {   // the address an old New change link goes to while Talk is on (and its screen is loaded); null when the hash is not one
+    var m = /^#\/new((?:\/.*)?)$/.exec(hash || '');
+    return m && screens.talk && switchOn('talk') ? '#/talk/change' + m[1] : null;
   }
 
   // ---- state: the last good answer of each address ----
@@ -659,7 +664,7 @@
         (by ? 'By ' + esc(by) : '') + (at ? (by ? ' at ' : 'At ') + esc(at) : '') + '.') + '</div><div class="acts jc-act">' +
         '<span class="btn sm ghost" data-jc="reopen" data-line="' + esc(l.id) + '">Change my answer</span>';
       if (!pending && j.answer === 'no' && j.id) {
-        h += '<span class="btn sm" data-go="#/new/judgment/' + esc(encodeURIComponent(j.id)) + '">Open in New change</span>';
+        h += '<span class="btn sm" data-go="' + changeHref('/judgment/' + esc(encodeURIComponent(j.id))) + '">Open in ' + changeIn() + '</span>';   // stand-in words (picks page)
       }
       return h + '</div></div>';
     }
@@ -807,8 +812,9 @@
     var nHelpers = state.helpers && state.helpers.helpers ? state.helpers.helpers.filter(function (h) { return !endedFor(h, ver); }).length :
       (ctx.graph ? (ctx.graph.paths || []).length : null);
     var dot = ctx.lateCount > 0 ? '<span class="dot attn"></span>' : '';
-    var h = '<div class="ws"><span class="wsav">' + esc(first(idea)) + '</span><b>' + esc(idea) + '</b>' +
-      '</div>';
+    var brand = displayName() || appName();   // the product's name top left; the project's own name sits quietly under it
+    var h = '<div class="ws"><span class="wsav">' + esc(first(brand)) + '</span><b>' + esc(brand) + '</b>' +
+      '</div>' + (idea ? '<div class="wsp">' + esc(idea) + '</div>' : '');
     var seven = switchOn('tabs_seven');
     if (seven) {   // seven rows; the rest of the old rows are sections of these screens (Settings has its own gear below)
       if (switchOn('talk')) h += navItem('talk', ICON.talk, 'Talk', '', nav === 'talk');
@@ -838,7 +844,9 @@
       // a played session's copy (replay_of) is a viewer: the laptop it replays is listed in its place as this laptop
       var here = thisLaptop();
       laptops.push({ name: here, here: true });
-      (c.others || []).forEach(function (o) { if (o.copy !== here) laptops.push({ name: o.copy, here: false }); });
+      (c.others || []).forEach(function (o) {   // the played copy's own name is never another laptop, and each laptop is listed once
+        if (o.copy !== here && o.copy !== c.copy && !laptops.some(function (l) { return l.name === o.copy; })) laptops.push({ name: o.copy, here: false });
+      });
     }
     h += '<div class="sec">Laptops</div>';
     laptops.forEach(function (l) {
@@ -854,7 +862,7 @@
         '<span class="st">you</span>' + gear + '</div>';
     } else if (seven) h += '<div class="me">' + gear + '</div>';
     h += '<div class="foot"><span>' + (c ? 'Synced across ' + plural(laptops.length, 'laptop', 'laptops') : '') +
-      '</span><span>' + esc(displayName()) + '</span></div>';
+      '</span></div>';
     if (window.Sky && !seven) h += window.Sky.switchHtml();   // "Sky behind the app" (sky.js)
     return h;
   }
@@ -911,6 +919,8 @@
   // Draw the frame and the shown screen from the last good answers.
   function draw() {
     if (!els.sb) return;
+    var to = newRoute(location.hash);
+    if (to) { location.replace(to); return; }   // an old New change address is Talk's change, in place of the history entry
     var r = resolveRoute();
     var def = screens[r.name];
     var ctx = makeCtx(r);
@@ -1043,7 +1053,7 @@
     routeSection: function () { return resolveRoute().section; },   // 'demo' on Event opened from #/demo, 'rights' on Settings opened from #/rights, else null
     designScreen: designScreen,
     reviewHref: function (run, n) { return '#/review/' + encodeURIComponent(run) + '/' + encodeURIComponent(n); },   // the review of one agent's part
-    screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn, judgeCards: judgeCards, keepJudgeFocus: keepJudgeFocus,
+    screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn, changeHref: changeHref, changeIn: changeIn, judgeCards: judgeCards, keepJudgeFocus: keepJudgeFocus,
     util: {
       noHooks: noHooks, endedFor: endedFor, endedPill: endedPill, noHooksLine: noHooksLine, noHooksLead: noHooksLead, notHeardWords: notHeardWords, noHooksPill: noHooksPill,
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
@@ -1058,7 +1068,7 @@
     build();
     window.addEventListener('hashchange', draw);
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && e.target && e.target.closest) {   // a focused link made of a span (New change) opens like a press
+      if (e.key === 'Enter' && e.target && e.target.closest) {   // a focused link made of a span opens like a press
         var n = e.target.closest('[role="link"][data-go]');
         if (n) { e.preventDefault(); go(n.getAttribute('data-go')); return; }
       }

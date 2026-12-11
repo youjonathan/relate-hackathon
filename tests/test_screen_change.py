@@ -16,8 +16,8 @@ HARNESS = ROOT / "tests" / "js" / "app_harness.cjs"
 V1, V2, V3 = "version-jonathan-1", "version-jonathan-2", "version-emma-3"
 SIGNED = "2026-11-28T11:02:00Z"
 HEARD = "2026-11-28T11:02:07Z"
-PRODUCT1 = "Everything you copy on your iPhone is saved in one app. You sign in so your copies follow you to your laptop."
-PRODUCT2 = "Everything you copied today is one tap away, in a row above the keyboard."
+PRODUCT1 = "A phone app for iPhone users who miss clipboard history. It saves everything you copy so you can find it again on any of your devices."
+PRODUCT2 = "A phone app for iPhone users who miss clipboard history. What you copied today is one tap away while you type, on your phone and your laptop."
 
 
 def fill_ticks(html, els):
@@ -129,7 +129,7 @@ def test_top_bar_crumbs_and_no_lit_row():
     out = run_screen(spec())
     assert text(out["tb"]).startswith("Product › How it got here › v2")
     assert 'data-go="#/product">Product<' in out["tb"] and 'data-go="#/product">How it got here<' in out["tb"]
-    assert "searchbox" not in out["tb"] and "Search" not in out["tb"] and "New change" in out["tb"]
+    assert "searchbox" not in out["tb"] and "Search" not in out["tb"] and "New change" not in out["tb"]
     assert 'class="ni act"' not in out["sb"]
 
 
@@ -377,7 +377,7 @@ def test_a_replaced_version_has_no_tabs_or_table_but_the_rest():
 def test_an_unknown_id_shows_the_frame_and_one_line():
     out = run_screen(spec(hash_="#/change/nope"))
     assert out["screen"] == '<div class="nb note">No change with this id here.</div>'
-    assert "Product" in out["sb"] and "New change" in out["tb"]
+    assert "Product" in out["sb"] and "New change" not in out["tb"]
 
 
 def test_a_signed_version_with_no_answer_yet_shows_nothing():
@@ -400,7 +400,7 @@ def test_every_link_goes_where_it_is_drawn_to():
     page = out["screen"]
     assert sorted(set(goes(page))) == sorted({f"#/change/{V1}", "#/graph", "#/helpers/agent-matthew-codex1", "#/helpers/agent-emma-claude1", "#/helpers/agent-jonathan-opencode",
                                               "#/helpers/agent-emma-claude2", "#/helpers/agent-matthew-codex2"})
-    assert sorted(set(goes(out["tb"]))) == ["#/new", "#/product"]
+    assert sorted(set(goes(out["tb"]))) == ["#/product"]
 
 
 def test_the_screen_leaves_no_console_errors_and_survives_missing_data():

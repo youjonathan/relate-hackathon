@@ -62,7 +62,7 @@ def test_a_pick_event_shows_one_chip_for_each_report_and_changes_the_placeholder
     assert len(chips) == 2 and re.fullmatch(r"Clipboard, \d\d:\d\d", chips[0]) and re.fullmatch(r"Pins, \d\d:\d\d", chips[1])
     assert "/api/research" in out["fetched"]
     plain = go(tmp_path, feed(), extra=ON)
-    assert 'placeholder="Ask the team, or ask for research…"' in foot(plain) and "td-chip" not in foot(plain)
+    assert 'placeholder="Ask, ask for research, or answer a question…"' in foot(plain) and "td-chip" not in foot(plain)
 
 
 def test_a_pick_event_that_carries_the_titles_names_the_chips_before_the_shelf_is_read(tmp_path):
@@ -147,7 +147,7 @@ def test_every_change_of_the_chips_is_sent_to_the_shelf_and_an_unchanged_list_is
 def test_an_empty_pick_clears_the_chips_and_does_not_open_the_dock(tmp_path):
     steps = [send("relate:talk-pick", {"reports": ["report-1"]}), send("relate:talk-pick", {"reports": []})]
     out = go(tmp_path, feed(), held=CATCH + DISPATCH, extra={"/api/research": SHELF, **ON}, stored=True, steps=steps)
-    assert "td-chip" not in foot(out) and 'placeholder="Ask the team, or ask for research…"' in foot(out)
+    assert "td-chip" not in foot(out) and 'placeholder="Ask, ask for research, or answer a question…"' in foot(out)
     only_empty = go(tmp_path, feed(), held=CATCH + DISPATCH, stored=True, steps=[send("relate:talk-pick", {"reports": []}), {"eval": "[window.__store['td-open'], window.__sent]"}])
     assert only_empty["steps"][-1]["value"] == ["0", []]   # nothing was picked, so nothing opens and nothing is sent
 
@@ -173,7 +173,7 @@ def test_a_running_researcher_row_says_when_it_stops_and_has_a_stop_link_that_as
     out = run_app({"defaults": False, "hash": "", "answers": {"/api/switches": {}, "/api/research/crew/stop": {"stopped": True}, "/api/talk/chat": chat_feed(g)},
                    "steps": [{"eval": first}] + steps}, "talk-chat.js")
     opened = out["steps"][2]["els"]["scr"]
-    assert "Stops by itself at 20 min or $5." in opened and 'data-tc-stop="research:run-1:row0">Stop</button>' in opened
+    assert "Stops by itself at 20 min or $5." in opened and '<a class="tc-link" href="#" data-tc-stop="research:run-1:row0">Stop</a>' in opened
     assert [(p["path"], json.loads(p["body"])) for p in out["posted"]] == [("/api/research/crew/stop", {})]
     done = chat_msg("research:run-1:row0", "", act={"kind": "researched", "line": "x: finished", "names": [], "detail": "", "brief": "", "reassign": ""})
     _, later, _ = draw(chat_feed(chat_msg("acts:r", "", kind="acts", summary="Sent 1 researcher", acts=[done])),

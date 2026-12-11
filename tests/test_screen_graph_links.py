@@ -73,17 +73,16 @@ def test_without_the_line_there_is_no_copy_button_that_would_do_nothing():
     assert "data-copy" not in panel and "Copy a message" not in panel and "inert" not in panel
 
 
-def test_the_top_bar_pill_opens_the_drawn_change_and_new_change_opens_new():
+def test_the_top_bar_pill_opens_the_drawn_change_and_has_no_new_change_button():
     out = run_app()
-    assert gos(out["tb"]) == ["#/change/version-laptop-q7x2k9ab", "#/new"]
+    assert gos(out["tb"]) == ["#/change/version-laptop-q7x2k9ab"]
     assert re.search(r'data-go="#/change/[^"]*"><span class="pill[^"]*attn', out["tb"])
     assert run_app({"steps": [{"click": "#/change/version-laptop-q7x2k9ab"}]})["hash"] == "#/change/version-laptop-q7x2k9ab"
-    assert run_app({"steps": [{"click": "#/new"}]})["hash"] == "#/new"
 
 
 def test_no_pill_and_no_link_when_nothing_is_late():
     out = run_app({"clock": 0, "answers": {"/api/changes": {"changes": []}}})
-    assert gos(out["tb"]) == ["#/new"]
+    assert gos(out["tb"]) == []
 
 
 def test_ids_are_escaped_in_every_link():
@@ -91,7 +90,7 @@ def test_ids_are_escaped_in_every_link():
     ev = quote(ODD_VER, safe="")
     hv = quote(ODD_HELPER, safe="")
     out = run_app({"answers": ans, "steps": [{"canvas": {"card": True}}]})
-    assert gos(out["tb"]) == ["#/change/" + ev, "#/new"], out["fetched"]
+    assert gos(out["tb"]) == ["#/change/" + ev], out["fetched"]
     assert gos(out["els"]["props"]) == ["#/change/" + ev]
     late = run_app({"answers": ans})
     assert gos(late["els"]["props"]) == ["#/helpers/" + hv]

@@ -1,24 +1,20 @@
 <!doctype html>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'unsafe-inline'">
 <title>No team copy yet</title>
+<link rel="stylesheet" href="app.css">
 <style>
-  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 36em; margin: 9vh auto; padding: 0 1.5em; color: #222; }
-  code { background: #eee; padding: 0.1em 0.4em; border-radius: 4px; }
   #who { font-size: 18px; font-weight: 600; }
   #fp { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  button { font: inherit; padding: 0.55em 1.1em; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
-  [hidden] { display: none !important; }
-  h2 { font-size: 18px; margin: 1em 0 0.3em; }
-  input[type=text] { font: inherit; width: 100%; box-sizing: border-box; padding: 0.5em 0.6em; border-radius: 8px; border: 1px solid #999; background: #fff; color: inherit; }
-  button.main { background: #0b5fd9; border-color: #0b5fd9; color: #fff; }
-  .small { font-size: 13px; color: #666; overflow-wrap: anywhere; }
-  .warn { color: #a05a00; }
-  #judge { border: 1px solid #0b5fd9; border-radius: 8px; padding: 0.2em 1em 0.6em; margin: 1em 0; }
-  #judge li { margin: 0.3em 0; }
-  #found { border: 1px solid #999; border-radius: 8px; padding: 0.2em 1em; margin: 1em 0; }
-  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } code { background: #333; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } input[type=text] { background: #2a2a2c; border-color: #666; } .small { color: #aaa; } .warn { color: #ffb347; } }
+  /* with the judge's block showing, its button is the page's one main button; the join buttons take the quiet look */
+  body:has(#judge:not([hidden])) #joinpaths button.main { background: var(--raised); border-color: var(--line2); color: var(--text); }
+  body:has(#judge:not([hidden])) #joinpaths button.main:hover { background: var(--overlay); border-color: #3A3D47; }
+  /* the plain page (no joining in the app) has one button, Check again, and it is the main one unless the judge's block shows; it waits until both switches have been read, so it does not flash as the main button first */
+  body.joinlooked.judgelooked:has(#joinpaths[hidden]):not(:has(#judge:not([hidden]))) #check { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
+  /* one main button: an invite found beats the look-up, which beats the code */
+  #found:not([hidden]) ~ #lookblock #look, #found:not([hidden]) ~ .card #join, #lookblock:not([hidden]) ~ .card #join { background: var(--raised); border-color: var(--line2); color: var(--text); }
 </style>
+<body class="sheet">
 <!-- Join-only mode (switch app_setup, ?mode=join): the screen "Join with a code" of the setup. stand-in words (picks page) -->
 <p id="backhome" hidden><button id="back">Back to setup</button></p>
 <div id="top">
@@ -52,12 +48,14 @@
     <p id="lookmsg" class="small" hidden></p>
     <p id="lookagain" hidden><button id="lookretry">Look again</button></p>
   </div>
+  <div class="card">
   <h2>Join with a code</h2>
   <p><label for="line">The line or code your owner sent you</label><br><input id="line" type="text" autocomplete="off" spellcheck="false"></p>
   <p><button id="choose">Choose your project folder</button> <span id="folder" class="small"></span></p>
   <p class="small">The project folder is optional: pick it if your agents work in a folder.</p>
   <p><button id="join" class="main">Join</button> <button id="signin" hidden>Sign in with GitHub</button></p>
   <p id="joinmsg" class="warn" hidden></p>
+  </div>
   <h2 id="terminalh">Or use Terminal</h2>
 </div>
 <div id="terminal">
@@ -139,9 +137,11 @@
     say('lookmsg', (r && typeof r.reason === 'string' && r.reason) || (me ? WORDS.noneYet(me, where) : WORDS.failed));
     $('lookagain').hidden = false;
   }
+  const markRead = (name) => { if (document.body) document.body.classList.add(name); };   // the switch has been read: see the style above
   async function startJoinPaths() {
     let on = null;
     try { on = await api.joinSwitches(); } catch (e) { on = null; }
+    markRead('joinlooked');
     if (!on || on.join_paths !== true) return;     // with the switch off the page is exactly as it was
     $('joinpaths').hidden = false;
     if (wantsJoinOnly(on)) {
@@ -193,6 +193,7 @@
   async function startJudge() {
     let on = null;
     try { on = await api.joinSwitches(); } catch (e) { on = null; }
+    markRead('judgelooked');
     if (!on || on.judge_path !== true) return;     // with the switch off the page is exactly as it was
     if (wantsJoinOnly(on) && on.join_paths === true) return;   // join-only mode has no judge button
     $('judge').hidden = false;

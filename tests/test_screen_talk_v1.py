@@ -48,7 +48,7 @@ def test_the_summary_line_comes_before_the_paragraph_and_no_row_is_drawn_until_i
     first = scr(steps[1])
     assert "On emma&#39;s laptop." in first or "On emma's laptop." in first
     assert "Brief: Build Keyboard row. You are the only one on it." in first
-    assert ">Edit brief</button>" in first and ">Reassign</button>" in first
+    assert ">Edit brief<" not in first and ">Reassign</a>" in first
     assert first.count("tc-detail") == 1          # only the first row opened
 
 
@@ -83,16 +83,11 @@ def test_reassign_puts_the_acts_words_in_the_talk_box_and_focuses_it():
     assert steps[4]["value"] == ["Give Keyboard row to ", 1, [21, 21]]
 
 
-def test_edit_brief_opens_the_box_inside_the_row_and_save_posts_the_act_id_the_button_and_the_text():
-    _, steps, _ = draw(feed(G), steps=[LINE, row(0), {"click": {"attrs": {"data-tc-open": "handed:kb"}, "tag": "BUTTON"}},
-                                       {"input": {"attrs": {"data-tc-edit": "handed:kb"}, "value": "A better brief."}},
-                                       {"click": {"attrs": {"data-tc-reply": "brief", "data-tc-msg": "handed:kb"}, "tag": "BUTTON"}},
-                                       {"eval": "window.__calls"}])
-    box = scr(steps[2])
-    assert "<textarea" in box and ">Save the brief</button>" in box and "Edit brief" not in box
-    assert "Brief: Build Keyboard row" not in box            # the box takes the brief's place in the row
-    assert steps[5]["value"] == [["handed:kb", "brief", "A better brief."]]
-    assert "<textarea" not in scr(steps[4])
+def test_the_brief_has_no_edit_box_or_button_in_the_row():
+    _, steps, _ = draw(feed(G), steps=[LINE, row(0)])
+    opened = scr(steps[1])
+    assert "Brief: Build Keyboard row" in opened
+    assert not re.search(r"<textarea|<input|tc-pill|Edit brief|Save the brief|data-tc-open|data-tc-edit", opened)
 
 
 def test_agent_text_has_no_bubble_and_no_mark_and_a_persons_own_message_has_the_bubble():
@@ -114,7 +109,7 @@ def test_the_sentences_of_one_answer_are_one_paragraph_with_one_fold_of_the_line
 def test_a_line_that_goes_to_the_other_conversation_is_one_quiet_button_that_switches_to_it():
     go_line = msg("t3:routed", "Answered in You: only you see this", goto="you", answered=True)
     html, _, _ = draw(feed(go_line))
-    assert '<button type="button" class="tc-goto" data-td="tabnow" data-tab="you">Answered in You: only you see this</button>' in html
+    assert '<a class="tc-goto" href="#" data-td="tabnow" data-tab="you">Answered in You: only you see this</a>' in html
 
 
 def test_open_lines_and_rows_stay_open_when_a_new_feed_is_drawn():

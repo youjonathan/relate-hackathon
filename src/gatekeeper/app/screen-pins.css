@@ -6,8 +6,7 @@
 .pn-h1{font-size:26px;line-height:32px;letter-spacing:-.01em}
 .pn-h2{font-size:18px;line-height:24px;margin-top:16px}
 .pn-lead{text-wrap:pretty}
-.pn-in{width:100%;min-width:0;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 13px/18px var(--font-text);outline:none;padding:6px 8px;overflow-wrap:anywhere}
-.pn-in:focus{border-color:var(--accent)}
+.pn-in{width:100%;min-width:0;overflow-wrap:anywhere}
 textarea.pn-in{resize:vertical}
 .pn-sel{height:28px;max-width:200px;background-color:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 12px/16px var(--font-text);padding:0 8px;outline:none}
 .pn-sel:focus{border-color:var(--accent)}
@@ -71,7 +70,7 @@ textarea.pn-in{resize:vertical}
 .pn-back{display:inline-flex;align-items:center;gap:4px;color:var(--text2);cursor:pointer;font:600 12px/16px var(--font-text)}
 .pn-back:hover{color:var(--text)}
 .pn-bigtitle{font:600 15px/22px var(--font-text);color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.pn-stage{position:relative;display:inline-block;max-width:100%;align-self:flex-start}
+.pn-stage{position:relative;display:inline-block;max-width:100%;min-width:min(100%,288px);align-self:flex-start}   /* never narrower than the card, whatever the picture has loaded */
 .pn-hint{text-wrap:pretty}
 .pn-card{position:absolute;left:0;top:0;z-index:5;width:264px;max-width:100%;display:flex;flex-direction:column;gap:8px;padding:10px;background:var(--panel);border:1px solid var(--line2);border-radius:10px;box-shadow:0 1px 2px rgba(0,0,0,.4),0 16px 48px rgba(0,0,0,.5)}
 .pn-card .pn-fl{justify-content:space-between}

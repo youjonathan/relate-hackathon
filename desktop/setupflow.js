@@ -4,15 +4,18 @@
 // functions (`parseCheck`, `go`, `copyInstallLine`, `flowState`) that node tests load with fakes.
 const path = require('node:path');
 
-const STEPS = ['claude', 'signin', 'choose', 'join', 'start-folder', 'start-empty'];
+// 'signin' passes a remembered "Continue without GitHub"; 'signin-now' is the person's own press of "Sign in with GitHub" and always
+// shows the sign-in page; 'signin-start' is "Start a project" pressed while nobody is signed in: the sign-in page, then Start a project.
+const STEPS = ['claude', 'signin', 'signin-now', 'signin-start', 'choose', 'join', 'start-folder', 'start-empty'];
 const INSTALL_LINE = 'curl -fsSL https://claude.ai/install.sh | bash';
 const CHECK_STEPS = ['install', 'signin', 'ready'];
 const CHECK_TIMEOUT_MS = 20000;
 // stand-in words (picks page)
 const CHECK_FAILED = 'The app could not check Claude Code just now. Trying again.';
 
-// Where the person is, for pages that load without a `?step=`: a person sent to sign in comes back to 'choose'.
-const flow = { step: 'claude' };
+// Where the person is, for pages that load without a `?step=`: setup opens on 'choose' (the first screen); a person sent to sign in
+// comes back to 'choose', or to 'start-folder' when Start a project sent them.
+const flow = { step: 'choose' };
 
 // `gatekeeper.claudecheck`'s one JSON line cut to the fields a page may have; anything else is "could not check".
 function parseCheck(raw) {
@@ -46,9 +49,11 @@ async function go(ctx, step) {
   if (!STEPS.includes(step)) return { ok: false };
   const win = ctx.getWin();
   if (!win) return { ok: false };
-  if (step === 'signin') {
-    if (ctx.getIdentity()) return go(ctx, 'choose');   // already signed in: nothing to do here
-    flow.step = 'choose';                              // the sign-in page hands back to show(), which comes back to 'choose'
+  if (step === 'signin' || step === 'signin-now' || step === 'signin-start') {
+    const back = step === 'signin-start' ? 'start-folder' : 'choose';
+    if (ctx.getIdentity()) return go(ctx, back);       // already signed in: nothing to do here
+    if (step === 'signin' && ctx.isSkipped && ctx.isSkipped()) return go(ctx, 'choose');   // a remembered "Continue without GitHub" holds until the person asks to sign in
+    flow.step = back;                                  // the sign-in page hands back to show(), which comes back to this step
     await (ctx.showSignIn || ctx.show)();              // the sign-in page (its "Continue without GitHub" button also comes back to 'choose')
     return { ok: true, step: 'signin' };
   }
@@ -62,7 +67,7 @@ async function go(ctx, step) {
     await win.loadFile(path.join(__dirname, 'pages', 'start-empty.html'));   // piece P2 builds this page
     return { ok: true, step };
   }
-  flow.step = step === 'start-folder' ? 'choose' : step;
+  flow.step = step === 'start-folder' || step === 'claude' ? 'choose' : step;
   await ctx.showSetup(step);
   return { ok: true, step };
 }

@@ -217,6 +217,7 @@ STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/jav
           "connection.js": "text/javascript", "connection.css": "text/css",
           "pin-layer.js": "text/javascript", "pin-layer.css": "text/css",
           "compare-view.js": "text/javascript", "compare-view.css": "text/css",
+          "design-zoom.js": "text/javascript", "design-zoom.css": "text/css",
           "screen-product-drawn.js": "text/javascript", "screen-product-drawn.css": "text/css",
           "product-kit.js": "text/javascript", "product-kit.css": "text/css",
           "screen-firstplan.js": "text/javascript", "screen-firstplan.css": "text/css",   # the first plan (switch app_setup)
@@ -371,7 +372,8 @@ var crumbs = {
   change: ['', '<div class="crumb"><span>Product</span><span class="sep">›</span><span>How it got here</span></div><span class="grow"></span>', 'Search'],
   helpers: ['helpers', '<div class="crumb"><span>AI helpers</span></div><span class="grow"></span>', 'Find a helper'],
   'new': ['notes', '<div class="crumb"><span>Notes</span><span class="sep">›</span><span>New change</span></div><span class="grow"></span>', null],
-  notes: ['notes', '<div class="crumb"><span>Notes</span></div><span class="grow"></span>', 'Search']
+  notes: ['notes', '<div class="crumb"><span>Notes</span></div><span class="grow"></span>', 'Search'],
+  talk: ['talk', '<div class="crumb"><span>Talk</span></div><span class="grow"></span>', 'Search']   // an old New change address goes to the Talk change only when the Talk screen is loaded
 };
 Object.keys(crumbs).forEach(function (name) {
   var c = crumbs[name];
@@ -403,6 +405,16 @@ def test_app_js_side_bar_and_panel_agree_on_the_laptops_in_a_replay():
     assert "Synced across 3 laptops" in out["sb"]
     card = run_app({"own": 0, "replay": True, "verAt": "2026-11-28T12:00:40Z"})["els"]["props"]  # nobody late: the change card
     assert "3 AI helpers, 3 laptops" in card
+
+
+def test_app_js_never_lists_the_replay_copy_as_a_laptop_even_when_an_answer_names_it_among_the_others():
+    stamp = {"newest_record_at": "2026-11-28T12:00:48Z", "last_received_at": "2026-11-28T12:00:48Z"}
+    copies = {"copy": "jonathan-laptop-replay", "replay_of": "jonathan-laptop", "served_at": "2026-11-28T12:00:50Z", "own_records": 0,
+              "person": None, "others": [{"copy": c, **stamp} for c in ("emma-laptop", "jonathan-laptop", "jonathan-laptop-replay", "matthew-laptop")]}
+    out = run_app({"own": 0, "replay": True, "answers": {"/api/copies": copies}})
+    assert out["sb"].count('class="lap"') == 3 and "-replay" not in out["sb"]
+    assert 'jonathan-laptop<span class="st">this laptop</span>' in out["sb"] and "emma-laptop" in out["sb"] and "matthew-laptop" in out["sb"]
+    assert "Synced across 3 laptops" in out["sb"]
 
 
 def test_app_js_lists_a_real_laptop_that_has_only_read_its_teammates_records():
@@ -673,13 +685,35 @@ def test_every_side_bar_row_is_a_data_go_link():
     assert re.findall(r'class="ni(?: act)?" data-go="(#/\w+)"', on) == ["#/event", "#/product", "#/demo", "#/notes", "#/research", "#/helpers", "#/graph"]
 
 
-def test_top_rights_new_change_goes_to_new_on_every_screen(STUBS):
+def test_no_top_bar_has_a_new_change_button(STUBS):
     for hash_ in ("#/graph", "#/product", "#/change/v", "#/helpers", "#/notes"):
         out = run_app({"hash": hash_}, *STUBS)
-        assert '<span class="btn" data-go="#/new" role="link" tabindex="0">' in out["tb"] and "New change<kbd>C</kbd>" in out["tb"], hash_
+        assert "New change" not in out["tb"] and 'data-go="#/new"' not in out["tb"] and "<kbd>C</kbd>" not in out["tb"], hash_
         assert "searchbox" not in out["tb"] and "ib inert" not in out["tb"] and "<kbd>/</kbd>" not in out["tb"], hash_   # no search box, no braces button
-    out = run_app({"hash": "#/graph", "steps": [{"click": "#/new"}]}, *STUBS)
-    assert out["hash"] == "#/new" and lit(out) == ["#/notes"] and "Notes" in out["tb"] and "New change" in out["tb"]
+
+
+TALK_ON = {"/api/switches": {"talk": True}}
+
+
+def test_the_key_c_opens_a_change_in_talk_or_new_change_while_talk_is_off(STUBS):
+    key = {"keydown": {"key": "c"}}
+    on = run_app({"hash": "#/graph", "answers": TALK_ON, "steps": [key]}, *STUBS)
+    assert on["steps"][0]["hash"] == "#/talk/change"
+    again = run_app({"hash": "#/talk/change", "answers": TALK_ON, "steps": [key]}, *STUBS)
+    assert again["steps"][0]["hash"] == "#/talk/change"   # a change is already open: the key does nothing
+    off = run_app({"hash": "#/graph", "steps": [key]}, *STUBS)
+    assert off["steps"][0]["hash"] == "#/new"
+    typing = run_app({"hash": "#/graph", "answers": TALK_ON, "steps": [{"keydown": {"key": "c", "tag": "TEXTAREA"}}]}, *STUBS)
+    assert typing["steps"][0]["hash"] == "#/graph"   # a field has the focus
+
+
+def test_an_old_new_change_address_goes_to_talk_while_talk_is_on_and_stays_while_it_is_off(STUBS):
+    for old, now in (("#/new", "#/talk/change"), ("#/new/suggested/x", "#/talk/change/suggested/x"), ("#/new/plan/p1", "#/talk/change/plan/p1"),
+                     ("#/new/judgment/j%201", "#/talk/change/judgment/j%201"), ("#/new/crew/r1/0", "#/talk/change/crew/r1/0")):
+        assert run_app({"hash": old, "answers": TALK_ON}, *STUBS)["hash"] == now, old
+        assert run_app({"hash": "#/graph", "answers": TALK_ON, "steps": [{"hash": old}]}, *STUBS)["hash"] == now, old
+        assert run_app({"hash": old}, *STUBS)["hash"] == old, old
+    assert lit(run_app({"hash": "#/new"}, *STUBS)) == ["#/notes"]   # with Talk off the old screen is still Notes' child
 
 
 def test_each_stub_shows_the_frame_its_top_bar_and_an_empty_screen(STUBS):

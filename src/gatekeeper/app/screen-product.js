@@ -600,7 +600,7 @@
     return '<div class="pr-empty"><div class="emptyst"><span class="ic">' + ico('<path d="M2.5 4.5h8l-2-2M11.5 9.5h-8l2 2"/>') +
       '</span><b style="color:var(--text)">No changes yet</b>' +
       '<span class="s12">Say a change once. Every ' + AIH(1) + ' hears it at its next step.</span>' +
-      '<div class="acts" style="gap:8px"><span class="btn" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span></div></div></div>';
+      '<div class="acts" style="gap:8px"><span class="lk" data-go="' + App.changeHref('') + '">Write a change yourself</span></div></div></div>';   // stand-in words (picks page)
   }
 
   // ---- watches: the current version's sorting, and each older version's graph once ----
@@ -746,7 +746,7 @@
     var h = '<div class="pl-sh">Scoring lines<span class="t3">out of ' + esc(plural(total, 'point', 'points')) + '</span></div>';
     lines.forEach(function (l) {
       var names = (l.answered_by || []).map(function (a) { return a.title || a.id; });
-      var ans = names.length ? joinNames(names) + (names.length === 1 ? ' answers it.' : ' answer it.') : 'Nothing answers it.';
+      var ans = names.length ? joinNames(names) + (names.length === 1 ? ' answers it.' : ' answer it.') : 'Nothing in the plan answers it yet.'; // stand-in words (picks page)
       h += '<div class="pl-line"><div class="pl-pts">' + esc(l.points) + '<span class="pl-unit">pts</span></div><div class="pl-lb"><div class="pl-ln">' + esc(l.name) +
         '</div><div class="s12 t2">' + esc(ans) + '</div></div></div>';
     });

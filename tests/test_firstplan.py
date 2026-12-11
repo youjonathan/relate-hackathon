@@ -50,7 +50,11 @@ def served(world):  # noqa: F811
 # ---- the route --------------------------------------------------------------------------------
 
 def test_switched_off_the_route_answers_like_an_unknown_address(world, monkeypatch):  # noqa: F811
+    from gatekeeper import switches
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
+    off = world.tmp / "switches-off.json"   # the file itself has app_setup on, so this test brings its own switch file with it off
+    off.write_text(json.dumps({"app_setup": False}), encoding="utf-8")
+    monkeypatch.setattr(switches, "FILE", off)
     write_setup(world)
     page = served(world)
     try:

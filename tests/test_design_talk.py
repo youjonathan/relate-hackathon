@@ -73,7 +73,7 @@ def test_the_three_lines_and_their_words():
     ready = lines[1]
     assert ready["text"] == "emma-claude made 2 versions of the step “Paste”. emma-claude's pick: 2, “calmer”."
     assert ready["at"] == "2026-12-10T10:05:00Z" and ready["compare"]["kind"] == "design" and ready["compare"]["can_pick"] is True
-    assert [(b["label"], b["kind"], b["href"]) for b in ready["buttons"]] == [("Open side by side", "open", "#/compare/designround-x-1")]
+    assert [(b["label"], b["kind"], b.get("href", "")) for b in ready["buttons"]] == [("Open side by side", "open", "#/compare/designround-x-1"), ("One", "reply", ""), ("Two", "reply", "")]   # a typed pick: one reply for each version while the round waits
     pick = {"id": "k", "n": 2, "words": "", "by": "emma", "at": "2026-12-10T10:10:00Z", "message": "m"}
     texts = {m["id"].rsplit(":", 1)[1]: m for m in designtalk.messages([a_round_dict(state="picked", pick=pick)], "emma")}
     assert texts["picked"]["text"] == "Emma picked 2 for the step “Paste”; sent to emma-claude as its brief."
@@ -88,7 +88,7 @@ def test_the_three_lines_and_their_words():
         "Emma asked for options on the picture of the step “Paste”: “ugly, show me options”; no helper works on Keyboard row yet, so they wait for one.")
 
 
-def test_the_team_feed_carries_the_lines_only_with_the_switch_on(world, running, on, monkeypatch):
+def test_the_team_feed_carries_the_lines_only_with_the_switch_on(world, running, on, options_off_later):
     rnd = ready_round(world)
     design.record_pick(world.laptop, round=rnd, by=JONATHAN, n=1)
     page = Live(world.laptop)
@@ -101,8 +101,7 @@ def test_the_team_feed_carries_the_lines_only_with_the_switch_on(world, running,
         assert lines["started"]["act"]["kind"] == "message" and lines["picked"]["act"]["kind"] == "did" and "act" not in ready   # what All-Nighter did is an action, what it says is a reply
         ats = [m["at"] for m in talkacts.flat(feed(page)["team"]["messages"]) if m["at"]]
         assert ats == sorted(ats)
-        monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "talk,pins")
-        monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,pins")
+        options_off_later()
         assert team(feed(page), rnd) == {}
     finally:
         page.stop()

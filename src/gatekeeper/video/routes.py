@@ -766,7 +766,7 @@ class VideoRoutes:
 
     def note_part(self, note_id: str, body: dict) -> tuple[int, dict]:
         """`POST /api/video/notes/<note id>/part`: a drafted change that adds one part, from the note; saved as a Notes suggestion
-        file (the way a Talk draft is) and answered with its id, so a person reads it in New change and confirms it there. Nothing
+        file (the way a Talk draft is) and answered with its id, so a person reads it in Talk and confirms it there. Nothing
         is written to the plan."""
         _fields(body, set(), "this route")
         from .. import assistant, talk

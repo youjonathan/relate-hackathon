@@ -49,21 +49,40 @@ function makePage(file, api = {}, { search = '', storage = null } = {}) {
     called: (name) => calls.filter((c) => c[0] === name),
   };
 }
-const INSTALL = { installed: false, path: null, signed_in: false, step: 'install', line: "Claude Code isn't installed. Open Terminal and paste this line" };
-const NOTSIGNED = { installed: true, path: '/x/claude', signed_in: false, step: 'signin', line: 'Claude Code is installed but not signed in. Open Terminal, type `claude` and sign in once' };
+const INSTALL = { installed: false, path: null, signed_in: false, step: 'install', line: "Claude Code isn't installed. Open Terminal and paste this line:" };
+const NOTSIGNED = { installed: true, path: '/x/claude', signed_in: false, step: 'signin', line: 'Claude Code is installed but not signed in. Open Terminal, type claude and sign in once' };
 const READY = { installed: true, path: '/x/claude', signed_in: true, step: 'ready', line: 'ready' };
-const BASE = { setupState: async () => ({ step: 'claude', signedIn: false }), joinSwitches: async () => ({ app_setup: true, judge_path: true, join_paths: true }) };
+const BASE = { setupState: async () => ({ step: 'choose', signedIn: false }), joinSwitches: async () => ({ app_setup: true, judge_path: true, join_paths: true }) };
 const shown = (page) => ['claude', 'choose', 'startway'].filter((s) => !page.els[s].hidden);
 
 test('every line of the setup page is marked stand-in and the page holds the same install line as main', () => {
   const html = fs.readFileSync(path.join(PAGES, 'setup.html'), 'utf8');
   assert.match(html, /stand-in words \(picks page\)/);
   assert.ok(html.includes(`const INSTALL_LINE = '${flow.INSTALL_LINE}'`));
-  assert.match(html, /Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"/);
+  assert.match(html, /Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'unsafe-inline'"/);
+  assert.match(html, /<link rel="stylesheet" href="app.css">/);
 });
 
-test('first launch: the Claude Code screen alone; not installed shows the install line and a Copy button', async () => {
+test('first launch: the first screen alone, with the three ways in and a quiet Claude Code line, no wall in front', async () => {
   const page = makePage('setup.html', { ...BASE, claudeCheck: async () => INSTALL });
+  await page.settle();
+  assert.deepEqual(shown(page), ['choose']);
+  assert.equal(page.els.signinbox.hidden, true);
+  assert.equal(page.called('claudeCheck').length, 1);
+  assert.equal(page.els.claudequiet.textContent, 'Talk needs Claude Code. It is not on this Mac yet.');
+  assert.equal(page.els.claudehow.hidden, false);
+  await page.advance(30000);
+  assert.equal(page.called('claudeCheck').length, 1, 'the first screen checks once and does not keep asking');
+  const ready = makePage('setup.html', { ...BASE, claudeCheck: async () => READY });
+  await ready.settle();
+  assert.equal(ready.els.claudequiet.textContent, 'Claude Code is ready for Talk.');
+  assert.equal(ready.els.claudehow.hidden, true);
+});
+
+test('"Set it up" on the first screen opens the Claude Code step; not installed shows the install line and a Copy button', async () => {
+  const page = makePage('setup.html', { ...BASE, claudeCheck: async () => INSTALL });
+  await page.settle();
+  await page.els.claudehow.onclick();
   await page.settle();
   assert.deepEqual(shown(page), ['claude']);
   assert.equal(page.els.claudeline.textContent, INSTALL.line);
@@ -75,7 +94,7 @@ test('first launch: the Claude Code screen alone; not installed shows the instal
 
 test('installed but not signed in: its line, no install line, and it looks again every 3 seconds', async () => {
   let n = 0;
-  const page = makePage('setup.html', { ...BASE, claudeCheck: async () => { n += 1; return NOTSIGNED; } });
+  const page = makePage('setup.html', { ...BASE, claudeCheck: async () => { n += 1; return NOTSIGNED; } }, { search: '?step=claude' });
   await page.settle();
   assert.equal(page.els.installbox.hidden, true);
   assert.equal(page.els.claudeline.textContent, NOTSIGNED.line);
@@ -86,37 +105,42 @@ test('installed but not signed in: its line, no install line, and it looks again
   assert.equal(n, 2);
 });
 
-test('when the check passes the page moves on by itself, once, and stops looking', async () => {
+test('when the check passes the page goes back to the first screen by itself, once, and stops looking', async () => {
   let n = 0;
-  const page = makePage('setup.html', { ...BASE, claudeCheck: async () => { n += 1; return n < 3 ? INSTALL : READY; } });
+  const page = makePage('setup.html', { ...BASE, claudeCheck: async () => { n += 1; return n < 3 ? INSTALL : READY; } }, { search: '?step=claude' });
   await page.settle();
   await page.advance(3000);
-  assert.equal(page.called('setupGo').length, 0);
+  assert.deepEqual(shown(page), ['claude']);
   await page.advance(3000);
-  assert.deepEqual(page.called('setupGo'), [['setupGo', 'signin']]);
+  assert.deepEqual(shown(page), ['choose']);
+  assert.equal(page.called('setupGo').length, 0);
   await page.advance(30000);
-  assert.equal(n, 3);
+  assert.equal(n, 4);   // three on the Claude Code step, then the first screen's one quiet check
+  assert.equal(page.els.claudequiet.textContent, 'Claude Code is ready for Talk.');
 });
 
-test('a check that cannot be read shows "Checking" and keeps looking; "Skip for now" moves on without it', async () => {
-  const page = makePage('setup.html', { ...BASE, claudeCheck: async () => null });
+test('a check that cannot be read shows "Checking" and keeps looking; Back returns to the first screen without it', async () => {
+  const page = makePage('setup.html', { ...BASE, claudeCheck: async () => null }, { search: '?step=claude' });
   await page.settle();
   assert.equal(page.els.claudeline.textContent, 'Checking Claude Code…');
   await page.advance(3000);
   assert.equal(page.called('claudeCheck').length, 2);
   page.els.skipclaude.onclick();
-  assert.deepEqual(page.called('setupGo'), [['setupGo', 'signin']]);
+  assert.deepEqual(shown(page), ['choose']);
+  assert.equal(page.called('setupGo').length, 0);
 });
 
-test('Start or join: the judge button on top, then Start a project, then Join with a code', async () => {
+test('the first screen: Try the example on top, then Start a project, then Join with a code', async () => {
   const page = makePage('setup.html', BASE, { search: '?step=choose' });
   await page.settle();
   assert.deepEqual(shown(page), ['choose']);
   assert.equal(page.els.judge.hidden, false);
   const html = page.html;
   assert.ok(html.indexOf('id="judgego"') < html.indexOf('id="startproject"') && html.indexOf('id="startproject"') < html.indexOf('id="joincode"'));
-  assert.match(html, /<button id="judgego" class="main">Try this out if you&rsquo;re a Relate judge<\/button>/);
-  assert.equal(page.called('claudeCheck').length, 0);
+  assert.match(html, /<button id="judgego" class="action">.*<span class="t">Try the example<\/span>/);
+  assert.match(html, /<span class="t">Start a project<\/span>/);
+  assert.match(html, /<span class="t">Join with a code<\/span>/);
+  assert.match(html, /<p class="tagline">Keeps every AI agent on your team working from the latest plan.<\/p>/);
   page.els.joincode.onclick();
   assert.deepEqual(page.called('setupGo'), [['setupGo', 'join']]);
 });
@@ -125,7 +149,6 @@ test('with judge_path off the judge buttons stay hidden', async () => {
   const page = makePage('setup.html', { ...BASE, joinSwitches: async () => ({ app_setup: true, judge_path: false }) }, { search: '?step=choose' });
   await page.settle();
   assert.equal(page.els.judge.hidden, true);
-  assert.equal(page.els.judge2.hidden, true);
 });
 
 test('the judge button asks main once, says nothing on success, and shows problems as the no-copy page does', async () => {
@@ -149,17 +172,19 @@ test('the judge button asks main once, says nothing on success, and shows proble
   assert.equal(page.els.judgemsg.hidden, true);
 });
 
-test('Start a project opens its second choice, with the judge button again; Back returns', async () => {
-  const page = makePage('setup.html', BASE, { search: '?step=choose' });
+test('Start a project, signed in, opens its second choice, without the judge button; Back returns', async () => {
+  const page = makePage('setup.html', { ...BASE, setupState: async () => ({ step: 'choose', signedIn: true }) }, { search: '?step=choose' });
   await page.settle();
   page.els.startproject.onclick();
   assert.deepEqual(shown(page), ['startway']);
-  assert.equal(page.els.judge2.hidden, false);
+  assert.ok(!('judge2' in page.els));
+  assert.ok(!/id="judgego2"/.test(page.html));
   page.els.backchoose.onclick();
   assert.deepEqual(shown(page), ['choose']);
+  assert.deepEqual(page.called('setupGo'), [['setupGo', 'choose']]);   // main forgets the way to Start a project
   page.els.startproject.onclick();
   page.els.startempty.onclick();
-  assert.deepEqual(page.called('setupGo'), [['setupGo', 'start-empty']]);
+  assert.deepEqual(page.called('setupGo'), [['setupGo', 'choose'], ['setupGo', 'start-empty']]);
 });
 
 test('a folder that already has a project: pick it, start it, and plain lines tick over until it ends', async () => {
@@ -283,4 +308,66 @@ test('Check again remembers the press across the reload it causes, and the reloa
   const third = makePage('notadmitted.html', api, { storage });    // a later plain visit shows nothing left over
   await third.settle();
   assert.equal(third.els.msg.textContent, '');
+});
+
+test('the first screen asks for no sign-in; Start a project, while nobody is signed in, leads to the sign-in page and back', async () => {
+  const page = makePage('setup.html', BASE, { search: '?step=choose' });
+  await page.settle();
+  assert.equal(page.els.signinbox.hidden, true);
+  assert.match(page.html, /<button id="signinbtn" class="wide">Sign in with GitHub<\/button>/);
+  page.els.startproject.onclick();
+  assert.deepEqual(shown(page), ['choose']);
+  assert.deepEqual(page.called('setupGo'), [['setupGo', 'signin-start']]);
+  page.els.signinbtn.onclick();
+  assert.deepEqual(page.called('setupGo')[1], ['setupGo', 'signin-now']);
+  const signed = makePage('setup.html', { ...BASE, setupState: async () => ({ step: 'choose', signedIn: true, login: 'emma-gh' }) }, { search: '?step=choose' });
+  await signed.settle();
+  assert.equal(signed.els.signinbox.hidden, true);
+  assert.equal(signed.els.signinbox2.hidden, true);
+});
+
+test('Start a project has the same button next to its "Sign in with GitHub first" line while nobody is signed in', async () => {
+  const page = makePage('setup.html', { ...BASE, startPick: async () => ({ folder: '/Users/emma/clip' }),
+    startProject: async () => ({ ok: false, reason: 'Sign in with GitHub first; then you can start a project.' }) }, { search: '?step=start-folder' });
+  await page.settle();
+  assert.equal(page.els.signinbox2.hidden, false);
+  await page.els.startfolder.onclick();
+  assert.equal(page.els.startfix.children[0].textContent, 'Sign in with GitHub first; then you can start a project. To fix it: Try again.');
+  assert.equal(page.els.signinbox2.hidden, false);
+  page.els.signinbtn2.onclick();
+  assert.deepEqual(page.called('setupGo'), [['setupGo', 'signin-start']]);   // after the sign-in the person comes back to Start a project
+});
+
+test('the public-repo question on the folder way: the text, Yes, go on and No; an answer is sent once', async () => {
+  let state = { phase: 'asking', lines: [], error: null, ask: { key: 'publish', text: 'This repo is public. Push the plan there?' } };
+  const answers = [];
+  const page = makePage('setup.html', { ...BASE, startPick: async () => ({ folder: '/Users/emma/clip' }), startProject: async () => ({ ok: true }),
+    startState: async () => state, startAnswer: async (k, v) => { answers.push([k, v]); return { ok: true }; } }, { search: '?step=start-folder' });
+  await page.settle();
+  await page.els.startfolder.onclick();
+  await page.settle();
+  assert.equal(page.els.startask.hidden, false);
+  assert.equal(page.els.asktext.textContent, 'This repo is public. Push the plan there?');
+  assert.match(page.html, />Yes, go on</);
+  await page.els.askyes.onclick();
+  assert.deepEqual(answers, [['publish', 'yes']]);
+  assert.equal(page.els.askyes.disabled, true);
+  state = { phase: 'failed', lines: [], error: 'You chose No, so nothing was made.', ask: null };
+  await page.advance(1100);
+  assert.equal(page.els.startask.hidden, true);
+  assert.equal(page.els.startfix.children[0].textContent, 'You chose No, so nothing was made. To fix it: Try again.');
+});
+
+test('a Claude Code check that cannot be read is asked again up to three times on the first screen, then the line says so', async () => {
+  const page = makePage('setup.html', { ...BASE, claudeCheck: async () => null });
+  await page.settle();
+  assert.equal(page.els.claudequiet.textContent, 'Checking Claude Code…');
+  await page.advance(3000);
+  assert.equal(page.els.claudequiet.textContent, 'Checking Claude Code…');
+  await page.advance(3000);
+  assert.equal(page.called('claudeCheck').length, 3);
+  assert.equal(page.els.claudequiet.textContent, 'Could not check Claude Code.');
+  assert.equal(page.els.claudehow.hidden, false);
+  await page.advance(30000);
+  assert.equal(page.called('claudeCheck').length, 3);
 });

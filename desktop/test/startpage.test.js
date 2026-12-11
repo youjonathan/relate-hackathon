@@ -164,7 +164,52 @@ test('the page has the same content security policy as the no-copy page and no r
   const csp = (h) => /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(h)[1];
   assert.equal(csp(html), csp(none));
   assert.ok(!/\son\w+=/.test(html.replace(/<script>[\s\S]*<\/script>/, '')), 'no inline handlers');
-  assert.ok(!/(src|href)=/.test(html));
+  assert.ok(!/(src|href)=/.test(html.replace('<link rel="stylesheet" href="app.css">', '')));   // the one link is the shared stylesheet beside the pages
   for (const w of ['A website', 'A command-line tool', 'A phone app', 'Make a private GitHub repo for the team', 'Later']) assert.ok(html.includes(w), w);
   assert.ok(!/Shift Match|Maya|Theo|Priya/.test(html));
+});
+
+test('the run\'s progress lines and warnings are drawn under the steps, the last six', async () => {
+  const lines = ['one', 'two', 'three', 'four', 'five', 'six', 'The private team repository was made, but this Mac’s git could not push to it.'];
+  const page = makePage({ startPick: async () => ({ folder: '/p' }), startProject: async () => ({ ok: true }), startState: async () => ({ phase: 'working', steps: [{ text: 'Made your project folder.', done: true }], lines, repoCode: null }) });
+  await walkToTeam(page);
+  await click(page.els.later);
+  assert.equal(page.els.lines.hidden, false);
+  assert.equal(page.els.lines.children.length, 6);
+  assert.equal(page.els.lines.children[5].textContent, lines[6]);
+  assert.equal(page.els.lines.children[0].textContent, 'two');
+});
+
+test('the repo box says what is true: git sign-in on this Mac, GitHub permission for private repos, and no "only extra step"', () => {
+  const page = makePage({});
+  assert.doesNotMatch(page.html, /only extra step/);
+  assert.match(page.html, /asks GitHub for permission to make and push to private repos/);
+  assert.match(page.html, /git must also be signed in to GitHub/);
+  assert.doesNotMatch(page.html, /desktop\.github\.com/);
+  assert.match(page.html, /https:\/\/cli\.github\.com/);
+});
+
+test('the public-repo question: the text with Yes, go on and No; each button answers once, and the page keeps polling', async () => {
+  let state = { phase: 'asking', steps: [], lines: [], repoCode: null, ask: { key: 'publish', text: 'This repo is public. Push the plan there?' } };
+  const answers = [];
+  const page = makePage({ startPick: async () => ({ folder: '/p' }), startProject: async () => ({ ok: true }), startState: async () => state, startAnswer: async (k, v) => { answers.push([k, v]); return { ok: true }; } });
+  await walkToTeam(page);
+  await click(page.els.later);
+  assert.equal(page.els.ask.hidden, false);
+  assert.equal(page.els.asktext.textContent, 'This repo is public. Push the plan there?');
+  assert.match(page.html, />Yes, go on</);
+  assert.match(page.html, /<button id="askno">No</);
+  await click(page.els.askyes);
+  assert.deepEqual(answers, [['publish', 'yes']]);
+  assert.equal(page.els.askyes.disabled, true);
+  assert.equal(page.els.askno.disabled, true);
+  state = { phase: 'working', steps: [], lines: [], repoCode: null, ask: null };
+  await page.tick();
+  assert.equal(page.els.ask.hidden, true);
+  assert.equal(page.timers.length, 1, 'it keeps polling while the run goes on');
+  state = { phase: 'failed', steps: [], lines: [], repoCode: null, ask: null, error: 'You chose No, so nothing was made.' };
+  await page.tick();
+  assert.equal(page.els.q6msg.textContent, 'You chose No, so nothing was made.');
+  await click(page.els.askno);
+  assert.deepEqual(answers.at(-1), ['publish', 'no']);
 });

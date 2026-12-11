@@ -21,8 +21,9 @@ deliver, and emma-claude builds it on its real branch. The other versions' branc
 
 ## The switch
 
-`"pins_options": false` is the fourth key from the end of `src/gatekeeper/app/switches.json` (`product_live`, the sign-in lines' `signin_lines` and `tabs_seven` follow it). Tests and tools turn it on with
-`RELATE_SWITCHES_ON=pins,pins_options` and never edit the file; a test of the off case sets only this switch false. With it
+`"pins_options": true` is the fifth key from the end of `src/gatekeeper/app/switches.json` (`product_live`, `signin_lines`, `app_setup` and `tabs_seven` follow it). It ships on, and it works only with `pins` also on.
+Tests and tools name it in `RELATE_SWITCHES_ON=pins,pins_options` (the environment can only turn a switch on); the off case is set by
+a file of the test's own with only this switch false (the `options_off` fixture in `tests/conftest.py`), never by editing the shipped file. With it
 off nothing a person sees or a helper hears changes: no "Show me options" on the pin card, no design lines in Talk, no compare
 strip on the Pins screen, `#/compare/...` is an unknown address, every `/api/design` route answers what an unknown address
 answers (GET 404, POST 405), `#/design` is an unknown address, `POST /api/pins` ignores `options` and starts no round, the hook note has no design job, and
@@ -74,7 +75,7 @@ reuses what is there. `design-done` needs at least one commit beyond the base on
 `files` from `git diff --name-only base..branch`) and then the DesignAdvice, and prints one line for each version and the pick;
 a round takes it once. Each version's picture is taken by `designshot.shoot`: the step is the pinned picture's step, else the
 first demo step that shows one of the round's parts; its test is read from the version folder's own `demo-tests/tests.toml`
-and run with `demotests.run_test`, which saves `DEMO_TEST_STILL`; the PNG is stored and recorded as a Picture of source
+and run with `demotests.run_test`, which saves `DEMO_TEST_STILL` (a step with no table of its own gets the file's `[steps."*"]` test, and the Clipboard template's one takes the picture of any step); the PNG is stored and recorded as a Picture of source
 `design-version`. No step, no test, a test that saved no still, or any trouble gives no picture and the version shows its
 changed files only. Both commands refuse with one line, exit 1 and nothing recorded: the switch is off, there is no such round,
 the session's helper is not the round's owner, the folder is not a git checkout with a commit.
@@ -107,10 +108,21 @@ opens it. Both the dock and `#/talk` draw the COMPARE through `App.compare`.
 `#/design` is the Design screen (`screen-design.js`, `screen-design.css`, prefix `dz-`), known only while `pins` and `pins_options`
 are both on. It is the product's picture, big, and a click on a spot opens a card with the part there, the agent that owns it and
 the two buttons "Change it" (a pin with `options: false`) and "Show me options" (`options: true`). While a round is making its
-versions a numbered marker stays on the spot. When the round's versions are ready the picture is replaced by the versions side
+versions a numbered marker stays on the spot, and the line above the picture says the round is being made (for round 2, the picture is the version it was pinned on). When the round's versions are ready the picture is replaced by the versions side
 by side (the compare view with its `stage` option, below), the agent's pick outlined: "Use this" posts the pick, and a box under
 the row starts round 2 as a new options pin on the version's picture. "Back to the product" shows the product again. The screen
 lists no comments. Its full description is `docs/app-screens.md`, "Design".
+
+A click on a version's tile (anywhere but its buttons, links and folds), or Enter or Space on a focused tile, opens that version
+large (`design-zoom.js`, `design-zoom.css`, prefix `dz-zoom`; `S.zoom` in the screen's state is the version's number). The large
+view lies over the screen's own area on a near-solid backdrop, so the stage under it does not show through and the Talk dock stays as it
+is. The drawn iPhone (the same as the product's, at least as tall) and a solid side panel stand together in the middle. `designtalk.compare` sends `"try": null` for every design version today, so a design version opens as its large picture. The live
+page shows only for an item that carries a `try` that is a safe address (starting with `/` or `http`), in a sandboxed frame with the
+sandbox of `product-live.js`; an item with no `try` shows its picture, or says that no picture was taken. The view shows the number and title, the helper's pick mark, "Picked" or "Kept", the stage's own "Use this" button, Previous
+and Next with a line such as "2 of 4" (they wrap round the ends), and "Back to all versions". Escape, that button and a click on
+the backdrop (anywhere but the phone, the side panel and that button, the gap between them too) close it, and focus goes back to the tile. The arrow keys step, except in a text field or the live page, and Tab stays
+inside the view. The view's root takes focus (`tabindex="-1"`) when a click on its picture or text leaves focus off the buttons, and
+while the view is open the keys are also heard on the document, so Escape and the arrows work from the page's body too. After a pick the view closes and the stage shows the pick outlined.
 
 ## The compare view
 
@@ -121,7 +133,8 @@ aspect ratio. Each item has its number, title, "Pick this" (while `can_pick` and
 "All-Nighter's pick" and the why shows under the row. Under the row a box "Mix them in words" and a Send button. After a pick
 the picked item is marked and the others dimmed "Kept on <branch>"; after a mix every item is kept and the words are shown.
 `opts.compact` draws the same layout smaller for Talk's dock. `attach` puts one delegated click listener on the root, which posts
-`{"n"}` or `{"words"}` to `pick_url`, shows the server's plain reason on failure and redraws on success. Every server text is
+`{"n"}` or `{"words"}` to `pick_url`, shows the server's plain reason on failure and redraws on success. `App.compare.keepPics(root, redraw)` runs a redraw that rewrites `root`'s markup and puts the pictures already drawn (by address) back in
+place of the fresh ones, so Talk's dock never blanks the versions' pictures; Talk's list redraws through it. Every server text is
 set as text.
 
 `opts.stage` draws the stage of the Design screen: no heading, the versions in one row as large as fits, the advised version outlined

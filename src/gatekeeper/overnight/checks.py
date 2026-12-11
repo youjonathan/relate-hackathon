@@ -275,7 +275,7 @@ def step_plan(copy_dir, project: Path, part_id: str, idea: str | None, test_cmd:
             plan.notes.append(_note(f"demo step {s['n']} (\u201c{_shown(s['title'])}\u201d) shows this part but this project has no demo-tests/tests.toml, so its test was not run"))  # stand-in words (picks page)
         return plan
     for s in steps:
-        test = tests.get(s["id"])
+        test = demotests.test_for(tests, s["id"])
         if test is None:
             plan.notes.append(_note(f"demo step {s['n']} (\u201c{_shown(s['title'])}\u201d) has no test in demo-tests/tests.toml"))  # stand-in words (picks page)
         else:

@@ -12,8 +12,11 @@ No real model, no real `claude`, no key. Then, on `#/design`: the product pictur
 the Keyboard row, the card (`.dz-card`) opens naming emma-claude, "the row is ugly, show me options" is typed and `Show me options`
 (`button.dz-options`) pressed, the marker (`.dz-marker`) sits on the spot, the owner hears the pin note, runs design-start, makes the
 four versions, commits and runs design-done with pick 2; the screen turns into the stage (`.dz-stage`) with four `.cv-item` tiles
-and the advised one outlined; `Use this` (`button.cv-pick[data-cv-pick="2"]`) is pressed.
-Pictures: design-point.png, design-card.png, design-working.png, design-options.png, design-used.png.
+and the advised one outlined; a click on version 2 opens it large (`.dz-zoom`), ArrowRight steps to 3, Escape closes; `Use this` (`button.cv-pick[data-cv-pick="2"]`) is pressed; round 2 follows: a note typed into `textarea.dz-next-t` and sent
+(`button[data-dz="next"]`) records a new pin on the picked version's picture and a second round, the screen shows the marker and the working
+line, the stand-in owner makes round 2's four versions and the stage shows them.
+Pictures: design-point.png, design-card.png, design-working.png, design-options.png, design-zoom.png, design-zoom-next.png, design-used.png,
+design-round2.png, design-round2-options.png.
 It prints one PASS or FAIL line per step, writes stills.json and stills.log into OUT_DIR, stops every process it started by its
 process id (also on Ctrl-C), removes its folders and exits 1 on any FAIL or page console error.
 
@@ -48,6 +51,7 @@ CLAUDE_STANDIN = os.path.join(P.REPO, "tests", "claude_standin.py")
 # the page server of S.play_and_serve, started with `--claude-code` (its first check runs `claude auth status`, answered by the stand-in)
 S.SERVE_AT_CLOCK = S.SERVE_AT_CLOCK.replace("pageserver.main(sys.argv[1:])", "pageserver.main(sys.argv[1:] + ['--claude-code'])")
 WORDS = "the row is ugly, show me options"
+NEXT_WORDS = "make the keys bigger"
 OWNER = "emma-claude"
 results, files, errors = P.results, P.files, P.errors
 step, shot, jget = P.step, P.shot, P.jget
@@ -174,6 +178,7 @@ def run(args):
 
 def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context, tmp):
     base = "http://localhost:%d/" % port
+    main_page = page
     bx, by, bw, bh = rowbox
     pause = 0.8 if args.video else 0   # the natural pauses of the film (after the click, after typing, before Use this)
 
@@ -194,6 +199,8 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context
     step(page.locator("#td-foot .td-cant").count() == 0 and "Talk needs Claude Code" not in page.inner_text("body"),
          "the Talk dock offers its ask box and does not say Talk needs Claude Code (the setup reads as signed in)")
     shot(page, out, "design-point.png")
+    phone_h = page.evaluate("() => { var d = document.querySelector('.pk-device'); return d ? d.getBoundingClientRect().height : 0; }")
+    S.say("The single product phone (.pk-device) is %s px high." % phone_h)
     box = pic.bounding_box()
     if args.video:
         # the recording starts here: a context of its own, the page loaded again, the setup above is not on it
@@ -241,36 +248,7 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context
          "the pin started a design round owned by %s (%s)" % ((rounds[0]["owner"] or {}).get("name"), rid))
 
     # ---- the owner hears the job, makes four versions, runs design-done ----
-    notes = P.hear(work, full_env, "Look at the team's notes now.")
-    heard = [t for t in notes if "asked for options" in t]
-    for t in heard:
-        for line in t.splitlines():
-            S.say("JOB LINE: " + line)
-    step(len(heard) == 1, "the stand-in owner heard the pin note with the design job (%d notes)" % len(heard))
-    if not heard:
-        raise S.Failure("the owner heard no design job; notes were: %s" % notes)
-    jobs = heard[0][heard[0].index("asked for options") - 40:]
-    start_cmd = re.search(r"First make a branch and a folder for each version: (.+)$", jobs, re.M).group(1)
-    started = subprocess.run(start_cmd, shell=True, capture_output=True, text=True, cwd=proj, env=full_env, timeout=300)
-    S.say("design-start printed: " + started.stdout.strip().replace("\n", " | ") + started.stderr.strip())
-    done_cmd = re.search(r"with a short title for each version: (.+)$", started.stdout, re.M).group(1)
-    step(started.returncode == 0 and started.stdout.count("branch design/") == 4, "design-start made four branches and folders")
-    hexed = rid.rsplit("-", 1)[1][:8]
-    for n in range(1, 5):
-        folder = os.path.join(os.path.dirname(proj), os.path.basename(proj) + "-design", hexed, "v%d" % n)
-        P.add_style(folder, P.CSS[n], "v%d" % n)
-        P.git(folder, "commit", "-q", "-am", "version %d: %s" % (n, P.TITLES[n - 1]))
-    finish = done_cmd.replace("--pick N", "--pick %d" % P.PICK).replace('"one line of why"', shlex.quote(P.WHY))
-    for n in range(1, 5):
-        finish = finish.replace('--title %d "title"' % n, "--title %d %s" % (n, shlex.quote(P.TITLES[n - 1])))
-    done = subprocess.run(finish, shell=True, capture_output=True, text=True, cwd=proj, env=full_env, timeout=600)
-    S.say("design-done printed: " + done.stdout.strip().replace("\n", " | ") + done.stderr.strip())
-    step(done.returncode == 0, "design-done recorded the versions and the pick")
-    S.wait_until(lambda: jget(port, "/api/design/" + rid)["round"]["state"] == "ready", "the round to read ready", 30, 0.3)
-    rd = jget(port, "/api/design/" + rid)
-    hashes = [(v.get("picture") or {}).get("hash") for v in rd["round"]["versions"]]
-    step(len(hashes) == 4 and all(hashes) and len(set(hashes)) == 4,
-         "the round is ready with 4 versions, each with a picture of a different hash (%s)" % [h[:8] if h else None for h in hashes])
+    make_versions(rid, "round 1", work, full_env, proj, port)
 
     # ---- the stage ----
     if args.video:
@@ -295,7 +273,9 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context
     was_tab = page.evaluate("() => { var t = document.querySelector('.td-tab.act'); return t ? t.getAttribute('data-tab') : ''; }")
     page.locator('.td-tab[data-tab="team"]').click()   # the design round's lines are in the Team conversation
     S.wait_until(lambda: page.query_selector("#td-body [data-tc-cmp]") is not None, "the versions message in the dock's list", 20, 0.2)
-    S.nap(1.0)
+    S.wait_until(lambda: page.evaluate("() => { var a = [...document.querySelectorAll('#td-body img.cv-img')]; return a.length > 0 && a.every(i => i.complete && i.naturalWidth > 0); }"),
+                 "the dock's version pictures to load", 40, 0.3)   # the page server is slow on a loaded machine: the shot waits for them
+    S.nap(0.5)
     shot(page, out, "design-dock.png")
     inside = page.evaluate("""() => {
         var row = document.querySelector('#td-body [data-tc-cmp]'), list = document.querySelector('#td-body');
@@ -306,9 +286,54 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context
     S.say("Dock list: %s" % inside)
     step(bool(inside) and inside["top"] >= inside["listTop"] - 1 and inside["top"] < inside["listBottom"],
          "the versions message's top is inside the dock list's visible box, not cut at its top (%s)" % inside)
-    if was_tab and was_tab != "team":
+    page.locator('.td-tab[data-tab="you"]').click()   # the You tab: the news lines and the helpers' names
+    S.wait_until(lambda: page.evaluate("() => { var b = document.querySelector('#td-body'); return !!b && b.innerText.trim().length > 0; }"),
+                 "the You list to draw in the dock", 20, 0.2)
+    page.evaluate("() => { var b = document.querySelector('#td-body'); if (b) b.scrollTop = 0; }")
+    S.nap(1.0)
+    shot(page, out, "design-dock-you.png")
+    step(page.locator('.td-tab[data-tab="you"].act').count() == 1, "the dock shows its You tab")
+    if was_tab:
         page.locator('.td-tab[data-tab="%s"]' % was_tab).click()
         S.nap(0.5)
+
+    # ---- a version large in the phone: open, step on, close ----
+    S.nap(pause)
+    tile = page.locator('.cv-stage .cv-item[data-cv-n="2"]').first
+    inner = tile.locator("img").first
+    (inner if inner.count() else tile).click()
+    S.wait_until(lambda: page.query_selector('.dz-zoom[data-dz-zoom-n="2"]') is not None, "the large view of version 2 (.dz-zoom)", 20, 0.2)
+    S.wait_until(lambda: page.evaluate("() => { var i = document.querySelector('.dz-zoom img.dz-zoom-img'); return !!i && i.complete && i.naturalWidth > 0; }"),
+                 "the large picture to load", 30, 0.2)
+    S.nap(0.5)
+    step(page.locator('.dz-zoom[role="dialog"][data-dz-zoom-n="2"]').count() == 1 and page.locator(".dz-zoom .dz-zoom-phone img.dz-zoom-img").count() == 1,
+         "a click on version 2 opens it large in the drawn phone (.dz-zoom, dialog)")
+    zoom = page.evaluate("""() => {
+        var d = document.querySelector('.dz-zoom .pk-device'), a = document.activeElement;
+        return {h: d ? d.getBoundingClientRect().height : 0, focus: !!a && a.matches('button[data-dz="zoom-close"]'),
+                title: ((document.querySelector('.dz-zoom-title') || {}).innerText || '').slice(0, 60)};
+    }""")
+    S.say("Large view: %s; the single product phone was %s px high." % (zoom, phone_h))
+    step(zoom["h"] > 0 and bool(phone_h) and zoom["h"] >= phone_h,
+         "the large view's phone (.pk-device) is at least as high as the single product phone (%.0f px against %.0f px)" % (zoom["h"], phone_h or 0))
+    step(zoom["focus"], "focus is on the large view's close button")
+    shot(page, out, "design-zoom.png")
+    S.nap(pause)
+    page.keyboard.press("ArrowRight")
+    S.wait_until(lambda: page.query_selector('.dz-zoom[data-dz-zoom-n="3"]') is not None, "the large view of version 3 after ArrowRight", 20, 0.2)
+    S.wait_until(lambda: page.evaluate("() => { var i = document.querySelector('.dz-zoom img.dz-zoom-img'); return !!i && i.complete && i.naturalWidth > 0; }"),
+                 "the next large picture to load", 30, 0.2)
+    S.nap(0.5)
+    step(page.locator('.dz-zoom[data-dz-zoom-n="3"]').count() == 1, "ArrowRight steps to version 3 in the large view")
+    shot(page, out, "design-zoom-next.png")
+    S.nap(pause)
+    page.keyboard.press("Escape")
+    S.wait_until(lambda: page.query_selector(".dz-zoom") is None and page.query_selector(".cv-stage") is not None,
+                 "the large view to close and the stage to come back", 20, 0.2)
+    S.nap(0.3)
+    back = page.evaluate("() => { var a = document.activeElement; return !!a && a.matches('.cv-item[data-cv-n=\"3\"]'); }")
+    step(page.locator(".dz-zoom").count() == 0 and page.locator(".cv-stage").count() == 1 and back,
+         "Escape closes the large view, the stage is back and focus is on version 3's tile (%s)" % back)
 
     # ---- use the advised one ----
     S.nap(pause)
@@ -316,11 +341,88 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context
     S.wait_until(lambda: str((jget(port, "/api/design/" + rid)["round"]["pick"] or {}).get("n") or "") == str(P.PICK),
                  "the pick to be recorded", 30, 0.3)
     step(True, "Use this on version %d is recorded as Jonathan's pick" % P.PICK)
+    S.wait_until(lambda: page.query_selector(".dz-stage .cv-item.cv-picked") is not None and page.query_selector(".dz-stage .cv-state-kept") is not None,
+                 "the stage to show the picked version and Kept on the others", 30, 0.3)
+    step(True, "the stage marks version %d Picked and the others Kept" % P.PICK)
     shot(page, out, "design-used.png")
     if args.video:
         close_part(rec, page)
         rec["ctx"].close()
         make_video(out, rec)
+        page = main_page
+        load(page)
+
+    # ---- round 2: a note under the versions, sent as a new options pin on the picked version's picture ----
+    first = jget(port, "/api/design/" + rid)["round"]
+    picked = [v for v in first["versions"] if v["n"] == P.PICK][0]
+    S.wait_until(lambda: page.query_selector(".dz-stage textarea.dz-next-t") is not None, "the round 2 note box under the versions", 30, 0.3)
+    page.locator("textarea.dz-next-t").fill(NEXT_WORDS)
+    page.locator('.dz-stage button[data-dz="next"]').click()
+    S.wait_until(lambda: len(jget(port, "/api/design")["rounds"]) == 2, "the second round to be recorded", 30, 0.3)
+    rounds = jget(port, "/api/design")["rounds"]
+    second = [r for r in rounds if r["id"] != rid][0]
+    S.say("Round 2: %s, after %s, state %s, pin %s" % (second["id"], second["after"], second["state"], second["pin"]))
+    step(second["pin"]["picture"] == picked["picture"]["id"] and second["pin"]["words"] == NEXT_WORDS,
+         "a new pin with the note was recorded on version %d's picture (%s)" % (P.PICK, second["pin"]["id"]))
+    newest = [p for p in jget(port, "/api/pins")["pins"] if p["id"] == second["pin"]["id"]]
+    step(len(newest) == 1 and newest[0]["picture"] == picked["picture"]["id"] and second["pin"]["id"] != pin["id"],
+         "GET /api/pins lists the new pin on version %d's picture; options were asked, as round %s was started from it" % (P.PICK, second["id"]))
+    step(second["after"] == picked["id"] and second["state"] == "waiting" and second["owner"] is not None,
+         "round 2 follows version %d (ROUND_AFTER) and is waiting, owned by %s" % (P.PICK, (second["owner"] or {}).get("name")))
+    S.wait_until(lambda: page.query_selector(".dz-marker") is not None and page.query_selector(".dz-hint-work") is not None,
+                 "the marker and the working line of round 2", 30, 0.3)
+    working = page.inner_text(".dz-hint-work")
+    step(page.locator(".dz-marker").count() >= 1 and OWNER in working and "making" in working,
+         "the screen shows the marker on the spot and the working line while round 2 is made (%r)" % working)
+    shot(page, out, "design-round2.png")
+    S.say("The note box after sending: %r" % page.locator("textarea.dz-next-t").count())
+
+    # ---- the stand-in owner makes round 2's versions the same way ----
+    make_versions(second["id"], "round 2", work, full_env, proj, port)
+    S.wait_until(lambda: page.query_selector(".dz-stage") is not None and len(page.query_selector_all(".dz-stage .cv-item")) == 4,
+                 "four versions of round 2 on the stage", 40, 0.3)
+    S.wait_until(lambda: page.evaluate("() => [...document.querySelectorAll('.dz-stage .cv-img')].every(i => i.complete && i.naturalWidth > 0)"),
+                 "the round 2 pictures to load", 30, 0.3)
+    r2 = jget(port, "/api/design/" + second["id"])["round"]
+    want = (r2["versions"][0].get("picture") or {}).get("hash") or "?"
+    step(want[:8] in (page.locator('.dz-stage .cv-item[data-cv-n="1"] img').first.get_attribute("src") or ""),
+         "the stage shows round 2's versions (version 1's picture is round 2's)")
+    shot(page, out, "design-round2-options.png")
+
+
+def make_versions(rid, label, work, full_env, proj, port):
+    """The stand-in owner hears the round's job, runs design-start, changes the Clipboard web app four ways in the four folders, commits
+    and runs design-done with the pick; the round reads ready. `label` names the round in the PASS lines."""
+    notes = P.hear(work, full_env, "Look at the team's notes now.")
+    heard = [t for t in notes if "asked for options" in t]
+    for t in heard:
+        for line in t.splitlines():
+            S.say("JOB LINE: " + line)
+    step(len(heard) == 1, "the stand-in owner heard the pin note with the design job of %s (%d notes)" % (label, len(heard)))
+    if not heard:
+        raise S.Failure("the owner heard no design job; notes were: %s" % notes)
+    jobs = heard[0][heard[0].index("asked for options") - 40:]
+    start_cmd = re.search(r"First make a branch and a folder for each version: (.+)$", jobs, re.M).group(1)
+    started = subprocess.run(start_cmd, shell=True, capture_output=True, text=True, cwd=proj, env=full_env, timeout=300)
+    S.say("design-start printed: " + started.stdout.strip().replace("\n", " | ") + started.stderr.strip())
+    done_cmd = re.search(r"with a short title for each version: (.+)$", started.stdout, re.M).group(1)
+    step(started.returncode == 0 and started.stdout.count("branch design/") == 4, "design-start made four branches and folders (%s)" % label)
+    hexed = rid.rsplit("-", 1)[1][:8]
+    for n in range(1, 5):
+        folder = os.path.join(os.path.dirname(proj), os.path.basename(proj) + "-design", hexed, "v%d" % n)
+        P.add_style(folder, P.CSS[n], "v%d" % n)
+        P.git(folder, "commit", "-q", "-am", "version %d: %s" % (n, P.TITLES[n - 1]))
+    finish = done_cmd.replace("--pick N", "--pick %d" % P.PICK).replace('"one line of why"', shlex.quote(P.WHY))
+    for n in range(1, 5):
+        finish = finish.replace('--title %d "title"' % n, "--title %d %s" % (n, shlex.quote(P.TITLES[n - 1])))
+    done = subprocess.run(finish, shell=True, capture_output=True, text=True, cwd=proj, env=full_env, timeout=600)
+    S.say("design-done printed: " + done.stdout.strip().replace("\n", " | ") + done.stderr.strip())
+    step(done.returncode == 0, "design-done recorded the versions and the pick (%s)" % label)
+    S.wait_until(lambda: jget(port, "/api/design/" + rid)["round"]["state"] == "ready", "the round to read ready", 30, 0.3)
+    rd = jget(port, "/api/design/" + rid)
+    hashes = [(v.get("picture") or {}).get("hash") for v in rd["round"]["versions"]]
+    step(len(hashes) == 4 and all(hashes) and len(set(hashes)) == 4,
+         "the round is ready with 4 versions, each with a picture of a different hash (%s: %s)" % (label, [h[:8] if h else None for h in hashes]))
 
 
 def recorded_page(rec, load):

@@ -135,7 +135,7 @@ def test_the_schema_has_plan_exactly_when_there_is_no_version_and_change_exactly
 def test_the_system_prompt_says_in_a_few_plain_sentences_when_and_how_to_draft_a_first_plan():
     s = talk.TALK["system"]
     for words in ("When there is no plan yet", "wants_plan to true only when the words say what the team is building",
-                  "Never invent a part", "nothing changes until a person confirms it in New change"):
+                  "Never invent a part", "nothing changes until a person confirms it in Talk"):
         assert words in s
 
 

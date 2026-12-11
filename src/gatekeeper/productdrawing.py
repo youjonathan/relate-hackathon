@@ -552,7 +552,7 @@ def _tied_seqs(data, rows) -> dict[str, int]:
 
 def is_underneath(title) -> bool:
     """Whether a part with this title sits underneath the product: the part that holds the project's setup, which the Product
-    screen lists in its quiet "Underneath:" line and not in "IN IT" (`UNDERNEATH_TITLE`: the title is the only mark the plan
+    requirements view lists in its "Underneath" section and not in "IN IT" (`UNDERNEATH_TITLE`: the title is the only mark the plan
     gives it, the screen's rule in `screen-product-drawn.js`). An underneath part has no spot on the drawing."""
     return UNDERNEATH_TITLE.fullmatch(str(title if title is not None else "")) is not None
 

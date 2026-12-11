@@ -128,7 +128,7 @@ test('supplied values are set as text, never as markup', async () => {
   await p.settle();
   assert.equal(p.els.keyid.textContent, evil); assert.equal(p.els.who.textContent, `Admit ${evil} to the team?`);
   assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(p.html));
-  assert.match(p.html, /Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"/);
+  assert.match(p.html, /Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'unsafe-inline'"/);
 });
 
 test('the preload hands the page three things and no more', () => {
@@ -221,4 +221,16 @@ test('closing the sheet from outside answers no, and a second sheet cannot open 
   sheet.close();
   assert.equal((await first).answer, false);
   assert.equal(sheet.isOpen(), false);
+});
+
+test('the lines the invite said before the request (the collaborator check could not be made) show above the two checks', async () => {
+  const note = 'Could not check that emma-gh is on jonathan/birds. Carrying on.';
+  const p = makePage({ ...VIEW, notes: [note] });
+  await p.settle();
+  assert.equal(p.els.notes.hidden, false);
+  assert.equal(p.els.notes.textContent, note);
+  assert.ok(p.html.indexOf('id="notes"') < p.html.indexOf('id="pair"'));
+  const none = makePage({ ...VIEW, notes: [] });
+  await none.settle();
+  assert.equal(none.els.notes.hidden, true);
 });

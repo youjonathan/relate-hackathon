@@ -58,11 +58,11 @@ if (mode === 'ready') {
     setTimeout(() => process.stdout.write(last.slice(12)), 30);
   }, 30);
 } else if (mode === 'slow') {
-  out(keyId); out({ event: 'waiting' });
   process.on('SIGINT', () => { out({ event: 'say', text: 'stopped by Ctrl-C' }); process.exit(130); });
+  out(keyId); out({ event: 'waiting' });
   setInterval(() => {}, 1000);
 } else if (mode === 'stubborn') {   // ignores SIGINT, so the runner has to follow with SIGTERM
-  out(keyId); out({ event: 'waiting' });
   process.on('SIGINT', () => {});
+  out(keyId); out({ event: 'waiting' });
   setInterval(() => {}, 1000);
 }

@@ -1,22 +1,21 @@
 <!doctype html>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'unsafe-inline'">
 <title>Joining the team</title>
+<link rel="stylesheet" href="app.css">
 <style>
-  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 36em; margin: 9vh auto; padding: 0 1.5em; color: #222; }
   #keyid { font: 700 40px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.06em; text-align: center; margin: 0.4em 0; user-select: all; }
   #own { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  button { font: inherit; padding: 0.55em 1.1em; margin: 0.3em 0.5em 0.3em 0; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
-  button.main { background: #0b5fd9; border-color: #0b5fd9; color: #fff; }
-  .small { font-size: 13px; color: #666; overflow-wrap: anywhere; }
-  #lines { white-space: pre-wrap; font-size: 12px; color: #666; }
-  .offer { margin: 1em 0; padding: 0.8em 1em; border: 1px solid #bbb; border-radius: 8px; }
-  .offer .sent { font-size: 13px; color: #666; margin: 0.3em 0 0.3em 1.2em; overflow-wrap: anywhere; }
-  .offer button.chosen { background: #0b5fd9; border-color: #0b5fd9; color: #fff; }
+  button { margin: 0.3em 0.5em 0.3em 0; }
+  #lines { white-space: pre-wrap; font-size: 12px; color: var(--text3); }
+  .offer { margin: 1em 0; padding: 0.8em 1em; border: 1px solid var(--line2); border-radius: 10px; background: rgba(19, 26, 45, 0.72); }
+  .offer .sent { font-size: 13px; color: var(--text3); margin: 0.3em 0 0.3em 1.2em; overflow-wrap: anywhere; }
+  .offer button.chosen { background: var(--overlay); border-color: var(--lit-edge); }
   #step { font-weight: 600; }
-  [hidden] { display: none !important; }
-  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } .small, #lines { color: #aaa; } }
+  /* Back alone (failed without Wait again, stopped, release, notice) is the one main button */
+  body:has(#again[hidden]):has(#match[hidden]):has(#done[hidden]):has(#open[hidden]) #back { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
 </style>
+<body class="sheet">
 <h1 id="head">Joining the team</h1>
 <div id="keyblock" hidden>
   <p id="keyhead"></p>

@@ -191,7 +191,8 @@ test('f: no layout uses more search steps than its budget (L.work)', (t) => {
   expectClean('f work', r);
 });
 
-test(`f: the slowest layouts take under ${SLOWEST_MS} ms of processor time (best of 3 after a warm-up)`, () => {
+test(`f: the slowest layouts take under ${SLOWEST_MS} ms of processor time (best of 3 after a warm-up)`, (t) => {
+  if (process.env.BLOOM_REALTIME !== '1') return t.skip('a real-time check: run with BLOOM_REALTIME=1 (pytest -m realtime)');
   // the cold run picks the slowest cases (a quarter of the limit or more); each is then timed warm, three times
   const slow = [];
   for (const c of CASES) for (const size of SIZES) if (laid(c, size).ms >= SLOWEST_MS / 4) slow.push([c, size]);

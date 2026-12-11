@@ -1,48 +1,45 @@
 <!doctype html>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'unsafe-inline'">
 <title>Start a project</title>
+<link rel="stylesheet" href="app.css">
 <style>
-  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 36em; margin: 9vh auto; padding: 0 1.5em; color: #222; }
-  code { background: #eee; padding: 0.1em 0.4em; border-radius: 4px; }
-  button { font: inherit; padding: 0.55em 1.1em; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
-  button.main { background: #0b5fd9; border-color: #0b5fd9; color: #fff; }
-  [hidden] { display: none !important; }
-  h1 { font-size: 22px; }
-  input[type=text] { font: inherit; width: 100%; box-sizing: border-box; padding: 0.5em 0.6em; border-radius: 8px; border: 1px solid #999; background: #fff; color: inherit; }
-  .small { font-size: 13px; color: #666; overflow-wrap: anywhere; }
-  .warn { color: #a05a00; }
   .row { display: flex; gap: 0.5em; margin: 0.4em 0; }
   .kinds button { display: block; width: 100%; text-align: left; margin: 0.4em 0; }
-  ul { padding-left: 1.2em; }
   #steps { list-style: none; padding-left: 0; }
   #steps li { margin: 0.3em 0; }
+  /* the failed run screen has Back alone: it is the main button */
+  body:has(#q6again:not([hidden])) #q6back { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
   #code { font: 600 22px ui-monospace, SFMono-Regular, Menlo, monospace; }
-  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } code { background: #333; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } input[type=text] { background: #2a2a2c; border-color: #666; } .small { color: #aaa; } .warn { color: #ffb347; } }
 </style>
+<body class="sheet">
 <!-- Every line of this page is stand-in words (picks page). One question on each screen; Back is on every screen. -->
 <div id="q1">
+  <p class="stepno">Question 1 of 5</p>
   <h1>What is your project called?</h1>
   <p><input id="name" type="text" autocomplete="off" spellcheck="false" maxlength="60" aria-label="Project name"></p>
   <p id="q1msg" class="warn" hidden></p>
   <p><button id="q1back">Back</button> <button id="q1next" class="main">Next</button></p>
 </div>
 <div id="q2" hidden>
+  <p class="stepno">Question 2 of 5</p>
   <h1>What is it, in one sentence?</h1>
   <p><input id="sentence" type="text" autocomplete="off" maxlength="300" aria-label="One sentence about the project"></p>
   <p id="q2msg" class="warn" hidden></p>
   <p><button id="q2back">Back</button> <button id="q2next" class="main">Next</button></p>
 </div>
 <div id="q3" hidden>
+  <p class="stepno">Question 3 of 5</p>
   <h1>Where should it live?</h1>
   <p>All-Nighter makes a new folder for it. Choose the folder it goes in.</p>
   <p><button id="parentpick">Choose a folder</button> <span id="parentshown" class="small"></span></p>
   <p><label><input id="makerepo" type="checkbox"> Make a private GitHub repo for the team</label></p>
-  <p class="small">The repo is yours and private. GitHub asks you to type a short code on its own page; that is the only extra step.</p>
+  <p class="small">The repo is yours and private. Making it asks GitHub for permission to make and push to private repos, and you type a short code on GitHub&rsquo;s own page. This Mac&rsquo;s git must also be signed in to GitHub. Sign it in once with GitHub&rsquo;s gh tool (https://cli.github.com, then gh auth login); without that the first push cannot go through.</p>
   <p id="q3msg" class="warn" hidden></p>
   <p><button id="q3back">Back</button> <button id="q3next" class="main">Next</button></p>
 </div>
 <div id="q4" hidden>
+  <p class="stepno">Question 4 of 5</p>
   <h1>What kind of product is it?</h1>
   <div class="kinds">
     <button id="kindwebsite">A website</button>
@@ -52,6 +49,7 @@
   <p><button id="q4back">Back</button></p>
 </div>
 <div id="q5" hidden>
+  <p class="stepno">Question 5 of 5</p>
   <h1>Who is on the team?</h1>
   <p>Add each teammate&rsquo;s GitHub login and the name you call them. You can also add people later.</p>
   <ul id="teamlist"></ul>
@@ -67,6 +65,11 @@
     <p id="code"></p>
   </div>
   <ul id="steps"></ul>
+  <ul id="lines" class="small" hidden></ul>
+  <div id="ask" hidden>
+    <p id="asktext"></p>
+    <p><button id="askyes" class="main">Yes, go on</button> <button id="askno">No</button></p>
+  </div>
   <p id="q6msg" class="warn" hidden></p>
   <p id="q6again" hidden><button id="q6back">Back</button></p>
 </div>
@@ -95,6 +98,8 @@
     // stand-in words (picks page)
     doneTitle: 'Your project is running',
   };
+  const PUBLISH = 'publish';
+  const SHOWN_LINES = 6;
   const answers = { name: '', sentence: '', parent: null, makeRepo: false, kind: null, team: [] };
   const SCREENS = ['q1', 'q2', 'q3', 'q4', 'q5', 'q6'];
   const MAX_TEAM = 20;
@@ -180,6 +185,12 @@
     show('q6');
     poll();
   }
+  function answerAsk(value) {
+    $('askyes').disabled = true; $('askno').disabled = true;
+    return api.startAnswer(PUBLISH, value);
+  }
+  $('askyes').onclick = () => answerAsk('yes');
+  $('askno').onclick = () => answerAsk('no');
   $('q6back').onclick = () => { $('q6again').hidden = true; show('q5'); };
 
   function draw(s) {
@@ -190,6 +201,16 @@
       li.textContent = `${step.done ? '✓' : '○'} ${step.text}`;
       list.append(li);
     }
+    // the run's progress lines and warnings (the saved push warning among them), not only the step list
+    const lines = Array.isArray(s.lines) ? s.lines.slice(-SHOWN_LINES) : [];
+    const out = $('lines');
+    out.textContent = '';
+    for (const t of lines) { const li = document.createElement('li'); li.textContent = String(t); out.append(li); }
+    out.hidden = lines.length === 0;
+    // the question the run waits on (the repo is public or unknown): Yes reruns it, No ends it
+    const ask = s.phase === 'asking' && s.ask && typeof s.ask.text === 'string' ? s.ask : null;
+    $('ask').hidden = !ask;
+    if (ask) { $('asktext').textContent = ask.text; $('askyes').disabled = false; $('askno').disabled = false; }
     const code = s.repoCode;
     $('repobox').hidden = !code;
     if (code) { $('repoaddress').textContent = code.address; $('code').textContent = code.userCode; }

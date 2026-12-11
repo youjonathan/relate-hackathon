@@ -80,38 +80,13 @@ test('judgemain: no Keychain item yet makes the key first, then unlocks it', asy
   assert.ok(!f.log.python[0].args.includes('--github'));   // not signed in: no login
 });
 
-test('judgemain: no Keychain program says the plain Terminal line and makes nothing', async () => {
-  const f = fakes({ available: false });
-  const v = await jm.runMake(f.deps);
-  assert.equal(v.ok, false);
-  assert.deepEqual(v.problems, [{ line: lib.JUDGE_WORDS.noKeychain, fix: 'Open Terminal and run: ~/All-Nighter/start' }]);
-  assert.deepEqual(f.log.python, []);
-  assert.deepEqual(f.log.ownerkey, ['available']);
-  const g = fakes({ available: false }); g.deps.github = 'emma-gh';
-  assert.equal((await jm.runMake(g.deps)).problems[0].fix, 'Open Terminal and run: ~/All-Nighter/start --github emma-gh');
-});
-
-test('judgemain: an existing passphrase-locked owner.key keeps the Terminal way and nothing is made', async () => {
-  const f = fakes({ has: false, locked: true });
-  const v = await jm.runMake(f.deps);
-  assert.deepEqual(v.problems, [{ line: lib.JUDGE_WORDS.lockedKey, fix: 'Open Terminal and run: ~/All-Nighter/start' }]);
-  assert.deepEqual(f.log.python, []);
-  assert.ok(!f.log.ownerkey.includes('make'));
-  const g = fakes({ has: true, locked: true });   // a Keychain item wins over the file
-  assert.equal((await jm.runMake(g.deps)).ok, true);
-});
-
 test('judgemain: an existing unencrypted owner.key is imported, not replaced by a new key', async () => {
   const f = fakes({ has: false, plain: true });
   assert.equal((await jm.runMake(f.deps)).ok, true);
   assert.deepEqual(f.log.ownerkey, ['available', 'has', ['importFile', path.join('/Users/emma', '.config', 'relate-hackathon', 'owner.key')], 'use:' + lib.JUDGE_WORDS.unlockReason]);
 });
 
-test('judgemain: a refused Mac prompt makes nothing and says so; a failed make is the plain failure with no key in it', async () => {
-  const d = fakes({ denyUse: true });
-  const v = await jm.runMake(d.deps);
-  assert.deepEqual(v.problems, [{ line: lib.JUDGE_WORDS.notUnlocked, fix: lib.JUDGE_WORDS.notUnlockedFix }]);
-  assert.deepEqual(d.log.python, []);
+test('judgemain: a failed make is the plain failure with no key in it', async () => {
   const f = fakes({ pythonFails: true });
   const w = await jm.runMake(f.deps);
   assert.deepEqual(w, lib.judgeVerdict(null));
@@ -125,8 +100,53 @@ test('judgemain: the verdict is cut as before (problems and notes only, no stack
   assert.deepEqual(await jm.runMake(fakes({ pythonAnswer: 'not json' }).deps), lib.judgeVerdict(null));
 });
 
-test('judgemain: the Keychain failing on the way says the plain failure', async () => {
-  const f = fakes(); f.deps.ownerkey.has = async () => { throw new Error('keychain'); };
+// ---- with app_setup on and no usable owner key, the judge gets the viewer copy (setup off's command) and one note ----
+const VIEWER_ARGS = ['-m', 'gatekeeper.judgepath', 'make', '/Users/emma/All-Nighter Clipboard'];
+function assertViewer(f, v) {
+  assert.equal(v.ok, true);
+  assert.equal(v.viewer, true);
+  assert.deepEqual(f.log.python, [{ args: VIEWER_ARGS, input: undefined, timeout: 300000 }]);   // no key flag, nothing on stdin
+  assert.equal(v.notes[0].line, 'This copy is for looking around.');
+  assert.equal(v.notes[0], lib.JUDGE_WORDS.viewerNote);
+  assert.ok(!JSON.stringify(v).includes('Terminal'), 'never sends a judge to Terminal');
+  assert.ok(!JSON.stringify(v.problems).includes('start'));
+}
+
+test('judgemain: no Keychain program (or Windows) makes the viewer copy with one note, never a Terminal line', async () => {
+  const f = fakes({ available: false });
+  assertViewer(f, await jm.runMake(f.deps));
+  assert.deepEqual(f.log.ownerkey, ['available']);
+});
+
+test('judgemain: a passphrase-locked owner.key makes the viewer copy with one note', async () => {
+  const f = fakes({ has: false, locked: true });
+  f.deps.github = 'emma-gh';
+  assertViewer(f, await jm.runMake(f.deps));
+  assert.ok(!f.log.ownerkey.includes('make'));
+});
+
+test('judgemain: the Mac not unlocking the key, or the Keychain failing, makes the viewer copy with one note', async () => {
+  const d = fakes({ denyUse: true });
+  assertViewer(d, await jm.runMake(d.deps));
+  const k = fakes(); k.deps.ownerkey.has = async () => { throw new Error('keychain'); };
+  assertViewer(k, await jm.runMake(k.deps));
+});
+
+test('judgemain: the viewer copy failing is the plain failure; the owned copy keeps no note and no viewer mark when the key works', async () => {
+  const f = fakes({ available: false, pythonAnswer: 'not json' });
   assert.deepEqual(await jm.runMake(f.deps), lib.judgeVerdict(null));
-  assert.deepEqual(f.log.python, []);
+  const ok = await jm.runMake(fakes({ has: true }).deps);
+  assert.equal(ok.viewer, undefined);
+  assert.deepEqual(ok.notes, []);
+});
+
+test('judgemain: the viewer note is said in a box before the copy opens; a self-test or no box says nothing', async () => {
+  const shown = [];
+  await jm.viewerNote('WIN', lib.JUDGE_WORDS.viewerNote, { showMessageBox: async (w, o) => { shown.push([w, o]); } });
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0][0], 'WIN');
+  assert.equal(shown[0][1].message, 'This copy is for looking around.');
+  assert.equal(shown[0][1].detail, lib.JUDGE_WORDS.viewerNote.fix);
+  await jm.viewerNote('WIN', lib.JUDGE_WORDS.viewerNote, null);
+  await jm.viewerNote('WIN', lib.JUDGE_WORDS.viewerNote, { showMessageBox: async () => { throw new Error('closed'); } });
 });

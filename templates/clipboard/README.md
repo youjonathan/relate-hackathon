@@ -1,6 +1,6 @@
 # Clipboard
 
-Everything you copied today is one tap away, in a row above the keyboard. Copies you pin stay at the top, and what you copy on your laptop shows up on your phone, with no account to sign in to.
+A phone app for iPhone users who miss clipboard history. What you copied today is one tap away while you type, on your phone and your laptop.
 
 ## Use case
 
@@ -38,6 +38,7 @@ Tests:
 
 - The four demo tests: `python -m pytest -q demo-tests`
 - The app's tests: `npm test`
+- Any other demo step: `demo-tests/shoot.py` (the `"*"` table in `demo-tests/tests.toml`) takes a picture of the app from `dist/`
 
 ## Where the data lives
 
@@ -56,3 +57,5 @@ Each part of the product, and where it lives.
 | Groundwork | The project's setup. | `requirements.txt`, `package.json`, `app.json`, `conftest.py`, `demo-tests/` |
 
 In the web build the keyboard row and the laptop link are stand-ins inside the page. A web page cannot sit above a phone's keyboard or read a laptop's clipboard, so the row is drawn inside the page and a button plays the part of a copy arriving from the laptop. The real keyboard row needs a native keyboard extension on the phone, and the real laptop link needs `clipboard.py` running on the laptop.
+
+The picture test (`demo-tests/shoot.py`) rebuilds `dist/` first when the source (`App.tsx`, `src/`, and so on) changed since `dist/` was built, so the picture shows the current code.

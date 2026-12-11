@@ -105,7 +105,7 @@
   function andList(a) { return a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
   function notCounting(r) {   // a mark that does not count, with the server's reason
     return (r.not_counting || []).map(function (n) {
-      return '<div class="ev-det t3">A mark on “' + esc(n.title) + '” does not count: ' + esc(localTimes(n.why)) + '.</div>';
+      return '<div class="ev-det t3">“' + esc(n.title) + '” no longer counts: ' + esc(localTimes(n.why)) + '.</div>';   // stand-in words (picks page)
     }).join('');
   }
   function itemStatus(it) {   // a short status for a required item: what shows it and how that step stands
@@ -128,10 +128,10 @@
     if (!w) return '';
     var h = '', c = w.check, f = w.facts;
     if (c) {
-      h += '<div class="ev-ck s12"><b>The crew checked it.</b> ' + (c.unreadable ? 'The check could not be read.' : esc(c.given) + ' of ' + esc(w.points) + ' points.') +
-        (c.found ? ' Found: ' + esc(c.found) : '') + '</div>' + (c.proof ? U.proofHtml('evck:' + l.id, [['Proof', esc(c.proof)]]) : '');
-    } else if (w.kind === 'checkable') h += '<div class="ev-ck s12 t3">The crew has not checked this line yet.</div>';
-    else if (f) h += '<div class="ev-ck s12"><b>The crew listed the facts.</b> ' + esc(f.summary || f.title || '') + '</div>';
+      h += '<div class="ev-ck s12">' + (c.unreadable ? 'We couldn\'t read the check.' : '<b>' + esc(c.given) + ' of ' + esc(w.points) + ' points.</b>') +   // stand-in words (picks page)
+        (c.found ? ' ' + esc(c.found) : '') + '</div>' + (c.proof ? U.proofHtml('evck:' + l.id, [['Proof', esc(c.proof)]]) : '');
+    } else if (w.kind === 'checkable') h += '<div class="ev-ck s12 t3">Not checked yet.</div>';   // stand-in words (picks page)
+    else if (f) h += '<div class="ev-ck s12">' + esc(f.summary || f.title || '') + '</div>';   // stand-in words (picks page)
     if (w.kind !== 'checkable') {
       var list = Array.isArray(w.answers) ? w.answers : (w.judgment ? [w.judgment] : []);
       list.forEach(function (a) {
@@ -147,7 +147,7 @@
   function lineHtml(l) {
     var parts = (l.answered_by || []).map(function (p) { return esc(p.title); });
     var ans = parts.length ? '<div class="ev-ans">' + andList(parts) + (parts.length === 1 ? ' answers it.' : ' answer it.') + '</div>'
-      : '<div class="ev-ans ev-none">Nothing answers it.</div>';
+      : '<div class="ev-ans ev-none">Nothing in the plan answers it yet.</div>';   // stand-in words (picks page)
     return '<div class="ev-row" data-line="' + esc(l.id) + '"><span class="ev-big">' + esc(l.points) + '</span><div class="ev-b">' +
       '<div class="ev-top"><span class="ev-text">' + esc(l.name) + '</span></div>' + ans +
       besideHtml(l) + notCounting(l) +   // a mark that does not count is said in the row, under what answers it; the fold holds the contest's words only
@@ -188,7 +188,7 @@
     h += '</div><div class="ev-sec">Required submission items <span class="t3">' + esc(plural((a.items || []).length, 'item', 'items')) + '</span></div><div class="ev-list">';
     (a.items || []).forEach(function (it, i) { h += itemHtml(it, i); });
     h += '</div>' + crewMarksHtml() + writeUpHtml();
-    if (!signer()) h += '<div class="note ev-warn">No one is set to confirm changes on this laptop, so nothing here can be confirmed. <span class="lk ev-link" data-go="#/new">Open New change</span></div>';
+    if (!signer()) h += '<div class="note ev-warn">No one is set to confirm changes on this laptop, so nothing here can be confirmed. <span class="lk ev-link" data-go="' + App.changeHref('') + '">Open ' + App.changeIn() + '</span></div>';   // stand-in words (picks page)
     return h + slotHtml() + '</div></div><aside class="ev-side">' + side + '</aside></div>';
   }
 
@@ -565,7 +565,7 @@
     }
     var w = App.signWords();
     h += '<div class="s12 t2 ev-note">' + esc(w.will) + ':</div><div class="ev-code">' + esc(st) + '</div>';
-    if (ed.passkey) h += '<div class="note ev-warn">' + esc(w.none) + (w.desktop || w.github ? '' : ' Make one in New change. <span class="lk ev-link" data-go="#/new">Open New change</span>') + '</div>';
+    if (ed.passkey) h += '<div class="note ev-warn">' + esc(w.none) + (w.desktop || w.github ? '' : ' Make one in ' + App.changeIn() + '. <span class="lk ev-link" data-go="' + App.changeHref('') + '">Open ' + App.changeIn() + '</span>') + '</div>';   // stand-in words (picks page)
     if (ed.foot) h += '<div class="note ev-foot ev-warn">' + esc(ed.foot) + '</div>';
     h += bar(btn((ed.busy ? SPIN : '') + 'Confirm as ' + esc(personName(p ? p.person : signer() || '')), 'ed-sign', '', 'pri' + (ed.busy || !p ? ' off' : '')) +
       btn('Back<kbd>Esc</kbd>', 'ed-back', '', 'ghost' + (ed.busy ? ' off' : '')));
@@ -611,7 +611,7 @@
     h += '<div class="s12 t2 ev-note">Tick the parts of the product that answer each scoring line, and the demo steps that show each required item. A mark says what you think; nothing checks that it is true.</div>';
     if (mk.dropped) h += '<div class="s12 t3 ev-note">' + esc(plural(mk.dropped, 'earlier mark', 'earlier marks')) + ' left out of the ticks because the part, step, line or item is no longer there.</div>';
     h += '<div class="ev-sec">Scoring lines</div>';
-    if (!(a.parts || []).length) h += '<div class="s12 t2 ev-note">No part of the product is live yet, so there is nothing to tick. <span class="lk ev-link" data-go="#/new">Open New change</span></div>';
+    if (!(a.parts || []).length) h += '<div class="s12 t2 ev-note">No part of the product is live yet, so there is nothing to tick. <span class="lk ev-link" data-go="' + App.changeHref('') + '">Open ' + App.changeIn() + '</span></div>';   // stand-in words (picks page)
     (a.lines || []).forEach(function (l) {
       h += '<div class="ev-row"><div class="ev-b"><div class="ev-top"><span class="ev-text">' + esc(l.name) + '</span><span class="tag ev-pts">' + esc(l.points) + ' points</span></div>' +
         '<div class="ev-ticks">' + (a.parts || []).map(function (p) { return tick(p.id, l.id, p.title); }).join('') + '</div></div></div>';
@@ -696,7 +696,7 @@
     }
     var w = App.signWords();
     h += '<div class="s12 t2 ev-note">' + esc(w.will) + ':</div><div class="ev-code">' + esc(st) + '</div>';
-    if (mk.passkey) h += '<div class="note ev-warn">' + esc(w.none) + (w.desktop || w.github ? '' : ' Make one in New change. <span class="lk ev-link" data-go="#/new">Open New change</span>') + '</div>';
+    if (mk.passkey) h += '<div class="note ev-warn">' + esc(w.none) + (w.desktop || w.github ? '' : ' Make one in ' + App.changeIn() + '. <span class="lk ev-link" data-go="' + App.changeHref('') + '">Open ' + App.changeIn() + '</span>') + '</div>';   // stand-in words (picks page)
     if (mk.foot) h += '<div class="note ev-foot ev-warn">' + esc(mk.foot) + '</div>';
     h += bar(btn((mk.busy ? SPIN : '') + 'Confirm as ' + esc(personName(p ? p.person : signer() || '')), 'mk-sign', '', 'pri' + (mk.busy || !p ? ' off' : '')) +
       btn('Back<kbd>Esc</kbd>', 'mk-back', '', 'ghost' + (mk.busy ? ' off' : '')));
@@ -705,17 +705,15 @@
 
 
   // ---- "Before the write-up": where the questions wait (research switch on) ----
-  function writeUpHtml() {   // one line saying where the waiting questions are; nothing at all while the research switch is off
+  function writeUpHtml() {   // one line saying how many scoring lines have no answer from this person; nothing at all while the research switch is off
     var sc = S.research && S.research.scorecard;
     if (!App.switchOn('research') || S.mode !== 'read' || !sc || !Array.isArray(sc.lines)) return '';
     var asked = U.askedLines(sc);
     if (!asked.length) return '';
     var mine = S.queue && Array.isArray(S.queue.items) ? S.queue.items.filter(function (i) { return i.kind === 'judgment' && i.line; }) : null;   // this person's own waiting things
     var waiting = mine ? mine.length : asked.filter(function (l) { return l.waiting; }).length;
-    var first = mine && mine.length ? mine[0].line.id : (asked.filter(function (l) { return l.waiting; })[0] || {}).id;
-    var link = App.switchOn('talk') && first ? ' <span class="lk ev-link" data-go="#/talk/ask/' + esc(encodeURIComponent(first)) + '">' + (waiting === 1 ? 'Answer it' : 'Answer them') + '</span>' : '';
     return '<div class="ev-sec" id="ev-write">Before the write-up</div><div class="ev-ptr">' +   // stand-in words (picks page)
-      (waiting ? esc(plural(waiting, 'question waits', 'questions wait')) + ' for you in Talk\u2019s waiting things.' + link : 'Nothing is waiting for you. Every answer is above, beside its line.') + '</div>';
+      (waiting ? esc(plural(waiting, 'line has', 'lines have')) + ' no answer from you yet.' : 'Nothing is waiting for you. Every answer is above, beside its line.') + '</div>';   // stand-in words (picks page)
   }
 
   // ---- the crew judge's drafted marks (docs/app-screens.md): unsigned, shown with the research switch on ----

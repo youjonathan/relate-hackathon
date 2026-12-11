@@ -38,6 +38,13 @@ def test_a_run_folds_into_one_group_before_its_sentences_and_keeps_the_actions_i
     assert g["at"] == run[2]["at"] and g["note"] == "" and g["buttons"] == [] and g["edit"] is None
 
 
+def test_a_drafted_change_with_its_block_stays_a_message_and_never_joins_a_group():
+    draft = msg("t:draft", "agent", "Drafted change: Drop Pins.", "2026-11-28T10:00:05Z", change="suggested/s1", act=talkacts.make("drafted", "Drafted change: Drop Pins."))
+    out = talkacts.fold([sentence("t:s0"), draft, act("t:h1", "handout")])
+    assert [m["id"] for m in out] == ["acts:t:h1", "t:s0", "t:draft"] and out[2]["change"] == "suggested/s1"
+    assert talkacts.act_of(draft) is None
+
+
 def test_a_message_from_a_person_keeps_each_runs_actions_in_its_own_group():
     out = talkacts.fold([act("t1:a1", "handout"), sentence("t1:s0"), me("m1"), act("t2:a2", "drafted", "2026-11-28T11:00:00Z"), sentence("t2:s1")])
     assert [m["id"] for m in out] == ["acts:t1:a1", "t1:s0", "m1", "acts:t2:a2", "t2:s1"]

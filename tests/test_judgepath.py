@@ -359,9 +359,14 @@ def test_a_bad_owner_key_line_is_one_plain_problem_and_makes_nothing(fresh, monk
     assert not (fresh / "Clip").exists() and not (fresh / ".local").exists()
 
 
-def test_off_the_flag_is_not_accepted_and_a_key_makes_the_viewer_as_before(fresh, monkeypatch):
+def test_off_the_flag_is_not_accepted_and_a_key_makes_the_viewer_as_before(fresh, monkeypatch, tmp_path):
+    off = tmp_path / "switches-off.json"   # the switch file itself has app_setup on, so this test brings its own file with it off
+    off.write_text(json.dumps({"judge_path": True, "app_setup": False}), encoding="utf-8")
+    monkeypatch.setattr(switches, "FILE", off)
     env = {"HOME": str(fresh), "PYTHONPATH": str(REPO / "src"), "DO_NOT_TRACK": "1", "PATH": "/usr/bin:/bin"}
-    out = subprocess.run([sys.executable, "-m", "gatekeeper.judgepath", "make", str(fresh / "Clip"), "--owner-key-stdin"],
+    runner = ("import runpy, sys; from pathlib import Path; from gatekeeper import switches; switches.FILE = Path(sys.argv[1]); "
+              "sys.argv = ['judgepath'] + sys.argv[2:]; runpy.run_module('gatekeeper.judgepath', run_name='__main__')")
+    out = subprocess.run([sys.executable, "-c", runner, str(off), "make", str(fresh / "Clip"), "--owner-key-stdin"],
                          input="{}\n", capture_output=True, text=True, env=env, cwd=REPO)
     assert out.returncode == 2 and not (fresh / "Clip").exists()
     private, _ = keys.generate_keypair()

@@ -6,7 +6,7 @@ The feed is built by `talkchat.py` from what exists. A tapped reply does what th
 same code: a hand-off and a message go through `TalkWrites.hand_over` and `send_message` with all their guards, an
 open question's option drafts the pick through `questiondraft.page_draft`, "Ask the team" drafts the open question
 the same way, and a tap on "Who takes <part>?" records a Handout through `handout.record`. Nothing is confirmed
-here: a draft is opened in New change, where a person confirms it. A tap is kept as a `TalkTurn` of kind `reply`
+here: a draft is opened in Talk, where a person confirms it. A tap is kept as a `TalkTurn` of kind `reply`
 (`asked` is the button's words), for everyone in Team and for the person alone in You, so every laptop sees it.
 """
 
@@ -72,6 +72,7 @@ class TalkChatWrites:
         self._lock = threading.Lock()
         self.server = None            # the page server, when `pageserver` sets it: the tap on "Pull an all-nighter" starts its run through it
         self._pending: dict = {}      # part -> (when, the hand-off just recorded): the live reader lags `up` by a moment
+        talk.typed_reply = self.typed_reply   # `TalkWrites.ask` offers each typed message to the conversation's waiting question first
         talk.start_night = self.start_night   # `talkrun` starts a night from the words "pull an all-nighter" through this same function
 
     # ---- what the feed is built from -------------------------------------------------------------
@@ -133,6 +134,7 @@ class TalkChatWrites:
         except Exception:
             event = None
         versions = [c["id"] for c in changes if c.get("current")]
+        demo_versions = sorted(c["at"] for c in changes if c.get("current") and c.get("at"))
         titles = {p["id"]: p["title"] or p["id"] for p in (event or {}).get("parts") or []}
         listed = []
         if switches.is_on("invite", self.root) and switches.is_on("invite_talk", self.root):
@@ -163,7 +165,7 @@ class TalkChatWrites:
             except Exception:   # a copy whose notes cannot be read says nothing about them
                 notes = None
         return talkchat.Inputs(
-            notes=notes, design_tab=switches.is_on("tabs_seven", self.root), research=self._research(data, turns), pins=talknext.pin_events(pins), design=rounds,
+            demo_versions=demo_versions, notes=notes, design_tab=switches.is_on("tabs_seven", self.root), research=self._research(data, turns), pins=talknext.pin_events(pins), design=rounds,
             rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
             auto=handoutauto.enabled(self.root), pull=self._pull_offered(),
             person=self.person, turns=turns, state=cstate, found=found, news=news,
@@ -372,21 +374,50 @@ class TalkChatWrites:
         if not isinstance(mid, str) or not isinstance(bid, str) or (text is not None and not isinstance(text, str)):
             raise WriteError(400, "give message and button as text, and text as text")
         with self._lock:
-            feed, inp, helpers, held, nstate = self._feed()
-            conv, found = next(((c, m) for c in talkchat.CONVERSATIONS for m in talkacts.flat(feed[c]["messages"]) if m["id"] == mid), (None, None))
-            if found is None:
-                raise WriteError(409, GONE)
-            btn = next((b for b in found["buttons"] if b["id"] == bid and b["kind"] == "reply"), None)
-            if btn is None:
-                raise WriteError(404, "that message has no such button")
-            if text is not None and found["edit"] is None:
-                raise WriteError(422, "that message has no words to edit")
-            state = inp.state
-            said = self._do(mid, bid, text, found, conv, inp, helpers, held, nstate, state)
-            if not mid.endswith(":helperq"):   # the answer itself is the person's message, from the graph
-                self._keep(mid, btn["label"], conv, found, state, said, feed[conv]["messages"], bid)
-            self._step_to_next(mid, bid, state)
+            self._tap(mid, bid, text, self._feed())
         return 200, self._answer(self._feed()[0])
+
+    def typed_reply(self, asked: str, everyone: bool) -> str | None:
+        """`POST /api/talk` calls this first (`TalkWrites.ask`): a typed message that answers a question waiting in the
+        conversation it was typed in (`talkchat.match_typed`) does what the tap on that answer does, by `_tap`, with the same
+        guards, and is kept as the person's own message (the typed words, not the button's label). Answers the id of that
+        message (`""` when the answer keeps none), or None when the words answer nothing, so the message goes on as an
+        ordinary ask. A refusal the tap would make is a WriteError, as for the tap."""
+        if self.person is None:
+            return None
+        conv = "team" if everyone else "you"
+        with self._lock:
+            try:
+                made = self._feed()
+            except WriteError:
+                return None   # a feed that cannot be read answers nothing here; the ask below says why in its own way
+            found = talkchat.match_typed(made[0][conv]["messages"], asked)
+            if found is None:
+                return None
+            message, bid, text = found
+            return self._tap(message["id"], bid, text, made, typed=asked, conv=conv)
+
+    def _tap(self, mid, bid, text, made, typed=None, conv=None) -> str:
+        """The one place a tap or a typed answer is done (the caller holds the lock and has built the feed): returns the id of
+        the person's message it kept ("" when the graph keeps the answer). `typed` is the person's own words, kept as their message
+        in place of the button's label; `conv` limits the question to that conversation."""
+        feed, inp, helpers, held, nstate = made
+        convs = (conv,) if conv else talkchat.CONVERSATIONS
+        conv, found = next(((c, m) for c in convs for m in talkacts.flat(feed[c]["messages"]) if m["id"] == mid), (None, None))
+        if found is None:
+            raise WriteError(409, GONE)
+        btn = next((b for b in found["buttons"] if b["id"] == bid and b["kind"] == "reply"), None)
+        if btn is None:
+            raise WriteError(404, "that message has no such button")
+        if text is not None and found["edit"] is None:
+            raise WriteError(422, "that message has no words to edit")
+        state = inp.state
+        said = self._do(mid, bid, text, found, conv, inp, helpers, held, nstate, state)
+        rid = ""
+        if not mid.endswith(":helperq"):   # the answer itself is the person's message, from the graph
+            rid = self._keep(mid, " ".join(typed.split()) if typed else btn["label"], conv, found, state, said, feed[conv]["messages"], bid)
+        self._step_to_next(mid, bid, state)
+        return rid
 
     # ---- what each button does ----------------------------------------------------------------------
 
@@ -407,6 +438,12 @@ class TalkChatWrites:
             return None
         if mid.endswith(":helperq") and bid == "answer":
             self.talk.answer_helper(mid[:-len(":helperq")], {"words": edited or ""})
+            return None
+        if mid.startswith("design:") and mid.endswith(":ready") and bid.startswith("pick:"):   # a typed pick: the route the button on the version posted to
+            routes = getattr(self.server, "design", None)
+            if routes is None:
+                raise WriteError(409, "this page server has no design routes, so nothing was picked")
+            routes.post("pick", mid[len("design:"):-len(":ready")], {"n": int(bid[len("pick:"):])}, self.data)
             return None
         if mid.endswith(":ask") and bid == "ask":
             return self._ask_team(mid[:-len(":ask")], inp, state)
@@ -582,7 +619,7 @@ class TalkChatWrites:
     @staticmethod
     def _drafted(draft_id: str, what: str) -> dict:
         return {"text": talkchat.DRAFTED.format(what=what), "note": "",
-                "buttons": [{"id": "open", "label": talkchat.OPEN_CHANGE, "href": f"#/new/question/{draft_id}"}], "draft": draft_id}
+                "buttons": [], "change": f"question/{draft_id}", "draft": draft_id}
 
     # ---- keeping the tap ------------------------------------------------------------------------------
 
@@ -596,7 +633,7 @@ class TalkChatWrites:
         ids = (mid[:-len(":q")] + ":happened", mid) if mid.endswith(":q") else (mid,)
         return [m for i in ids for m in messages if m["id"] == i]
 
-    def _keep(self, mid: str, label: str, conv: str, found: dict, state: dict, said, messages: list = (), bid: str = "") -> None:
+    def _keep(self, mid: str, label: str, conv: str, found: dict, state: dict, said, messages: list = (), bid: str = "") -> str:
         """The tap is the person's own message (a `reply` turn, for everyone in Team and for the person alone in
         You); the agent's own line, when there is one, stays here with its button. The state keeps with the tap
         what it answered (`before`, oldest first) and what it caused (`after`: the hand-off's id, the agent's line),
@@ -623,5 +660,6 @@ class TalkChatWrites:
                                                 "after": after}][-talkchat.LOCAL_KEPT:]
         if said:
             state["said"] = [*state["said"], {"id": "said:" + said["draft"], "conv": conv, "at": at, "text": said["text"],
-                                              "note": said["note"], "buttons": said["buttons"]}][-talkchat.LOCAL_KEPT:]
+                                              "note": said["note"], "buttons": said["buttons"], "change": said.get("change", "")}][-talkchat.LOCAL_KEPT:]
         self._write(state)
+        return rid

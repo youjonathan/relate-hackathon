@@ -1,10 +1,10 @@
 """Run tools/graph-banner-check/stills.py on Modal, so no browser runs on the laptop.
 
-    /opt/miniconda3/bin/modal run tools/graph-banner-check/modal_check.py --out DIR [--size 1440x900] [--scale 1]
+    /opt/miniconda3/bin/modal run tools/graph-banner-check/modal_check.py --out DIR [--size 1440x900] [--scale 1] [--route '#/graph'] [--ready SELECTOR]
 
 The container (Debian, Python 3.12, the repo's requirements, Playwright's Chromium) holds the tracked files of the commit only
 (HEAD, or the one in the environment name GRAPH_CHECK_COMMIT; commit first), runs `./setup` there (the repo's .venv and the
-relate program) and runs the stills with the image's Python (which holds Playwright). The two pictures, `stills.log` and
+relate program) and runs the stills with the image's Python (which holds Playwright). With `--route HASH` for another screen it takes the two pictures of that route (`<slug>-dock-closed.png`, `<slug>-dock-open.png`) and measures no banner. The two pictures, `stills.log` and
 `stills.json` come back into DIR; the PASS and FAIL lines are printed and the exit code follows the run.
 
 Uses only the signed-in Modal client; no token is read, printed or written here.
@@ -45,7 +45,7 @@ if modal.is_local():
 
 
 @app.function(image=image, cpu=2, memory=4096, timeout=1200, retries=0)
-def run_check(size: str, scale: str):
+def run_check(size: str, scale: str, route: str, ready: str, via_symlink: bool = False):
     import os
     import sys
 
@@ -61,15 +61,15 @@ def run_check(size: str, scale: str):
     shells = sorted(glob.glob("/root/.cache/ms-playwright/chromium_headless_shell-*/*/headless_shell"))
     if not shells:
         return 1, "no Chromium headless shell under /root/.cache/ms-playwright in the image", "", {}
-    cmd = [sys.executable, "tools/graph-banner-check/stills.py", "/tmp/out", "--browser", shells[-1], "--size", size, "--scale", scale]
+    cmd = [sys.executable, "tools/graph-banner-check/stills.py", "/tmp/out", "--browser", shells[-1], "--size", size, "--scale", scale, "--route", route] + (["--ready", ready] if ready else []) + (["--via-symlink"] if via_symlink else [])
     r = subprocess.run(cmd, env=env, capture_output=True, text=True)
     files = {p.name: p.read_bytes() for p in Path("/tmp/out").glob("*") if p.is_file()}
     return r.returncode, r.stdout, r.stderr[-3000:], files
 
 
 @app.local_entrypoint()
-def main(out: str, size: str = "1440x900", scale: str = "1"):
-    code, stdout, stderr, files = run_check.remote(size, scale)
+def main(out: str, size: str = "1440x900", scale: str = "1", route: str = "#/graph", ready: str = "", via_symlink: bool = False):
+    code, stdout, stderr, files = run_check.remote(size, scale, route, ready, via_symlink)
     outdir = Path(out)
     outdir.mkdir(parents=True, exist_ok=True)
     for name, data in files.items():

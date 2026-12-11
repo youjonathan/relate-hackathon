@@ -42,11 +42,13 @@ def answer(event_=EVENT, lines=LINES, items=ITEMS, marks=None, person="jonathan"
     return a
 
 
-def spec(ans=None, steps=(), key=False, person="jonathan", extra=None):
+def spec(ans=None, steps=(), key=False, person="jonathan", extra=None, talk=False):
     answers = {"/api/event": answer() if ans is None else ans,
                "/api/assistant": {"source": key if isinstance(key, str) else "key" if key else "none", "model": "m", "relay_host": None}}
     answers.update(extra or {})
-    return {"hash": "#/event", "person": person, "answers": answers, "steps": list(steps)}
+    if talk:   # Talk on (a stand-in Talk screen): the links go to Talk's change block
+        answers.setdefault("/api/switches", {"talk": True})
+    return {"hash": "#/event", "person": person, "answers": answers, "steps": list(steps), "talkScreen": talk}
 
 
 def run(*a, **kw):
@@ -117,12 +119,12 @@ def test_the_read_view_shows_the_event_the_deadline_the_sources_the_lines_and_th
 
 def test_what_nothing_answers_or_shows_is_said_plainly_and_marks_that_do_not_count_say_why():
     t = text(run()["screen"])
-    assert t.count("Nothing answers it.") == 1
+    assert t.count("Nothing in the plan answers it yet.") == 1
     assert t.count("Not shown yet") == 1
-    assert "A mark on “Old part” does not count: it was cut by matthew at 28 Nov, 11:30." in t   # the harness runs in UTC
+    assert "“Old part” no longer counts: it was cut by matthew at 28 Nov, 11:30." in t   # the harness runs in UTC
     assert "2026-11-28T11:30:00Z" not in t
     plain = text(run(answer(lines=[dict(LINES[0], answered_by=[])], items=[dict(ITEMS[0], shown_by=[])]))["screen"])
-    assert plain.count("Nothing answers it.") == 1 and plain.count("Not shown yet") == 1
+    assert plain.count("Nothing in the plan answers it yet.") == 1 and plain.count("Not shown yet") == 1
 
 
 def test_with_no_event_one_paragraph_says_what_it_is_for_and_a_button_sets_it():
@@ -342,10 +344,10 @@ def test_ticking_changes_the_marks_and_review_posts_exactly_the_ticked_pairs(stu
 
 
 def test_with_no_parts_or_steps_the_marks_editor_says_so_and_links_to_where_they_are_made():
-    out = run(answer(parts=[], steps=[], marks=[]), [click("marks")])
+    out = run(answer(parts=[], steps=[], marks=[]), [click("marks")], talk=True)
     t = text(out["steps"][0]["screen"])
     assert "No part of the product is live yet" in t and "The demo has no steps yet" in t
-    assert 'data-go="#/new"' in out["steps"][0]["screen"] and 'data-go="#/demo"' in out["steps"][0]["screen"]
+    assert 'data-go="#/talk/change"' in out["steps"][0]["screen"] and 'data-go="#/demo"' in out["steps"][0]["screen"]
 
 
 def test_cancel_and_escape_go_back_to_the_read_view():

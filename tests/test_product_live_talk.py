@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import productlive, talknext
+from gatekeeper import productlive, talkacts, talknext
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
 from test_talk_chat import feed
 from test_talk_messages_records import world, with_agents  # noqa: F401  (fixtures)
@@ -33,7 +33,7 @@ def write_state(copy, state):
 
 
 def live_lines(f, conv="you"):
-    return [m for m in f[conv]["messages"] if m["id"].startswith("news:productlive:")]
+    return [m for m in talkacts.flat(f[conv]["messages"]) if m["id"].startswith("news:productlive:")]
 
 
 def test_found_and_live_lines_in_you_by_their_times(world, ups, on):
@@ -48,10 +48,9 @@ def test_found_and_live_lines_in_you_by_their_times(world, ups, on):
                                  "Not the right one? Name it in .all-nighter/product.toml in the project.")
         assert live["id"] == f"news:productlive:live:{LIVE_AT}" and live["at"] == LIVE_AT
         assert live["text"] == "The Product screen now shows clip running live (command-line tool). The drawing is one tap away."
-        assert [(b["id"], b["label"], b["kind"], b.get("href")) for b in live["buttons"]] == [
-            ("product", "Open Product", "open", "#/product"), ("later", "Later", "reply", None)]
-        assert not found["buttons"]
-        ats = [m["at"] for m in f["you"]["messages"] if m["at"]]
+        assert live["buttons"] == [] and live["link"] == {"label": "Open Product", "href": "#/product"}   # a plain link, no button and no "Later"
+        assert not found["buttons"] and "link" not in found
+        ats = [m["at"] for m in talkacts.flat(f["you"]["messages"]) if m["at"]]
         assert ats == sorted(ats)
         assert live_lines(f, "team") == []   # this laptop's own: not in Team
     finally:

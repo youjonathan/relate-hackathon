@@ -45,7 +45,7 @@ if (location.protocol === 'file:') {
     state: () => ipcRenderer.invoke('relate:setup-state'),
     start: () => ipcRenderer.invoke('relate:setup-start'),
     openGitHub: () => ipcRenderer.invoke('relate:setup-open'),
-    continueWithout: () => ipcRenderer.invoke('relate:setup-skip'),
+    continueWithout: (o) => ipcRenderer.invoke('relate:setup-skip', { remember: Boolean(o) && o.remember === true, stay: Boolean(o) && o.stay === true, forget: Boolean(o) && o.forget === true }),   // remember: only the sign-in page asks; stay: keep this page (the judge's button runs on it); forget: take the remembered skip back
     recheck: () => ipcRenderer.invoke('relate:setup-recheck'),
     signOut: () => ipcRenderer.invoke('relate:setup-signout'),
     commands: () => ipcRenderer.invoke('relate:setup-commands'),
@@ -80,5 +80,6 @@ if (location.protocol === 'file:') {
     startPick: (kind) => ipcRenderer.invoke('relate:setup-start-pick', String(kind)),
     startProject: (opts) => ipcRenderer.invoke('relate:setup-start-project', opts),   // not `relate:setup-start`: the sign-in screens own that name
     startState: () => ipcRenderer.invoke('relate:setup-start-state'),
+    startAnswer: (key, value) => ipcRenderer.invoke('relate:setup-start-answer', String(key), String(value)),   // the answer to a question the run asked (the public-repo question)
   });
 }

@@ -32,10 +32,10 @@ TEXT_V2 = {"pins": "Copies you pin stay at the top and are never cleared.", "gro
            "laptoplink": "What you copy on the laptop shows up on the phone, with no account.",
            "history": "Where copies are kept, with when and where each was copied.",
            "keyboardrow": "A row above the keyboard shows your latest copies; tap one to paste it."}
-PRODUCT_V1 = ("Everything you copy on your iPhone is saved in one app. You sign in so your copies follow you to your laptop; "
-              "pinned copies stay at the top.")
-PRODUCT_V2 = ("Everything you copied today is one tap away, in a row above the keyboard. A row above the keyboard shows your latest copies; tap one "
-              "to take it; pinned copies stay at the top.")
+PRODUCT_V1 = ("A phone app for iPhone users who miss clipboard history. It saves everything you copy so you can find it "
+              "again on any of your devices.")
+PRODUCT_V2 = ("A phone app for iPhone users who miss clipboard history. What you copied today is one tap away while you "
+              "type, on your phone and your laptop.")
 
 VERSION_1 = {"id": V1, "sentence": "An app saves everything you copy, so you can paste it again later.", "reason": "", "signer": "jonathan",
              "at": "2026-11-28T11:00:00Z", "replaces": [], "current": False, "idea": "Clipboard", "idea_id": "idea-jonathan-clipboardapp",
@@ -170,7 +170,7 @@ def test_the_frame_opens_on_product_and_it_is_built():
     assert out["screen"] != ""
     assert 'class="ni act" data-go="#/product"' in out["sb"]
     assert out["tb"].count('<span>Product</span>') == 1
-    assert "New change" in out["tb"] and 'data-go="#/new"' in out["tb"]
+    assert "New change" not in out["tb"] and 'data-go="#/new"' not in out["tb"]
     assert out["errors"] == []
 
 
@@ -454,7 +454,7 @@ def test_the_empty_state():
     s = out["screen"]
     assert 'class="pr-empty"' in s and 'class="emptyst"' in s
     assert "No changes yet" in s and "Say a change once. Every AI helper hears it at its next step." in s
-    assert 'data-go="#/new">' in s and "New change<kbd>C</kbd>" in s
+    assert 'class="lk" data-go="#/' in s and ">Write a change yourself</span>" in s and "New change<kbd>C</kbd>" not in s and 'class="btn" data-go="#/new"' not in s
     assert "Show me around" not in s and "inert" not in s
     assert "In it now" not in s and "Right now" not in s
     assert "M2.5 4.5h8l-2-2M11.5 9.5h-8l2 2" in s

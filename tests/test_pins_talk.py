@@ -5,7 +5,7 @@ process on a port the system gives (never 8770). Clipboard's people are Jonathan
 
 import pytest
 
-from gatekeeper import pins, talkchat, talknext
+from gatekeeper import pins, talkacts, talkchat, talknext
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
 from test_changes import JONATHAN
 from test_hooks import CHOICE_DRAG, CHOICE_MATCH
@@ -25,7 +25,7 @@ def on(monkeypatch):
 
 
 def pin_lines(f, conv):
-    flat = [x for m in f[conv]["messages"] for x in (m["acts"] if m.get("kind") == "acts" else [m])]   # a pin line is an action: it sits in a group
+    flat = talkacts.flat(f[conv]["messages"])   # a pin line is an action (or a news line): it sits in a group
     return [m for m in flat if m["id"].startswith(("news:pin", "pin:"))]
 
 
@@ -85,7 +85,14 @@ def test_a_pin_marked_done_or_wont_do_is_a_second_line(world, ups, on):
 def test_a_pin_on_a_demo_step_names_the_step():
     [e] = talknext.pin_events([{"id": "pin-a-1", "at": "2026-12-01T10:00:00Z", "by": "emma", "words": WORDS, "step": "paste",
                                 "parts": [("c1", "Paste")], "to": [], "state": "open", "state_id": "", "state_at": "", "state_by": ""}])
-    assert e["line"] == f"Emma pinned a note on the paste step's picture: {WORDS}" and e["parts"] == [("c1", "Paste")]
+    assert e["line"] == f"Emma pinned a note on the picture of the step “paste”: {WORDS}" and e["parts"] == [("c1", "Paste")]
+
+
+def test_a_pin_on_a_step_with_a_sentence_title_reads_whole():
+    title = "Someone copies a link and pastes it into a message from the row above the keyboard."
+    [e] = talknext.pin_events([{"id": "pin-a-2", "at": "2026-12-01T10:00:00Z", "by": "emma", "words": WORDS, "step": title,
+                                "parts": [], "to": [], "state": "open", "state_id": "", "state_at": "", "state_by": ""}])
+    assert e["line"] == f"Emma pinned a note on the picture of the step “Someone copies a link and pastes it into a message from the…”: {WORDS}"
 
 
 def test_with_the_switch_off_there_are_no_pin_lines(world, ups, monkeypatch, pins_off):
@@ -163,7 +170,7 @@ def test_the_take_item_shows_in_the_chat_for_a_real_unowned_pin(orchestrator_dec
     try:
         f = feed(page)
         q = by_id(f, "team", ":q")
-        assert q is not None and q["id"] == f"take:{CHOICE_MATCH}:q" and q["text"].endswith("?")
+        assert q is not None and q["id"] == f"take:{CHOICE_MATCH}:q" and q["text"].endswith("or not yet.")
         assert q["note"].startswith(f"Emma's pin waits on it: {WORDS}.")
         assert by_id(f, "team", ":happened") is None
     finally:

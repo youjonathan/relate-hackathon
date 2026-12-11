@@ -241,8 +241,8 @@ def as_read_at(monkeypatch, times: dict) -> None:
     """The turns in `times` ({id: time}) read with those times, as if the gatekeeper had signed them then."""
     real = talkrecords.read_turns
 
-    def read(data, limit=50):
-        turns, coverage = real(data, 10 ** 6)
+    def read(data, limit=50, helpers=False):   # the ask now reads the chat feed first (typed replies), which reads the helpers' turns too
+        turns, coverage = real(data, 10 ** 6, helpers=helpers)
         turns = sorted(({**t, "at": times.get(t["id"], t["at"])} for t in turns), key=lambda t: (t["at"], t["id"]))
         return turns[-limit:], coverage
     monkeypatch.setattr(talkrecords, "read_turns", read)
@@ -270,7 +270,7 @@ def what_the_real_model_said(plan_sentence):
             {"text": SAID_LINE, "facts": [turn_id]},
             {"text": plan_sentence, "facts": ["f1"]},
             {"text": "A change is drafted that adds Emma's note about the sync service to the plan. "
-                     "Nothing changes until a person confirms it in New change.", "facts": [turn_id, "f1"]}],
+                     "Nothing changes until a person confirms it in Talk.", "facts": [turn_id, "f1"]}],
             "wants_change": True,
             "change": {"fits": True, "why_not": "", "sentence": "Add the sync limit.",
                        "reason": SAID_LINE,

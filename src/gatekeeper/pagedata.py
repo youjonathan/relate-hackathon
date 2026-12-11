@@ -25,6 +25,11 @@ from .records import RecordError, parse_entry, saw
 from .kinds import loads as load_kinds
 from .kinds import shop as shop_kinds
 
+# The two names a played copy is known by; session._REPLAY_SUFFIX and session.MARKER are their source (a test holds them equal).
+# Not imported from there: `up` loads this module, and session would add its own import chain to every start of `up`.
+_REPLAY_SUFFIX = "-replay"
+_SESSION_MARKER = ".relate-session-root"
+
 NAME_FIELDS = ("title", "sentence", "name", "path")
 START_WAIT = 30  # seconds to wait for the read-only server to answer
 QUERY_WAIT = 60
@@ -658,12 +663,10 @@ class PageData:
                 o["highest_seq"] = max(o["highest_seq"], rec["seq"])
             o["newest_record_at"] = _newest(o["newest_record_at"], rec.get("at"))
             o["last_received_at"] = _newest(o["last_received_at"], e.get("at"))
+        replay_of = self._replay_of()
+        if replay_of:
+            others.pop(self.name, None)   # a viewer is never one of the other laptops
         listed = [others[k] for k in sorted(others)]
-        replay_of = None
-        suffix = "-replay"
-        if self.name.endswith(suffix) and len(self.name) > len(suffix) \
-                and (self.root.parent / ".relate-session-root").is_file():
-            replay_of = self.name[:-len(suffix)]
         skipped = f"; {_plural(bad, 'unreadable line')} skipped" if bad else ""
         return {
             "copy": self.name, "replay_of": replay_of, "kinds": self.kinds.name, "served_at": _utc_now(),
@@ -671,6 +674,21 @@ class PageData:
             "others": listed,
             "coverage": f"all {_plural(len(entries), 'log entry')} in changes.jsonl: {_plural(len(own), 'own record')}, "
                         f"records read from {_plural(len(listed), 'other copy')}{skipped}"}
+
+    def _replay_of(self) -> str | None:
+        """The laptop this copy replays when it is a played session's copy (a viewer), else None. A played copy is known by its
+        name (`session.replay_name`: `<laptop>-replay`) and the session marker beside its folder, or beside the real folder when
+        it is served through a symlink. A copy moved out of its play folder has no marker and is not detected."""
+        suffix = _REPLAY_SUFFIX
+        if not self.name.endswith(suffix) or len(self.name) <= len(suffix):
+            return None
+        if (self.root.parent / _SESSION_MARKER).is_file() or (self.root.resolve().parent / _SESSION_MARKER).is_file():
+            return self.name[:-len(suffix)]
+        return None
+
+    def _viewer_laptop(self, name: str) -> str:
+        """A record's or helper's laptop; the played copy stands for the laptop it replays."""
+        return (self._replay_of() or name) if name == self.name else name
 
     # ---- changes of mind ----
 
@@ -773,7 +791,8 @@ class PageData:
         found = self._change_sorted(version_id, entries)
         mine = [r for r in self._rows(CHANGES) if r["id"] == version_id]
         found.update(self._product_fields(mine)[version_id] if mine else {})
-        taken = [e["record"] for e in entries if e.get("kind") in ("own", "received")]
+        viewer = self._replay_of() is not None   # a played copy's own name is no laptop of the change
+        taken = [e["record"] for e in entries if e.get("kind") in ("own", "received") and not (viewer and e["record"].get("copy") == self.name)]
         found["laptops"], laptops_note = _laptops_of(taken, version_id, mine[0]["at"] if mine else None)
         built_note = self._add_built(found, entries, version_id)
         notes = researchstate.read_notes(demostate.Reader(self.conn), self.kinds)["notes"]
@@ -996,7 +1015,8 @@ class PageData:
 
     def _laptops(self) -> dict[str, str]:
         """{Agent id: the copy that made it}, `laptops_in` over this copy's log."""
-        return laptops_in(self._log_entries()[0])
+        replays = self._replay_of()   # worked out once for every helper
+        return {agent: (replays or copy) if copy == self.name else copy for agent, copy in laptops_in(self._log_entries()[0]).items()}
 
     def _parts(self, version_id: str) -> dict[str, str]:
         replaces = next((v["replaces"] for v in self._versions() if v["id"] == version_id), [])

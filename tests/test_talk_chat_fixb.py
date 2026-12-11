@@ -79,20 +79,19 @@ def test_the_answer_to_a_tap_and_the_next_read_show_the_hand_off_and_no_live_que
 # ---- finding 4: reading You moves the news on, and what it covered stays ------------------------------------------------
 
 def test_reading_you_moves_since_you_last_looked_on_and_keeps_the_lines_as_read_messages(fullpage):
-    before = [m for m in feed(fullpage)["you"]["messages"] if m["id"].startswith("news:")]
+    before = [m for m in talkacts.flat(feed(fullpage)["you"]["messages"]) if m["id"].startswith("news:")]
     assert before
     assert talknext.read_state(fullpage.copy, "jonathan")["looked_at"] == ""
     status, got = fullpage.post("/api/talk/chat/read", {"conversation": "you"})
     assert status == 200
     # the example's lines all show (no "and N more"): the read keeps them as they were, with their buttons, and they are not unread again
     assert not any(m["id"] == "news:more" for m in before) and got["you"]["unread"] == 0
-    after = [m for m in feed(fullpage)["you"]["messages"] if m["id"].startswith("news:")]
+    after = [m for m in talkacts.flat(feed(fullpage)["you"]["messages"]) if m["id"].startswith("news:")]
     assert [(m["id"], m["text"], m["buttons"]) for m in after] == [(m["id"], m["text"], m["buttons"]) for m in before]
     assert talknext.read_state(fullpage.copy, "jonathan")["looked_at"] >= max(m["at"] for m in before if m["at"])
-    # "Later" still hides one of them
-    with_button = next(m for m in after if any(b["id"] == "later" for b in m["buttons"]))
-    assert reply(fullpage, with_button["id"], "later")[0] == 200
-    assert with_button["id"] not in [m["id"] for m in feed(fullpage)["you"]["messages"]]
+    # "Later" is no longer offered: a news line has no button
+    assert all(m["buttons"] == [] for m in after)
+    assert reply(fullpage, after[0]["id"], "later")[0] == 404
     # reading Team does not look at the news
     fresh = talknext.read_state(fullpage.copy, "jonathan")
     fullpage.post("/api/talk/chat/read", {"conversation": "team"})
@@ -108,20 +107,20 @@ def test_a_news_line_that_arrives_while_you_is_open_stays_after_the_read_and_is_
         mine = [l for l in lines if l["at"] >= (looked_at or "") and l["id"] not in (skip or ())]
         return {"lines": mine, "total": len(mine), "again": {}}
     monkeypatch.setattr(talknext, "news", news)
-    assert [m["text"] for m in feed(fullpage)["you"]["messages"] if m["id"].startswith("news:")] == ["First thing happened."]
+    assert [m["text"] for m in talkacts.flat(feed(fullpage)["you"]["messages"]) if m["id"].startswith("news:")] == ["First thing happened."]
     assert fullpage.post("/api/talk/chat/read", {"conversation": "you"})[0] == 200
     # a new line arrives while You is open; it shows once, new, and the earlier one has not gone
     lines.append({"id": "event-b", "kind": "k", "item": "i", "line": "Second thing happened.", "at": "2026-11-28T11:05:00Z", "check": ""})
     got = feed(fullpage)["you"]
-    assert [m["text"] for m in got["messages"] if m["id"].startswith("news:")] == ["First thing happened.", "Second thing happened."]
+    assert [m["text"] for m in talkacts.flat(got["messages"]) if m["id"].startswith("news:")] == ["First thing happened.", "Second thing happened."]
     assert got["unread"] == 1
     # a line that reached the server between the last poll and the read is neither kept nor counted read: it shows, new, on the next poll
     lines.append({"id": "event-c", "kind": "k", "item": "i", "line": "Third thing happened.", "at": "2026-11-28T11:09:00Z", "check": ""})
     assert fullpage.post("/api/talk/chat/read", {"conversation": "you", "news": ["news:event-a", "news:event-b"]})[0] == 200
     got = feed(fullpage)["you"]
-    assert [m["text"] for m in got["messages"] if m["id"].startswith("news:")] == [
+    assert [m["text"] for m in talkacts.flat(got["messages"]) if m["id"].startswith("news:")] == [
         "First thing happened.", "Second thing happened.", "Third thing happened."]
-    assert got["unread"] == 1 and [m["text"] for m in got["messages"] if m["id"] == "news:event-c" and m["id"] not in {k["id"] for k in talkchat.read_state(fullpage.copy, "jonathan")["news"]}]
+    assert got["unread"] == 1 and [m["text"] for m in talkacts.flat(got["messages"]) if m["id"] == "news:event-c" and m["id"] not in {k["id"] for k in talkchat.read_state(fullpage.copy, "jonathan")["news"]}]
 
 
 # ---- finding 9: unread reaches zero past the ids the state keeps -----------------------------------------------------
@@ -158,7 +157,7 @@ def test_a_part_handed_a_second_time_shows_its_hand_off_after_the_second_tap():
     assert team[-1]["kind"] == "acts" and team[-1]["summary"] == "Handed out 1 part"
     texts = [m["text"] for m in talkacts.flat(team)]            # the hand-off is an action inside the group
     assert texts[-2:] == ["matthew-codex-1", "Handed Keyboard row to matthew-codex-1 on matthew's laptop."], texts
-    assert texts.count("Handed Keyboard row to matthew-codex-1 on matthew's laptop.") == 1
+    assert sum(t.startswith("Handed Keyboard row to matthew-codex-1 on matthew's laptop.") for t in texts) == 1   # said once (with the words that change its brief after it)
     assert texts[:2] == ["emma-claude is free. Who takes Keyboard row?", "emma-claude"]
 
 

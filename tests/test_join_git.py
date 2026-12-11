@@ -296,10 +296,10 @@ def test_each_sign_in_stop_line_appears_once_exit_1_and_nothing_is_made(world, c
     flat = " ".join(out.split())
     assert code_ == 1 and out.strip().count("\n") == 0 and repo in flat and flat.endswith("Nothing was made"), out
     if case == "no-sign-in":
-        assert "has no sign-in that reaches" in flat and "`gh auth login`" in flat and "run the same join line again" in flat
-        assert "Ask the owner" not in flat
+        assert "cannot reach" in flat and "`gh auth login`" in flat and "https://cli.github.com" in flat and "GitHub Desktop" not in flat and "desktop.github.com" not in flat and "run the same join line again" in flat
+        assert "Ask the owner to add you on GitHub" in flat and "Collaborators" in flat
     else:
-        assert "is signed in, but" in flat and "Ask the owner to add you to the repo" in flat and "run the same join line again" in flat
+        assert "is signed in, but" in flat and "Ask the owner to add you on GitHub" in flat and "run the same join line again" in flat
         assert "gh auth login" not in flat
     made_nothing(world)
 
@@ -314,7 +314,7 @@ def test_a_stop_line_is_the_error_event_of_join_events(world):
     events = [json.loads(x) for x in done.stdout.splitlines()]
     errors = [e for e in events if e["event"] == "error"]
     assert done.returncode == 1 and len(errors) == 1 and [e["event"] for e in events] == ["error"], done.stdout
-    assert "Ask the owner to add you to the repo" in errors[0]["text"] and SSH_REPO in errors[0]["text"]
+    assert "Ask the owner to add you on GitHub" in errors[0]["text"] and SSH_REPO in errors[0]["text"]
     made_nothing(world)
 
 
@@ -404,3 +404,44 @@ def test_join_invite_admitting_a_github_person_refuses_a_non_collaborator_before
     monkeypatch.setattr(start, "warn_repo_access", lambda login, project: pytest.fail("warned in git mode"))
     with pytest.raises(join.JoinError, match="has no Relate key"):
         join.github_person_slip(None, SimpleNamespace(requests=Path("/x")), {"invites": {}}, NEW_COPY, data, None)
+
+
+def test_join_invite_from_the_app_goes_on_when_the_collaborator_check_cannot_be_made(monkeypatch, capsys):
+    monkeypatch.setattr(join, "need_terminal", lambda why: pytest.fail("the app cannot ask"))
+    monkeypatch.setattr(start, "need_terminal", lambda why: pytest.fail("the app cannot ask"))
+    monkeypatch.setattr(join, "person_slip_matches", lambda copy, name, data: False)
+    monkeypatch.setattr(join, "names_in_use", lambda home, copy, state: set())
+    monkeypatch.setattr(copy_mod, "load_slipbook", lambda copy: (SimpleNamespace(history=lambda person: []), []))
+    monkeypatch.setattr(githubkeys, "read_user", lambda login: SimpleNamespace(login=login, id=7))
+    monkeypatch.setattr(githubkeys, "check_repo_access", lambda login, repo: None)   # no gh, or GitHub did not answer
+    monkeypatch.setattr(githubkeys, "read_relate_keys", lambda login: [])
+    data = {"person": "noor", "github": "noor", "person_key": "x"}
+    app = SimpleNamespace(fingerprint=lambda *a: True)   # the app's answers: given, so nothing is asked in a terminal
+    with pytest.raises(join.JoinError, match="has no Relate key"):   # past the check, on to the key
+        join.github_person_slip(None, SimpleNamespace(requests=Path("/x")), {"invites": {}}, NEW_COPY, data, None,
+                                "https://github.com/team/pantry-weekend", app)
+    out = capsys.readouterr().out
+    assert out.count("Could not check that noor is a collaborator of team/pantry-weekend") == 1
+    # a check that answers "not a collaborator" still refuses, from the app too
+    monkeypatch.setattr(githubkeys, "check_repo_access", lambda login, repo: False)
+    with pytest.raises(join.StartError, match="noor is not a collaborator of team/pantry-weekend"):
+        join.github_person_slip(None, SimpleNamespace(requests=Path("/x")), {"invites": {}}, NEW_COPY, data, None,
+                                "https://github.com/team/pantry-weekend", app)
+
+
+def test_join_invite_in_a_terminal_asks_to_carry_on_when_the_collaborator_check_cannot_be_made(monkeypatch):
+    monkeypatch.setattr(join, "need_terminal", lambda why: None)
+    monkeypatch.setattr(start, "need_terminal", lambda why: None)
+    monkeypatch.setattr(join, "person_slip_matches", lambda copy, name, data: False)
+    monkeypatch.setattr(join, "names_in_use", lambda home, copy, state: set())
+    monkeypatch.setattr(copy_mod, "load_slipbook", lambda copy: (SimpleNamespace(history=lambda person: []), []))
+    monkeypatch.setattr(githubkeys, "read_user", lambda login: SimpleNamespace(login=login, id=7))
+    monkeypatch.setattr(githubkeys, "check_repo_access", lambda login, repo: None)
+    monkeypatch.setattr(githubkeys, "read_relate_keys", lambda login: pytest.fail("a no must stop before the key is read"))
+    asked = []
+    monkeypatch.setattr(start, "ask", lambda prompt: asked.append(prompt) or "no")
+    data = {"person": "noor", "github": "noor", "person_key": "x"}
+    with pytest.raises(join.StartError, match="Not admitted: noor's place on team/pantry-weekend was not checked"):
+        join.github_person_slip(None, SimpleNamespace(requests=Path("/x")), {"invites": {}}, NEW_COPY, data, None,
+                                "https://github.com/team/pantry-weekend")   # no answers: a terminal
+    assert len(asked) == 1 and "Admit them without it?" in asked[0]

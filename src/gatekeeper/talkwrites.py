@@ -5,7 +5,7 @@
 A question is answered on a background thread: the facts and the product state are read in the request, so
 the thread never touches the page's read-only connection. Each turn is first a file `DIR/talk/<id>.json`
 (written whole and moved into place, the question in plain text, this laptop only); a drafted change is saved
-as a Notes suggestion file with `kind` `talk`, so New change opens it as it opens any suggestion; the turn is
+as a Notes suggestion file with `kind` `talk`, so Talk opens it as it opens any suggestion; the turn is
 then recorded through the running gatekeeper (`talkrecords.record_turn`), and when it cannot be it stays on
 this laptop with the plain reason. The page shows the turns in the graph together with this laptop's own.
 Nothing here confirms a change, and no key is ever in a file or an answer.
@@ -278,6 +278,14 @@ class TalkWrites:
         if not isinstance(everyone, bool):
             raise WriteError(400, "everyone is true or false")
         quote, picked = self._check_quote(body.get("quote")), self._check_picked(body.get("picked"))
+        if not quote and not picked:   # the words may answer a question waiting in this conversation: then they do what its tap does
+            try:
+                said = self._check_asked(asked)
+            except WriteError:
+                said = None   # the refusals are made below, as for any turn
+            typed = getattr(self, "typed_reply", None)   # set by `TalkChatWrites`, which reads the conversation's questions
+            if said is not None and typed is not None and (rid := typed(said, everyone)) is not None:
+                return 202, {"ok": True, "id": rid, "replied": True}
         if switches.is_on("invite", self.root) and switches.is_on("invite_talk", self.root) and invitetalk.parse(asked) is not None:
             self._check_asked(asked)   # an invite turn gets the refusals any turn gets, before the program answers it
             kept = self._invite_turn(asked)
@@ -658,7 +666,7 @@ class TalkWrites:
     @staticmethod
     def _cited_earlier(checked: dict, facts: list, looked: set, asked: str) -> str:
         """The words a drafted change is saved with: the question, and the TalkTurn lines (looked back or among
-        the last turns) the answer cites under "Said earlier in the chat", so that New change shows where an
+        the last turns) the answer cites under "Said earlier in the chat", so that the change shows where an
         old turn's words come from."""
         cited = [f["line"] for f in facts if f["kind"] == "TalkTurn"
                  and any(f["id"] in s["facts"] for s in checked["sentences"])]

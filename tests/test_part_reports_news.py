@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from gatekeeper import handout, partreport, switches, talkchat, talknext, talknextwrites
+from gatekeeper import handout, partreport, switches, talkacts, talkchat, talknext, talknextwrites
 from gatekeeper.pagedata import PageData
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 from test_changes import JONATHAN
@@ -168,20 +168,24 @@ def test_off_the_route_is_an_unknown_address(team, off, part_reports_off, monkey
 
 # ---- the dock's You conversation -----------------------------------------------------------------
 
-def test_the_dock_lists_the_report_lines_first_newest_first_each_with_its_open_button_and_a_read_keeps_them(team):
+def test_the_dock_lists_the_report_lines_first_newest_first_each_with_a_report_link_and_a_read_keeps_them(team):
     made, root = team
     page = Live(root, PERSON)
     try:
         status, f = page.get("/api/talk/chat")
         assert status == 200
-        news_msgs = [m for m in f["you"]["messages"] if m["id"].startswith("news:")]
+        news_msgs = [m for m in talkacts.flat(f["you"]["messages"]) if m["id"].startswith("news:")]
         assert [m["id"] for m in news_msgs[:3]] == [f"news:report:{r}" for r in reversed(made)]
-        assert all(any(b == {"id": "report", "label": partreport.OPEN_REPORT, "kind": "report"} for b in m["buttons"]) for m in news_msgs[:3])
+        assert all(m["link"] == {"label": partreport.OPEN_REPORT, "href": "", "report": m["id"].split("news:report:")[1]} and not m["buttons"] for m in news_msgs[:3])
         assert not any(m["id"].startswith("news:report:") for m in news_msgs[3:]) and news_msgs[3:]
-        assert f["you"]["unread"] == len(news_msgs)
+        def waiting(feed):   # the top-level messages holding a news line that is still the agent's (not yet kept as the person's own)
+            return [m["id"] for m in feed["you"]["messages"] if any(l["id"].startswith("news:") and l["id"] not in NOTES and l["from"] == "agent" for l in talkacts.flat([m]))]
+        assert waiting(f) and f["you"]["unread"] == len(waiting(f))   # the lines are folded: a group is unread while any line in it is
+        status, part = page.post("/api/talk/chat/read", {"conversation": "you", "news": [m["id"] for m in news_msgs[:1]]})   # read only the first line
+        assert status == 200 and 0 < part["you"]["unread"] == len(waiting(part))
         status, after = page.post("/api/talk/chat/read", {"conversation": "you", "news": [m["id"] for m in news_msgs]})
         assert status == 200 and after["you"]["unread"] == 0
-        kept = [m["id"] for m in after["you"]["messages"] if m["id"].startswith("news:")]
+        kept = [m["id"] for m in talkacts.flat(after["you"]["messages"]) if m["id"].startswith("news:")]
         assert kept[:3] == [f"news:report:{r}" for r in reversed(made)]
     finally:
         page.stop()
@@ -193,8 +197,8 @@ def test_off_the_dock_has_no_report_line(team, part_reports_off, monkeypatch):
     page = Live(root, PERSON)
     try:
         f = page.get("/api/talk/chat")[1]
-        assert not any("report" in m["id"] for m in f["you"]["messages"])
-        assert [m["id"] for m in f["you"]["messages"] if m["id"].startswith("news:")]   # the other news is there as it was
+        assert not any("report" in m["id"] for m in talkacts.flat(f["you"]["messages"]))
+        assert [m["id"] for m in talkacts.flat(f["you"]["messages"]) if m["id"].startswith("news:")]   # the other news is there as it was
     finally:
         page.stop()
 
@@ -210,7 +214,7 @@ REPORT = {"ok": True, "id": "partreport-laptop-aaaaaaaaaaaaaaaa", "at": "2026-12
 # ---- the dock's chat (talk-chat.js) -----------------------------------------------------------------
 
 def report_msg(rid=REPORT["id"]):
-    return msg(f"news:report:{rid}", REPORT["line"], buttons=[{"id": "report", "label": "Open the report", "kind": "report", "href": ""}])
+    return msg(f"news:report:{rid}", REPORT["line"], link={"label": "Open the report", "href": "", "report": rid})
 
 
 def test_the_chat_opens_a_report_under_its_line_with_plain_text_and_closes_it():
@@ -274,7 +278,7 @@ def read_until_nothing_new(root, rounds=8):
         for _ in range(rounds):
             status, f = page.get("/api/talk/chat")
             assert status == 200
-            drawn = [m["id"] for m in f["you"]["messages"] if m["id"].startswith("news:") and m["id"] not in NOTES]
+            drawn = [m["id"] for m in talkacts.flat(f["you"]["messages"]) if m["id"].startswith("news:") and m["id"] not in NOTES]
             new = [i for i in drawn if i not in have]
             if not new:
                 break
@@ -323,12 +327,12 @@ def test_the_dock_says_how_many_reports_it_left_out_right_after_the_reports_show
     try:
         status, f = page.get("/api/talk/chat")
         assert status == 200
-        ids = [m["id"] for m in f["you"]["messages"]]
+        ids = [m["id"] for m in talkacts.flat(f["you"]["messages"])]
         shown = [i for i in ids if i.startswith(talkchat.REPORT_ID)]
-        note = [m for m in f["you"]["messages"] if m["id"] == talkchat.MORE_REPORTS_ID]
+        note = [m for m in talkacts.flat(f["you"]["messages"]) if m["id"] == talkchat.MORE_REPORTS_ID]
         assert len(shown) == talknext.REPORT_LINES_MAX and len(note) == 1
         assert note[0]["text"] == partreport.AND_MORE_REPORTS.format(n=25 - len(shown), s="s")
         assert ids.index(talkchat.MORE_REPORTS_ID) == ids.index(shown[-1]) + 1
-        assert f["you"]["unread"] == len([i for i in ids if i.startswith("news:") and i not in NOTES])
+        assert f["you"]["unread"] == len([m for m in f["you"]["messages"] if m["id"].startswith("newsgroup:")])   # one message for the whole run of lines, unread while any line in it is
     finally:
         page.stop()

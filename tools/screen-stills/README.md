@@ -76,3 +76,13 @@ Three plays and four page servers (the fourth, at the research clock, serves the
 It plays the whole example at the research clock (8 hours left), runs `tools/talk-check/make_helper.py` on the played copy (a helper slip), starts `up` on it (Talk and Notes record through a running gatekeeper), one page server, the stand-in and one headless browser, and stops each of its own by process id. The words are the stand-in's, not a model's: the pictures show how the screens look, not how a real model answers.
 
 For `newchange-breaks.png` the tool also starts `up` (a gatekeeper that stays running) on the third copy, with an empty temporary shared folder and the helper name `jonathan-helper`, because the review of a draft is asked of a running gatekeeper; nothing is signed, and `up` is stopped by its process id with the rest.
+
+## Words stills (`words.py`, `modal_words.py`)
+Four pictures of the screens whose words are judged, on the saved example played to its end at the research clock (8 hours left, shipped switches), for any commit, so a before and an after can sit side by side. `words.py` reuses this folder's `stills.py` (the play, the clock, the page server, `take`) and takes `event-rubric.png` (`#/event`, the scoring lines at the top, each with the crew's check or facts and a person's answer under it), `product.png` (`#/product`, the drawn Product screen), `product-requirements.png` (`#/product/requirements`; a commit without that view shows the Product screen) and `settings.png` (`#/settings`, Rights first as the gear opens it). It writes `stills.json` and `stills.log`, stops what it started by process id and exits 1 on any failure or page console error.
+
+```
+python tools/screen-stills/words.py OUT_DIR [--browser PATH] [--size WxH] [--scale N]    # where a Python with Playwright and the repo's .venv are
+/opt/miniconda3/bin/modal run tools/screen-stills/modal_words.py --out DIR [--commit REV] [--size WxH] [--scale N]    # on Modal, no browser on the laptop
+```
+
+`modal_words.py` sends the tracked files of `REV` (default `HEAD`; commit first) and runs `./setup` in the container; `words.py` always comes from the working tree, so an older commit is shot with today's tool. `--commit` is also read from the command line when the image is built.

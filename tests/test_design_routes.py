@@ -51,8 +51,7 @@ def no_origin_post(page, path, body):
     return status
 
 
-def test_switched_off_every_design_address_answers_like_an_unknown_one(world, running, monkeypatch):
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "pins")
+def test_switched_off_every_design_address_answers_like_an_unknown_one(world, running, options_off):
     rnd = ready_round(world)
     page = Live(world.laptop)
     try:
@@ -97,7 +96,7 @@ def test_a_plain_pick_records_the_pick_and_the_brief_to_the_owner(world, running
         assert status == 200 and body["pick"].startswith("designpick-") and body["message"]
         [row] = query(world.laptop, "MATCH (m:Message {id: $i})-[:SENT_TO]->(a:Agent) RETURN m.words AS w, m.by AS by, a.id AS a", i=body["message"])
         assert row["a"] == LAPTOP_AGENT and row["by"] == JONATHAN
-        assert row["w"].startswith("Jonathan picked version 2 of ") and "“Paste below the row”, branch design/ab12cd34-v2" in row["w"]
+        assert row["w"].startswith("Jonathan picked version 2 of ") and "‘Paste below the row’, branch design/ab12cd34-v2" in row["w"]
         assert "The other versions' branches stay as they are." in row["w"] and len(row["w"]) <= 500
         [pick] = query(world.laptop, "MATCH (k:DesignPick {id: $i}) RETURN k.n AS n, k.words AS w, k.message AS m, k.by AS by", i=body["pick"])
         assert pick == {"n": "2", "w": "", "m": body["message"], "by": JONATHAN}
@@ -115,8 +114,8 @@ def test_a_mix_in_words_names_the_versions_and_picks_none(world, running, on):
         status, body = page.post(f"/api/design/{rnd}/pick", {"words": "left side of 1, right side of 2"})[:2]
         assert status == 200
         [row] = query(world.laptop, "MATCH (m:Message {id: $i}) RETURN m.words AS w", i=body["message"])
-        assert "“left side of 1, right side of 2”" in row["w"] and "1 “Paste above the row” on design/ab12cd34-v1" in row["w"]
-        assert "2 “Paste below the row” on design/ab12cd34-v2" in row["w"] and len(row["w"]) <= 500
+        assert "‘left side of 1, right side of 2’" in row["w"] and "1 ‘Paste above the row’ on design/ab12cd34-v1" in row["w"]
+        assert "2 ‘Paste below the row’ on design/ab12cd34-v2" in row["w"] and len(row["w"]) <= 500
         [pick] = query(world.laptop, "MATCH (k:DesignPick {id: $i}) RETURN k.n AS n, k.words AS w", i=body["pick"])
         assert pick == {"n": "", "w": "left side of 1, right side of 2"}
         got = page.get(f"/api/design/{rnd}")[1]["compare"]
@@ -124,7 +123,7 @@ def test_a_mix_in_words_names_the_versions_and_picks_none(world, running, on):
         # words that name only one version name only that one
         status, body = page.post(f"/api/design/{rnd}/pick", {"words": "just the 2 please"})[:2]
         [row] = query(world.laptop, "MATCH (m:Message {id: $i}) RETURN m.words AS w", i=body["message"])
-        assert "2 “Paste below the row”" in row["w"] and "1 “Paste above" not in row["w"]
+        assert "2 ‘Paste below the row’" in row["w"] and "1 ‘Paste above" not in row["w"]
     finally:
         page.stop()
 
@@ -190,8 +189,20 @@ def test_the_brief_is_cut_to_fit_and_names_the_versions():
     rnd = {"picture": {"step_title": "Paste"},
            "versions": [{"n": i, "title": "T" * 120, "branch": f"design/ab12cd34-v{i}"} for i in (1, 2, 3, 4)]}
     plain = designroutes.brief(rnd, "Emma", 2, "")
-    assert plain.startswith("Emma picked version 2 of the options for the step “Paste” (“") and "branch design/ab12cd34-v2)" in plain
+    assert plain.startswith("Emma picked version 2 of the options for the step ‘Paste’ (‘") and "branch design/ab12cd34-v2)" in plain
+    assert "“" not in plain and "”" not in plain
     mix = designroutes.brief(rnd, "Emma", None, "left side of 1, right side of 3")
     assert len(mix) <= 500 and "design/ab12cd34-v1" in mix and "design/ab12cd34-v3" in mix and "v2" not in mix
     everything = designroutes.brief(rnd, "Emma", None, "make it calmer")
     assert len(everything) <= 500 and all(f"v{i}" in everything for i in (1, 2, 3, 4))
+
+
+def test_the_brief_has_no_double_quotes_inside_and_no_full_stop_before_a_closing_quote():
+    rnd = {"picture": {"step_title": "Paste"},
+           "versions": [{"n": 1, "title": "The “calm” one.", "branch": "design/ab12cd34-v1"},
+                        {"n": 2, "title": "Bigger.", "branch": "design/ab12cd34-v2"}]}
+    plain = designroutes.brief(rnd, "Emma", 1, "")
+    assert "‘The ‘calm’ one’" in plain and "“" not in plain and "”" not in plain and ".’" not in plain
+    mix = designroutes.brief(rnd, "Emma", None, "the “calm” header of 1, bigger text of 2.")
+    assert "‘the ‘calm’ header of 1, bigger text of 2’" in mix and "‘The ‘calm’ one’" in mix and "‘Bigger’" in mix
+    assert "“" not in mix and "”" not in mix and ".’" not in mix
