@@ -40,7 +40,8 @@
   // the next three are the ones that came out clean most often over the generated shapes and the example at its sizes (measured one by one)
   var VARIANTS = [
     { grow: -40, turn: 0, relaxed: false, hw: 1 },
-    { grow: 30, turn: 26, relaxed: true, hw: 1.6 },
+    { grow: 20, turn: -30, relaxed: true, hw: 1.4 },
+    { grow: 20, turn: 22, relaxed: true, hw: 1.8 },
     { grow: -8, turn: 4, relaxed: true, hw: 1.8 },
     { grow: -12, turn: -8, relaxed: true, hw: 1.8 },
     { grow: 0, turn: -8, relaxed: true, hw: 1.8 },
