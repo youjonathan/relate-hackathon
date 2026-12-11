@@ -1171,7 +1171,7 @@
   }
   function linePen(sp, box, own) { var h = lineHits(sp, box, own); return h ? 60 + 8 * h : 0; }
 
-  // A "not affected" line, or a helper's last step, that still runs through a label after the marks are placed is bowed sideways, the
+  // A line (but a "shares" or "needs" curve) that still runs through a label after the marks are placed is bowed sideways, the
   // smallest of the BOWS that clears every label, every other mark and the card, crosses no other line and stays in the frame. A line
   // with no such bow stays as it is. Marks and labels never move for it.
   var BOWS = [26, -26, 52, -52, 80, -80, 110, -110, 140, -140, 180, -180, 230, -230];
@@ -1207,7 +1207,7 @@
       return true;
     }
     model.specs.forEach(function (sp) {
-      if (!(sp.dim || sp.last) || !through(sp)) return;
+      if (sp.file || sp.link === 'NEEDS' || !through(sp)) return;
       for (var b = 0; b < BOWS.length; b++) {
         sp.bow = BOWS[b]; sample(sp, geometry(model, sp).q);
         if (clear(sp)) { changed = true; return; }
