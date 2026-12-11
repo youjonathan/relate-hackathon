@@ -82,6 +82,29 @@ def test_105_150_and_1000_lines_drain_to_unread_zero_with_no_call_to_the_model(t
         assert standin.calls == calls                                                           # You never calls the model
 
 
+def notes_of(f):
+    return [m for m in news_of(f) if m["id"].startswith(talkchat.NOTES_NEWS)]
+
+
+def test_105_and_1000_lines_with_the_notes_on_add_one_notes_line_and_still_drain_to_unread_zero(fullpage, standin, monkeypatch):   # tabs_seven and notes_writer as shipped
+    for n in (105, 1000):
+        count = [n]
+        patch_news(monkeypatch, count)
+        talkchat.write_state(fullpage.copy, "jonathan", talkchat.empty_state())
+        talknext.write_state(fullpage.copy, "jonathan", talknext.empty_state())
+        calls = standin.calls
+        f = feed(fullpage)
+        assert things(f) == [f"Thing {i} happened." for i in range(SHOWN)]
+        notes = notes_of(f)
+        assert len(notes) == 1 and news_of(f)[-1]["text"] == f"and {n - SHOWN} more"
+        assert f["you"]["unread"] == SHOWN + 1                                                 # the notes line counts; "and N more" does not
+        dock_read(fullpage, f)
+        assert not any(m["id"] == notes[0]["id"] for m in notes_of(feed(fullpage)))           # read once, it does not come back
+        ever, reads, last = drain(fullpage, n)
+        assert ever == {f"Thing {i} happened." for i in range(n)} and last["you"]["unread"] == 0
+        assert notes_of(last) == [] and standin.calls == calls                                  # never back, and You never calls the model
+
+
 def test_150_lines_in_one_second_drain(fullpage, standin, monkeypatch):
     patch_news(monkeypatch, [150], one_second=True)
     ever, reads, last = drain(fullpage, 150)
