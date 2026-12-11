@@ -195,6 +195,12 @@ def notes_writer_off(monkeypatch, tmp_path_factory):
     _switches_off(monkeypatch, tmp_path_factory, "notes_writer")
 
 
+@pytest.fixture
+def fresh_helper_off(monkeypatch, tmp_path_factory):
+    """The `fresh_helper` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "fresh_helper")
+
+
 def needs_overnight_on(module_name: str) -> bool:
     """The All-Nighter's own test modules (every one but `test_overnight_switch`, which sets the switch itself) work with the
     `overnight` switch on, whatever the shipped file says."""
