@@ -1,6 +1,6 @@
-/* The Graph screen's drawing area in its one layout, Bloom: the signed change at the centre, the parts it
-   reaches around it, the tasks further out, the AI helpers on the outer ring, and the light running out along
-   the lines to each helper that has heard. A classic script: it sets window.Bloom, and module.exports when
+/* The Graph screen's drawing area in its one layout, Bloom ("fitted rings"): the signed change at the centre, the parts it
+   reaches around it, the tasks further out, the AI helpers on the outer ring, each ring only as wide as the marks on it, and
+   one thin line style whose colour says what each helper did. A classic script: it sets window.Bloom, and module.exports when
    node loads it. How it places things: docs/bloom.md. */
 (function (root) {
   'use strict';
@@ -18,11 +18,13 @@
   }
   function fontName() { return '600 13px ' + textFace(); }
   function fontSmall() { return '600 11px ' + textFace(); }
-  var COL = { core: '#E9FAFF', glow: '#55D4FF', dim: '#2A3552', wait: '#97A3BC', late: '#F2BE5C', ring: '#151D33', dot: '#E9FAFF' };
+  var COL = { core: '#E9FAFF', glow: '#55D4FF', dim: '#2A3552', wait: '#97A3BC', late: '#F2BE5C', ring: '#17203A', dot: '#E9FAFF', stop: '#FF7A73', warned: '#C6CEDD', go: '#6DD6A2' };
+  var LINE_W = 1.6;   // the one stroke width of every link
   var SIGNIN_STEP_MS = 350, FILL_MS = 600, PULSE_MS = 1600;
   var NUDGES = [0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16, 20, -20, 25, -25, 30, -30];
-  var SECOND_LINES = ['Not heard yet', 'Cannot hear', 'Not heard for 99 h 59 min', 'Heard it, stopped after 99 h 59 min', 'Heard it, warned after 99 h 59 min', 'Heard it, carried on after 99 h 59 min'];
+  var SECOND_LINES = ['Not heard yet', 'Cannot hear', 'Not heard for 59 min', 'Heard it, stopped after 59 min', 'Heard it, warned after 59 min', 'Heard it, carried on after 59 min'];
   var DOT_W = 13;   // the 8 px dot and its 5 px gap before the second line
+  var LABEL_GAP = 9;   // a label starts this far from the edge of its own dot
   var WORK = 0;          // search steps taken so far in this layout; no more arrangements are tried past WORK_LIMIT
   var WORK_LIMIT = 12000;
   var WORK_MARKS = 26;    // a plan with more marks than this gets WORK_LIMIT scaled down by the square of the same ratio (a step costs more the more marks there are)
@@ -31,16 +33,16 @@
   var SHRINKS = [0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.6];   // the scales the whole drawing is tried at when the full size leaves labels off the area or over marks
   var SHRINK_WORK = 2000;   // the most work the last-resort shrink may use
   var ANNEAL_STEPS = 1500;   // the random search's steps, when the first arrangements leave an overlap
-  // the arrangements tried in turn (see build): the first ring's fraction, a turn in degrees, whether marks may leave their sector for a label
-  // (relaxed: only ring neighbours bound them) and how much of the outer ring a helper's slot takes (more room for the wide labels); none of
-  // them changes the order of the marks round the centre
+  // the arrangements tried in turn (see build): extra px between rings, a turn in degrees, whether marks may leave their sector for a
+  // label (relaxed: only ring neighbours bound them) and how much of the outer ring a helper's slot takes (more room for the wide
+  // labels); none of them changes the order of the marks round the centre
   var VARIANTS = [
-    { one: 0.42, turn: 0, relaxed: false, hw: 1 }, { one: 0.42, turn: 0, relaxed: true, hw: 1 },
-    { one: 0.5, turn: -12, relaxed: true, hw: 2 }, { one: 0.5, turn: -6, relaxed: true, hw: 1.4 },
-    { one: 0.5, turn: 0, relaxed: false, hw: 1 }, { one: 0.42, turn: -12, relaxed: true, hw: 2 },
-    { one: 0.42, turn: 12, relaxed: true, hw: 1.4 }, { one: 0.5, turn: 132, relaxed: true, hw: 1 }
+    { grow: 0, turn: 0, relaxed: false, hw: 1 }, { grow: 0, turn: 0, relaxed: true, hw: 1 },
+    { grow: 10, turn: -12, relaxed: true, hw: 1.4 }, { grow: 10, turn: 0, relaxed: false, hw: 1 },
+    { grow: 20, turn: 0, relaxed: true, hw: 1 }, { grow: 0, turn: -12, relaxed: true, hw: 2 },
+    { grow: 0, turn: 12, relaxed: true, hw: 1.4 }, { grow: 0, turn: 132, relaxed: true, hw: 1 }
   ];
-  var TAG_LINE = 13, TAG_CARD = 17, TAG_OFF = 4;   // a link tag stands this far (px) from every other line and from the card, and this far beside its own curve
+  var TAG_LINE = 13, TAG_CARD = 17;   // a link tag stands this far (px) from every other line and from the card
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
   var MIN_SIZE = { w: 700, h: 840 }, STEP = 40;   // the smallest size the layout is made for; below it the screen scales the drawing down
   var SAFE = { x: 6, top: 52, bottom: 56 };   // the frame's tools sit above and below the area
@@ -107,12 +109,12 @@
       var stops = [], steps = [], pendingFile = null, first = null;
       its.forEach(function (it, i) {
         var kind = (items[it.id] || it).kind;
-        if (kind === 'File') { if (stops.length) pendingFile = pendingFile || { link: lks[i - 1] && lks[i - 1].link }; return; }
+        if (kind === 'File') { if (stops.length) pendingFile = pendingFile || { link: lks[i - 1] && lks[i - 1].link, name: (items[it.id] || it).name }; return; }
         if (!drawnKind[kind]) return;
         if (stops.length) {
           var prev = stops[stops.length - 1];
           var lk = pendingFile ? 'FILE' : (lks[i - 1] && lks[i - 1].link);
-          steps.push({ a: prev, b: it.id, link: lk, file: !!pendingFile });
+          steps.push({ a: prev, b: it.id, link: lk, file: !!pendingFile, fname: pendingFile ? pendingFile.name : null });
         }
         pendingFile = null;
         stops.push(it.id);
@@ -135,7 +137,7 @@
   // on the outer ordering, walked depth first; a subtree owns the sector of its slots and each item stands at the middle of its
   // sector, on the ring its depth gives. A mark moves along its ring (spacing, the label search) only between its ring neighbours.
 
-  var UNIT_MAX = 20;      // the widest angle one slot takes, in degrees (a plan with few leaves does not fill the circle)
+  var UNIT_MAX = 40;      // the widest angle one slot takes, in degrees (a plan with few leaves does not fill the circle)
   var GAP_UNITS = 0.7;    // the room between top-level subtrees, in slots
   var MIN_PX = { part: 34, helper: 44 };   // marks of one ring are kept this far apart along it
   var SPIRAL_MAX = 4;     // the most a chain turns at each step in, in degrees
@@ -144,19 +146,14 @@
   var SWEEP_UNIT = 400;
   var ORPHAN = 1e6;      // the first appearance of a mark on no path is this plus its place in the data
   var SECTOR_EDGE = 1;    // a mark stays this far inside its sector, in degrees
+  var RING_STEP = 92, RING_STEP_MIN = 34, RING_BUMP = 6;   // the gap between rings (px), the least it is squeezed to, and how much a ring that does not fit grows each time
   var CURVE_PAST = 0.08;  // how far past its outer mark a bend or needs curve may bulge, as a fraction of the ellipse
-  var DF_MAX = 0.1;       // the furthest a mark stands from its ring for a label, as a fraction of the ellipse
-  var FAN_DEG = 15;       // a step between marks further than this round the centre is drawn as a fan (see fanCurve)
+    var FAN_DEG = 15;       // a step between marks further than this round the centre is drawn as a fan (see fanCurve)
   var FAN_PAST = 0.25;    // how far past its outer end a fan's control point may stand, as a fraction of the ellipse
-  var SPIN_FROM = 4;      // the drawing is turned for helper label room only when this many helpers (a slanted-out one counts half) lack it
+  var SPIN_FROM = 1;      // the drawing is turned for helper label room only when this many helpers lack it
   var NAME_MAX = 168;     // a mark's name label is at most this wide (px, at its font); a longer name is cut with an ellipsis
   var CROSS_NEAR = 6;     // crossings this close to an end of either line do not count
 
-  function ringFraction(L, r, one) {
-    if (L <= 1) return one;
-    var top = L <= 3 ? 0.72 : Math.min(0.84, 0.72 + 0.05 * (L - 3));
-    return one + (top - one) * (r - 1) / (L - 1);
-  }
 
   // each drawn item's parent: the stop before it on the first path that reaches it (paths in graph order); items on no path hang
   // from what their links join them to (the part they are PART_OF, the part a task SERVES, the task a helper TOOK), else the card
@@ -228,24 +225,23 @@
     }
     var first = depths(function () { return 1; }), partDepth = 1;
     list.forEach(function (n) { if (n.type === 'part') partDepth = Math.max(partDepth, first[n.id]); });
-    var ring = depths(function (n) { return n.type === 'task' ? partDepth + 1 : 1; }), L = 0;
-    list.forEach(function (n) { if (n.type !== 'helper') L = Math.max(L, ring[n.id]); });
-    list.forEach(function (n) {
-      n.ring = n.type === 'helper' ? 0 : ring[n.id];
-      n.f = n.type === 'helper' ? 1 : ringFraction(L, ring[n.id], variant.one);
-    });
-    model.rings = L;
-    // a crowded ring lets its marks stand a little nearer or further than the ring (df), by up to two fifths of the way to the next
-    // ring on either side, so a path still moves outward at every step
-    var fs = [];
-    list.forEach(function (n) { if (fs.indexOf(n.f) < 0) fs.push(n.f); });
-    fs.sort(function (a, b) { return a - b; });
-    list.forEach(function (n) {
-      var at = fs.indexOf(n.f), prev = at > 0 ? fs[at - 1] : 0.2, next = at < fs.length - 1 ? fs[at + 1] : 1;
-      n.dlo = n.type === 'helper' ? 0 : -Math.min(DF_MAX, (n.f - prev) * 0.4);
-      n.dhi = n.type === 'helper' ? 0 : Math.min(DF_MAX, (next - n.f) * 0.4);
-      n.df = 0;
-    });
+    var ring = depths(function (n) { return n.type === 'task' ? partDepth + 1 : 1; }), L = 0, anyHelper = false;
+    list.forEach(function (n) { if (n.type !== 'helper') L = Math.max(L, ring[n.id]); else anyHelper = true; });
+    list.forEach(function (n) { n.ring = n.type === 'helper' ? L + 1 : ring[n.id]; n.dlo = 0; n.dhi = 0; n.df = 0; });
+    model.rings = L + (anyHelper ? 1 : 0);
+    var R1 = Math.hypot(model.card.w / 2, model.card.h / 2) + 34;   // the first ring clears the card
+    var step = Math.max(RING_STEP_MIN, Math.min(RING_STEP + variant.grow, (ringLimit(model) - R1) / Math.max(1, model.rings - 1))), R = [0];
+    for (var k = 1; k <= Math.max(1, model.rings); k++) R.push(R1 + (k - 1) * step);
+    setRadii(model, R);
+  }
+
+  // the furthest the outer ring may stand: its marks and their labels stay between the frame's tools above and below
+  function ringLimit(model) { return (model.size.h - SAFE.top - SAFE.bottom) / 2 - 20; }
+  // the radius (px) of each ring, 1 to the outer one; the drawing's unit (C.rx, C.ry) is the outer ring, so a mark's f is its ring's share of it
+  function setRadii(model, R) {
+    var K = Math.max(1, model.rings), unit = R[K];
+    model.R = R; model.C.rx = unit; model.C.ry = unit;
+    model.list.forEach(function (n) { n.f = R[n.ring] / unit; });
   }
 
   // how many pairs of drawn lines cross, with every mark at its place on the full-size ellipse (crossings within CROSS_NEAR px of an
@@ -330,22 +326,17 @@
     });
   }
 
-  // whether a helper's label has a place, with its mark at angle a (degrees), that fits the frame: outward, or centred above or below
+  // whether a helper's label fits the frame, with its mark at angle a (degrees): to the right of the mark on the right half, to its left on the left
   function roomAt(model, n, a) {
-    var C = model.C, W = model.size.w, x = C.x + C.rx * Math.cos(rad(a)), w = n.label.w, lo = SAFE.x, hi = W - SAFE.x;
-    return (x > C.x ? x + 14 + w <= hi : x - 14 - w >= lo) || (x - w / 2 >= lo && x + w / 2 <= hi);
+    var C = model.C, W = model.size.w, x = C.x + C.rx * Math.cos(rad(a)), w = n.label.w, g = n.r + LABEL_GAP;
+    return x >= C.x ? x + g + w <= W - SAFE.x : x - g - w >= SAFE.x;
   }
-  // the turn (degrees, in steps of 5) that gives the helper labels the most room inside the frame, 0 unless a turn clearly helps: each
-  // helper's label fits outward or centred (cost 0), slanted outward (0.5) or only inward (1), by where the helper's mark stands
+  // the turn (degrees, in steps of 5) that gives the helper labels the most room inside the frame, 0 unless a turn clearly helps
   function frameSpin(model) {
-    var C = model.C, W = model.size.w, hs = model.list.filter(function (n) { return n.type === 'helper' && n.label.show; });
+    var hs = model.list.filter(function (n) { return n.type === 'helper' && n.label.show; });
     function pen(t) {
       var sum = 0;
-      hs.forEach(function (n) {
-        if (roomAt(model, n, n.angle + t)) return;
-        var x = C.x + C.rx * Math.cos(rad(n.angle + t)), w = n.label.w, lo = SAFE.x, hi = W - SAFE.x, right = x > C.x;
-        sum += (right ? x - 6 + w <= hi : x + 6 - w >= lo) ? 0.5 : 1;
-      });
+      hs.forEach(function (n) { if (!roomAt(model, n, n.angle + t)) sum += 1; });
       return sum;
     }
     var base = pen(0), best = 0, bp = base;
@@ -498,7 +489,23 @@
       if (clean() || WORK >= cap) break;
     }
     if (best.hard > 0) { shrink(best); segments(best); best.cross = best.list.length > 2 ? crossings(best, true) : 0; }
+    recentre(best);
     return best;
+  }
+
+  // the drawing is centred in the frame by what it holds (the card, marks, labels and tags), not by the area
+  function recentre(model) {
+    var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, size = model.size, cd = model.card;
+    function take(b) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
+    take(cd);
+    model.list.forEach(function (n) { take(markBox(n)); if (n.label.show) take(n.label.box); });
+    model.furniture.forEach(take);
+    var dx = (SAFE.x + size.w - SAFE.x) / 2 - (x0 + x1) / 2, dy = (SAFE.top + size.h - SAFE.bottom) / 2 - (y0 + y1) / 2;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+    model.C.x += dx; model.C.y += dy; cd.x += dx; cd.y += dy;
+    model.list.forEach(function (n) { place(model, n, model.scale || 1); if (n.label.show) n.label.box = labelBox(n, n.label.side); });
+    refreshLines(model);
+    segments(model);
   }
 
   // the name as drawn: whole when it fits NAME_MAX, else cut at a word (or, for a long first word, a character) and ended with "…"
@@ -518,11 +525,11 @@
     var D = readGraph(graph, version);
     D.pins = pinCounts(pins);
     var W = size.w, H = size.h;
-    var C = { x: W / 2, y: H / 2 + 8 * (H / 840), rx: W * 372 / 912, ry: H * 318 / 840 };
+    var C = { x: W / 2, y: (SAFE.top + H - SAFE.bottom) / 2, rx: 1, ry: 1 };   // rx and ry are the outer ring's radius, set with the radii (setRadii)
     var nodes = {}, list = [];
 
     function nodeOf(id, type) {
-      var n = { id: id, type: type, name: (D.items[id] || {}).name || id, angle: 0, f: 1, da: 0, df: 0, dlo: 0, dhi: 0, lo: -MOVE_MAX, hi: MOVE_MAX, ring: 0, x: 0, y: 0 };
+      var n = { id: id, type: type, name: (D.items[id] || {}).name || id, angle: 0, f: 1, da: 0, df: 0, dlo: 0, dhi: 0, lo: -MOVE_MAX, hi: MOVE_MAX, ring: 0, r: type === 'helper' ? 12 : type === 'task' ? 4 : 6, x: 0, y: 0 };
       nodes[id] = n; list.push(n); return n;
     }
     D.ofKind('Choice').forEach(function (c) { nodeOf(c.id, 'part'); });
@@ -582,6 +589,7 @@
     ringsOf(model, variant);
     curveSpecs(model);
     arrange(model, variant, siblings);
+    fitRadii(model);
     solve(model);
     segments(model);
     model.cross = model.list.length > 2 ? crossings(model, true) : 0;
@@ -595,17 +603,12 @@
     var f = n.f + n.df;
     n.x = C.x + f * C.rx * s * Math.cos(a);
     n.y = C.y + f * C.ry * s * Math.sin(a);
+    n.side = primarySide(n);
   }
-  function markBox(n) { var r = n.type === 'helper' ? 12 : 8; return { x: n.x - r, y: n.y - r, w: 2 * r, h: 2 * r }; }
-  function primarySide(n) {
-    var a = rad(n.angle + n.da), c = Math.cos(a), sn = Math.sin(a);
-    if (Math.abs(c) < Math.sin(rad(20))) return sn < 0 ? 'A' : 'B';
-    return c > 0 ? 'R' : 'L';
-  }
-  var SIDES = {
-    R: ['R', 'BR', 'AR', 'A', 'B', 'L', 'BL', 'AL'], L: ['L', 'BL', 'AL', 'A', 'B', 'R', 'BR', 'AR'],
-    A: ['A', 'AR', 'AL', 'B', 'BR', 'BL', 'R', 'L'], B: ['B', 'BR', 'BL', 'A', 'AR', 'AL', 'R', 'L']
-  };
+  function markBox(n) { var r = n.r; return { x: n.x - r, y: n.y - r, w: 2 * r, h: 2 * r }; }
+  // a label stands right beside its mark: to the right of it on the right half, to the left of it on the left half, the same place every time
+  function primarySide(n) { return Math.cos(rad(n.angle + n.da)) >= 0 ? 'R' : 'L'; }
+  var SIDES = { R: ['R'], L: ['L'] };
   function labelBox(n, side) {   // the last box is kept on the node, since the search asks for the same one many times
     var c = n.lbCache;
     if (c && c.x === n.x && c.y === n.y && c.side === side) return c.box;
@@ -614,16 +617,8 @@
     return box;
   }
   function labelBoxAt(n, side) {
-    var l = n.label, x = n.x, y = n.y, w = l.w, h = l.h, left, top, o = n.type === 'helper' ? 13 : 11;
-    if (side === 'R') { left = x + 14; top = y - h / 2; }
-    else if (side === 'L') { left = x - 14 - w; top = y - h / 2; }
-    else if (side === 'BL') { left = x + 6 - w; top = y + o; }
-    else if (side === 'BR') { left = x - 6; top = y + o; }
-    else if (side === 'AL') { left = x + 6 - w; top = y - o - h; }
-    else if (side === 'AR') { left = x - 6; top = y - o - h; }
-    else if (side === 'A') { left = x - w / 2; top = y - 17 - h; }
-    else { left = x - w / 2; top = y + 17; }
-    return { x: left, y: top, w: w, h: h, side: side };
+    var l = n.label, g = n.r + LABEL_GAP;
+    return { x: side === 'L' ? n.x - g - l.w : n.x + g, y: n.y - l.h / 2, w: l.w, h: l.h, side: side };
   }
   function hit(a, b, pad) {
     return a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
@@ -644,11 +639,12 @@
         if (seen[key]) return;
         var f = null;
         if (st.file) {
-          f = { kind: 'tag', key: key, a: st.a, b: st.b, text: 'shares a file', h: 18 };
+          // stand-in words (picks page): "shares <file name>"
+          f = { kind: 'tag', key: key, a: st.a, b: st.b, text: st.fname ? cutName('shares ' + st.fname, model.measure, fontSmall()) : 'shares a file', h: 18 };
           f.w = model.measure(f.text, fontSmall()) + 14;
         } else if (st.link === 'NEEDS') {
-          f = { kind: 'needs', key: key, a: st.a, b: st.b, text: 'needs', h: 16 };
-          f.w = model.measure(f.text, fontSmall());
+          f = { kind: 'needs', key: key, a: st.a, b: st.b, text: 'needs', h: 18 };
+          f.w = model.measure(f.text, fontSmall()) + 14;
         }
         if (!f) return;
         seen[key] = 1; out.push(f);
@@ -662,10 +658,10 @@
     var pa = f.a === model.D.vid ? { x: C.x, y: C.y } : model.nodes[f.a], pb = model.nodes[f.b];
     if (f.kind === 'tag') {
       var bend = bendPoint(model, pa, pb, 40);
-      f.x = bend.x - f.w / 2; f.y = bend.y - 9;
+      f.x = bend.x - f.w / 2; f.y = bend.y - f.h / 2;
     } else {
-      var mid = curveAt(needsCurve(model, pa, pb), 0.5), o = outward(model, mid);
-      f.x = mid.x + o.x * (4 + f.w / 2) - f.w / 2; f.y = mid.y + o.y * 14 - 8;
+      var mid = curveAt(needsCurve(model, pa, pb), 0.5);
+      f.x = mid.x - f.w / 2; f.y = mid.y - f.h / 2;
     }
   }
   function furniture(model) {
@@ -700,6 +696,35 @@
   function curveAt(q, t) {
     var u = 1 - t;
     return { x: u * u * q.a.x + 2 * u * t * q.c.x + t * t * q.b.x, y: u * u * q.a.y + 2 * u * t * q.c.y + t * t * q.b.y };
+  }
+
+  // the rings are only as wide as the marks on them: with every mark at its place, a ring whose marks (a dot and its label) overlap a
+  // neighbour's, or the card, grows a little, and every ring outside it with it, until nothing overlaps or the outer ring reaches
+  // the frame
+  function footBox(n) {
+    var m = markBox(n);
+    if (!n.label.show) return m;
+    var b = labelBoxAt(n, primarySide(n)), x0 = Math.min(m.x, b.x), x1 = Math.max(m.x + m.w, b.x + b.w), y0 = Math.min(m.y, b.y), y1 = Math.max(m.y + m.h, b.y + b.h);
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  function fitRadii(model) {
+    var list = model.list, K = Math.max(1, model.rings), R = model.R.slice(), maxR = ringLimit(model), cd = model.card;
+    var cardBox = { x: cd.x - 12, y: cd.y - 12, w: cd.w + 24, h: cd.h + 24 };
+    for (var it = 0; it < 150; it++) {
+      list.forEach(function (n) { n.da = 0; n.df = 0; place(model, n, 1); });
+      var grow = {}, any = false, boxes = list.map(footBox), i, j;
+      for (i = 0; i < list.length; i++) {
+        if (hit(markBox(list[i]), cardBox, 0)) { grow[list[i].ring] = 1; any = true; }
+        for (j = i + 1; j < list.length; j++) {
+          if (hit(boxes[i], boxes[j], 4)) { grow[Math.max(list[i].ring, list[j].ring)] = 1; any = true; }
+        }
+      }
+      if (!any || R[K] >= maxR) break;
+      var add = 0;
+      for (var k = 1; k <= K; k++) { if (grow[k]) add += RING_BUMP; R[k] += add; }
+      setRadii(model, R);
+    }
+    list.forEach(function (n) { n.da = 0; n.df = 0; place(model, n, 1); });
   }
 
   function conflictsOf(model, n, box, placed, pad, extra) {
@@ -760,8 +785,6 @@
     if (mb.x < 2 || mb.x + mb.w > model.size.w - 2 || mb.y < 2 || mb.y + mb.h > model.size.h - 2) c++;
     return c;
   }
-
-  var ALLSIDES = ['R', 'L', 'A', 'B', 'AR', 'AL', 'BR', 'BL'];
 
   // the overlap cost of one arrangement: the area of every overlap (labels with labels, marks, the card, tags, "needs"
   // texts and the edge; marks with marks and the card), each box grown by pad; zero when nothing overlaps
@@ -906,7 +929,6 @@
         var oda = n.da, odf = n.df, oside = n.side, before = partial(model, labelled, n, pad, fu, cardBox, model.size);
         if (rand() < 0.65) { var span = n.type === 'helper' ? 60 : 120; n.da = clampDa(n, Math.round((rand() * span - span / 2) * 2) / 2); }
         if (rand() < 0.35) n.df = dfAt(n, Math.floor(rand() * DFS.length));
-        if (n.label.show && rand() < 0.5) n.side = rand() < 0.4 ? primarySide(n) : ALLSIDES[Math.floor(rand() * ALLSIDES.length)];
         place(model, n, s); refreshLines(model, n.id);
         var c = cur - before + partial(model, labelled, n, pad, fu, cardBox, model.size);
         if (c <= cur || rand() < Math.exp((cur - c) / T)) {
@@ -920,18 +942,6 @@
     }
     placed = labelled.map(function (n) { return { node: n, da: n.da, box: labelBox(n, n.side), side: n.side }; });
     var sc = countOverlaps(model, placed);
-    if (sc === 0) {   // a label goes back to the side its mark's place gives it (below for the helpers near straight down) when nothing then overlaps
-      labelled.forEach(function (n) {
-        var want = primarySide(n);
-        if (n.side === want) return;
-        var old = n.side;
-        n.side = want;
-        var again = labelled.map(function (m) { return { node: m, da: m.da, box: labelBox(m, m.side), side: m.side }; });
-        if (countOverlaps(model, again) !== 0) n.side = old;
-      });
-      placed = labelled.map(function (n) { return { node: n, da: n.da, box: labelBox(n, n.side), side: n.side }; });
-      sc = countOverlaps(model, placed);
-    }
     var snapO = placed.map(function (p) { return { id: p.node.id, da: p.node.da, side: p.side }; });
     var das = model.list.map(function (n) { return { id: n.id, da: n.da, df: n.df }; });
     return { score: sc, hard: model.hard, scale: s, snap: snapO, das: das };
@@ -948,22 +958,18 @@
         var n = model.list[i];
         var here = partial(model, labelled, n, pad, fu, cardBox, model.size);
         if (here <= 0 || WORK > LIMIT) continue;
-        var oda = n.da, odf = n.df, oside = n.side, bestC = here, bda = oda, bdf = odf, bside = oside;
-        var sides = n.label.show ? ALLSIDES : [oside];
+        var oda = n.da, odf = n.df, bestC = here, bda = oda, bdf = odf;
         for (var a = 0; a < span.length; a++) {
           var da = n.type === 'helper' ? oda + span[a] / 2 : oda + span[a];
           for (var dk = 0; dk < DFS.length; dk++) {
             n.da = clampDa(n, da);
            
             n.df = dfAt(n, dk); place(model, n, s); refreshLines(model, n.id);
-            for (var k = 0; k < sides.length; k++) {
-              n.side = sides[k];
-              var c = partial(model, labelled, n, pad, fu, cardBox, model.size);
-              if (c < bestC - 1e-6) { bestC = c; bda = n.da; bdf = n.df; bside = sides[k]; }
-            }
+            var c = partial(model, labelled, n, pad, fu, cardBox, model.size);
+            if (c < bestC - 1e-6) { bestC = c; bda = n.da; bdf = n.df; }
           }
         }
-        n.da = bda; n.df = bdf; n.side = bside; place(model, n, s); refreshLines(model, n.id);
+        n.da = bda; n.df = bdf; place(model, n, s); refreshLines(model, n.id);
         if (bestC < here - 1e-6) improved = true;
       }
       if (!improved) break;
@@ -1013,8 +1019,8 @@
     res.snap.forEach(function (p) {
       var n = nodes[p.id], b = labelBox(n, p.side);
       n.label.box = b; n.label.side = p.side;
-      n.label.align = (p.side === 'L' || p.side === 'BL' || p.side === 'AL') ? 'r' : (p.side === 'A' || p.side === 'B') ? 'c' : 'l';
-      n.label.tagFirst = n.label.align === 'r';
+      n.label.align = p.side === 'L' ? 'r' : 'l';
+      n.label.tagFirst = false;   // the tag (dropped, new) follows the name on both sides
     });
   }
 
@@ -1074,6 +1080,19 @@
     function rankOf(id) { return id === D.vid ? -1 : seenAt[id]; }
     specs.forEach(function (sp) { sp.rank = Math.max(rankOf(sp.a), rankOf(sp.b)); });
     model.specs = specs; model.specsOf = byNode;
+    // plain dots sized by how connected they are, in a few steps
+    var deg = {}, pairs = {};
+    specs.forEach(function (sp) {
+      var key = [sp.a, sp.b].sort().join('|');
+      if (pairs[key]) return;
+      pairs[key] = 1;
+      [sp.a, sp.b].forEach(function (id) { if (id !== D.vid) deg[id] = (deg[id] || 0) + 1; });
+    });
+    model.list.forEach(function (n) {
+      var d = deg[n.id] || 0;
+      if (n.type === 'part') n.r = d <= 1 ? 5 : d === 2 ? 6 : d === 3 ? 7 : 8;
+      else if (n.type === 'task') n.r = d <= 2 ? 4 : d === 3 ? 5 : 6;
+    });
     furnitureSpecs(model);
   }
 
@@ -1172,29 +1191,25 @@
       if (!own) { f.own = null; shown.push(f); return; }
       f.own = own.key;
       var best = null;
-      for (var ti = 0; ti <= 14; ti++) for (var oi = 0; oi <= 5; oi++) {
-        var t = 0.15 + ti * 0.05, P = curveAt(own.q, t), u = 1 - t;
-        var tx = 2 * u * (own.q.c.x - own.q.a.x) + 2 * t * (own.q.b.x - own.q.c.x), ty = 2 * u * (own.q.c.y - own.q.a.y) + 2 * t * (own.q.b.y - own.q.c.y);
-        var tl = Math.hypot(tx, ty) || 1, nx = -ty / tl, ny = tx / tl, d = Math.abs(nx) * f.w / 2 + Math.abs(ny) * f.h / 2 + TAG_OFF + 2 * oi;
-        for (var sd = -1; sd <= 1; sd += 2) {
-          var box = { x: P.x + sd * nx * d - f.w / 2, y: P.y + sd * ny * d - f.h / 2, w: f.w, h: f.h };
-          if (outside(box, size) || hit(box, cardBox, 0)) continue;
-          var bad = false, i;
-          for (i = 0; i < obst.length && !bad; i++) if (hit(box, obst[i], 3)) bad = true;
-          for (i = 0; i < placed.length && !bad; i++) if (hit(box, placed[i], 3)) bad = true;
-          if (bad) continue;
-          var near = 1e9, g;
-          for (i = 0; i < model.specs.length && near >= TAG_LINE; i++) {
-            var sp = model.specs[i];
-            if (sp.key === own.key || (sp.dim && sp.key === 'dim:' + f.key)) continue;
-            var bb = sp.bb;
-            if (bb.x1 < box.x - TAG_LINE || bb.x0 > box.x + box.w + TAG_LINE || bb.y1 < box.y - TAG_LINE || bb.y0 > box.y + box.h + TAG_LINE) continue;
-            for (var j = 0; j < sp.pts.length; j++) { g = gap(sp.pts[j], box); if (g < near) near = g; }
-          }
-          if (near < TAG_LINE) continue;
-          var sc = Math.min(near, 40) - 30 * Math.abs(t - 0.5) - oi;
-          if (!best || sc > best.sc) best = { sc: sc, box: box };
+      for (var ti = 0; ti <= 14; ti++) {   // a tag is a small pill sitting on its own curve, at the clearest of fifteen points along it
+        var t = 0.15 + ti * 0.05, P = curveAt(own.q, t);
+        var box = { x: P.x - f.w / 2, y: P.y - f.h / 2, w: f.w, h: f.h };
+        if (outside(box, size) || hit(box, cardBox, 0)) continue;
+        var bad = false, i;
+        for (i = 0; i < obst.length && !bad; i++) if (hit(box, obst[i], 3)) bad = true;
+        for (i = 0; i < placed.length && !bad; i++) if (hit(box, placed[i], 3)) bad = true;
+        if (bad) continue;
+        var near = 1e9, g;
+        for (i = 0; i < model.specs.length && near >= TAG_LINE; i++) {
+          var sp = model.specs[i];
+          if (sp.key === own.key || (sp.dim && sp.key === 'dim:' + f.key)) continue;
+          var bb = sp.bb;
+          if (bb.x1 < box.x - TAG_LINE || bb.x0 > box.x + box.w + TAG_LINE || bb.y1 < box.y - TAG_LINE || bb.y0 > box.y + box.h + TAG_LINE) continue;
+          for (var j = 0; j < sp.pts.length; j++) { g = gap(sp.pts[j], box); if (g < near) near = g; }
         }
+        if (near < TAG_LINE) continue;
+        var sc = Math.min(near, 40) - 30 * Math.abs(t - 0.5);
+        if (!best || sc > best.sc) best = { sc: sc, box: box };
       }
       if (best) { f.x = best.box.x; f.y = best.box.y; placed.push(best.box); shown.push(f); }
       else { own.title = f.text; hidden[f.key] = 1; }
@@ -1202,11 +1217,17 @@
     model.furniture = shown;
   }
 
-  // what each line is, given what each helper has heard: the pure part the tests read
+  // what each line is, given what each helper has heard: the pure part the tests read. Every line has `tone`, the colour family of what
+  // the helpers on its route did (the strongest when several share it: stop, warned, go, late, wait), or `dim` for a link the change
+  // did not travel; and `ends`, the ids of the two marks it joins (the card is "card")
+  var TONE_OF_KIND = { stop: 'stop', warned: 'warned', go: 'go', soon: 'wait', late: 'late' };
+  var TONE_RANK = { stop: 5, warned: 4, go: 3, late: 2, wait: 1 };
   function lines(model, view) {
     view = view || {};
-    var hv = view.helpers || {}, focus = view.focus || null, out = [];
+    var hv = view.helpers || {}, focus = view.focus || null, out = [], vid = model.D.vid;
     var focusKeys = {};
+    function endsOf(s) { return [s.a === vid ? 'card' : s.a, s.b === vid ? 'card' : s.b]; }
+    function toneOf(h) { return TONE_OF_KIND[kindOf(model, view, h)] || 'go'; }
     if (focus && model.D.paths[focus]) {
       model.D.paths[focus].steps.forEach(function (st) {
         Object.keys(model.segs).forEach(function (k) {
@@ -1216,24 +1237,27 @@
       });
     }
     Object.keys(model.segs).forEach(function (k) {
-      var s = model.segs[k], inFocus = !!focusKeys[k];
+      var s = model.segs[k], inFocus = !!focusKeys[k], ends = endsOf(s);
       if (!s.last) {
-        out.push({ key: k, role: 'route', d: s.d, step: s.step, focus: inFocus, helpers: s.helpers, title: s.title || null });
+        var tone = 'go';
+        s.helpers.forEach(function (h, i) { var t = toneOf(h); if (!i || TONE_RANK[t] > TONE_RANK[tone]) tone = t; });
+        out.push({ key: k, role: 'route', tone: tone, ends: ends, d: s.d, step: s.step, focus: inFocus, helpers: s.helpers, title: s.title || null });
         return;
       }
       var v = hv[s.helper] || {};
       var kind = v.kind || (model.D.paths[s.helper] && model.D.paths[s.helper].lit ? 'go' : 'soon');
+      var own = toneOf(s.helper);
       if (kind === 'soon') {
-        out.push({ key: k, role: 'waiting', d: s.d, step: s.step, helper: s.helper, focus: inFocus, title: s.title || null });
+        out.push({ key: k, role: 'waiting', tone: own, ends: ends, d: s.d, step: s.step, helper: s.helper, focus: inFocus, title: s.title || null });
         var half = splitFirst(s.q);
-        out.push({ key: 'half:' + s.helper, role: 'half', d: qd(half), dot: half.b, step: s.step, helper: s.helper, focus: inFocus });
+        out.push({ key: 'half:' + s.helper, role: 'half', tone: own, ends: ends, d: qd(half), dot: half.b, step: s.step, helper: s.helper, focus: inFocus });
       } else if (kind === 'late') {
-        out.push({ key: k, role: 'late', d: s.d, step: s.step, helper: s.helper, focus: inFocus, title: s.title || null });
+        out.push({ key: k, role: 'late', tone: own, ends: ends, d: s.d, step: s.step, helper: s.helper, focus: inFocus, title: s.title || null });
       } else {
-        out.push({ key: k, role: 'heard', d: s.d, step: s.step, helper: s.helper, focus: inFocus, title: s.title || null });
+        out.push({ key: k, role: 'heard', tone: own, ends: ends, d: s.d, step: s.step, helper: s.helper, focus: inFocus, title: s.title || null });
       }
     });
-    model.dim.forEach(function (s) { out.push({ key: s.key, role: 'dim', d: s.d }); });
+    model.dim.forEach(function (s) { out.push({ key: s.key, role: 'dim', tone: 'dim', ends: endsOf(s), d: s.d }); });
     return out;
   }
 
@@ -1249,7 +1273,7 @@
     var m = build(graph, version, measure, size, pins);
     var marks = [];
     m.list.forEach(function (n) {
-      marks.push({ id: n.id, type: n.type, name: n.name, x: n.x, y: n.y, f: n.f, part: n.part || null,
+      marks.push({ id: n.id, type: n.type, name: n.name, x: n.x, y: n.y, f: n.f, r: n.r, ring: n.ring, part: n.part || null,
                    label: n.label.show ? { text: n.label.text, x: n.label.box.x, y: n.label.box.y, w: n.label.box.w, h: n.label.box.h, side: n.label.side, tag: n.label.tagText || null, pins: n.label.pinText || null } : null });
     });
     return { size: m.size, center: m.C, scale: m.scale, overlaps: m.overlaps, hard: m.hard, work: WORK, card: m.card, marks: marks, model: m,
@@ -1661,53 +1685,51 @@
     var kinds = {};
     Object.keys(D.paths).forEach(function (h) { kinds[h] = kindOf(m, view, h); });
 
-    // rings, dim lines, waiting dashes, glow, core, late dashes, dots (the design's layers, in its order)
-    // no layer takes the pointer on its own (as the questions layer): only a line that is a helper's or has hover words does, on its stroke
+    // rings (only where marks sit), the links the change did not travel, the lines of the change's routes, the pulse dot: one thin line
+    // style, colour by what the helpers did. No layer takes the pointer on its own (as the questions layer): only a line that is a helper's
+    // or has hover words does, on its stroke
     var L = {
-      ring: svgLayer(wrap, 'ring', size, 'pointer-events:none'), dim: svgLayer(wrap, 'dim', size, 'pointer-events:none'), wait: svgLayer(wrap, 'wait', size, 'pointer-events:none'),
-      glow: svgLayer(wrap, 'glow', size, 'filter:blur(5px);pointer-events:none'), core: svgLayer(wrap, 'core', size, 'pointer-events:none'), late: svgLayer(wrap, 'late', size, 'pointer-events:none'),
-      dot: svgLayer(wrap, 'dot', size, 'pointer-events:none')
+      ring: svgLayer(wrap, 'ring', size, 'pointer-events:none'), dim: svgLayer(wrap, 'dim', size, 'pointer-events:none'),
+      core: svgLayer(wrap, 'core', size, 'pointer-events:none'), dot: svgLayer(wrap, 'dot', size, 'pointer-events:none')
     };
-    var rings = [0.43, 0.71, 1].map(function (f) {
-      return { key: 'ring' + f, tag: 'ellipse', attrs: { cx: m.C.x, cy: m.C.y, rx: f4(f * m.C.rx * m.scale), ry: f4(f * m.C.ry * m.scale), stroke: COL.ring, 'stroke-width': 1 } };
+    var onRing = {};
+    m.list.forEach(function (n) { onRing[n.ring] = 1; });
+    var rings = Object.keys(onRing).map(Number).sort(function (a, b) { return a - b; }).map(function (k) {
+      return { key: 'ring' + k, tag: 'circle', attrs: { cx: f1(m.C.x), cy: f1(m.C.y), r: Math.round(m.R[k] * m.scale), stroke: COL.ring, 'stroke-width': 1 } };
     });
-    function f4(n) { return Math.round(n); }
     sync(L.ring, rings, st);
-    var dim = [], wait = [], glow = [], core = [], late = [], dots = [];
+    var dim = [], core = [], dots = [];
     var focusKind = focus ? kindOf(m, view, focus) : null, notHeardFocus = focusKind === 'soon' || focusKind === 'late';
     specs.forEach(function (sp) {
       var who = sp.helper ? { 'data-helper': sp.helper, 'data-role': sp.role, 'pointer-events': 'stroke' } : {};   // a helper's own last-step line says whose and which
-      if (sp.role === 'dim') dim.push({ key: sp.key, attrs: { d: sp.d, stroke: COL.dim, 'stroke-width': 1.4 } });
-      else if (sp.role === 'waiting') wait.push({ key: 'wait:' + sp.key, attrs: assign({ d: sp.d, stroke: COL.wait, 'stroke-width': 1.4, 'stroke-dasharray': '3 5', 'stroke-linecap': 'round' }, who), sp: sp });
-      else if (sp.role === 'late') late.push({ key: 'late:' + sp.key, attrs: assign({ d: sp.d, stroke: COL.late, 'stroke-width': 1.6, 'stroke-dasharray': '3 5', 'stroke-linecap': 'round' }, who), sp: sp });
-      else {   // route, heard, half: lit
-        var strong = !focus || sp.focus;
-        // a focus on a helper that has not heard keeps the heard helpers' lines lit, a little dimmer than the selected path
-        var keep = !strong && notHeardFocus;
-        if (strong || keep) glow.push({ key: sp.key, attrs: { d: sp.d, stroke: COL.glow, 'stroke-opacity': strong ? 0.7 : 0.4, 'stroke-width': 6, 'stroke-linecap': 'round' }, sp: sp });
-        core.push({ key: sp.key, attrs: assign(strong || keep ? { d: sp.d, stroke: COL.core, 'stroke-width': focus && strong ? 1.8 : 1.6, 'stroke-linecap': 'round' }
-                                                : { d: sp.d, stroke: COL.core, 'stroke-opacity': 0.5, 'stroke-width': 1.6, 'stroke-linecap': 'round' }, who), sp: sp });
-        if (sp.role === 'half') dots.push({ key: 'dot:' + sp.helper, tag: 'circle', attrs: { cx: f1(sp.dot.x), cy: f1(sp.dot.y), r: 3.2, fill: COL.dot } });
-      }
+      var base = { d: sp.d, 'stroke-width': LINE_W, 'stroke-linecap': 'round', 'data-ends': sp.ends.join(' '), 'data-tone': sp.tone };
+      if (sp.role === 'dim') { dim.push({ key: sp.key, attrs: assign({ stroke: COL.dim }, base) }); return; }
+      var dashed = sp.role === 'waiting' || sp.role === 'late' || (sp.role === 'route' && (sp.tone === 'wait' || sp.tone === 'late'));
+      var colour = sp.tone === 'wait' ? COL.wait : COL[sp.tone] || COL.go;
+      // a focus on a helper keeps that route at full strength and the others quieter (the heard ones a little less so while a helper that has not heard is focused)
+      var strong = !focus || sp.focus, keep = !strong && notHeardFocus;
+      var attrs = assign({ stroke: colour }, base);
+      if (dashed) attrs['stroke-dasharray'] = '5 4';
+      if (!strong && !keep) attrs['stroke-opacity'] = 0.4;
+      var key = sp.role === 'waiting' ? 'wait:' + sp.key : sp.role === 'late' ? 'late:' + sp.key : sp.key;
+      core.push({ key: key, attrs: assign(attrs, who), sp: sp });
+      if (sp.role === 'half') dots.push({ key: 'dot:' + sp.helper, tag: 'circle', attrs: { cx: f1(sp.dot.x), cy: f1(sp.dot.y), r: 3.2, fill: COL.dot } });
     });
     sync(L.dim, dim, st);
-    function hoverWords(el, s) {   // a link tag with no clear place on its curve is a hover text on the curve, on a wide invisible stroke when it is the glow's
+    function hoverWords(el, s) {   // a link tag with no clear place on its curve is a hover text on the curve
       if (s.title) {
         el.setAttribute('pointer-events', 'stroke');
         if (!el.__title) { el.__title = document.createElementNS(SVGNS, 'title'); el.appendChild(el.__title); }
         if (el.__title.textContent !== s.title) el.__title.textContent = s.title;
       } else if (el.__title) { el.removeChild(el.__title); el.__title = null; if (!el.getAttribute('data-helper')) el.removeAttribute('pointer-events'); }
     }
-    sync(L.wait, wait, st, { fade: fade, each: function (el, sp) { if (sp.sp) hoverWords(el, sp.sp); } });
-    var litHook = { fade: fade, each: function (el, sp, created) {
+    sync(L.core, core, st, { fade: fade, each: function (el, sp, created) {
       var s = sp.sp; if (!s) return;
       hoverWords(el, s);
+      if (s.role === 'waiting' || s.role === 'late') return;
       if (intro && created && s.step != null) runLight(el, SIGNIN_STEP_MS, s.step * SIGNIN_STEP_MS);
       else if (created && fill[s.key] && !reduced) runLight(el, FILL_MS, 0);
-    } };
-    sync(L.glow, glow, st, litHook);
-    sync(L.core, core, st, litHook);
-    sync(L.late, late, st, { fade: fade, each: function (el, sp) { if (sp.sp) hoverWords(el, sp.sp); } });
+    } });
     sync(L.dot, dots, st, { fade: fade, each: function (el, sp, created) {
       if (created && !reduced && el.animate) {
         el.__pulse = el.animate({ opacity: [1, 0.35, 1] }, { duration: PULSE_MS, iterations: Infinity, easing: 'ease-in-out' });
@@ -1721,7 +1743,7 @@
     // the card, the marks and the labels
     var htmlEls = st.html || (st.html = {});
     var want = {};
-    function put(key, cls, style, html, helper) {
+    function put(key, cls, style, html, helper, node) {
       want[key] = 1;
       var el = htmlEls[key];
       if (!el) { el = htmlEls[key] = document.createElement('div'); el.setAttribute('data-bloom', key); wrap.appendChild(el); el.__sig = {}; }
@@ -1730,11 +1752,12 @@
       if (g.style !== style) { el.setAttribute('style', style); g.style = style; }
       if (g.html !== html) { el.innerHTML = html; g.html = html; g.dotc = undefined; g.line = undefined; }   // new contents: the dot class and second line are put back
       if (g.helper !== (helper || '')) { if (helper) el.setAttribute('data-helper', helper); else el.removeAttribute('data-helper'); g.helper = helper || ''; }
+      if (g.node !== (node || '')) { if (node) el.setAttribute('data-node', node); else el.removeAttribute('data-node'); g.node = node || ''; }
       return el;
     }
     // a helper's label: the name, then a dot and the second line; a new second line changes only the dot's class and the text
     function putHelperLabel(n, cls, pos, dotc, line) {
-      var key = 'lb:' + n.id, el = put(key, cls, pos, '<span class="n">' + esc(n.label.text) + '</span><span class="s"><span class="dot"></span></span>', n.id);
+      var key = 'lb:' + n.id, el = put(key, cls, pos, '<span class="n">' + esc(n.label.text) + '</span><span class="s"><span class="dot"></span></span>', n.id, n.id);
       var s = el.lastChild, dot = s.firstChild, g = el.__sig;
       if (g.dotc !== dotc) { dot.className = dotc; g.dotc = dotc; }
       if (g.line !== line) {
@@ -1751,44 +1774,43 @@
     put('card', 'gcard small' + (anyLit && !focus ? ' lit' : '') + (view.cardSelected ? ' sel' : ''),
         'left:' + Math.round(cd.x) + 'px;top:' + Math.round(cd.y) + 'px;width:' + cd.w + 'px',
         '<span class="l">Change' + (cd.number != null ? '<span class="grow"></span><span class="tag">v' + esc(cd.number) + '</span>' : '') + '</span>' +
-        '<span class="s" style="font-weight:700">' + esc(cd.sentence) + '</span>');
+        '<span class="s" style="font-weight:700">' + esc(cd.sentence) + '</span>', null, 'card');
     var litN = 0, darkN = 0, lateN = 0, labels = 0;
     m.list.forEach(function (n) {
-      var r = n.type === 'helper' ? 12 : 8;
+      var dia = 2 * n.r, at = 'left:' + Math.round(n.x - n.r) + 'px;top:' + Math.round(n.y - n.r) + 'px';
       if (n.type === 'part') {
         var mk = n.part === 'dropped' ? 'goes dropped' : n.part === 'new' ? 'new' : 'stays kept';
-        put('mk:' + n.id, 'bn', 'left:' + Math.round(n.x - 8) + 'px;top:' + Math.round(n.y - 8) + 'px', '<span class="mk ' + mk + '"><i></i></span>');
+        put('mk:' + n.id, 'bn p ' + mk, at + ';width:' + dia + 'px;height:' + dia + 'px', '', null, n.id);
       } else if (n.type === 'task') {
-        put('mk:' + n.id, 'bn t', 'left:' + Math.round(n.x - 8) + 'px;top:' + Math.round(n.y - 8) + 'px', '<span class="tk"><i></i></span>');
+        put('mk:' + n.id, 'bn t', at + ';width:' + dia + 'px;height:' + dia + 'px', '', null, n.id);
       } else {
         var k = kindOf(m, view, n.id), cls = 'bh';
         if (k === 'soon') cls += ' soon'; else if (k === 'late') cls += ' late' + (focus === n.id ? ' sel' : '');
-        else if (focus && focus !== n.id && !notHeardFocus) cls += ' dim';
+        else { cls += ' ' + (k === 'stop' || k === 'warned' ? k : 'go'); if (focus && focus !== n.id && !notHeardFocus) cls += ' dim'; }
         if (k !== 'soon' && k !== 'late') litN++; else darkN++;
         if (k === 'late') lateN++;
-        put('mk:' + n.id, cls, 'left:' + Math.round(n.x - 12) + 'px;top:' + Math.round(n.y - 12) + 'px', esc((n.name.match(/[A-Za-z0-9]/) || [''])[0].toUpperCase()), n.id);
+        put('mk:' + n.id, cls, at, esc((n.name.match(/[A-Za-z0-9]/) || [''])[0].toUpperCase()), n.id, n.id);
       }
       if (!n.label.show) return;
       labels++;
       var b = n.label.box, al = n.label.align, pos;
       if (al === 'l') pos = 'left:' + Math.round(b.x) + 'px;top:' + Math.round(b.y) + 'px';
-      else if (al === 'r') pos = 'right:' + Math.round(size.w - (b.x + b.w)) + 'px;top:' + Math.round(b.y) + 'px';
-      else pos = 'left:' + Math.round(b.x + b.w / 2) + 'px;top:' + Math.round(b.y) + 'px';
+      else pos = 'right:' + Math.round(size.w - (b.x + b.w)) + 'px;top:' + Math.round(b.y) + 'px';
       var inner;
       if (n.type === 'part') {
         var tone = n.part === 'dropped' ? 'goes' : n.part === 'new' ? 'new' : 'stays';
         var tg = (n.label.tagText ? '<span class="tg ' + tone + '">' + n.label.tagText + '</span>' : '') +
           (n.label.pinText ? '<span class="tg pins">' + esc(n.label.pinText) + '</span>' : '');
-        inner = '<span class="n ' + tone + '">' + (n.label.tagFirst ? tg : '') + esc(n.label.text) + (n.label.tagFirst ? '' : tg) + '</span>';
+        inner = '<span class="n ' + tone + '">' + esc(n.label.text) + tg + '</span>';
       } else if (n.type === 'task') inner = '<span class="n">' + esc(n.label.text) + '</span>';
       else {
         var hv = (view.helpers || {})[n.id] || {}, kk = kindOf(m, view, n.id);
         var dotc = kk === 'soon' ? 'dot hollow' : kk === 'late' ? 'dot hollow attn' : 'dot ' + (kk === 'go' || kk === 'warned' || kk === 'stop' ? kk : 'go');
-        putHelperLabel(n, 'bl' + (al === 'r' ? ' r' : al === 'c' ? ' c' : ''), pos, dotc, hv.line || '');
+        putHelperLabel(n, 'bl' + (al === 'r' ? ' r' : ''), pos, dotc, hv.line || '');
         setTitle(n);
         return;
       }
-      put('lb:' + n.id, 'bl' + (al === 'r' ? ' r' : al === 'c' ? ' c' : ''), pos, inner, null);
+      put('lb:' + n.id, 'bl' + (n.type === 'task' ? ' tl' : '') + (al === 'r' ? ' r' : ''), pos, inner, null, n.id);
       setTitle(n);
     });
     // "shares a file" tags and "needs" texts
@@ -1797,10 +1819,12 @@
       want[key] = 1;
       var el = htmlEls[key];
       if (!el) { el = htmlEls[key] = document.createElement('span'); el.setAttribute('data-bloom', key); wrap.appendChild(el); }
-      var cls = f.kind === 'tag' ? 'gtag' : 'gtxt';
-      var style = f.kind === 'tag' ? 'left:' + Math.round(f.x) + 'px;top:' + Math.round(f.y) + 'px' : 'left:' + Math.round(f.x) + 'px;top:' + Math.round(f.y) + 'px';
-      var sg = cls + '|' + style + '|' + f.text;
-      if (el.__sig !== sg) { el.className = cls; el.setAttribute('style', style); el.textContent = f.text; el.__sig = sg; }
+      var cls = f.kind === 'tag' ? 'gtag' : 'gtag needs';
+      var style = 'left:' + Math.round(f.x) + 'px;top:' + Math.round(f.y) + 'px';
+      var own = f.own && m.segs[f.own], ea = own ? own.a : f.a, eb = own ? own.b : f.b;   // the ends of the tag's own line
+      var ends = (ea === D.vid ? 'card' : ea) + ' ' + (eb === D.vid ? 'card' : eb);
+      var sg = cls + '|' + style + '|' + f.text + '|' + ends;
+      if (el.__sig !== sg) { el.className = cls; el.setAttribute('style', style); el.setAttribute('data-ends', ends); el.textContent = f.text; el.__sig = sg; }
     });
     Object.keys(htmlEls).forEach(function (k) {
       if (!want[k]) { var el = htmlEls[k]; if (el.parentNode) el.parentNode.removeChild(el); delete htmlEls[k]; }
