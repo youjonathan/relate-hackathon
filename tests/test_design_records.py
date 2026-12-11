@@ -129,7 +129,7 @@ def test_a_round_its_versions_the_advice_and_a_pick_are_recorded_with_their_link
     # a round with no owner and no earlier version, and a further round after a version
     bare = design.start_round(world.laptop, pin=make(world, pin_body(a_picture(world, "b", part=CHOICE_DRAG)))["pin"], by=JONATHAN)
     assert query(world.laptop, "MATCH (r:DesignRound {id: $i})-[:ROUND_FOR]->(a) RETURN count(a) AS n", i=bare) == [{"n": 0}]
-    again = design.start_round(world.laptop, pin=make(world, pin_body(shot))["pin"], by=JONATHAN, owner=LAPTOP_AGENT, after=v1)
+    again = make(world, pin_body(shot))["round"]   # a pin on a version's picture starts the next round by itself while the switch is on
     assert query(world.laptop, "MATCH (r:DesignRound {id: $i})-[:ROUND_AFTER]->(v:DesignVersion) RETURN v.id AS v", i=again) == [{"v": v1}]
 
 
