@@ -32,3 +32,15 @@ def test_every_helper_is_told_what_left_out_means_and_what_it_does_not():
                 "finish), record that too, with --left-out.") in said
         assert ("Something the part does not ask for is not left out: do not record it with --left-out.") in said
         assert "If you made anything smaller than what was asked" not in said
+
+
+def test_a_part_with_no_done_when_list_is_asked_for_its_changed_lines_when_checks_are_on():
+    def said(done_when=None, **more):
+        return prompt.helper_prompt({**PART, **more}, {"sentence": "x", "signer": "Jonathan"}, "claude", "claim p1",
+                                    "pytest -q", done_when)
+    assert "`CHANGED: <path>`" in said(checks=True)
+    assert "CHANGED:" not in said(checks=False)
+    listed = said(["it works"], checks=True)  # a real list: the part's own list is not read, this one is
+    assert "it works" in listed and listed.count("CHANGED:") == 1
+    assert listed.index("CHANGED:") > listed.index("it works")
+    assert "CHANGED:" not in said(["it works"], checks=False) and "it works" in said(["it works"], checks=False)

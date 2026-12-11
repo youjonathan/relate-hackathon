@@ -43,6 +43,9 @@ CLASH_OFFERED = "run the same command with --clash"          # the sentence the 
 CLASH_LINE = "The change says the tool sends no texts and my task sends each volunteer a text."
 CLASH_WAYS = ("Print each volunteer's shift for the coordinator to read out on the phone", "Keep the texts as a switch the coordinator can turn on")
 PICKED_AT = re.compile(r'picked "([^"]+)"')
+DONE_WHEN_HEAD = "This part is finished only when every item below is true:"   # src/gatekeeper/overnight/prompt.py writes it
+DONE_WHEN_ITEM = re.compile(r"^(\d+)\.\s+(.+?)\s*$")
+TEST_DEF = re.compile(r"^\s*def (test\w*)\(", re.M)
 
 
 def now_iso() -> str:
@@ -67,6 +70,7 @@ class Session:
         self.pending = []  # texts that hooks added, not yet acted on
         self.blocked = None
         self.background = []  # hooks run in the background (async / asyncRewake), stopped when the stand-in ends
+        self.test_exit = None  # the exit code of the last real run of RUN_TESTS, None while it has not run
 
     def stop_background(self) -> None:
         """Stop every background hook this stand-in started, each by its own process group (its pid)."""
@@ -206,6 +210,8 @@ class Session:
                 out, err, code = done.stdout, done.stderr, done.returncode
             except subprocess.TimeoutExpired:
                 out, err, code = "", "timed out", 124
+            if tool_input["command"].strip() == RUN_TESTS:
+                self.test_exit = code
             text = (out + err).strip()
             if code:
                 text = f"Exit code {code}\n{text}"
@@ -302,6 +308,45 @@ def plan(prompt: str):
     return claim, steps
 
 
+def done_when_items(prompt: str) -> list:
+    """The numbered items of the prompt's done-when block, in order ([] when the prompt has none)."""
+    if DONE_WHEN_HEAD not in prompt:
+        return []
+    items = []
+    for line in prompt.split(DONE_WHEN_HEAD, 1)[1].strip().splitlines():
+        found = DONE_WHEN_ITEM.match(line)
+        if not found or int(found.group(1)) != len(items) + 1:
+            break
+        items.append(found.group(2))
+    return items
+
+
+def test_names(todo: list) -> list:
+    """The test functions the steps write for the part's test files, in the order they are written."""
+    names = []
+    for tool, tool_input in todo:
+        if tool in ("Write", "Edit") and "/tests/" in tool_input["file_path"]:
+            for n in TEST_DEF.findall(tool_input.get("content") or tool_input.get("new_string") or ""):
+                if n not in names:
+                    names.append(n)
+    return names
+
+
+def done_when_lines(items: list, names: list, test_exit) -> list:
+    """One `DONE-WHEN <k>: ...` line per item, from the tests' real result: item k is the k-th test written. [] when the tests never ran."""
+    if not items or test_exit is None:
+        return []
+    lines = []
+    for k, _ in enumerate(items, 1):
+        if k > len(names):
+            lines.append(f"DONE-WHEN {k}: FAIL - no check written for this one")
+        elif test_exit == 0:
+            lines.append(f"DONE-WHEN {k}: PASS - checked by {names[k - 1]}, which passes")
+        else:
+            lines.append(f"DONE-WHEN {k}: FAIL - {names[k - 1]} fails")
+    return lines
+
+
 def blocks_of(text: str) -> list:
     return [b for b in text.split("\n\n") if b.strip()]
 
@@ -348,6 +393,7 @@ def main(argv=None) -> int:
     todo += [(t, {**i, "file_path": os.path.join(s.cwd, i["file_path"])} if "file_path" in i else i) for t, i in steps]
     if any(t == "Write" and "/tests/" in i["file_path"] for t, i in todo):
         todo.append(("Bash", {"command": RUN_TESTS, "description": "Run the tests"}))   # and once more at the end
+    written = list(todo)   # every step this helper plans, for the names of the tests it writes
     stopped, said = False, set()
     clash_cmd, raised, claimed, picked = None, False, not claim, None
     wants_clash = "clash" in args.prompt and not s.resumed
@@ -396,6 +442,9 @@ def main(argv=None) -> int:
             reply = "Stopped: the change dropped my part, so I stopped writing its files."
         else:
             reply = "done. Wrote the part's module and its tests."
+            reported = done_when_lines(done_when_items(args.prompt), test_names(written), s.test_exit)
+            if reported:
+                reply += "\n" + "\n".join(reported)
         s.say(reply)
         emit({"type": "result", "subtype": "success", "is_error": False, "duration_ms": int((time.monotonic() - t0) * 1000),
               "num_turns": s.turns, "result": reply, "stop_reason": "end_turn", "session_id": s.session,

@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Getting the team's version</title>
+<style>
+  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 36em; margin: 9vh auto; padding: 0 1.5em; color: #222; }
+  button { font: inherit; padding: 0.55em 1.1em; margin: 0.3em 0.5em 0.3em 0; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
+  button.main { background: #0b5fd9; border-color: #0b5fd9; color: #fff; }
+  #lines { white-space: pre-wrap; font-size: 12px; color: #666; }
+  #words { font-weight: 600; }
+  [hidden] { display: none !important; }
+  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } #lines { color: #aaa; } }
+</style>
+<h1 id="head"></h1>
+<p id="words" hidden></p>
+<p><button id="retry" class="main" hidden></button><button id="back" hidden></button></p>
+<p id="lines" hidden></p>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const api = window.relateSetup;
+  // stand-in words (picks page): every line below, until the owner picks the wording
+  const WORDS = {
+    // stand-in words (picks page)
+    getting: (ref) => `Getting All-Nighter ${ref}, the version your team uses`,
+    // stand-in words (picks page)
+    retry: 'Try again',
+    // stand-in words (picks page)
+    back: 'Back',
+  };
+  const show = (id, on) => { $(id).hidden = !on; };
+  const text = (id, t) => { $(id).textContent = t || ''; show(id, Boolean(t)); };
+  function paint(s) {
+    if (!s || typeof s !== 'object') return;
+    $('head').textContent = s.ref ? WORDS.getting(String(s.ref)) : '';
+    text('words', s.phase === 'idle' ? '' : String(s.words || ''));
+    $('retry').textContent = WORDS.retry; show('retry', s.phase === 'failed');
+    $('back').textContent = WORDS.back; show('back', s.canBack === true);
+    text('lines', Array.isArray(s.lines) ? s.lines.slice(-5).map(String).join('\n') : '');
+  }
+  async function tick() { try { paint(await api.updateState()); } catch (e) {} setTimeout(tick, 500); }
+  const press = (fn) => async () => { try { await fn(); } catch (e) {} try { paint(await api.updateState()); } catch (e) {} };
+  $('retry').onclick = press(() => api.updateRetry());
+  $('back').onclick = () => api.updateBack();
+  tick();
+</script>

@@ -21,12 +21,26 @@
   var COL = { core: '#E9FAFF', glow: '#55D4FF', dim: '#2A3552', wait: '#97A3BC', late: '#F2BE5C', ring: '#151D33', dot: '#E9FAFF' };
   var SIGNIN_STEP_MS = 350, FILL_MS = 600, PULSE_MS = 1600;
   var NUDGES = [0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16, 20, -20, 25, -25, 30, -30];
-  var SCALES = [1, 0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.58, 0.52];
   var SECOND_LINES = ['Not heard yet', 'Cannot hear', 'Not heard for 99 h 59 min', 'Heard it, stopped after 99 h 59 min', 'Heard it, warned after 99 h 59 min', 'Heard it, carried on after 99 h 59 min'];
   var DOT_W = 13;   // the 8 px dot and its 5 px gap before the second line
-  var WORK = 0;          // search steps taken so far in this layout; the search stops starting new tries past WORK_LIMIT
-  var WORK_LIMIT = 150000;
-  var LINES_ON = true;   // whether lines count against labels in the search (see solve)
+  var WORK = 0;          // search steps taken so far in this layout; no more arrangements are tried past WORK_LIMIT
+  var WORK_LIMIT = 12000;
+  var WORK_MARKS = 26;    // a plan with more marks than this gets WORK_LIMIT scaled down by the square of the same ratio (a step costs more the more marks there are)
+  var WORK_EACH = 2500;   // the most one arrangement (variant) may use, so a hard first one does not take the budget of the others
+  var LIMIT = WORK_LIMIT; // the work count the arrangement being made stops its search at
+  var SHRINKS = [0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.6];   // the scales the whole drawing is tried at when the full size leaves labels off the area or over marks
+  var SHRINK_WORK = 2000;   // the most work the last-resort shrink may use
+  var ANNEAL_STEPS = 1500;   // the random search's steps, when the first arrangements leave an overlap
+  // the arrangements tried in turn (see build): the first ring's fraction, a turn in degrees, whether marks may leave their sector for a label
+  // (relaxed: only ring neighbours bound them) and how much of the outer ring a helper's slot takes (more room for the wide labels); none of
+  // them changes the order of the marks round the centre
+  var VARIANTS = [
+    { one: 0.42, turn: 0, relaxed: false, hw: 1 }, { one: 0.42, turn: 0, relaxed: true, hw: 1 },
+    { one: 0.5, turn: -12, relaxed: true, hw: 2 }, { one: 0.5, turn: -6, relaxed: true, hw: 1.4 },
+    { one: 0.5, turn: 0, relaxed: false, hw: 1 }, { one: 0.42, turn: -12, relaxed: true, hw: 2 },
+    { one: 0.42, turn: 12, relaxed: true, hw: 1.4 }, { one: 0.5, turn: 132, relaxed: true, hw: 1 }
+  ];
+  var TAG_LINE = 13, TAG_CARD = 17, TAG_OFF = 4;   // a link tag stands this far (px) from every other line and from the card, and this far beside its own curve
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
   var MIN_SIZE = { w: 700, h: 840 }, STEP = 40;   // the smallest size the layout is made for; below it the screen scales the drawing down
   var SAFE = { x: 6, top: 52, bottom: 56 };   // the frame's tools sit above and below the area
@@ -36,11 +50,6 @@
   function assign(a, b) { for (var k in b) a[k] = b[k]; return a; }
   function f1(n) { return (Math.round(n * 10) / 10).toString(); }
   function norm(a) { a = a % 360; if (a > 180) a -= 360; if (a <= -180) a += 360; return a; }
-  function meanAngle(list) {
-    var sx = 0, sy = 0;
-    list.forEach(function (a) { sx += Math.cos(rad(a)); sy += Math.sin(rad(a)); });
-    return Math.atan2(sy, sx) * 180 / Math.PI;
-  }
 
   // ---------- the data, read into what is drawn ----------
 
@@ -60,9 +69,17 @@
     return n;
   }
 
+  // the open pins of each part (data.pins, the Graph gives it with the switch `pins` on): only whole numbers above 0 count
+  function pinCounts(pins) {
+    var out = {};
+    Object.keys(pins || {}).forEach(function (id) { var n = pins[id]; if (typeof n === 'number' && n > 0 && n === Math.floor(n)) out[id] = n; });
+    return out;
+  }
+  function pinWords(n) { return n + (n === 1 ? ' pin' : ' pins'); }   // stand-in words (picks page)
+
   function readGraph(graph, version) {
-    var items = {}, order = [];
-    (graph.items || []).forEach(function (it) { items[it.id] = it; order.push(it); });
+    var items = {}, order = [], index = {};
+    (graph.items || []).forEach(function (it) { items[it.id] = it; index[it.id] = order.length; order.push(it); });
     var vid = (version && version.id) || (typeof graph.version === 'string' ? graph.version : graph.version && graph.version.id);
     var links = graph.links || [];
     var parts = graph.parts || {};
@@ -110,127 +127,407 @@
       if (l.link === 'TOOK') (tookBy[l.to] = tookBy[l.to] || []).push(l.from);
     });
     return { items: items, vid: vid, number: number, helpers: helpers, parts: parts, paths: paths, links: links,
-             serves: serves, tookBy: tookBy, ofKind: ofKind, drawnKind: drawnKind };
+             serves: serves, tookBy: tookBy, ofKind: ofKind, drawnKind: drawnKind, index: index };
   }
 
-  // ---------- where each mark goes (angles and rings) ----------
+  // ---------- where each mark goes: a tree of sectors, rings by depth ----------
+  // The drawn plan is a tree rooted at the card. Every leaf (a helper, or a part or task with nothing below it) takes one slot
+  // on the outer ordering, walked depth first; a subtree owns the sector of its slots and each item stands at the middle of its
+  // sector, on the ring its depth gives. A mark moves along its ring (spacing, the label search) only between its ring neighbours.
 
-  function spread(list, f, minPx, size) {
-    // keep marks of one ring apart: list of {angle}; pushes neighbours apart along the ring
-    if (list.length < 2) return;
-    var r = f * (size.rx + size.ry) / 2;
-    var min = minPx / r * 180 / Math.PI;
-    if (min * list.length > 340) min = 340 / list.length;
-    for (var it = 0; it < 40; it++) {
-      list.sort(function (p, q) { return norm(p.angle) - norm(q.angle); });
+  var UNIT_MAX = 20;      // the widest angle one slot takes, in degrees (a plan with few leaves does not fill the circle)
+  var GAP_UNITS = 0.7;    // the room between top-level subtrees, in slots
+  var MIN_PX = { part: 34, helper: 44 };   // marks of one ring are kept this far apart along it
+  var SPIRAL_MAX = 4;     // the most a chain turns at each step in, in degrees
+  var MOVE_MAX = 20;      // the furthest a mark moves along its ring for a label, in degrees
+  var SWEEP_WORK = 1500;  // the most work the crossing sweeps of one arrangement may use (each arrangement they try counts as 1 + lines squared / SWEEP_UNIT steps)
+  var SWEEP_UNIT = 400;
+  var ORPHAN = 1e6;      // the first appearance of a mark on no path is this plus its place in the data
+  var SECTOR_EDGE = 1;    // a mark stays this far inside its sector, in degrees
+  var CURVE_PAST = 0.08;  // how far past its outer mark a bend or needs curve may bulge, as a fraction of the ellipse
+  var DF_MAX = 0.1;       // the furthest a mark stands from its ring for a label, as a fraction of the ellipse
+  var FAN_DEG = 15;       // a step between marks further than this round the centre is drawn as a fan (see fanCurve)
+  var FAN_PAST = 0.25;    // how far past its outer end a fan's control point may stand, as a fraction of the ellipse
+  var SPIN_FROM = 4;      // the drawing is turned for helper label room only when this many helpers (a slanted-out one counts half) lack it
+  var NAME_MAX = 168;     // a mark's name label is at most this wide (px, at its font); a longer name is cut with an ellipsis
+  var CROSS_NEAR = 6;     // crossings this close to an end of either line do not count
+
+  function ringFraction(L, r, one) {
+    if (L <= 1) return one;
+    var top = L <= 3 ? 0.72 : Math.min(0.84, 0.72 + 0.05 * (L - 3));
+    return one + (top - one) * (r - 1) / (L - 1);
+  }
+
+  // each drawn item's parent: the stop before it on the first path that reaches it (paths in graph order); items on no path hang
+  // from what their links join them to (the part they are PART_OF, the part a task SERVES, the task a helper TOOK), else the card
+  function planTree(model) {
+    var D = model.D, nodes = model.nodes, list = model.list, parent = {}, seen = {}, tick = 0, end = {};
+    D.helpers.forEach(function (h) {
+      var p = D.paths[h.id], prev = null, fresh = [];
+      if (!p) return;
+      p.stops.forEach(function (id) {
+        if (id === D.vid) { prev = null; return; }
+        if (!nodes[id]) return;
+        if (!(id in seen)) { seen[id] = tick++; fresh.push(id); }
+        if (!(id in parent) && id !== prev) parent[id] = prev;
+        prev = id;
+      });
+      fresh.forEach(function (id) { end[id] = tick - 1; });   // the last appearance of the path that first reaches a mark
+    });
+    function under(from, id) { var c = from, guard = 0; while (c != null && guard++ < 1000) { if (c === id) return true; c = parent[c]; } return false; }
+    list.forEach(function (n) {
+      if (n.id in parent) return;
+      var cand = null;
+      if (n.type === 'task') { if (nodes[D.serves[n.id]]) cand = D.serves[n.id]; }
+      else D.links.some(function (l) {
+        var want = n.type === 'part' ? 'PART_OF' : 'TOOK';
+        if (l.link !== want || l.from !== n.id || !nodes[l.to] || l.to === n.id) return false;
+        if (n.type === 'part' && nodes[l.to].type !== 'part') return false;
+        if (n.type === 'helper' && nodes[l.to].type !== 'task') return false;
+        cand = l.to; return true;
+      });
+      if (cand != null && under(cand, n.id)) cand = null;
+      parent[n.id] = cand;
+      if (!(n.id in seen)) end[n.id] = seen[n.id] = ORPHAN + (D.index[n.id] || 0);
+    });
+    var kids = {}, roots = [];
+    list.forEach(function (n) {
+      var p = parent[n.id];
+      if (p == null) roots.push(n.id); else (kids[p] = kids[p] || []).push(n.id);
+    });
+    function byAppearance(a, b) { return (seen[a] - seen[b]) || (a < b ? -1 : a > b ? 1 : 0); }
+    roots.sort(byAppearance);
+    Object.keys(kids).forEach(function (k) { kids[k].sort(byAppearance); });
+    model.tree = { parent: parent, kids: kids, roots: roots, seen: seen, end: end };
+  }
+
+  // the ring of each part and task: one further out than anything before it on any path or hanging link, so every path moves
+  // strictly outward; tasks stand beyond the parts; helpers are on the full ellipse
+  function ringsOf(model, variant) {
+    var D = model.D, nodes = model.nodes, list = model.list, tree = model.tree, preds = {};
+    function edge(a, b) {
+      if (!nodes[b] || nodes[b].type === 'helper' || a === b) return;
+      if (a != null && a !== D.vid && (!nodes[a] || nodes[a].type === 'helper')) return;
+      (preds[b] = preds[b] || []).push(a === D.vid ? null : a);
+    }
+    list.forEach(function (n) { if (n.type !== 'helper') edge(tree.parent[n.id], n.id); });
+    Object.keys(D.paths).forEach(function (h) { D.paths[h].steps.forEach(function (st) { edge(st.a, st.b); }); });
+    function depths(floorOf) {
+      var memo = {}, on = {};
+      function r(id) {
+        if (id in memo) return memo[id];
+        if (on[id]) return 0;   // a loop in the links: its closing step is ignored
+        on[id] = 1;
+        var best = 0;
+        (preds[id] || []).forEach(function (a) { if (a != null) best = Math.max(best, r(a)); });
+        on[id] = 0;
+        return (memo[id] = Math.max(floorOf(nodes[id]), best + 1));
+      }
+      list.forEach(function (n) { if (n.type !== 'helper') r(n.id); });
+      return memo;
+    }
+    var first = depths(function () { return 1; }), partDepth = 1;
+    list.forEach(function (n) { if (n.type === 'part') partDepth = Math.max(partDepth, first[n.id]); });
+    var ring = depths(function (n) { return n.type === 'task' ? partDepth + 1 : 1; }), L = 0;
+    list.forEach(function (n) { if (n.type !== 'helper') L = Math.max(L, ring[n.id]); });
+    list.forEach(function (n) {
+      n.ring = n.type === 'helper' ? 0 : ring[n.id];
+      n.f = n.type === 'helper' ? 1 : ringFraction(L, ring[n.id], variant.one);
+    });
+    model.rings = L;
+    // a crowded ring lets its marks stand a little nearer or further than the ring (df), by up to two fifths of the way to the next
+    // ring on either side, so a path still moves outward at every step
+    var fs = [];
+    list.forEach(function (n) { if (fs.indexOf(n.f) < 0) fs.push(n.f); });
+    fs.sort(function (a, b) { return a - b; });
+    list.forEach(function (n) {
+      var at = fs.indexOf(n.f), prev = at > 0 ? fs[at - 1] : 0.2, next = at < fs.length - 1 ? fs[at + 1] : 1;
+      n.dlo = n.type === 'helper' ? 0 : -Math.min(DF_MAX, (n.f - prev) * 0.4);
+      n.dhi = n.type === 'helper' ? 0 : Math.min(DF_MAX, (next - n.f) * 0.4);
+      n.df = 0;
+    });
+  }
+
+  // how many pairs of drawn lines cross, with every mark at its place on the full-size ellipse (crossings within CROSS_NEAR px of an
+  // end of either line do not count)
+  function crossings(model, final, upto) {
+    if (!final) model.list.forEach(function (n) { n.da = 0; n.df = 0; place(model, n, 1); });
+    var used = upto == null ? model.specs : model.specs.filter(function (sp) { return sp.rank <= upto; });
+    var cs = used.map(function (sp) {
+      var q = geometry(model, sp).q, pts = [], x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (var i = 0; i <= 8; i++) {
+        var p = curveAt(q, i / 8);
+        pts.push(p);
+        if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y;
+      }
+      return { a: q.a, b: q.b, pts: pts, x0: x0, y0: y0, x1: x1, y1: y1 };
+    });
+    function near(p, c) { return Math.hypot(p.x - c.a.x, p.y - c.a.y) <= CROSS_NEAR || Math.hypot(p.x - c.b.x, p.y - c.b.y) <= CROSS_NEAR; }
+    function cross(c, d) {
+      if (c.x1 < d.x0 || d.x1 < c.x0 || c.y1 < d.y0 || d.y1 < c.y0) return false;
+      for (var i = 0; i < 8; i++) for (var j = 0; j < 8; j++) {
+        var p = c.pts[i], p2 = c.pts[i + 1], q = d.pts[j], q2 = d.pts[j + 1];
+        var rx = p2.x - p.x, ry = p2.y - p.y, sx = q2.x - q.x, sy = q2.y - q.y, den = rx * sy - ry * sx;
+        if (Math.abs(den) < 1e-9) continue;
+        var t = ((q.x - p.x) * sy - (q.y - p.y) * sx) / den, u = ((q.x - p.x) * ry - (q.y - p.y) * rx) / den;
+        if (t <= 0 || t >= 1 || u <= 0 || u >= 1) continue;
+        var x = { x: p.x + t * rx, y: p.y + t * ry };
+        if (!near(x, c) && !near(x, d)) return true;
+      }
+      return false;
+    }
+    var n = 0;
+    for (var i = 0; i < cs.length; i++) for (var j = i + 1; j < cs.length; j++) if (cross(cs[i], cs[j])) n++;
+    model.crossCount = n;
+    return n;
+  }
+  // what the sweeps lower: the crossings first, then how far round the centre the lines run (so linked marks come together); only
+  // the lines whose ends both appear (on a path, in graph order) no later than `upto` count, so a later helper's lines cannot
+  // change a decision about the marks before it
+  function tangle(model, upto) {
+    var n = crossings(model, false, upto) * 360, nodes = model.nodes;
+    model.specs.forEach(function (sp) {
+      if (sp.rank > upto) return;
+      if (sp.a === model.D.vid || !nodes[sp.a] || !nodes[sp.b]) return;
+      n += Math.abs(norm(nodes[sp.a].angle - nodes[sp.b].angle));
+    });
+    return n;
+  }
+
+  // keeps the cyclic order of one ring (sorted by angle) while pushing neighbours apart to at least m degrees
+  function separate(arr, m) {
+    var n = arr.length, i;
+    if (n < 2) return;
+    if (m * n > 340) m = 340 / n;
+    function gap(a, b) { return ((b.angle - a.angle) % 360 + 360) % 360; }
+    var cut = 0, widest = -1;
+    for (i = 0; i < n; i++) { var g = gap(arr[i], arr[(i + 1) % n]); if (g > widest) { widest = g; cut = (i + 1) % n; } }
+    var seq = [], pos = [];
+    for (i = 0; i < n; i++) {
+      seq.push(arr[(cut + i) % n]);
+      pos.push(i ? pos[i - 1] + gap(seq[i - 1], seq[i]) : seq[0].angle);
+    }
+    for (var pass = 0; pass < 300; pass++) {
       var moved = false;
-      for (var i = 0; i < list.length; i++) {
-        var a = list[i], b = list[(i + 1) % list.length];
-        var gap = norm(b.angle) - norm(a.angle);
-        if (gap <= 0) gap += 360;
-        if (list.length === 1) break;
-        if (gap < min - 0.01) {
-          var d = (min - gap) / 2;
-          a.angle = norm(a.angle - d); b.angle = norm(b.angle + d); moved = true;
-        }
+      for (i = 0; i < n; i++) {
+        var j = (i + 1) % n, d = pos[j] - pos[i] + (j === 0 ? 360 : 0);
+        if (d < m - 1e-6) { var h = (m - d) / 2; pos[i] -= h; pos[j] += h; moved = true; }
       }
       if (!moved) break;
     }
+    seq.forEach(function (c, k) { c.angle = norm(pos[k]); });
   }
 
-  function fillGaps(placed, count) {
-    // widest free gaps among the angles already placed
-    var out = [], angles = placed.slice();
-    if (!angles.length) {
-      for (var i = 0; i < count; i++) out.push(norm(-90 + 360 * i / Math.max(count, 1)));
-      return out;
+  // how far each mark may move along its ring for its label without passing a ring neighbour (half of the room beside it)
+  function ringLimits(arr, m, max) {
+    var n = arr.length;
+    if (m * n > 340) m = 340 / n;
+    arr.forEach(function (a, i) {
+      if (n < 2) { a.lo = -max; a.hi = max; return; }
+      var prev = arr[(i + n - 1) % n], next = arr[(i + 1) % n];
+      var gp = ((a.angle - prev.angle) % 360 + 360) % 360, gn = ((next.angle - a.angle) % 360 + 360) % 360;
+      a.lo = -Math.min(max, Math.max(0, gp - m) / 2); a.hi = Math.min(max, Math.max(0, gn - m) / 2);
+    });
+  }
+
+  // whether a helper's label has a place, with its mark at angle a (degrees), that fits the frame: outward, or centred above or below
+  function roomAt(model, n, a) {
+    var C = model.C, W = model.size.w, x = C.x + C.rx * Math.cos(rad(a)), w = n.label.w, lo = SAFE.x, hi = W - SAFE.x;
+    return (x > C.x ? x + 14 + w <= hi : x - 14 - w >= lo) || (x - w / 2 >= lo && x + w / 2 <= hi);
+  }
+  // the turn (degrees, in steps of 5) that gives the helper labels the most room inside the frame, 0 unless a turn clearly helps: each
+  // helper's label fits outward or centred (cost 0), slanted outward (0.5) or only inward (1), by where the helper's mark stands
+  function frameSpin(model) {
+    var C = model.C, W = model.size.w, hs = model.list.filter(function (n) { return n.type === 'helper' && n.label.show; });
+    function pen(t) {
+      var sum = 0;
+      hs.forEach(function (n) {
+        if (roomAt(model, n, n.angle + t)) return;
+        var x = C.x + C.rx * Math.cos(rad(n.angle + t)), w = n.label.w, lo = SAFE.x, hi = W - SAFE.x, right = x > C.x;
+        sum += (right ? x - 6 + w <= hi : x + 6 - w >= lo) ? 0.5 : 1;
+      });
+      return sum;
     }
-    for (var k = 0; k < count; k++) {
-      var s = angles.map(norm).sort(function (p, q) { return p - q; });
-      var best = -1, at = 0;
-      for (var j = 0; j < s.length; j++) {
-        var nx = j + 1 < s.length ? s[j + 1] : s[0] + 360;
-        var gap = nx - s[j];
-        if (s.length === 1) gap = 360;
-        if (gap > best) { best = gap; at = s[j] + gap / 2; }
+    var base = pen(0), best = 0, bp = base;
+    if (base < SPIN_FROM) return 0;
+    for (var t = -180; t < 180; t += 5) {
+      var v = pen(t) + Math.abs(t) * 0.0005;
+      if (v < bp - 0.4) { bp = v; best = t; }
+    }
+    return best;
+  }
+
+  // the angle of every mark: sectors by subtree weight, with siblings in the order the tree gives (fixed: the order a first
+  // arrangement made, see `siblings` in build; with none, this arrangement makes it), then spacing on each ring that keeps the ring's order
+  function arrange(model, variant, fixed) {
+    var tree = model.tree, nodes = model.nodes, wt = {}, upto = Infinity, rank = tree.seen;
+    if (fixed) { tree.roots = fixed.roots.slice(); Object.keys(fixed.kids).forEach(function (k) { tree.kids[k] = fixed.kids[k].slice(); }); }
+    var roots = tree.roots;
+    // `upto` limits what the tree is read as: only the marks that appear (see planTree) no later than it
+    function kidsOf(id) {
+      var k = tree.kids[id];
+      return !k || upto === Infinity ? k : k.filter(function (c) { return rank[c] <= upto; });
+    }
+    function rootsOf() { return upto === Infinity ? roots : roots.filter(function (c) { return rank[c] <= upto; }); }
+    function weight(id) {
+      if (id in wt) return wt[id];
+      var n = nodes[id], k = kidsOf(id), w = 0;
+      if (k && k.length) k.forEach(function (c) { w += weight(c); });
+      else w = n.type === 'helper' ? variant.hw * (1 + Math.min(0.5, Math.max(0, (n.label.w - 160) / 200))) : 1.5;   // the room its label needs
+      return (wt[id] = w);
+    }
+    // a chain (every item below has one child) of more than two links turns a little at each step further in, ending on the sector's
+    // middle, so its links and the card's lines to it do not lie on one spoke; the last two links stay straight
+    function below(id) { var k = kidsOf(id); return k && k.length === 1 ? 1 + below(k[0]) : 0; }
+    function spiralOf(id) { return Math.max(0, below(id) - 2); }
+    function spiralStep(id, from, width) { return Math.min(SPIRAL_MAX, Math.max(0, width / 2 - 2) / spiralOf(top(id))); }
+    function top(id) { var p = tree.parent[id]; return p != null && kidsOf(p).length === 1 && spiralOf(p) ? top(p) : id; }
+    var spin = 0;   // the whole drawing's turn, chosen so that helper labels fit the frame where they can
+    function assign() {
+      wt = {};
+      var total = 0, rs = rootsOf();
+      rs.forEach(function (id) { total += weight(id); });
+      var u = Math.min(UNIT_MAX, 360 / Math.max(total + (rs.length > 1 ? rs.length * GAP_UNITS : 0), 1));
+      var gap = rs.length > 1 ? (360 - total * u) / rs.length : 0;
+      var start = (rs.length > 1 ? -90 + gap / 2 : -90 - total * u / 2) + variant.turn + spin;
+      function lay(id, from) {
+        var n = nodes[id], at = from;
+        var turn = spiralOf(id) ? spiralOf(id) * spiralStep(id, from, weight(id) * u) : 0;
+        n.angle = norm(from + weight(id) * u / 2 - turn);
+        n.sector = { mid: from + weight(id) * u / 2, a0: from, a1: from + weight(id) * u };
+        (kidsOf(id) || []).forEach(function (c) { lay(c, at); at += weight(c) * u; });
       }
-      at = norm(at);
-      out.push(at); angles.push(at);
+      var at = start;
+      rs.forEach(function (id) { lay(id, at); at += weight(id) * u + gap; });
     }
-    return out;
+    function setOrder(g, order) { g.length = 0; order.forEach(function (x) { g.push(x); }); assign(); }
+    function spend(r) {   // one evaluation of the lines up to rank r: its work grows with the lines it takes in
+      var k = 0;
+      model.specs.forEach(function (sp) { if (sp.rank <= r) k++; });
+      WORK += 1 + k * k / SWEEP_UNIT;
+    }
+    // The first arrangement of a plan puts each mark among its siblings, marks in order of appearance: a mark stands last among the
+    // siblings before it, or earlier, tried only when the lines cross, when that lowers the tangle of the lines (crossings times 360
+    // plus the sum of how far round the centre the lines run) among the marks that appear no later than it. With only those marks
+    // drawn, what a mark's place is made of cannot depend on a mark that appears after it, so a helper added at the end of the paths
+    // does not move the marks before it, except that (c) a new helper whose path adds a step between two marks that already exist
+    // (card, P, Q where Q was only PART_OF P) can move Q one ring out and change the lines the order is judged on, so earlier marks
+    // can move. The work is counted (SWEEP_WORK) and a mark found after it runs out stands last.
+    if (!fixed && model.list.length > 2) {
+      var from = WORK, byRank = model.list.slice().sort(function (a, b) { return rank[a.id] - rank[b.id]; });
+      byRank.forEach(function (n) {
+        if (WORK - from >= SWEEP_WORK || rank[n.id] >= ORPHAN) return;   // a mark on no path stands last among its siblings
+        var p = tree.parent[n.id], g = p == null ? roots : tree.kids[p], r = rank[n.id];
+        upto = tree.end[n.id];
+        var placed = g.filter(function (c) { return rank[c] < r; }), later = g.filter(function (c) { return rank[c] > r; });
+        if (!placed.length) return;
+        setOrder(g, placed.concat([n.id], later)); spend(upto);
+        var best = tangle(model, upto), bestAt = placed.length;
+        if (model.crossCount > 0) {
+          for (var j = placed.length - 1; j >= 0 && WORK - from < SWEEP_WORK; j--) {
+            var order = placed.slice(); order.splice(j, 0, n.id);
+            setOrder(g, order.concat(later)); spend(upto);
+            var c = tangle(model, upto);
+            if (c < best - 1e-6) { best = c; bestAt = j; }
+          }
+        }
+        var final = placed.slice(); final.splice(bestAt, 0, n.id);
+        g.length = 0; final.concat(later).forEach(function (x) { g.push(x); });
+      });
+      upto = Infinity;
+      // when lines still cross, sibling subtrees (the whole plan now) are moved among each other where that lowers the tangle
+      setOrder(roots, roots.slice());
+      var cur = tangle(model, Infinity), groups = [roots], from2 = WORK;
+      Object.keys(tree.kids).sort(function (a, b) { return (rank[a] - rank[b]) || (a < b ? -1 : 1); })
+        .forEach(function (k) { if (tree.kids[k].length > 1) groups.push(tree.kids[k]); });
+      for (var pass = 0; pass < 6 && model.crossCount > 0 && WORK - from2 < SWEEP_WORK; pass++) {
+        var changed = false;
+        groups.forEach(function (g) {
+          for (var i = 0; i < g.length && model.crossCount > 0 && WORK - from2 < SWEEP_WORK; i++) {
+            var id = g[i], at = i, keep = g.slice();
+            for (var j = 0; j < keep.length && model.crossCount > 0 && WORK - from2 < SWEEP_WORK; j++) {
+              if (j === at) continue;
+              var order = keep.slice(); order.splice(at, 1); order.splice(j, 0, id);
+              setOrder(g, order); spend(Infinity);
+              var c2 = tangle(model, Infinity);
+              if (c2 < cur - 1e-6) { cur = c2; keep = order; at = j; changed = true; }
+            }
+            setOrder(g, keep);
+          }
+        });
+        if (!changed) break;
+      }
+      assign();
+      LIMIT += WORK - from;   // the search that follows keeps its own share
+    }
+    model.siblings = { roots: roots.slice(), kids: JSON.parse(JSON.stringify(tree.kids)) };
+    assign();
+    spin = frameSpin(model);
+    if (spin) assign();
+    var byRing = {};
+    model.list.forEach(function (n) { (byRing[n.f] = byRing[n.f] || []).push(n); });
+    Object.keys(byRing).forEach(function (k) {
+      var arr = byRing[k].slice().sort(function (a, b) { return (norm(a.angle) - norm(b.angle)) || (a.id < b.id ? -1 : 1); });
+      var f = arr[0].f, m = (arr[0].type === 'helper' ? MIN_PX.helper : MIN_PX.part) / (f * (model.C.rx + model.C.ry) / 2) * 180 / Math.PI;
+      separate(arr, m);
+      arr.sort(function (a, b) { return (norm(a.angle) - norm(b.angle)) || (a.id < b.id ? -1 : 1); });
+      ringLimits(arr, m, variant.relaxed ? 30 : MOVE_MAX);
+    });
+    if (!variant.relaxed) model.list.forEach(function (n) {   // and never out of its own sector
+      var d = norm(n.angle - n.sector.mid);
+      n.lo = Math.min(0, Math.max(n.lo, n.sector.a0 + SECTOR_EDGE - n.sector.mid - d));
+      n.hi = Math.max(0, Math.min(n.hi, n.sector.a1 - SECTOR_EDGE - n.sector.mid - d));
+    });
+    model.list.forEach(function (n) { n.da = 0; });
   }
 
-  function build(graph, version, measure, size) {
+
+  // the layout: the first arrangement of the tree that comes out clear (no crossing, nothing overlapping); when the first cannot be
+  // made clear the next of a fixed list is tried, and the arrangement with the fewest crossings, then overlaps, is kept
+  function build(graph, version, measure, size, pins) {
+    var best = null, cap = WORK_LIMIT, siblings = null;   // siblings: the order the first arrangement gave them, kept by the others
+    WORK = 0;
+    function better(m) { return !best || m.cross < best.cross || (m.cross === best.cross && (m.hard < best.hard || (m.hard === best.hard && m.overlaps < best.overlaps))); }
+    function clean() { return best.cross === 0 && best.overlaps === 0; }
+    for (var v = 0; v < VARIANTS.length; v++) {
+      LIMIT = Math.min(cap, WORK + WORK_EACH);
+      var m = buildVariant(graph, version, measure, size, VARIANTS[v], siblings, pins);
+      if (!siblings) siblings = m.siblings;
+      if (better(m)) best = m;
+      cap = Math.round(WORK_LIMIT * Math.pow(Math.min(1, WORK_MARKS / m.list.length), 2));   // a step costs more the more marks there are
+      if (clean() || WORK >= cap) break;
+    }
+    if (best.hard > 0) { shrink(best); segments(best); best.cross = best.list.length > 2 ? crossings(best, true) : 0; }
+    return best;
+  }
+
+  // the name as drawn: whole when it fits NAME_MAX, else cut at a word (or, for a long first word, a character) and ended with "…"
+  function cutName(name, measure, font) {
+    if (measure(name, font) <= NAME_MAX) return name;
+    function fit(t) { return measure(t + '…', font) <= NAME_MAX; }
+    var words = name.trim().split(/\s+/), best = '', i;
+    for (i = 1; i <= words.length; i++) { var t = words.slice(0, i).join(' '); if (fit(t)) best = t; else break; }
+    if (best.length >= 8 && best.length < name.length) return best + '…';
+    var lo = 0, hi = name.length;
+    while (lo < hi) { var mid = (lo + hi + 1) >> 1; if (fit(name.slice(0, mid).replace(/\s+$/, ''))) lo = mid; else hi = mid - 1; }
+    return name.slice(0, lo).replace(/\s+$/, '') + '…';
+  }
+
+  function buildVariant(graph, version, measure, size, variant, siblings, pins) {
     size = size || { w: 912, h: 840 };
     var D = readGraph(graph, version);
+    D.pins = pinCounts(pins);
     var W = size.w, H = size.h;
     var C = { x: W / 2, y: H / 2 + 8 * (H / 840), rx: W * 372 / 912, ry: H * 318 / 840 };
     var nodes = {}, list = [];
 
     function nodeOf(id, type) {
-      var n = { id: id, type: type, name: (D.items[id] || {}).name || id, angle: 0, f: 1, da: 0, x: 0, y: 0 };
+      var n = { id: id, type: type, name: (D.items[id] || {}).name || id, angle: 0, f: 1, da: 0, df: 0, dlo: 0, dhi: 0, lo: -MOVE_MAX, hi: MOVE_MAX, ring: 0, x: 0, y: 0 };
       nodes[id] = n; list.push(n); return n;
     }
     D.ofKind('Choice').forEach(function (c) { nodeOf(c.id, 'part'); });
     D.ofKind('Work').forEach(function (c) { nodeOf(c.id, 'task'); });
     D.helpers.forEach(function (c) { nodeOf(c.id, 'helper'); });
-
-    // helpers around the outer ring, helpers whose paths share a first part together, a gap between groups
-    var groups = [], gIndex = {};
-    D.helpers.forEach(function (h) {
-      var p = D.paths[h.id];
-      var key = '~' + h.id;
-      if (p && p.stops[1] && D.items[p.stops[1]] && D.items[p.stops[1]].kind === 'Choice') key = p.stops[1];
-      if (!(key in gIndex)) { gIndex[key] = groups.length; groups.push([]); }
-      groups[gIndex[key]].push(h.id);
-    });
-    var gapUnits = groups.length > 1 ? 0.9 : 0;
-    var U = D.helpers.length + groups.length * gapUnits;
-    var cur = gapUnits / 2;
-    groups.forEach(function (g) {
-      g.forEach(function (id) { nodes[id].angle = norm(-90 + 360 * (cur + 0.5) / U); cur += 1; });
-      cur += gapUnits;
-    });
-    list.filter(function (n) { return n.type === 'helper'; }).forEach(function (n) { n.f = 1; });
-
-    // which helpers each part and task is on the way to
-    var onWay = {};
-    Object.keys(D.paths).forEach(function (h) {
-      D.paths[h].stops.forEach(function (id) { (onWay[id] = onWay[id] || []).push(h); });
-    });
-    function direct(id) {
-      return D.links.some(function (l) { return (l.from === id && l.to === D.vid) || (l.to === id && l.from === D.vid); });
-    }
-    function underPart(id) {
-      return D.links.some(function (l) { return l.from === id && l.link === 'PART_OF' && D.items[l.to] && D.items[l.to].kind === 'Choice'; });
-    }
-    list.forEach(function (n) {
-      if (n.type === 'part') n.f = (!direct(n.id) && underPart(n.id)) ? 0.58 : 0.42;
-    });
-    list.forEach(function (n) {
-      if (n.type !== 'task') return;
-      var part = nodes[D.serves[n.id]];
-      n.f = part && part.f === 0.58 ? 0.78 : 0.72;
-    });
-    var free = [];
-    list.forEach(function (n) {
-      if (n.type === 'helper') return;
-      var hs = n.type === 'task' && D.tookBy[n.id] ? D.tookBy[n.id].filter(function (h) { return nodes[h]; }) : [];
-      if (!hs.length) hs = (onWay[n.id] || []).filter(function (h) { return nodes[h]; });
-      if (hs.length) n.angle = meanAngle(hs.map(function (h) { return nodes[h].angle; }));
-      else free.push(n);
-    });
-    // marks on no helper's path: the widest free gaps of their ring
-    [0.42, 0.58, 0.72, 0.78].forEach(function (f) {
-      var onRing = list.filter(function (n) { return n.type !== 'helper' && n.f === f; });
-      var fixed = onRing.filter(function (n) { return free.indexOf(n) < 0; }).map(function (n) { return n.angle; });
-      var need = onRing.filter(function (n) { return free.indexOf(n) >= 0; });
-      var at = fillGaps(fixed, need.length);
-      need.forEach(function (n, i) { n.angle = at[i]; });
-    });
-    [0.42, 0.58, 0.72, 0.78, 1].forEach(function (f) {
-      spread(list.filter(function (n) { return n.f === f; }), f, f === 1 ? 44 : 34, C);
-    });
 
     // part marks: kept / dropped / new
     list.forEach(function (n) {
@@ -246,11 +543,17 @@
         if (part && part.name.trim().toLowerCase() === n.name.trim().toLowerCase()) lab.show = false;
       }
       if (lab.show) {
-        var nameW = measure(n.name, FONT_NAME);
+        lab.text = cutName(n.name, measure, FONT_NAME);
+        var nameW = measure(lab.text, FONT_NAME);
         if (n.type === 'part' && n.part !== 'kept') {
           lab.tagText = n.part === 'dropped' ? 'dropped' : 'new';
           lab.tagW = measure(lab.tagText, FONT_SMALL);
           nameW += 6 + lab.tagW;
+        }
+        if (n.type === 'part' && D.pins[n.id]) {   // the count of open pins sits beside the name, after the dropped / new tag
+          lab.pinText = pinWords(D.pins[n.id]);
+          lab.pinW = measure(lab.pinText, FONT_SMALL);
+          nameW += 6 + lab.pinW;
         }
         lab.w = nameW; lab.h = 18;
         if (n.type === 'helper') {
@@ -275,9 +578,13 @@
     var card = { x: C.x - 88, y: C.y - cardH / 2, w: 176, h: cardH, sentence: sentence, number: D.number };
 
     var model = { D: D, C: C, size: size, nodes: nodes, list: list, card: card, measure: measure };
+    planTree(model);
+    ringsOf(model, variant);
     curveSpecs(model);
+    arrange(model, variant, siblings);
     solve(model);
     segments(model);
+    model.cross = model.list.length > 2 ? crossings(model, true) : 0;
     return model;
   }
 
@@ -285,8 +592,9 @@
 
   function place(model, n, s) {
     var C = model.C, a = rad(n.angle + n.da);
-    n.x = C.x + n.f * C.rx * s * Math.cos(a);
-    n.y = C.y + n.f * C.ry * s * Math.sin(a);
+    var f = n.f + n.df;
+    n.x = C.x + f * C.rx * s * Math.cos(a);
+    n.y = C.y + f * C.ry * s * Math.sin(a);
   }
   function markBox(n) { var r = n.type === 'helper' ? 12 : 8; return { x: n.x - r, y: n.y - r, w: 2 * r, h: 2 * r }; }
   function primarySide(n) {
@@ -368,13 +676,26 @@
     var dx = p.x - model.C.x, dy = p.y - model.C.y, d = Math.hypot(dx, dy) || 1;
     return { x: dx / d, y: dy / d };
   }
+  // a control point kept between the two marks' angles round the centre and no nearer the centre than the inner mark (outward of the
+  // parent), and no further out than a little past the outer mark, so a curve stays in its own sector and never swings round a neighbour
+  function within(model, a, b, p) {
+    var C = model.C;
+    function pol(q) { var u = (q.x - C.x) / C.rx, v = (q.y - C.y) / C.ry; return { r: Math.hypot(u, v), t: Math.atan2(v, u) }; }
+    function turn(d) { while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }
+    var pa = pol(a), pb = pol(b), pp = pol(p);
+    if (pa.r < 1e-6) pa.t = pb.t;
+    if (pb.r < 1e-6) pb.t = pa.t;
+    var d = turn(pb.t - pa.t), e = Math.max(Math.min(0, d), Math.min(Math.max(0, d), turn(pp.t - pa.t)));
+    var r = Math.max(Math.min(pa.r, pb.r), Math.min(Math.max(pa.r, pb.r) + CURVE_PAST, pp.r)), t = pa.t + e;
+    return { x: C.x + r * Math.cos(t) * C.rx, y: C.y + r * Math.sin(t) * C.ry };
+  }
   function bendPoint(model, a, b, h) {
     var mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, o = outward(model, mid);
-    return { x: mid.x + o.x * h, y: mid.y + o.y * h };
+    return within(model, a, b, { x: mid.x + o.x * h, y: mid.y + o.y * h });
   }
   function needsCurve(model, a, b) {
     var mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, o = outward(model, mid);
-    return { a: a, c: { x: mid.x + o.x * 44, y: mid.y + o.y * 44 }, b: b };
+    return { a: a, c: within(model, a, b, { x: mid.x + o.x * 44, y: mid.y + o.y * 44 }), b: b };
   }
   function curveAt(q, t) {
     var u = 1 - t;
@@ -393,47 +714,41 @@
     return c;
   }
 
-  function solve(model) {
+  function labelledOf(model) {
     var order = [];
     ['helper', 'part', 'task'].forEach(function (t) {
       model.list.filter(function (n) { return n.type === t; }).sort(function (a, b) { return (b.f - a.f) || (a.angle - b.angle); })
         .forEach(function (n) { order.push(n); });
     });
     // helpers first (outer ring, widest labels), then parts, then tasks
-    var labelled = order.filter(function (n) { return n.label.show; });
-    var pad = 3;
-    WORK = 0;
-    // first without the lines (what the layout was before lines counted), then with them; the arrangement with the fewest
-    // overlaps of labels, marks, the card and tags wins, and among those the fewest with lines
-    LINES_ON = false;
-    var plain = runScales(model, labelled, pad), best = plain;
-    LINES_ON = true;
-    apply(model, plain); refreshLines(model);
-    var plainTotal = countOverlaps(model, labelled.map(function (n) { return { node: n, da: n.da, box: n.label.box, side: n.side }; }));
-    plain.score = plainTotal; plain.hard = model.hard;
-    if (plainTotal > 0) {
-      for (var rs = 0; rs < 4 && best.score > 0 && WORK <= WORK_LIMIT; rs++) {   // improve it with the lines counted
-        var better = attempt(model, labelled, plain.scale, pad, rs, plain);
-        if (better.hard < best.hard || (better.hard === best.hard && better.score < best.score)) best = better;
-      }
-      if (best.score > 0) {   // and a fresh start with the lines counted
-        var fresh = runScales(model, labelled, pad);
-        if (fresh.hard < best.hard || (fresh.hard === best.hard && fresh.score < best.score)) best = fresh;
-      }
+    return order.filter(function (n) { return n.label.show; });
+  }
+  function solve(model) {
+    var labelled = labelledOf(model), pad = 3, best = null;
+    for (var rs = 0; rs < 3 && (!best || best.score > 0) && (!best || WORK <= LIMIT); rs++) {
+      var res = attempt(model, labelled, rs, pad, 1);
+      if (!best || res.hard < best.hard || (res.hard === best.hard && res.score < best.score)) best = res;
     }
     apply(model, best);
   }
-
-  function runScales(model, labelled, pad) {
-    var best = null;
-    for (var si = 0; si < SCALES.length; si++) {
-      if (best && WORK > WORK_LIMIT) break;
-      var res = attempt(model, labelled, SCALES[si], pad, 0);
-      for (var rs = 1; rs < 4 && res.score > 0 && si < 3 && WORK <= WORK_LIMIT; rs++) { var again = attempt(model, labelled, SCALES[si], pad, rs); if (again.score < res.score) res = again; }
-      if (!best || res.hard < best.hard || (res.hard === best.hard && res.score < best.score)) best = res;
-      if (res.score === 0) break;
+  // the last resort for the arrangement kept: while a label is off the area or covers a mark, a label or the card, the whole drawing
+  // (every ring, the marks on them, the lines) is made smaller in steps and the places are searched again; the largest scale with
+  // none of those wins, else the one with the fewest (the full size on a tie). Marks, labels and the card keep their sizes.
+  function shrink(model) {
+    if (!model.hard) return;
+    var labelled = labelledOf(model), pad = 3;
+    var best = { score: model.overlaps, hard: model.hard, scale: model.scale || 1,
+      snap: labelled.map(function (n) { return { id: n.id, da: n.da, side: n.label.side }; }),
+      das: model.list.map(function (n) { return { id: n.id, da: n.da, df: n.df }; }) };
+    var from = WORK, prev = best.hard;
+    LIMIT = WORK + WORK_EACH;
+    for (var si = 0; si < SHRINKS.length && best.hard > 0 && WORK - from < SHRINK_WORK; si++) {
+      var res = attempt(model, labelled, 0, pad, SHRINKS[si]);
+      if (res.hard < best.hard) best = res;
+      if (res.hard > prev) break;   // a smaller drawing leaves more: the next is no better
+      prev = res.hard;
     }
-    return best;
+    apply(model, best);
   }
 
   function markFits(model, n, placed, pad) {
@@ -521,68 +836,85 @@
     return t;
   }
 
+  function clampDa(n, da) { return Math.max(n.lo, Math.min(n.hi, da)); }
   function rng(seed) {
     return function () { seed = (seed + 0x6D2B79F5) | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   }
 
-  // one try at scale s; with `from` (an earlier result) it starts from that arrangement instead of a fresh one
-  function attempt(model, labelled, s, pad, restart, from) {
-    if (from) {
-      from.das.forEach(function (d) { model.nodes[d.id].da = d.da; });
-      from.snap.forEach(function (q) { model.nodes[q.id].side = q.side; });
-      model.list.forEach(function (n) { place(model, n, s); });
-    } else model.list.forEach(function (n) { n.da = 0; place(model, n, s); n.side = primarySide(n); });
-    refreshLines(model);
-    // a first arrangement: each label in turn takes the first (nudge, side) that overlaps nothing placed so far
-    var placed = [];
-    function search(n) {
-      var bestC = 1e9, pick = null;
-      for (var ni = 0; ni < NUDGES.length; ni++) {
-        n.da = NUDGES[ni]; place(model, n, s); refreshLines(model, n.id);
+  var DFS = [0, 0.5, -0.5, 1, -1];   // the offsets from its ring a mark may take, as fractions of its room outward (dhi) or inward (dlo)
+  function dfAt(n, k) { var v = DFS[k]; return v >= 0 ? v * n.dhi : -v * n.dlo; }
+
+  // the place (nudge along the ring, offset from the ring, side) a label takes with the other labels where they stand: the first
+  // that conflicts with nothing, else the one with the fewest conflicts; `raw` is its conflict count
+  function search(model, n, placed, pad) {
+    var bestC = 1e9, pick = null;
+    for (var ni = 0; ni < NUDGES.length; ni++) {
+      if (NUDGES[ni] < n.lo || NUDGES[ni] > n.hi) continue;
+      var tried = [];
+      for (var dk = 0; dk < DFS.length; dk++) {
+        var df = dfAt(n, dk);
+        if (tried.indexOf(df) >= 0) continue;
+        tried.push(df);
+        n.da = NUDGES[ni]; n.df = df; place(model, n, model.s); refreshLines(model, n.id);
+        WORK++;
         var mc = markFits(model, n, placed, pad);
-        if (mc && ni > 0) continue;
-        var extra = model.fur, sides = SIDES[primarySide(n)];
+        if (mc && (ni > 0 || dk > 0)) continue;
+        var sides = SIDES[primarySide(n)];
         for (var k = 0; k < sides.length; k++) {
           var box = labelBox(n, sides[k]);
-          var c = conflictsOf(model, n, box, placed, pad, extra) + mc * 3 + 0.01 * k + Math.abs(NUDGES[ni]) * 0.002;
-          if (c < bestC) { bestC = c; pick = { node: n, da: n.da, box: box, side: sides[k] }; }
-          if (c < 0.5) return pick;
+          var raw = conflictsOf(model, n, box, placed, pad, model.fur) + mc * 3;
+          var c = raw + 0.01 * k + Math.abs(NUDGES[ni]) * 0.002 + Math.abs(df) * 5;
+          if (c < bestC) { bestC = c; pick = { node: n, da: n.da, df: df, box: box, side: sides[k], raw: raw }; }
+          if (raw < 0.5 && c < 0.5 + Math.abs(df) * 5 + 0.2) return pick;
         }
       }
-      return pick;
     }
-    if (!from) labelled.forEach(function (n) {
-      var p = search(n);
-      n.da = p.da; n.side = p.side; place(model, n, s); refreshLines(model, n.id);
+    return pick;
+  }
+
+  // one try: each label in turn takes the first place that overlaps nothing placed so far, then, while something still overlaps, the
+  // marks involved take better places (polish), and only when that is not enough a seeded random search (restart picks the seed)
+  function attempt(model, labelled, restart, pad, s) {
+    model.s = s;
+    model.list.forEach(function (n) { n.da = 0; n.df = 0; place(model, n, s); n.side = primarySide(n); });
+    refreshLines(model);
+    var placed = [];
+    labelled.forEach(function (n) {
+      var p = search(model, n, placed, pad);
+      n.da = p.da; n.df = p.df; n.side = p.side; place(model, n, s); refreshLines(model, n.id);
       placed.push(p);
     });
     refreshLines(model);
-    // then, while something still overlaps, a seeded random search: move one mark along its ring and/or change a label's side
     var c0 = cost(model, labelled, pad);
     if (c0 > 0) {
-      var seed = labelled.length * 7919 + Math.round(s * 100) + (restart || 0) * 104729, rand = rng(seed), best = c0, cur = c0;
-      var bestSnap = model.list.map(function (n) { return [n.da, n.side]; });
-      var iters = root.__iters || 3000, T0 = from ? 60 : Math.max(c0 / 20, 200);
+      polish(model, labelled, s, pad);
+      c0 = cost(model, labelled, pad);
+    }
+    if (c0 > 0) {
+      var seed = labelled.length * 7919 + (restart || 0) * 104729, rand = rng(seed), best = c0, cur = c0;
+      var bestSnap = model.list.map(function (n) { return [n.da, n.side, n.df]; });
+      var iters = root.__iters || ANNEAL_STEPS, T0 = Math.max(c0 / 20, 200);
       var cardBox = { x: model.card.x - 8, y: model.card.y - 8, w: model.card.w + 16, h: model.card.h + 16 };
       var fu = model.fur;
-      for (var it = 0; it < iters && best > 0; it++) {
+      for (var it = 0; it < iters && best > 0 && WORK <= LIMIT; it++) {
         var T = T0 * (1 - it / iters) + 1;
         var n = model.list[Math.floor(rand() * model.list.length)];
         if (rand() < 0.6) {   // aim at a mark that is part of an overlap more often
           var tries = 0;
           while (tries++ < 8 && !touching(model, labelled, n, pad)) n = model.list[Math.floor(rand() * model.list.length)];
         }
-        var oda = n.da, oside = n.side, before = partial(model, labelled, n, pad, fu, cardBox, model.size);
-        if (rand() < 0.65) { var span = n.type === 'helper' ? 60 : 120; n.da = Math.round((rand() * span - span / 2) * 2) / 2; }
+        var oda = n.da, odf = n.df, oside = n.side, before = partial(model, labelled, n, pad, fu, cardBox, model.size);
+        if (rand() < 0.65) { var span = n.type === 'helper' ? 60 : 120; n.da = clampDa(n, Math.round((rand() * span - span / 2) * 2) / 2); }
+        if (rand() < 0.35) n.df = dfAt(n, Math.floor(rand() * DFS.length));
         if (n.label.show && rand() < 0.5) n.side = rand() < 0.4 ? primarySide(n) : ALLSIDES[Math.floor(rand() * ALLSIDES.length)];
         place(model, n, s); refreshLines(model, n.id);
         var c = cur - before + partial(model, labelled, n, pad, fu, cardBox, model.size);
         if (c <= cur || rand() < Math.exp((cur - c) / T)) {
           cur = c;
-          if (c < best - 1e-6) { best = c; bestSnap = model.list.map(function (m) { return [m.da, m.side]; }); }
-        } else { n.da = oda; n.side = oside; place(model, n, s); refreshLines(model, n.id); }
+          if (c < best - 1e-6) { best = c; bestSnap = model.list.map(function (m) { return [m.da, m.side, m.df]; }); }
+        } else { n.da = oda; n.df = odf; n.side = oside; place(model, n, s); refreshLines(model, n.id); }
       }
-      model.list.forEach(function (m, i) { m.da = bestSnap[i][0]; m.side = bestSnap[i][1]; place(model, m, s); });
+      model.list.forEach(function (m, i) { m.da = bestSnap[i][0]; m.side = bestSnap[i][1]; m.df = bestSnap[i][2]; place(model, m, s); });
       refreshLines(model);
       if (best > 0) polish(model, labelled, s, pad);
     }
@@ -598,35 +930,40 @@
         if (countOverlaps(model, again) !== 0) n.side = old;
       });
       placed = labelled.map(function (n) { return { node: n, da: n.da, box: labelBox(n, n.side), side: n.side }; });
+      sc = countOverlaps(model, placed);
     }
     var snapO = placed.map(function (p) { return { id: p.node.id, da: p.node.da, side: p.side }; });
-    var das = model.list.map(function (n) { return { id: n.id, da: n.da }; });
+    var das = model.list.map(function (n) { return { id: n.id, da: n.da, df: n.df }; });
     return { score: sc, hard: model.hard, scale: s, snap: snapO, das: das };
   }
 
-  // while something still overlaps: each mark involved in an overlap takes the best place it can (every nudge along its ring
-  // and every side), one after another, until a pass improves nothing
+  // while something still overlaps: each mark involved in an overlap takes the best place it can (every nudge along its ring, every
+  // offset from it and every side), one after another, until a pass improves nothing
   function polish(model, labelled, s, pad) {
     var cardBox = { x: model.card.x - 8, y: model.card.y - 8, w: model.card.w + 16, h: model.card.h + 16 }, fu = model.fur;
-    var span = [0, 4, -4, 8, -8, 12, -12, 16, -16, 20, -20, 25, -25, 30, -30, 36, -36, 42, -42, 48, -48, 56, -56, 64, -64];
-    for (var pass = 0; pass < 6; pass++) {
+    var span = [0, 4, -4, 8, -8, 12, -12, 18, -18, 26, -26];
+    for (var pass = 0; pass < 4 && WORK <= LIMIT; pass++) {
       var improved = false;
       for (var i = 0; i < model.list.length; i++) {
         var n = model.list[i];
         var here = partial(model, labelled, n, pad, fu, cardBox, model.size);
-        if (here <= 0) continue;
-        var oda = n.da, oside = n.side, bestC = here, bda = oda, bside = oside;
+        if (here <= 0 || WORK > LIMIT) continue;
+        var oda = n.da, odf = n.df, oside = n.side, bestC = here, bda = oda, bdf = odf, bside = oside;
         var sides = n.label.show ? ALLSIDES : [oside];
         for (var a = 0; a < span.length; a++) {
           var da = n.type === 'helper' ? oda + span[a] / 2 : oda + span[a];
-          n.da = da; place(model, n, s); refreshLines(model, n.id);
-          for (var k = 0; k < sides.length; k++) {
-            n.side = sides[k];
-            var c = partial(model, labelled, n, pad, fu, cardBox, model.size);
-            if (c < bestC - 1e-6) { bestC = c; bda = da; bside = sides[k]; }
+          for (var dk = 0; dk < DFS.length; dk++) {
+            n.da = clampDa(n, da);
+           
+            n.df = dfAt(n, dk); place(model, n, s); refreshLines(model, n.id);
+            for (var k = 0; k < sides.length; k++) {
+              n.side = sides[k];
+              var c = partial(model, labelled, n, pad, fu, cardBox, model.size);
+              if (c < bestC - 1e-6) { bestC = c; bda = n.da; bdf = n.df; bside = sides[k]; }
+            }
           }
         }
-        n.da = bda; n.side = bside; place(model, n, s); refreshLines(model, n.id);
+        n.da = bda; n.df = bdf; n.side = bside; place(model, n, s); refreshLines(model, n.id);
         if (bestC < here - 1e-6) improved = true;
       }
       if (!improved) break;
@@ -671,8 +1008,8 @@
 
   function apply(model, res) {
     var nodes = model.nodes;
-    model.scale = res.scale; model.overlaps = res.score;
-    res.das.forEach(function (d) { nodes[d.id].da = d.da; place(model, nodes[d.id], res.scale); });
+    model.scale = res.scale; model.overlaps = res.score; model.hard = res.hard;
+    res.das.forEach(function (d) { nodes[d.id].da = d.da; nodes[d.id].df = d.df || 0; place(model, nodes[d.id], res.scale); });
     res.snap.forEach(function (p) {
       var n = nodes[p.id], b = labelBox(n, p.side);
       n.label.box = b; n.label.side = p.side;
@@ -733,6 +1070,9 @@
       if (fa > fb) { var t = A; A = B; B = t; }
       add({ key: 'dim:' + pair, a: A, b: B, link: l.link, step: null, last: false, helper: null, helpers: [], file: false, dim: true });
     });
+    var seenAt = model.tree.seen;
+    function rankOf(id) { return id === D.vid ? -1 : seenAt[id]; }
+    specs.forEach(function (sp) { sp.rank = Math.max(rankOf(sp.a), rankOf(sp.b)); });
     model.specs = specs; model.specsOf = byNode;
     furnitureSpecs(model);
   }
@@ -748,7 +1088,29 @@
       return { q: { a: pa, c: { x: 2 * bend.x - mid.x, y: 2 * bend.y - mid.y }, b: pb }, bend: bend };
     }
     if (sp.link === 'NEEDS') return { q: needsCurve(model, pa, pb) };
-    return { q: curveD(pa, pb, 0.07) };
+    return { q: fanCurve(model, pa, pb) };
+  }
+  // an ordinary step: a slight curve; when the two ends are more than FAN_DEG round the centre from each other (a wide fan from a part)
+  // the control point is pushed out until the curve stays as far from the centre (in the ellipse's own distance) as its inner end
+  function fanCurve(model, a, b) {
+    var q = curveD(a, b, 0.07), C = model.C;
+    function pol(p) { var u = (p.x - C.x) / C.rx, v = (p.y - C.y) / C.ry; return { r: Math.hypot(u, v), t: Math.atan2(v, u) }; }
+    var pa = pol(a), pb = pol(b), d = pb.t - pa.t;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    if (pa.r < 1e-6 || pb.r < 1e-6 || Math.abs(d) * 180 / Math.PI <= FAN_DEG) return q;
+    var inner = Math.min(pa.r, pb.r), outer = Math.max(pa.r, pb.r), t = pa.t + d / 2, rc = pol(q.c).r, top = outer + FAN_PAST;
+    function low(c) {
+      var m = 1e9;
+      for (var i = 1; i < 10; i++) { var p = pol(curveAt({ a: a, c: c, b: b }, i / 10)); if (p.r < m) m = p.r; }
+      return m;
+    }
+    var c = q.c;
+    while (low(c) < inner - 0.004 && rc < top) {
+      rc += 0.04;
+      c = { x: C.x + rc * Math.cos(t) * C.rx, y: C.y + rc * Math.sin(t) * C.ry };
+    }
+    return { a: a, c: c, b: b };
   }
 
   // points along a line, a few pixels apart, with their bounding box: what a label is tested against
@@ -770,7 +1132,6 @@
   // how many sampled points of a line fall in a label's box (not counting the stretch beside the label's own mark)
   function lineHits(sp, box, own) {
     var bb = sp.bb, g = 1.5, c = 0;
-    if (!LINES_ON) return 0;
     if (bb.x1 < box.x - g || bb.x0 > box.x + box.w + g || bb.y1 < box.y - g || bb.y0 > box.y + box.h + g) return 0;
     for (var i = 0; i < sp.pts.length; i++) {
       var p = sp.pts[i];
@@ -790,6 +1151,55 @@
       segs[sp.key] = { key: sp.key, a: sp.a, b: sp.b, q: g.q, d: qd(g.q), bend: g.bend || null, link: sp.link, step: sp.step, last: sp.last, helper: sp.helper, helpers: sp.helpers, file: sp.file };
     });
     model.segs = segs; model.dim = dim; model.furniture = furniture(model);
+    settleTags(model);
+  }
+
+  // the tags ("shares a file") and "needs" texts take the clearest place along their own curve: each place from 0.15 to 0.85 of the
+  // way along it, on either side, is scored by its distance to every other line, and a place is clear only when it is TAG_LINE from
+  // every other line, TAG_CARD from the card, off every label and mark and every tag already placed, and inside the frame. A tag with
+  // no clear place is not drawn: its words become the `title` of its own curve.
+  function settleTags(model) {
+    var shown = [], placed = [], obst = [], size = model.size, cd = model.card, hidden = {};
+    var cardBox = { x: cd.x - TAG_CARD, y: cd.y - TAG_CARD, w: cd.w + 2 * TAG_CARD, h: cd.h + 2 * TAG_CARD };
+    model.list.forEach(function (n) { obst.push(markBox(n)); if (n.label.show) obst.push(n.label.box); });
+    function gap(p, b) { var dx = Math.max(b.x - p.x, 0, p.x - b.x - b.w), dy = Math.max(b.y - p.y, 0, p.y - b.y - b.h); return Math.hypot(dx, dy); }
+    model.fur.forEach(function (f) {
+      var own = null;
+      Object.keys(model.segs).forEach(function (k) {   // the curve of a step on the way, else (a helper's last step) its own line
+        var sg = model.segs[k];
+        if ([sg.a, sg.b].sort().join('|') === f.key && (!own || (own.last && !sg.last))) own = sg;
+      });
+      if (!own) { f.own = null; shown.push(f); return; }
+      f.own = own.key;
+      var best = null;
+      for (var ti = 0; ti <= 14; ti++) for (var oi = 0; oi <= 5; oi++) {
+        var t = 0.15 + ti * 0.05, P = curveAt(own.q, t), u = 1 - t;
+        var tx = 2 * u * (own.q.c.x - own.q.a.x) + 2 * t * (own.q.b.x - own.q.c.x), ty = 2 * u * (own.q.c.y - own.q.a.y) + 2 * t * (own.q.b.y - own.q.c.y);
+        var tl = Math.hypot(tx, ty) || 1, nx = -ty / tl, ny = tx / tl, d = Math.abs(nx) * f.w / 2 + Math.abs(ny) * f.h / 2 + TAG_OFF + 2 * oi;
+        for (var sd = -1; sd <= 1; sd += 2) {
+          var box = { x: P.x + sd * nx * d - f.w / 2, y: P.y + sd * ny * d - f.h / 2, w: f.w, h: f.h };
+          if (outside(box, size) || hit(box, cardBox, 0)) continue;
+          var bad = false, i;
+          for (i = 0; i < obst.length && !bad; i++) if (hit(box, obst[i], 3)) bad = true;
+          for (i = 0; i < placed.length && !bad; i++) if (hit(box, placed[i], 3)) bad = true;
+          if (bad) continue;
+          var near = 1e9, g;
+          for (i = 0; i < model.specs.length && near >= TAG_LINE; i++) {
+            var sp = model.specs[i];
+            if (sp.key === own.key || (sp.dim && sp.key === 'dim:' + f.key)) continue;
+            var bb = sp.bb;
+            if (bb.x1 < box.x - TAG_LINE || bb.x0 > box.x + box.w + TAG_LINE || bb.y1 < box.y - TAG_LINE || bb.y0 > box.y + box.h + TAG_LINE) continue;
+            for (var j = 0; j < sp.pts.length; j++) { g = gap(sp.pts[j], box); if (g < near) near = g; }
+          }
+          if (near < TAG_LINE) continue;
+          var sc = Math.min(near, 40) - 30 * Math.abs(t - 0.5) - oi;
+          if (!best || sc > best.sc) best = { sc: sc, box: box };
+        }
+      }
+      if (best) { f.x = best.box.x; f.y = best.box.y; placed.push(best.box); shown.push(f); }
+      else { own.title = f.text; hidden[f.key] = 1; }
+    });
+    model.furniture = shown;
   }
 
   // what each line is, given what each helper has heard: the pure part the tests read
@@ -808,19 +1218,19 @@
     Object.keys(model.segs).forEach(function (k) {
       var s = model.segs[k], inFocus = !!focusKeys[k];
       if (!s.last) {
-        out.push({ key: k, role: 'route', d: s.d, step: s.step, focus: inFocus, helpers: s.helpers });
+        out.push({ key: k, role: 'route', d: s.d, step: s.step, focus: inFocus, helpers: s.helpers, title: s.title || null });
         return;
       }
       var v = hv[s.helper] || {};
       var kind = v.kind || (model.D.paths[s.helper] && model.D.paths[s.helper].lit ? 'go' : 'soon');
       if (kind === 'soon') {
-        out.push({ key: k, role: 'waiting', d: s.d, step: s.step, helper: s.helper, focus: inFocus });
+        out.push({ key: k, role: 'waiting', d: s.d, step: s.step, helper: s.helper, focus: inFocus, title: s.title || null });
         var half = splitFirst(s.q);
         out.push({ key: 'half:' + s.helper, role: 'half', d: qd(half), dot: half.b, step: s.step, helper: s.helper, focus: inFocus });
       } else if (kind === 'late') {
-        out.push({ key: k, role: 'late', d: s.d, step: s.step, helper: s.helper, focus: inFocus });
+        out.push({ key: k, role: 'late', d: s.d, step: s.step, helper: s.helper, focus: inFocus, title: s.title || null });
       } else {
-        out.push({ key: k, role: 'heard', d: s.d, step: s.step, helper: s.helper, focus: inFocus });
+        out.push({ key: k, role: 'heard', d: s.d, step: s.step, helper: s.helper, focus: inFocus, title: s.title || null });
       }
     });
     model.dim.forEach(function (s) { out.push({ key: s.key, role: 'dim', d: s.d }); });
@@ -835,14 +1245,14 @@
   }
 
   // the pure layout: what is drawn and where, with no DOM
-  function layout(graph, version, measure, size) {
-    var m = build(graph, version, measure, size);
+  function layout(graph, version, measure, size, pins) {
+    var m = build(graph, version, measure, size, pins);
     var marks = [];
     m.list.forEach(function (n) {
       marks.push({ id: n.id, type: n.type, name: n.name, x: n.x, y: n.y, f: n.f, part: n.part || null,
-                   label: n.label.show ? { x: n.label.box.x, y: n.label.box.y, w: n.label.box.w, h: n.label.box.h, side: n.label.side, tag: n.label.tagText || null } : null });
+                   label: n.label.show ? { text: n.label.text, x: n.label.box.x, y: n.label.box.y, w: n.label.box.w, h: n.label.box.h, side: n.label.side, tag: n.label.tagText || null, pins: n.label.pinText || null } : null });
     });
-    return { size: m.size, center: m.C, scale: m.scale, overlaps: m.overlaps, work: WORK, card: m.card, marks: marks, model: m,
+    return { size: m.size, center: m.C, scale: m.scale, overlaps: m.overlaps, hard: m.hard, work: WORK, card: m.card, marks: marks, model: m,
              lines: function (view) { return lines(m, view); }, furniture: m.furniture, helperIds: m.D.helpers.map(function (h) { return h.id; }) };
   }
 
@@ -1158,7 +1568,7 @@
 
   // what the layout depends on: the drawn items and the links between them, the paths' shape, the parts and the version's words;
   // not what each helper has heard (heard items, their links, `lit`, `answer`, `heard_at`)
-  function layoutKey(graph, version) {
+  function layoutKey(graph, version, pins) {
     var drawn = {}, kinds = { Version: 1, Choice: 1, Work: 1, Agent: 1 };
     var items = (graph.items || []).filter(function (it) { if (kinds[it.kind]) { drawn[it.id] = 1; return true; } return false; })
       .map(function (it) { return [it.id, it.kind, it.name]; });
@@ -1168,7 +1578,10 @@
       return [p.helper, (pp.items || []).map(function (it) { return [it.id, it.kind]; }), (pp.links || []).map(function (l) { return [l.from, l.link, l.to]; })];
     });
     var v = version ? [version.id, version.sentence, version.number] : null;
-    return JSON.stringify([items, links, paths, graph.parts, v, graph.version && graph.version.id || graph.version]);
+    var key = [items, links, paths, graph.parts, v, graph.version && graph.version.id || graph.version];
+    var counts = pinCounts(pins);
+    if (Object.keys(counts).length) key.push(counts);   // with no pins the key is what it always was
+    return JSON.stringify(key);
   }
 
   // the drawing's elements are gone from the area (something emptied it): forget them, so the next render draws everything again
@@ -1220,10 +1633,10 @@
     var st = stateOf(wrap);
     st.w = size.w; st.h = size.h;
     // the layout depends on what is drawn, not on what each helper has heard, so it is kept between polls
-    var sig = layoutKey(graph, data.version) + '#' + fontEpoch + '#' + size.w + 'x' + size.h;   // a face that loads late measures the labels again
+    var sig = layoutKey(graph, data.version, data.pins) + '#' + fontEpoch + '#' + size.w + 'x' + size.h;   // a face that loads late measures the labels again
     var cached = cache.get(wrap) || { sigs: [], lays: {} }, lay = cached.lays[sig];   // the last few sizes are kept, so the dock shown and hidden again lays out only once each
     if (!lay) {
-      lay = layout(graph, data.version, browserMeasure, size);
+      lay = layout(graph, data.version, browserMeasure, size, data.pins);
       cached.lays[sig] = lay; cached.sigs.push(sig);
       while (cached.sigs.length > 4) delete cached.lays[cached.sigs.shift()];
       cache.set(wrap, cached);
@@ -1249,10 +1662,11 @@
     Object.keys(D.paths).forEach(function (h) { kinds[h] = kindOf(m, view, h); });
 
     // rings, dim lines, waiting dashes, glow, core, late dashes, dots (the design's layers, in its order)
+    // no layer takes the pointer on its own (as the questions layer): only a line that is a helper's or has hover words does, on its stroke
     var L = {
-      ring: svgLayer(wrap, 'ring', size), dim: svgLayer(wrap, 'dim', size), wait: svgLayer(wrap, 'wait', size),
-      glow: svgLayer(wrap, 'glow', size, 'filter:blur(5px)'), core: svgLayer(wrap, 'core', size), late: svgLayer(wrap, 'late', size),
-      dot: svgLayer(wrap, 'dot', size)
+      ring: svgLayer(wrap, 'ring', size, 'pointer-events:none'), dim: svgLayer(wrap, 'dim', size, 'pointer-events:none'), wait: svgLayer(wrap, 'wait', size, 'pointer-events:none'),
+      glow: svgLayer(wrap, 'glow', size, 'filter:blur(5px);pointer-events:none'), core: svgLayer(wrap, 'core', size, 'pointer-events:none'), late: svgLayer(wrap, 'late', size, 'pointer-events:none'),
+      dot: svgLayer(wrap, 'dot', size, 'pointer-events:none')
     };
     var rings = [0.43, 0.71, 1].map(function (f) {
       return { key: 'ring' + f, tag: 'ellipse', attrs: { cx: m.C.x, cy: m.C.y, rx: f4(f * m.C.rx * m.scale), ry: f4(f * m.C.ry * m.scale), stroke: COL.ring, 'stroke-width': 1 } };
@@ -1262,10 +1676,10 @@
     var dim = [], wait = [], glow = [], core = [], late = [], dots = [];
     var focusKind = focus ? kindOf(m, view, focus) : null, notHeardFocus = focusKind === 'soon' || focusKind === 'late';
     specs.forEach(function (sp) {
-      var who = sp.helper ? { 'data-helper': sp.helper, 'data-role': sp.role } : {};   // a helper's own last-step line says whose and which
+      var who = sp.helper ? { 'data-helper': sp.helper, 'data-role': sp.role, 'pointer-events': 'stroke' } : {};   // a helper's own last-step line says whose and which
       if (sp.role === 'dim') dim.push({ key: sp.key, attrs: { d: sp.d, stroke: COL.dim, 'stroke-width': 1.4 } });
-      else if (sp.role === 'waiting') wait.push({ key: 'wait:' + sp.key, attrs: assign({ d: sp.d, stroke: COL.wait, 'stroke-width': 1.4, 'stroke-dasharray': '3 5', 'stroke-linecap': 'round' }, who) });
-      else if (sp.role === 'late') late.push({ key: 'late:' + sp.key, attrs: assign({ d: sp.d, stroke: COL.late, 'stroke-width': 1.6, 'stroke-dasharray': '3 5', 'stroke-linecap': 'round' }, who) });
+      else if (sp.role === 'waiting') wait.push({ key: 'wait:' + sp.key, attrs: assign({ d: sp.d, stroke: COL.wait, 'stroke-width': 1.4, 'stroke-dasharray': '3 5', 'stroke-linecap': 'round' }, who), sp: sp });
+      else if (sp.role === 'late') late.push({ key: 'late:' + sp.key, attrs: assign({ d: sp.d, stroke: COL.late, 'stroke-width': 1.6, 'stroke-dasharray': '3 5', 'stroke-linecap': 'round' }, who), sp: sp });
       else {   // route, heard, half: lit
         var strong = !focus || sp.focus;
         // a focus on a helper that has not heard keeps the heard helpers' lines lit, a little dimmer than the selected path
@@ -1277,15 +1691,23 @@
       }
     });
     sync(L.dim, dim, st);
-    sync(L.wait, wait, st, { fade: fade });
+    function hoverWords(el, s) {   // a link tag with no clear place on its curve is a hover text on the curve, on a wide invisible stroke when it is the glow's
+      if (s.title) {
+        el.setAttribute('pointer-events', 'stroke');
+        if (!el.__title) { el.__title = document.createElementNS(SVGNS, 'title'); el.appendChild(el.__title); }
+        if (el.__title.textContent !== s.title) el.__title.textContent = s.title;
+      } else if (el.__title) { el.removeChild(el.__title); el.__title = null; if (!el.getAttribute('data-helper')) el.removeAttribute('pointer-events'); }
+    }
+    sync(L.wait, wait, st, { fade: fade, each: function (el, sp) { if (sp.sp) hoverWords(el, sp.sp); } });
     var litHook = { fade: fade, each: function (el, sp, created) {
       var s = sp.sp; if (!s) return;
+      hoverWords(el, s);
       if (intro && created && s.step != null) runLight(el, SIGNIN_STEP_MS, s.step * SIGNIN_STEP_MS);
       else if (created && fill[s.key] && !reduced) runLight(el, FILL_MS, 0);
     } };
     sync(L.glow, glow, st, litHook);
     sync(L.core, core, st, litHook);
-    sync(L.late, late, st, { fade: fade });
+    sync(L.late, late, st, { fade: fade, each: function (el, sp) { if (sp.sp) hoverWords(el, sp.sp); } });
     sync(L.dot, dots, st, { fade: fade, each: function (el, sp, created) {
       if (created && !reduced && el.animate) {
         el.__pulse = el.animate({ opacity: [1, 0.35, 1] }, { duration: PULSE_MS, iterations: Infinity, easing: 'ease-in-out' });
@@ -1312,13 +1734,17 @@
     }
     // a helper's label: the name, then a dot and the second line; a new second line changes only the dot's class and the text
     function putHelperLabel(n, cls, pos, dotc, line) {
-      var key = 'lb:' + n.id, el = put(key, cls, pos, '<span class="n">' + esc(n.name) + '</span><span class="s"><span class="dot"></span></span>', n.id);
+      var key = 'lb:' + n.id, el = put(key, cls, pos, '<span class="n">' + esc(n.label.text) + '</span><span class="s"><span class="dot"></span></span>', n.id);
       var s = el.lastChild, dot = s.firstChild, g = el.__sig;
       if (g.dotc !== dotc) { dot.className = dotc; g.dotc = dotc; }
       if (g.line !== line) {
         if (s.childNodes.length > 1) s.lastChild.nodeValue = line; else s.appendChild(document.createTextNode(line));
         g.line = line;
       }
+    }
+    function setTitle(n) {   // a cut name keeps its whole text as the label's title
+      var el = htmlEls['lb:' + n.id], full = n.label.text !== n.name ? n.name : '';
+      if (el && el.__sig.title !== full) { if (full) el.setAttribute('title', full); else el.removeAttribute('title'); el.__sig.title = full; }
     }
     var anyLit = specs.some(function (sp) { return sp.role === 'route' || sp.role === 'heard' || sp.role === 'half'; });
     var cd = m.card;
@@ -1351,16 +1777,19 @@
       var inner;
       if (n.type === 'part') {
         var tone = n.part === 'dropped' ? 'goes' : n.part === 'new' ? 'new' : 'stays';
-        var tg = n.label.tagText ? '<span class="tg ' + tone + '">' + n.label.tagText + '</span>' : '';
-        inner = '<span class="n ' + tone + '">' + (n.label.tagFirst ? tg : '') + esc(n.name) + (n.label.tagFirst ? '' : tg) + '</span>';
-      } else if (n.type === 'task') inner = '<span class="n">' + esc(n.name) + '</span>';
+        var tg = (n.label.tagText ? '<span class="tg ' + tone + '">' + n.label.tagText + '</span>' : '') +
+          (n.label.pinText ? '<span class="tg pins">' + esc(n.label.pinText) + '</span>' : '');
+        inner = '<span class="n ' + tone + '">' + (n.label.tagFirst ? tg : '') + esc(n.label.text) + (n.label.tagFirst ? '' : tg) + '</span>';
+      } else if (n.type === 'task') inner = '<span class="n">' + esc(n.label.text) + '</span>';
       else {
         var hv = (view.helpers || {})[n.id] || {}, kk = kindOf(m, view, n.id);
         var dotc = kk === 'soon' ? 'dot hollow' : kk === 'late' ? 'dot hollow attn' : 'dot ' + (kk === 'go' || kk === 'warned' || kk === 'stop' ? kk : 'go');
         putHelperLabel(n, 'bl' + (al === 'r' ? ' r' : al === 'c' ? ' c' : ''), pos, dotc, hv.line || '');
+        setTitle(n);
         return;
       }
       put('lb:' + n.id, 'bl' + (al === 'r' ? ' r' : al === 'c' ? ' c' : ''), pos, inner, null);
+      setTitle(n);
     });
     // "shares a file" tags and "needs" texts
     m.furniture.forEach(function (f) {

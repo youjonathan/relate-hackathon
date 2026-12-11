@@ -119,6 +119,9 @@ ANSWER_COUNTED_LINE = "{counted_by} answered first: “{counted_words}”. That 
 ASK_TEAM_OFF = "The talk box is switched off, so your question was not recorded."
 MESSAGES_SHOWN = 5  # the most messages one step shows a helper
 MESSAGES_VIEW = 200  # the most unheard messages the view carries (the hook cuts to MESSAGES_SHOWN after leaving out those it showed)
+PINS_SWITCH = "pins"  # the pins' switch (docs/pins.md): a pin is heard, and the pin-reply command works, only with it on
+PINS_SHOWN = 10  # the most pins one step shows a helper (one picture's pins come as one note)
+PINS_VIEW = 200  # the most unheard pins the view carries
 MESSAGE_TEXT_MAX = 500  # a message's words and a question shown with it are cut here (a message is at most 500 characters)
 # the events this program is installed for, each in every mode
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd", "SubagentStop")  # (`SubagentStop` is Claude Code's only: Codex has no sub-helper moment)
@@ -145,7 +148,7 @@ WAKE_START_GRACE = 20.0  # seconds a waiter armed at `SessionStart` leaves the s
 
 
 # the slip lines the laptop's helper needs for everything the hooks record; `hooks.SLIP_LINES` is
-# these followed by `handoutheard.SLIP_LINES`, `research.SLIP_LINES`, `talkrecords.SLIP_LINES`, `demotests.SLIP_LINES`, `alreadybuilt.SLIP_LINES`, `room.SLIP_LINES`, `taking.SLIP_LINES` and `notesrecords.SLIP_LINES` (worked out on first use:
+# these followed by `handoutheard.SLIP_LINES`, `research.SLIP_LINES`, `talkrecords.SLIP_LINES`, `demotests.SLIP_LINES`, `alreadybuilt.SLIP_LINES`, `room.SLIP_LINES`, `taking.SLIP_LINES`, `notesrecords.SLIP_LINES`, `pins.SLIP_LINES` and `productdrawing.SLIP_LINES` (worked out on first use:
 # `research` imports this module)
 _HOOK_SLIP_LINES = (
     "add Agent (name, tool)", "add Work (title)", "add File (path)", "add Heard (at)",
@@ -162,12 +165,13 @@ _HOOK_SLIP_LINES = (
 
 def __getattr__(name):
     if name == "SLIP_LINES":
-        from . import (alreadybuilt, demotests, giveback, handoutheard, notesrecords, research, room, signins, taking,
-                       talkrecords)
+        from . import (alreadybuilt, demotests, giveback, handoutheard, notesrecords, pins, productdrawing, research, room,
+                       signins, taking, talkrecords)
         lines = globals()["SLIP_LINES"] = (_HOOK_SLIP_LINES + handoutheard.SLIP_LINES + research.SLIP_LINES
                                            + talkrecords.SLIP_LINES + demotests.SLIP_LINES + alreadybuilt.SLIP_LINES
                                            + room.SLIP_LINES + taking.SLIP_LINES + signins.SLIP_LINES
-                                           + giveback.SLIP_LINES + notesrecords.SLIP_LINES)
+                                           + giveback.SLIP_LINES + notesrecords.SLIP_LINES + pins.SLIP_LINES
+                                           + productdrawing.SLIP_LINES)
         return lines
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
@@ -339,6 +343,42 @@ def may_hear_messages(kinds, slip) -> bool:
     adds = any(g.verb == "add" and g.kind == "Heard" and "at" in g.fields for g in slip.grants)
     links = {(g.from_kind, g.link, g.to_kind) for g in slip.grants if g.verb == "link"}
     return adds and {("Agent", "HEARD", "Heard"), ("Heard", "OF", "Message")} <= links
+
+
+def may_hear_pins(kinds, slip) -> bool:
+    """Whether the laptop's helper identity may record a pin heard and a reply to it: the copy's kinds hold the pin
+    kinds and `Heard OF Pin` with `Agent HEARD Heard`, and its slip grants `add Heard (at)`, `link Agent HEARD Heard`,
+    `link Heard OF Pin`, `add PinReply`, `link PinReply OF Pin` and `link Agent REPLIED PinReply`. Without it no pin is
+    shown (it could never be recorded heard, or answered)."""
+    if slip is None:
+        return False
+    from . import pins
+    if not pins._kinds_allow(kinds) or "Heard" not in kinds.fields:
+        return False
+    if ("Heard", "Pin") not in kinds.links.get("OF", ()) or ("Agent", "Heard") not in kinds.links.get("HEARD", ()):
+        return False
+    adds = {g.kind for g in slip.grants if g.verb == "add" and (g.kind != "Heard" or "at" in g.fields)}
+    links = {(g.from_kind, g.link, g.to_kind) for g in slip.grants if g.verb == "link"}
+    return ({"Heard", "PinReply"} <= adds
+            and {("Agent", "HEARD", "Heard"), ("Heard", "OF", "Pin"), ("PinReply", "OF", "Pin"), ("Agent", "REPLIED", "PinReply")} <= links)
+
+
+def may_hear_pins_here(copy_dir) -> bool:
+    """`may_hear_pins` for the copy folder's own kinds and the slip its helper holds on disk, with the `pins` switch on
+    (the wake's look, which has no gatekeeper's book in hand). False, never an error, when either cannot be read."""
+    try:
+        if not switches.is_on(PINS_SWITCH, copy_dir):
+            return False
+        from . import research, talkrecords
+        from .copy import Copy, load_slipbook
+        copy = Path(copy_dir)
+        helper = talkrecords._helper_name(copy)
+        if helper is None:
+            return False
+        book, _ = load_slipbook(Copy.open(copy))
+        return may_hear_pins(research._kinds_in_force(copy), book.current(helper))
+    except Exception:
+        return False
 
 
 UNKNOWN_OP = "unknown op"  # what a running `up` that predates the read operations answers
@@ -591,6 +631,12 @@ def ask_team_command(copy_dir, session: str = "SESSION_ID") -> str:
     src = Path(__file__).resolve().parents[1]
     return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} ask-team "
             f"--copy {shlex.quote(str(copy_dir))} --session {shlex.quote(session)} \"your question\"")
+
+
+def pin_reply_command(copy_dir, pin_id: str = "PIN_ID", session: str = "SESSION_ID") -> str:
+    src = Path(__file__).resolve().parents[1]
+    return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} pin-reply "
+            f"--copy {shlex.quote(str(copy_dir))} --pin {shlex.quote(pin_id)} --session {shlex.quote(session)} \"what you did\"")
 
 
 def give_back_command(copy_dir, session: str = "SESSION_ID") -> str:
@@ -878,8 +924,77 @@ def messages_to(conn, agent_id: str) -> list[dict]:
     return out
 
 
+# the pins, with the picture each is on and the demo step it shows, the parts each is about, who each is sent to, each
+# one's states, and what this Agent has heard: read together by `pins_to`
+_PINS_ALL = ("MATCH (p:Pin)-[:PINNED_ON]->(pic:Picture) OPTIONAL MATCH (pic)-[:OF]->(s:DemoStep) "
+             "RETURN p.id AS id, p.at AS at, p.by AS by, p.n AS n, p.x AS x, p.y AS y, p.w AS w, p.h AS h, p.words AS words, "
+             "p.drawn AS drawn, pic.id AS picture, pic.hash AS hash, pic.ext AS ext, s.title AS step ORDER BY p.at, p.id")
+_PINS_PARTS = "MATCH (p:Pin)-[:ABOUT]->(c:Choice) RETURN p.id AS pin, c.id AS part, c.title AS title ORDER BY c.id"
+_PINS_SENT = "MATCH (p:Pin)-[:SENT_TO]->(a:Agent) RETURN p.id AS pin, a.id AS agent"
+_PINS_STATES = "MATCH (s:PinState)-[:OF]->(p:Pin) RETURN p.id AS pin, s.id AS id, s.at AS at, s.state AS state"
+_PINS_HEARD = "MATCH (a:Agent {id: $a})-[:HEARD]->(:Heard)-[:OF]->(p:Pin) RETURN DISTINCT p.id AS id"
+_PINS_AGENT = "MATCH (a:Agent {id: $a}) RETURN a.tool AS tool"
+
+
+def pins_to(conn, agent_id: str, copy_dir=None) -> list[dict]:
+    """The open pins this Agent has not heard that are its to hear, oldest first and at most `PINS_VIEW`, each
+    `{"id", "at", "by", "n", "x", "y", "w", "h", "words", "drawn", "picture", "hash", "ext", "step", "parts":
+    [{"id", "title"}]}`. A pin is its to hear when it is sent to this Agent, or when it is sent to no one and one of
+    its parts is served by this Agent's current task (`pins.owners_of`, the reading the talk box uses). A pin whose
+    newest state (`pins.newest`: the newest `at`, then the change-log order of `copy_dir` when two share a second, then the id) is
+    `done` or `wont` is left out. A copy whose kinds lack Pin gives []."""
+    from . import pagedata, pins as pinsmod, sorting
+    try:
+        rows = sorting.run(conn, _PINS_ALL)
+        if not rows:
+            return []
+        heard = {r["id"] for r in sorting.run(conn, _PINS_HEARD, {"a": agent_id})}
+        sent, parts = {}, {}
+        for r in sorting.run(conn, _PINS_SENT):
+            sent.setdefault(r["pin"], set()).add(r["agent"])
+        for r in sorting.run(conn, _PINS_PARTS):
+            parts.setdefault(r["pin"], {})[r["part"]] = str(r.get("title") or r["part"])
+        states = sorting.run(conn, _PINS_STATES)
+        entries = pagedata.log_entries_of(Path(copy_dir))[0] if copy_dir is not None and states else []
+        latest = pinsmod.newest(states, pinsmod.tied_seqs(entries, states))
+        works: dict = {}
+        for r in sorting.run(conn, sorting.WORKS):
+            if r["agent"] == agent_id and r["work"] is not None:
+                w = works.setdefault(r["work"], {"id": r["work"], "at": None, "choices": []})
+                if r["choice"] is not None:
+                    w["choices"].append({"id": r["choice"]})
+        for r in sorting.run(conn, pagedata.WORK_TIMES):
+            if r["agent"] == agent_id and r["work"] in works:
+                works[r["work"]]["at"] = r["at"]
+        tool = (sorting.run(conn, _PINS_AGENT, {"a": agent_id}) or [{}])[0].get("tool")
+        helper = {"id": agent_id, "tool": tool, "works": list(works.values())}
+    except Exception:   # a copy that cannot answer tells the helper nothing, and the rest of its view stands
+        return []
+    out, seen = [], set()
+    for r in rows:
+        pid = r["id"]
+        if pid in seen or pid in heard or str((latest.get(pid) or {}).get("state") or "") in ("done", "wont"):
+            continue
+        seen.add(pid)
+        mine = sent.get(pid)
+        if mine is not None:
+            if agent_id not in mine:
+                continue
+        elif agent_id not in pinsmod.owners_of([helper], set(), list(parts.get(pid, {}))):
+            continue
+        out.append({"id": str(pid), "at": str(r.get("at") or ""), "by": str(r.get("by") or ""), "n": str(r.get("n") or ""),
+                    "x": str(r.get("x") or "0"), "y": str(r.get("y") or "0"), "w": str(r.get("w") or "0"),
+                    "h": str(r.get("h") or "0"), "words": str(r.get("words") or ""), "drawn": str(r.get("drawn") or ""),
+                    "picture": str(r.get("picture") or ""), "hash": str(r.get("hash") or ""), "ext": str(r.get("ext") or ""),
+                    "step": str(r.get("step") or ""),
+                    "parts": [{"id": i, "title": t} for i, t in parts.get(pid, {}).items()]})
+        if len(out) == PINS_VIEW:
+            break
+    return out
+
+
 def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with_live: bool = True, kinds=None,
-            messages: bool = True, copy_dir=None, handouts: bool = False) -> dict:
+            messages: bool = True, copy_dir=None, handouts: bool = False, pins: bool = False) -> dict:
     """What this Agent needs to know from the graph, on any connection that `sorting.run` takes:
     each current version (signer, time, sentence, whether the Agent heard it, the sorting's answer
     for it and why, what the version drops), the choices that are live (when `with_live`), and
@@ -888,7 +1003,8 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
     `overturns`: each person's overturn of one of this Agent's own Decided or SaidBack lines (a list, empty
     when there is none; no key at all otherwise). `messages` is false for a slip that cannot record `Heard` OF
     `Message`: none are read (nor with the `talk` switch off for `copy_dir`); `handouts` is the same for a hand-off (`Heard OF Handout`,
-    `handoutheard.may_hear`) and is false unless the caller says it can be recorded. The running `up` answers from this on its own store connection."""
+    `handoutheard.may_hear`) and is false unless the caller says it can be recorded; `pins` is the same for a pin (`may_hear_pins`) and
+    is read only with the `pins` switch on. The running `up` answers from this on its own store connection."""
     from . import sorting
     have = {r["id"] for r in sorting.run(conn, "MATCH (a:Agent {id: $id}) RETURN a.id AS id", {"id": agent_id})}
     person = bool(person_id) and bool(sorting.run(
@@ -920,10 +1036,17 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
         if sent:
             view["messages"] = sent
     if handouts and talk_on(copy_dir):  # the hand-offs to the helper's laptop (docs/handout.md, "Hearing a hand-off"); nothing is read with the switch off
-        from . import handoutheard
-        handed = handoutheard.handouts_to(conn, agent_id, copy_dir)
+        from . import freshhelper, handoutheard  # a tired helper (switch `fresh_helper`) is told so once; nothing is read with the switch off
+        wearied = freshhelper.tired(conn, copy_dir, agent_id)
+        handed = handoutheard.handouts_to(conn, agent_id, copy_dir, wearied)
         if handed:
             view["handouts"] = handed
+        if wearied:
+            view["tired"] = wearied
+    if pins and switches.is_on(PINS_SWITCH, copy_dir):  # the pins this helper is to hear (docs/pins.md, "The hook note"); nothing is read with the switch off
+        pinned = pins_to(conn, agent_id, copy_dir)
+        if pinned:
+            view["pins"] = pinned
     return view
 
 
@@ -1226,6 +1349,91 @@ def intro_text(copy_dir, live: list, work: dict | None, session: str | None = No
     return "\n".join(lines)
 
 
+# stand-in words (picks page)
+PIN_OPEN_DRAWN = "Open the picture with the numbered marks: {path}."
+PIN_OPEN_PLAIN = "Open the picture: {path}."
+PIN_NO_FILE = "The picture has not reached this laptop yet, so the spot is given in words only."
+PIN_ASK = "Make the change in your work on {where}; when you have, reply with: {command}"
+PIN_ASK_MANY = ("Make each change in your work on {where}; when you have, reply with this command, with the pin's id in place of "
+                "PIN_ID: {command}")
+WAKE_PINS = ("This came while you were idle: the note above asks for a change in your own work. Make it, then reply as the note "
+             "says.")
+
+
+def _percent(value) -> int:
+    try:
+        return max(0, min(100, round(float(value) * 100)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _pin_spot(p: dict) -> str:
+    spot = f"at {_percent(p.get('x'))}% across, {_percent(p.get('y'))}% down"
+    if _percent(p.get("w")) or _percent(p.get("h")):
+        spot += f" (a box {_percent(p.get('w'))}% wide, {_percent(p.get('h'))}% tall)"
+    return spot
+
+
+def pin_picture_path(copy_dir, group: list[dict]) -> tuple[str | None, bool]:
+    """The file a helper opens for one picture's pins: (the absolute path, whether it is a drawn copy). The newest
+    pin's drawn copy that is here, else the picture itself, else (None, False): the file has not arrived."""
+    pictures = Path(copy_dir).resolve() / "pictures"
+    for p in sorted(group, key=lambda x: (x["at"], x["id"]), reverse=True):
+        if p.get("drawn") and pins_hash_ok(p["drawn"]) and (pictures / f"{p['drawn']}.png").is_file():
+            return str(pictures / f"{p['drawn']}.png"), True
+    first = group[0]
+    if pins_hash_ok(first.get("hash")) and first.get("ext") in ("png", "jpg") and (pictures / f"{first['hash']}.{first['ext']}").is_file():
+        return str(pictures / f"{first['hash']}.{first['ext']}"), False
+    return None, False
+
+
+def pins_hash_ok(value) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def pin_note(group: list[dict], copy_dir, session: str = "SESSION_ID") -> str:
+    """One picture's unheard pins as one note in a person's words: who pinned, on what picture and which part, each pin
+    numbered as it is on the picture with its spot in words, the path to the picture to open, and the command that
+    replies."""
+    group = sorted(group, key=lambda p: (int(p["n"]) if p["n"].isdigit() else 0, p["at"], p["id"]))
+    who = list(dict.fromkeys(person_name(p["by"]) if plain(p["by"]) else "Someone" for p in group))
+    many = len(group) > 1
+    pic = f"the picture of the step “{plain(group[0]['step'], 100)}”" if group[0].get("step") else "a picture"
+    parts = list(dict.fromkeys(plain(x["title"], 100) for p in group for x in p["parts"]))
+    where = _list(parts) if parts else "your task"
+    head = f"{_list(who)} pinned {f'{len(group)} notes' if many else 'a note'} on {pic}" + (f" ({_list(parts)})" if parts else "") + ":"
+    lines = []
+    for p in group:
+        mark = f"{p['n']}. " if p["n"] else "- "
+        by = f"{person_name(p['by'])}: " if len(who) > 1 else ""
+        lines.append(f"{mark}{by}“{plain(p['words'], MESSAGE_TEXT_MAX).replace('“', '‘').replace('”', '’')}” {_pin_spot(p)}"
+                     + (f" [pin {p['id']}]" if many else "") + ".")
+    path, drawn = pin_picture_path(copy_dir, group)
+    seen = PIN_NO_FILE if path is None else (PIN_OPEN_DRAWN if drawn else PIN_OPEN_PLAIN).format(path=path)
+    if many:
+        ask = PIN_ASK_MANY.format(where=where, command=pin_reply_command(copy_dir, "PIN_ID", session))
+    else:
+        ask = PIN_ASK.format(where=where, command=pin_reply_command(copy_dir, group[0]["id"], session))
+    return "\n".join([head, *lines, seen, ask])
+
+
+def pin_groups(sent: list[dict], skip: set, limit: int, used: int) -> list[list[dict]]:
+    """The unheard pins not in `skip`, grouped by picture (the oldest picture first): whole groups while they fit in
+    `PINS_SHOWN` pins and `limit` characters; the first group is cut to `PINS_SHOWN` pins and always shown."""
+    groups: dict = {}
+    for p in sent:
+        if p["id"] not in skip:
+            groups.setdefault(p["picture"] or p["hash"] or p["id"], []).append(p)
+    out, count = [], 0
+    for g in groups.values():
+        g = g[:PINS_SHOWN]
+        if out and count + len(g) > PINS_SHOWN:
+            break
+        out.append(g)
+        count += len(g)
+    return out
+
+
 def message_text(m: dict) -> str:
     """One message to a helper in plain words: the answer to the question it was sent for, only when the message
     answers a question this helper asked the team (`asked` is "" for every other message), and who sent it
@@ -1327,6 +1535,7 @@ class Run:
         self.sessions_flag: bool | None = None  # what the running gatekeeper says about taking session records
         self.decided_flag: bool | None = None  # what it says about taking a helper's choices
         self.told_now: tuple[list, list] = ([], [])  # what the last `hear` told: the versions, the overturns
+        self.woke_pins = False  # whether the last waking `hear` told a pin
         self.answered = False  # whether the last `hear` got the gatekeeper's answer (a look with none has seen nothing)
 
     # -- registering the Agent and its Work
@@ -1575,6 +1784,8 @@ class Run:
             return None
         view.pop("messages", None)  # an `up` that old has no word on whether a message can be recorded heard
         view.pop("handouts", None)  # nor on a hand-off
+        view.pop("tired", None)
+        view.pop("pins", None)  # nor on a pin
         view.update(last_change=status["status"].get("last_change"), all=all_versions, say_back=None, notes=None)
         ag["view"] = view
         return view
@@ -1660,6 +1871,14 @@ class Run:
             del kept[:-200]
             ag["woken_handouts"] = []
             self.record_handouts_heard([{"id": i} for i in fresh])
+        woken_p = ag.get("woken_pins") or []
+        if woken_p and not self.gate.down and switches.is_on(PINS_SWITCH, self.copy):  # the pins the waiter printed: told now, recorded heard now
+            kept = ag.setdefault("told_pins", [])
+            fresh = [i for i in dict.fromkeys(woken_p) if i not in kept]
+            kept.extend(fresh)
+            del kept[:-200]
+            ag["woken_pins"] = []
+            self.record_pins_heard([{"id": i} for i in fresh])
         if not woken and not woken_o:
             return
         if woken_o:
@@ -1688,6 +1907,7 @@ class Run:
         (`confirm_woken`), and the already-built block is left for the helper's next step."""
         if self.mode == "record" and self.st.agent(self.key).get("works_for"):
             return None
+        self.woke_pins = False
         view = self.view()
         self.answered = view is not None
         if view is None:
@@ -1762,11 +1982,25 @@ class Run:
             if handed:
                 ag.setdefault("woken_handouts", []).extend(h["id"] for h in handed)
                 parts.append(line)
-            return "\n\n".join(parts) if told or told_o or handed else None
+                used += len(line) + 2
+            pinned, _, note = self.pin_news(view, used, waking=True)  # so is a pin
+            if pinned:
+                ag.setdefault("woken_pins", []).extend(p["id"] for p in pinned)
+                parts.append(note)
+            self.woke_pins = bool(pinned)
+            return "\n\n".join(parts) if told or told_o or handed or pinned else None
         handed, handed_again, line = self.handout_news(view, used)  # a hand-off to this helper: its own line, once
         if line:
             parts.append(line)
             used += len(line) + 2
+        tired_note = self.tired_news(view)  # a tired helper's one line (switch `fresh_helper`)
+        if tired_note:
+            parts.append(tired_note)
+            used += len(tired_note) + 2
+        pinned, pinned_again, note = self.pin_news(view, used)  # the pins on pictures of this helper's parts: one note a picture
+        if note:
+            parts.append(note)
+            used += len(note) + 2
         shown, again, news = self.message_news(view, used)  # the team's messages to this helper (not in a woken prompt: shown at the next step)
         if news:
             parts.append(news)
@@ -1792,6 +2026,11 @@ class Run:
         if (handed or handed_again) and not self.gate.down:
             try:
                 self.record_handouts_heard(handed + handed_again)
+            except Abandon:
+                pass
+        if (pinned or pinned_again) and not self.gate.down:
+            try:
+                self.record_pins_heard(pinned + pinned_again)
             except Abandon:
                 pass
         return text
@@ -1835,6 +2074,21 @@ class Run:
                 ag["woken_handouts"] = [i for i in ag["woken_handouts"] if i not in {h["id"] for h in shown}]
         return shown, again, ("\n\n".join(lines) if lines else None)
 
+    def tired_news(self, view: dict) -> str | None:
+        """The one line a tired helper sees (`freshhelper.tired_line`), once for its session: kept in the session state and
+        in the mark file `<copy>/context/<agent id>.told` (`freshhelper.mark_told`). None when the view says the helper is
+        not tired (the switch `fresh_helper` is off, or it is not tired), for an inner helper, or once it has been told."""
+        got = view.get("tired")
+        if not got or self.inner or not talk_on(self.copy):
+            return None
+        from . import freshhelper
+        ag = self.st.agent(self.key)
+        if ag.get("told_tired") or freshhelper.was_told(self.copy, self.agent_id):
+            return None
+        ag["told_tired"] = True
+        freshhelper.mark_told(self.copy, self.agent_id)
+        return freshhelper.tired_line(got)
+
     def record_handouts_heard(self, handed: list[dict]) -> None:
         """Mark each hand-off heard the way a message is (a Heard item the Agent HEARD that is OF it). Its id is
         already in the session state, so a refused record shows it again to no one."""
@@ -1842,6 +2096,46 @@ class Run:
             hid = heard_item_id(self.copy_name, self.agent_id, h["id"])
             add_item(self.gate, "Heard", hid, {})
             add_link(self.gate, "OF", hid, h["id"])
+            add_link(self.gate, "HEARD", self.agent_id, hid)
+
+    def pin_news(self, view: dict, used: int, waking: bool = False) -> tuple[list[dict], list[dict], str | None]:
+        """The pins this Agent is to hear and has not been shown, one note for each picture (`pin_note`): (the pins shown
+        now, the pins shown at an earlier step that the view still carries (their heard record is tried again,
+        quietly), the notes). Each shown id is kept in the session state before anything is recorded, so a pin is
+        never told twice; with `waking` (the waiter's look) the id is kept as woken instead, and the next hook that is
+        not `SessionStart` tells it and records it. ([], [], None) with the `pins` switch off, for an inner helper,
+        or when the view carries none. Nothing is read or kept with the switch off."""
+        sent = view.get("pins")
+        if not sent or self.inner or not switches.is_on(PINS_SWITCH, self.copy):
+            return [], [], None
+        ag = self.st.agent(self.key)
+        told = set(ag.get("told_pins") or [])
+        again = [] if waking else [p for p in sent if p["id"] in told][:PINS_SHOWN]
+        skip = told | (set(ag.get("woken_pins") or []) if waking else set())
+        limit = CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX
+        shown, notes = [], []
+        for group in pin_groups(sent, skip, limit, used):
+            note = pin_note(group, self.copy, self.session)
+            if used + len(note) + 2 > limit and (shown or used):
+                break  # the rest follow at the next step
+            shown.extend(group)
+            notes.append(note)
+            used += len(note) + 2
+        if shown and not waking:
+            kept = ag.setdefault("told_pins", [])
+            kept.extend(p["id"] for p in shown)
+            del kept[:-200]
+            if ag.get("woken_pins"):
+                ag["woken_pins"] = [i for i in ag["woken_pins"] if i not in {p["id"] for p in shown}]
+        return shown, again, ("\n\n".join(notes) if notes else None)
+
+    def record_pins_heard(self, pinned: list[dict]) -> None:
+        """Mark each pin heard the way a message is (a Heard item the Agent HEARD that is OF it). Its id is already in the
+        session state, so a refused record shows it again to no one."""
+        for p in pinned:
+            hid = heard_item_id(self.copy_name, self.agent_id, p["id"])
+            add_item(self.gate, "Heard", hid, {})
+            add_link(self.gate, "OF", hid, p["id"])
             add_link(self.gate, "HEARD", self.agent_id, hid)
 
     def message_news(self, view: dict, used: int) -> tuple[list[dict], list[dict], str | None]:
@@ -1942,6 +2236,8 @@ class Run:
         in the facts); else `WAKE_QUIET`."""
         told, told_o = self.told_now
         view = self.st.agent(self.key).get("view") or {}
+        if self.woke_pins:
+            return WAKE_PINS
         return WAKE_READ if (told and self.can_say_back(view)) or (told_o and self.can_say_back_overturn(view)) else WAKE_QUIET
 
     def wake_ending(self, text: str | None) -> str | None:
@@ -2209,11 +2505,16 @@ NOTE_FORM = lazy_re(_START + rf"note(?:-link)?(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 ASK_TEAM_FORM = lazy_re(_START + rf"ask-team(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 
 
+# one pin-reply command and nothing else on the line
+PIN_REPLY_FORM = lazy_re(_START + rf"pin-reply(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+
+
 def helper_form(cmd: str, copy_dir=None) -> bool:
     """Whether the command is exactly one `claim`, `say-back`, `decide`, `note` or `note-link` command (and
-    `ask-team`, with the `talk` switch on) and nothing else."""
+    `ask-team`, with the `talk` switch on, and `pin-reply`, with the `pins` switch on) and nothing else."""
     return bool(CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd) or DECIDE_FORM.match(cmd)
                 or NOTE_FORM.match(cmd) or (ASK_TEAM_FORM.match(cmd) and talk_on(copy_dir))
+                or (PIN_REPLY_FORM.match(cmd) and switches.is_on(PINS_SWITCH, copy_dir))
                 or (GIVE_BACK_FORM.match(cmd) and switches.is_on(SWITCH_WORK_LIST, copy_dir)))
 
 
@@ -2223,20 +2524,27 @@ FORM_MAX = 4000
 
 # a command that starts like a claim or say-back but is not the strict form: its own refusal reason
 NEAR_MISS = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back|decide|note-link|note)\b")
-NEAR_MISS_ASK = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+ask-team\b")
+NEAR_MISS_ASK_TEAM = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+ask-team\b")
+NEAR_MISS_PIN_REPLY = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+pin-reply\b")
 NEAR_MISS_WHY = ("this looks like a claim, say-back, decide, note or note-link command but is not one the hooks pass: it must be "
                  "that one command alone, at most 4000 characters, with each argument a plain word, "
                  "one double-quoted string with no \" $ ` or backslash inside, or one single-quoted "
                  "string with no ' inside, and nothing after it; say the line again in such a string "
                  "(leave out quotes, $ and backslashes)")
-NEAR_MISS_ASK_WHY = "this looks like a claim, say-back, decide, note, note-link or ask-team " + NEAR_MISS_WHY.split("this looks like a claim, say-back, decide, note or note-link ")[1]
+NEAR_MISS_REST = NEAR_MISS_WHY.split("this looks like a claim, say-back, decide, note or note-link ")[1]
+NEAR_MISS_ASK_WHY = "this looks like a claim, say-back, decide, note, note-link or ask-team " + NEAR_MISS_REST   # the talk switch on
+NEAR_MISS_PIN_WHY = "this looks like a claim, say-back, decide, note, note-link or pin-reply " + NEAR_MISS_REST   # the pins switch on, talk off
+NEAR_MISS_BOTH_WHY = "this looks like a claim, say-back, decide, note, note-link, ask-team or pin-reply " + NEAR_MISS_REST
 
 
 def near_miss_why(cmd: str, copy_dir=None) -> str | None:
     """The refusal reason for a command that starts like one of the helper's commands but is not the strict form,
-    or None. `ask-team` is named only with the `talk` switch on; with it off the words are what they were."""
-    if talk_on(copy_dir):
-        return NEAR_MISS_ASK_WHY if NEAR_MISS.match(cmd) or NEAR_MISS_ASK.match(cmd) else None
+    or None. `ask-team` is named only with the `talk` switch on, and `pin-reply` only with the `pins` switch on; with
+    them off the words are what they were."""
+    talk, pinned = talk_on(copy_dir), switches.is_on(PINS_SWITCH, copy_dir)
+    if (talk or pinned) and (NEAR_MISS.match(cmd) or (talk and NEAR_MISS_ASK_TEAM.match(cmd))
+                             or (pinned and NEAR_MISS_PIN_REPLY.match(cmd))):  # a command whose switch is off is any other command
+        return NEAR_MISS_BOTH_WHY if talk and pinned else NEAR_MISS_ASK_WHY if talk else NEAR_MISS_PIN_WHY
     return NEAR_MISS_WHY if NEAR_MISS.match(cmd) else None
 
 
@@ -2281,6 +2589,9 @@ def parse_helper_command(cmd: str):
             p.add_argument("--left-out", action="store_true")
         elif sub == "ask-team":
             p.add_argument("words")
+        elif sub == "pin-reply":
+            p.add_argument("--pin", required=True)
+            p.add_argument("line")
         elif sub == "give-back":
             p.add_argument("--reason", required=True, choices=("near", "ended", "cap"))
             p.add_argument("--note")
@@ -2359,6 +2670,8 @@ def perform_helper_command(run: Run) -> dict | None:
             lines = decide(run.copy, ns.chose, ns.why, ns.over, ns.left_out, run.folder, run.session)
         elif sub == "ask-team":
             lines = ask_team(run.copy, ns.words, run.folder, run.session, run.mode)
+        elif sub == "pin-reply":
+            lines = pin_reply(run.copy, ns.pin, ns.line, run.folder, run.session, run.mode)
         elif sub == "give-back":
             lines = give_back(run.copy, ns.reason, ns.note, run.folder, run.session)
         else:
@@ -4253,6 +4566,55 @@ def ask_team(copy_dir, words: str, folder=None, session: str | None = None, mode
     return [ASK_TEAM_RECORD_ONLY if mode == "record" else ASK_TEAM_DONE if mode else ASK_TEAM_RECORDED]
 
 
+PIN_REPLY_OFF = "Pins are switched off, so your reply was not recorded."  # stand-in words (picks page)
+PIN_REPLY_DONE = "Your reply is recorded. The team sees it with the pin."  # stand-in words (picks page)
+PIN_REPLY_RECORD_ONLY = "Your reply is recorded. Nothing is shown back to this session."  # stand-in words (picks page)
+
+
+def pin_reply(copy_dir, pin: str, line: str, folder=None, session: str | None = None, mode: str | None = None) -> list[str]:
+    """Record this session's Agent's reply to a pin it has heard (`pins.record_reply` with the Agent, which holds every
+    check on the reply itself): a PinReply item `OF` the pin and a `REPLIED` link from the Agent. Returns the one line to
+    print; raises HooksError with one plain line, nothing recorded, when the `pins` switch is off, the reply is empty or
+    over 500 characters, the pin was not heard by this helper, or the session or the gatekeeper is not there. In `record`
+    mode the line says nothing is shown back (`mode` is the hook's own when a hook runs it, else read from the install)."""
+    from . import pins, research
+    if not switches.is_on(PINS_SWITCH, copy_dir):
+        raise HooksError(PIN_REPLY_OFF)
+    text = said_line(line)
+    if not text:
+        raise HooksError("the reply is empty, so no reply was recorded")
+    if len(text) > pins.WORDS_MAX:
+        raise HooksError(f"the reply is {len(text)} characters, longer than the {pins.WORDS_MAX} allowed, so no reply was recorded")
+    base, session = find_session(folder, session, "the reply", strict=True)
+    copy = Path(copy_dir)
+    name = client.copy_name(copy)
+    if name is None:
+        raise HooksError(f"{copy} is not a copy folder")
+    agent = agent_item_id(name, session)
+    gate = Gate(copy)
+    try:
+        answer = gate.call({"op": "pin_heard", "agent": agent, "pin": pin})
+        if gate.down:
+            raise HooksError(f"{DISPLAY_NAME} is not running, so the reply was not recorded.")  # stand-in words (picks page)
+        if answer is not None and not answer.get("ok") and UNKNOWN_OP in str(answer.get("error")):
+            raise HooksError(f"The running {DISPLAY_NAME} is older than this code; restart `up` so replies to pins can be recorded.")  # stand-in words (picks page)
+        if answer is None or not answer.get("ok"):
+            raise HooksError(f"{DISPLAY_NAME} could not look for what this helper heard: {(answer or {}).get('error')}")  # stand-in words (picks page)
+        if not answer.get("heard"):
+            raise HooksError(f"This helper has not heard {plain(pin, 80)}, so no reply was recorded for it.")
+    except Abandon:
+        raise HooksError(f"{DISPLAY_NAME} was asked but did not answer in time; nothing was recorded") from None  # stand-in words (picks page)
+    try:
+        found = research.read_items(copy, [agent])
+        pins.record_reply(copy, pin=pin, words=text, by=found.get(agent, ("", "helper"))[1] or "helper", agent=agent)
+    except pins.PinsError as e:
+        raise HooksError(str(e)) from None
+    except Exception as e:  # an older copy or gatekeeper never crashes the helper's command
+        raise HooksError(f"the reply could not be recorded here ({type(e).__name__}); nothing was recorded") from None
+    mode = mode or installed_mode(base, program_of(base, session))
+    return [PIN_REPLY_RECORD_ONLY if mode == "record" else PIN_REPLY_DONE]
+
+
 def _same_line(copy, said_id: str, text: str, version: str) -> None:
     """With `clash` and a line already recorded: refuse, before anything more is recorded, a line that differs."""
     from . import questionhooks
@@ -5175,6 +5537,12 @@ def main(argv=None) -> int:
     a.add_argument("--session")
     a.add_argument("--folder")
     a.add_argument("words")
+    pr = sub.add_parser("pin-reply", help="reply to a pin this helper has heard")
+    pr.add_argument("--copy", required=True)
+    pr.add_argument("--pin", required=True)
+    pr.add_argument("--session")
+    pr.add_argument("--folder")
+    pr.add_argument("line")
     gb = sub.add_parser("give-back", help="give this helper's part back to the open list, with its committed state note (switch work_list)")  # stand-in words (picks page)
     gb.add_argument("--copy", required=True)
     gb.add_argument("--reason", required=True, choices=("near", "ended", "cap"))
@@ -5247,6 +5615,10 @@ def main(argv=None) -> int:
             return 0
         if args.cmd == "ask-team":
             for out_line in ask_team(args.copy, args.words, args.folder, args.session):
+                print(out_line)
+            return 0
+        if args.cmd == "pin-reply":
+            for out_line in pin_reply(args.copy, args.pin, args.line, args.folder, args.session):
                 print(out_line)
             return 0
         if args.cmd == "give-back":

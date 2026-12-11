@@ -114,6 +114,10 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | Handout | at, laptop, by, why, brief | one part of the plan handed to one laptop: when (UTC), `laptop` (the copy name it goes to, or empty for "taken back from every laptop"), `by` (the person who asked for it through the talk box, or empty when the program chose it), `why` (one plain line, at most 300 characters) and `brief` (the helper's brief, at most 2000 characters, empty when none); a helper's record, signed by the laptop's helper identity: the team's word, not a person's signature |
 | Room | tool, reading, left, at | how much room one laptop's own sign-in to one tool has left, a coarse reading (`docs/room.md`): `tool` (`claude` or `codex`), `reading` (`room`, `near` or `unknown`), `left` (0 to 100 in steps of 10, or empty when not known) and `at` (UTC, set by the gatekeeper when it is written, so the time of the reading); it never holds a sign-in, token, key, path or file content; a helper's record, signed by the laptop's helper identity: the team's word, not a person's signature |
 | Taking | at, until, helpers, free | one laptop saying it is taking work until a time (`until`, UTC; `at` is set by the gatekeeper when it is written) with how many helpers its run may run at once (`helpers`, digits as text) and how many of those slots are free now (`free`, digits as text). A laptop is taking work while its newest one's `until` is later than now. A helper's record: the team's word, not a signature; never a sign-in, token, key or path |
+| Picture | at, by, hash, ext, width, height, source, seconds, address | one image the team can pin on: `hash` (the sha256 hex of the file, also its name in the copy's `pictures` folder), `ext` (`png` or `jpg`), `width` and `height` (pixels, digits as text), `source` (`demo-step`, `pasted`, `video-frame` or `capture`), `seconds` (a video frame's time, else empty) and `address` (a capture's page address, else empty); a helper's record, not signed (`docs/pins.md`) |
+| Pin | at, by, n, x, y, w, h, words, drawn | a person's note pinned on a picture: `n` (the number they saw on it), `x`, `y`, `w`, `h` (fractions 0 to 1 of the picture as decimal text; `w` and `h` are 0 for a point), `words` (1 to 500 characters) and `drawn` (the hash of the picture drawn with every pin's mark, or empty); a helper's record, not signed |
+| PinReply | at, by, words | a reply to a pin (1 to 500 characters); a helper's reply is also linked `REPLIED` from its Agent; a helper's record, not signed |
+| PinState | at, by, state | a pin's state, `open`, `done` or `wont`; the newest is in force; a helper's record, not signed |
 | Message | at, by, words | a person's message to one named agent: when (UTC), `by` (the person who clicked to send it) and `words` (1 to 500 characters); a helper's record, signed by the laptop's helper identity after the person's click: the team's word, not a person's signature |
 | Question | title, at | what the team has not decided yet, asked by a person's signed change (`asks`, `docs/changes.md`); open until a Pick names it; `at` is the record's time |
 | Option | title, at | one answer the team might give to a question; helpers may build several side by side until a person picks; `at` is the record's time |
@@ -216,6 +220,15 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | REPLACES | Handout | Handout | the newer handout of a part replaces the earlier one it overrules or follows |
 | READ_ROOM | Agent | Room | the laptop's own helper wrote this reading of its laptop's room |
 | TAKES | Agent | Taking | the laptop's own helper said this laptop is taking work |
+| PINNED_ON | Pin | Picture | the picture the pin is on (not `ON`: that name is the permission layer's) |
+| REPLIED | Agent | PinReply | the helper that wrote the reply |
+| OF | Picture | DemoStep | the demo step the picture shows |
+| OF | PinReply | Pin | the pin the reply is to |
+| OF | PinState | Pin | the pin the state is for |
+| OF | Heard | Pin | the pin the helper heard |
+| ABOUT | Pin | Choice | a part the pin is about |
+| ABOUT | Picture | Choice | a part the picture is about |
+| SENT_TO | Pin | Agent | a helper the pin was sent to |
 | ASKS | Version | Question | the change that asked the question (signed) |
 | ASKED_UNDER | Question | Choice | the part the question is about; none when it is about the whole product (signed) |
 | OPTION_OF | Option | Question | the question the option answers (signed) |
@@ -290,3 +303,6 @@ In the graph, version 2 has a REPLACES link to version 1 and a SIGNED_BY link to
 
 ## Messages
 A Message, its `SENT_TO` link (to the one agent it is for) and its `ASKED_IN` link (to the talk turn it was offered in, when that turn is in the graph) are written by the laptop's helper under its slip (`talkrecords.SLIP_LINES`, `talkrecords.MESSAGE_LINES`), after a person's click in the talk box. A Message is signed by the laptop's helper identity: it is the team's word, not a person's signature, and it changes no plan. An agent has heard a message when it has a `HEARD` link to a `Heard` item that is `OF` the message; its one line back is a `SaidBack` that is `OF` the message (`talkrecords.messages_for` reads the unheard ones, `talkrecords.messages_sent` every one with when it was heard and what was said back). A copy made with the team file before messages takes the newer file as an upgrade and records no message until it has, with one plain line ("This copy's kinds have no messages yet; ./start offers the upgrade."); a helper slip without the lines is refused with one too ("This laptop's helper slip does not allow messages yet; ./start offers a newer one.").
+
+## Pins
+A Picture, a Pin, a PinReply and a PinState, with their links (`PINNED_ON`, `REPLIED` and the added pairs of `OF`, `ABOUT` and `SENT_TO`), are written by the laptop's helper under its slip (`pins.SLIP_LINES`) after a person's click, so a pin syncs to every laptop; none is signed and none changes a plan. Every value is text (numbers as digits, fractions as decimal text). Behind the `pins` switch (on by default); the full contract is `docs/pins.md`. A copy made with a team file before pins takes the newer file as an upgrade and records no pin until it has; a helper slip without the lines is refused with one plain line ("This laptop's helper slip does not allow pins yet; ./start offers a newer one.").

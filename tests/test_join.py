@@ -594,7 +594,7 @@ def test_a_wrong_kinds_sha_stops_join_before_anything_is_made(world):
     world.public = keys.generate_keypair()[1]
     code = a_code(world, sha="9" * 64)
     out_code, out = world.join(code).finish(timeout=60)
-    assert out_code == 1 and "run the same commit as the owner's machine" in " ".join(out.split())
+    assert out_code == 1 and "another version of All-Nighter" in " ".join(out.split()) and "new invite" in out and "same commit" not in out
     assert not world.jh.root.exists()
 
 

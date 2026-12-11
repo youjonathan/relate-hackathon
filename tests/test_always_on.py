@@ -616,3 +616,71 @@ def test_a_missing_graph_without_the_marker_still_refuses(world, ups):
     refused = ups(world.laptop, world.shared, L)
     assert refused.proc.wait(timeout=60) == 1
     assert "graph folder is missing" in refused.stderr()
+
+
+# ---- 3. one time limit for the whole stop ---------------------------------------------------
+
+def test_a_stop_is_clean_and_fast_when_nothing_is_slow(world, capsys):
+    from gatekeeper import always_on
+    from gatekeeper.always_on import AlwaysOn
+    with Gatekeeper.open(world.laptop, lock_attempts=2, lock_wait=0.05) as gk:
+        on = AlwaysOn(gk, world.shared, L, 0.3)
+        on.start()
+        wait_for(lambda: on.state()["last_sync"], "a first sync round")
+        began = time.monotonic()
+        on.stop()
+        took = time.monotonic() - began
+    assert took < always_on.STOP_WAIT / 2, took
+    assert "did not finish" not in capsys.readouterr().err
+    assert json.loads((world.laptop / "state.json").read_text())["up"] is False
+
+
+def test_a_stop_ends_within_its_one_limit_with_two_threads_stuck_and_names_both(world, capsys, monkeypatch):
+    """Two threads that ignore the stop share the one limit (the old stop waited the limit for each, one after the
+    other, so it took twice as long); one plain line names both, and the store still closes."""
+    from gatekeeper import always_on
+    from gatekeeper.always_on import AlwaysOn
+    monkeypatch.setattr(always_on, "STOP_WAIT", 1.5)
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
+    release = threading.Event()
+    with Gatekeeper.open(world.laptop, lock_attempts=2, lock_wait=0.05) as gk:
+        on = AlwaysOn(gk, world.shared, L, 0.3)
+        entered = [threading.Event(), threading.Event()]
+
+        def stuck(n):
+            def run():  # a round that does not look at the stop
+                entered[n].set()
+                release.wait(30)
+            return run
+        on._sync_loop, on._wake_loop = stuck(0), stuck(1)
+        on.start()
+        try:
+            assert all(e.wait(10) for e in entered)
+            began = time.monotonic()
+            on.stop()
+            took = time.monotonic() - began
+        finally:
+            release.set()
+    assert 1.4 < took < 2.5, took  # one limit, not one per thread (that would be 3 s)
+    err = capsys.readouterr().err
+    lines = [line for line in err.splitlines() if "did not finish within" in line]
+    assert len(lines) == 1 and "gatekeeper-sync" in lines[0] and "gatekeeper-wake" in lines[0] and "1.5 s" in lines[0], err
+    assert json.loads((world.laptop / "state.json").read_text())["up"] is False
+
+
+def test_a_stop_with_a_request_still_in_hand_at_the_limit_names_it_and_closes(world, capsys, monkeypatch):
+    from gatekeeper import always_on
+    from gatekeeper.always_on import AlwaysOn
+    monkeypatch.setattr(always_on, "STOP_WAIT", 1.0)
+    with Gatekeeper.open(world.laptop, lock_attempts=2, lock_wait=0.05) as gk:
+        on = AlwaysOn(gk, world.shared, L, 0.3)
+        on.start()
+        with on._cond:
+            on._busy = 1  # a request that never ends
+        began = time.monotonic()
+        on.stop()
+        took = time.monotonic() - began
+    assert 0.9 < took < 3.0, took
+    err = capsys.readouterr().err
+    assert "1 request in hand" in err and "closing anyway" in err and err.count("did not finish within") == 1, err
+    assert json.loads((world.laptop / "state.json").read_text())["up"] is False

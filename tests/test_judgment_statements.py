@@ -163,7 +163,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_judgment():
     assert kindsupgrade.problems(new, old) != []
     assert set(new.fields) - set(old.fields) == {"LineKinds", "Check", "Card", "Judgment", "Overturn", "Session", "Ended",
                                                        "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency", "Question", "Option", "Pick", "Raised",
-                                                       "TalkTurn", "Handout", "Message", "TestRun", "Room", "Taking", "SignIn", "GiveBack", "NotesEdit"}   # room readings, the work list, and the sessions', decided, rights' and talk box's ones, added beside
+                                                       "TalkTurn", "Handout", "Message", "TestRun", "Room", "Taking", "SignIn", "GiveBack", "NotesEdit", "Picture", "Pin", "PinReply", "PinState", "ProductDrawing"}   # room readings, the work list, and the sessions', decided, rights' and talk box's ones, added beside
     assert new.fields["Check"] == {"at", "found", "proof", "given"}
     assert new.fields["Card"] == {"at", "question"}
     assert new.fields["Judgment"] == {"at", "answer", "words"}
@@ -173,7 +173,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_judgment():
                                                "JUDGES", "WEIGHED", "ANSWERS", "OVERTURNS", "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED", "ADDED", "CREATED", "ASKS", "ASKED_UNDER", "OPTION_OF",
                                                    "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON",
                                                    "RAISES", "RAISED_ON", "ASKED_FROM", "LISTED_BY", "ENDED_BY",
-                                                   "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "READ_ROOM", "TAKES", "RUNS_UNDER", "TO_SIGNIN", "GIVES_BACK", "RETURNS", "GAVE_BACK", "CARRIES", "WROTE_NOTES", "NOTES_FROM"}
+                                                   "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "READ_ROOM", "TAKES", "RUNS_UNDER", "TO_SIGNIN", "GIVES_BACK", "RETURNS", "GAVE_BACK", "CARRIES", "WROTE_NOTES", "NOTES_FROM", "PINNED_ON", "REPLIED", "DRAWS", "DRAWN_ON"}
     assert new.links["SUPERSEDES"] - old.links["SUPERSEDES"] == {("Judgment", "Judgment"), ("Rights", "Rights"), ("AskAnswer", "AskAnswer")}
     assert new.links["RECORDED_BY"] - old.links["RECORDED_BY"] == {("Judgment", "Person"), ("Overturn", "Person"), ("Rights", "Person"), ("AskAnswer", "Person")}
     assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment", "Overturn", "Rights", "RightsLine", "RightsClass", "AskAnswer",

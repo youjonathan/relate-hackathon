@@ -80,3 +80,6 @@ The check runs the real `start` under a pseudo-terminal in a temporary project (
 - A real fingerprint reader, Touch ID, a security key or the system's own passkey prompt: the check uses Chromium's virtual authenticator, which answers at once. `tools/passkey-check/` is the check for a real device.
 - Two laptops: `start` makes a one-person kit on one laptop, and joining a second laptop is not built (`docs/start.md`, last section).
 - A passphrase typed by a person, and a non-test browser (Safari, Chrome, Firefox) for the passkey.
+
+## Installing a release on a Mac
+The desktop app's one-line installer (`install.sh`, `docs/desktop.md`) installs the newest release tag (`vMAJOR.MINOR.PATCH`) on the remote, detached, and `--release REF` installs a given tag or commit. `./setup` and `./try` work on any checkout. Releases, their names and what installs which: `docs/releases.md`.

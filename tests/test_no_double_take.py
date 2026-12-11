@@ -250,7 +250,7 @@ def test_the_claim_check_asks_up_and_reads_the_same_without_it(world, ups, on):
         direct = claimcheck.facts(conn, CHOICE_MATCH)
     finally:
         conn.close()
-    assert {k: answer[k] for k in ("held", "handout", "title")} == direct
+    assert {k: answer[k] for k in direct} == direct   # `carried` is part of the answer with fresh_helper on
     down = hooks.Gate(world.laptop)
     down.down = True
     assert claimcheck._read(world.laptop, CHOICE_MATCH, down) == direct
