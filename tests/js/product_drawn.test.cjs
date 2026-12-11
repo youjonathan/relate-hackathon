@@ -58,17 +58,19 @@ const timers = [];
 global.setTimeout = (f, ms) => { timers.push({ f, ms }); return timers.length; };
 global.clearTimeout = () => {};
 const goes = [], posts = [], gets = [];
+let switchesOn = { pins: true };   // the switches the made-up page says are on
 let answer = null, getFails = false, postReplies = {};
 global.App = {
   util: { endedFor: () => false, helperLetter: (h) => String(h.name || '?').charAt(0).toUpperCase(), first: (s) => String(s).charAt(0).toUpperCase(),
     personName: (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1), clockTime: () => '11:02', versionNumber: () => 2 },
+  switchOn: (n) => switchesOn[n] === true,
   go: (h) => { goes.push(h); }, redraw: () => {},
   get: (p) => { gets.push(p); return getFails ? Promise.reject(new Error('down')) : Promise.resolve(JSON.parse(JSON.stringify(answer))); },
   post: (p, b) => { posts.push({ path: p, body: b }); const r = postReplies[p]; return Promise.resolve(r || { status: 200, body: { drawing: 'd1' } }); }
 };
-const layers = [];
+const layers = [], uploads = [];
 const pins = { layer: (el, o) => { const l = { el, o, destroyed: false, update() {}, destroy() { l.destroyed = true; } }; layers.push(l); return l; },
-  upload: () => Promise.resolve({ hash: 'a'.repeat(64), ext: 'png', width: 800, height: 600 }),
+  upload: () => { uploads.push(1); return Promise.resolve({ hash: 'a'.repeat(64), ext: 'png', width: 800, height: 600 }); },
   imageFrom: (e) => e.blob || null, url: () => '' };
 global.App.pins = pins;
 delete require.cache[require.resolve('../../src/gatekeeper/app/product-kit.js')];
@@ -113,7 +115,7 @@ async function show(ctx, ans, el) {   // draws, lets the answer arrive, draws ag
 const byClass = (root, c) => root.all((e) => e.classList.contains(c));
 const rowOf = (root, id) => root.all((e) => e.classList.contains('pd-pr') && e.getAttribute('data-part') === id)[0];
 const regionOf = (root, id) => root.all((e) => e.classList.contains('pk-region') && e.getAttribute('data-part') === id)[0];
-function reset() { goes.length = 0; posts.length = 0; gets.length = 0; layers.length = 0; getFails = false; postReplies = {}; }
+function reset() { switchesOn = { pins: true }; goes.length = 0; posts.length = 0; gets.length = 0; layers.length = 0; getFails = false; postReplies = {}; }
 
 test('no version yet: it draws nothing and says so, so the ordinary Product draws its empty state', () => {
   assert.strictEqual(drawn.draw(new El('div'), { ver: null, params: [] }), false);
@@ -282,6 +284,21 @@ test('with no right to record, the frame menu and "Use a picture" stay; the reas
   gone.f();
   const e3 = await show(ctxOf(), undefined, el);
   assert.ok(!/helper slip/.test(byClass(e3, 'pd-foot')[0].textContent), 'the reason goes away after a few seconds');
+});
+
+test('with pins off there is no "Use a picture", paste and drop do nothing, and the frame menu still works', async () => {
+  reset();
+  switchesOn = {};
+  const el = await show(ctxOf());
+  const foot = byClass(el, 'pd-foot')[0];
+  assert.strictEqual(foot.all((e) => e.tagName === 'BUTTON' && e.textContent === 'Use a picture').length, 0, 'no "Use a picture" button');
+  assert.strictEqual(foot.all((e) => e.tagName === 'SELECT').length, 1, 'the frame menu is there');
+  (docL.paste || []).forEach((f) => f({ target: { tagName: 'DIV' }, blob: { type: 'image/png' }, preventDefault() {} }));
+  const right = byClass(el, 'pd-draw')[0];
+  (right.listeners.drop || []).forEach((f) => f({ blob: { type: 'image/png' }, preventDefault() {} }));
+  await tick();
+  assert.strictEqual(uploads.length + posts.length, 0, 'a paste or a drop saved nothing');
+  assert.strictEqual(byClass(el, 'pd-boxing').length, 0, 'no picture flow started');
 });
 
 test('the frame menu posts the new frame', async () => {
