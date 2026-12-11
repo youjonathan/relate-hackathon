@@ -178,7 +178,7 @@ def test_the_dock_lists_the_report_lines_first_newest_first_each_with_its_open_b
         assert [m["id"] for m in news_msgs[:3]] == [f"news:report:{r}" for r in reversed(made)]
         assert all(any(b == {"id": "report", "label": partreport.OPEN_REPORT, "kind": "report"} for b in m["buttons"]) for m in news_msgs[:3])
         assert not any(m["id"].startswith("news:report:") for m in news_msgs[3:]) and news_msgs[3:]
-        assert f["you"]["unread"] == len(news_msgs)
+        assert f["you"]["unread"] == len([m for m in f["you"]["messages"] if m["id"].startswith("news")])   # the lines are folded: each run is one unread message
         status, after = page.post("/api/talk/chat/read", {"conversation": "you", "news": [m["id"] for m in news_msgs]})
         assert status == 200 and after["you"]["unread"] == 0
         kept = [m["id"] for m in talkacts.flat(after["you"]["messages"]) if m["id"].startswith("news:")]
@@ -329,6 +329,6 @@ def test_the_dock_says_how_many_reports_it_left_out_right_after_the_reports_show
         assert len(shown) == talknext.REPORT_LINES_MAX and len(note) == 1
         assert note[0]["text"] == partreport.AND_MORE_REPORTS.format(n=25 - len(shown), s="s")
         assert ids.index(talkchat.MORE_REPORTS_ID) == ids.index(shown[-1]) + 1
-        assert f["you"]["unread"] == len([i for i in ids if i.startswith("news:") and i not in NOTES])
+        assert f["you"]["unread"] == len([m for m in f["you"]["messages"] if m["id"].startswith("newsgroup:")])   # one message for the whole run of lines, unread while any line in it is
     finally:
         page.stop()
