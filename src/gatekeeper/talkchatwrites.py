@@ -623,5 +623,5 @@ class TalkChatWrites:
                                                 "after": after}][-talkchat.LOCAL_KEPT:]
         if said:
             state["said"] = [*state["said"], {"id": "said:" + said["draft"], "conv": conv, "at": at, "text": said["text"],
-                                              "note": said["note"], "buttons": said["buttons"], "change": said["change"]}][-talkchat.LOCAL_KEPT:]
+                                              "note": said["note"], "buttons": said["buttons"], "change": said.get("change", "")}][-talkchat.LOCAL_KEPT:]
         self._write(state)
