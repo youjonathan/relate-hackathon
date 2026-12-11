@@ -125,3 +125,35 @@ def test_the_return_line_is_not_said_with_the_switch_off(world, ups, kit, only_w
     got = takenext.next_for(world.laptop, the_plan, only, [], clock(), kit)
     assert got["part"]["id"] == ids[0] and got["carries"] == gid
     assert "has room again" not in got["why"]
+
+
+def program_gave_back(world, ups, kit, reason):
+    """School is handed the only open part, and the runner gives it back itself (`by="program"`, no helper: the give-back
+    RETURNS the Handout and no helper is recorded under any sign-in). School has the room again by the next call."""
+    two_with_five(world, ups)
+    for label in ("school", "personal"):
+        signins.add(kit, "claude", label, str(kit / f"folder-{label}"), 5)
+    school, personal = (signins.ensure(world.laptop, "claude", n) for n in ("school", "personal"))
+    signins.record_room(world.laptop, school, "room", 80)
+    signins.record_room(world.laptop, personal, "near", 0)
+    ids = order(world.laptop)
+    only = tonight(merged=set(ids[1:]), finished=set(ids[1:]))
+    first = takenext.next_for(world.laptop, make_plan(world.laptop), only, [], clock(), kit)
+    assert first["part"]["id"] == ids[0] and first["signin"]["id"] == school
+    gid = giveback.record(world.laptop, part=ids[0], reason=reason, note=giveback.note_path(ids[0]), branch="b", commit="c",
+                          by="program", agent=None)
+    later = clock() + timedelta(minutes=signins.STAGGER_MINUTES + 1)
+    return takenext.next_for(world.laptop, make_plan(world.laptop), only, [], later, kit), ids, gid, school
+
+
+def test_the_return_line_is_said_for_a_program_give_back_with_no_helper_at_the_near_line(world, ups, kit, lines):
+    got, ids, gid, school = program_gave_back(world, ups, kit, "near")
+    assert got["part"]["id"] == ids[0] and got["signin"]["id"] == school and got["carries"] == gid
+    assert got["why"] == takenext.BACK_AFTER_RESET.format(label="school", part=got["part"]["title"])
+
+
+@pytest.mark.parametrize("reason", ["ended", "cap"])
+def test_no_return_line_for_a_give_back_that_was_not_the_near_line(world, ups, kit, lines, reason):
+    got, ids, gid, school = program_gave_back(world, ups, kit, reason)
+    assert got["part"]["id"] == ids[0] and got["signin"]["id"] == school and got["carries"] == gid
+    assert "has room again" not in got["why"]
