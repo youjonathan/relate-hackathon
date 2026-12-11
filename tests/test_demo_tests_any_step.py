@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from gatekeeper import demotests, designshot, pictures, pins
-from gatekeeper.demotests import DemoTestsError, Test, load_tests, test_for
+from gatekeeper.demotests import DemoTestsError, Test, load_tests, test_for as find_test   # renamed so pytest does not collect it as a test
 from test_design_hooks import PY, git, project
 
 REPO = Path(__file__).resolve().parent.parent
@@ -34,14 +34,14 @@ def test_the_catch_all_table_loads_and_serves_a_step_with_no_table(tmp_path):
     write(tmp_path, f'[steps."{OWN}"]\nrun = "true"\nlimit = 5\n\n[steps."*"]\nrun = "echo any"\nlimit = 7\n')
     tests = load_tests(tmp_path)
     assert set(tests) == {OWN, "*"}
-    got = test_for(tests, OTHER)
+    got = find_test(tests, OTHER)
     assert got == Test(OTHER, "echo any", 7)   # the real step id is filled in
-    assert test_for(tests, OWN) == Test(OWN, "true", 5)   # a step's own table wins
+    assert find_test(tests, OWN) == Test(OWN, "true", 5)   # a step's own table wins
 
 
 def test_no_catch_all_means_no_test_for_an_unknown_step(tmp_path):
     write(tmp_path, f'[steps."{OWN}"]\nrun = "true"\n')
-    assert test_for(load_tests(tmp_path), OTHER) is None
+    assert find_test(load_tests(tmp_path), OTHER) is None
 
 
 @pytest.mark.parametrize("table, word", [
