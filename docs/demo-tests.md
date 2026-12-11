@@ -23,7 +23,7 @@ limit = 60                                    # seconds; default 120, at most 90
 
 A file with every table commented out is valid and holds no test.
 
-**Any step.** One more table, `[steps."*"]`, is the test of every step that has no table of its own (a step a person writes in the app gets a made-up id, so no table can name it). It takes the same `run` and `limit` and the same checks; `"*"` is the only key that is not a step id. `demotests.test_for(tests, step_id)` is the one lookup: the step's own table, else the `"*"` table with the real step id filled in, else None. `demo test --list` marks a step served by it with `[the test for any step]`. The Clipboard template's `"*"` test is `demo-tests/shoot.py`, which opens the app's `dist/` at 393 x 852 and saves a picture to `DEMO_TEST_STILL`.
+**Any step.** One more table, `[steps."*"]`, is the test of every step that has no table of its own (a step a person writes in the app gets a made-up id, so no table can name it). It takes the same `run` and `limit` and the same checks; `"*"` is the only key that is not a step id. `demotests.test_for(tests, step_id)` is the one lookup: the step's own table, else the `"*"` table with the real step id filled in, else None. `demo test --list` marks a step served by it with `[the test for any step]`. The Clipboard template's `"*"` test is `demo-tests/shoot.py`, which opens the app's `dist/` at 393 x 852 and saves a picture to `DEMO_TEST_STILL`; when the app's source changed since `dist/` was built (git history decides), it rebuilds `dist/` first, and if it cannot it says so in one line and photographs the last build.
 
 ## The command
 `python -m gatekeeper demo test DIR [--project FOLDER] [--idea ID] [--step ID ...] [--list] [--init]`

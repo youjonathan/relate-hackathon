@@ -112,3 +112,89 @@ def test_shoot_says_one_plain_line_when_there_is_no_web_build(tmp_path):
     out = subprocess.run([sys.executable, str(TEMPLATE / "demo-tests" / "shoot.py")], capture_output=True, text=True, timeout=30,
                          env={**os.environ, "DEMO_TEST_CHECKOUT": str(tmp_path), "DEMO_TEST_STILL": str(tmp_path / "s.png")})
     assert out.returncode == 1 and len(out.stdout.strip().splitlines()) == 1 and "dist/index.html is missing" in out.stdout
+
+
+# ---- the picture shows the code as it is now: rebuild dist/ when the source is newer ----
+
+sys.path.insert(0, str(TEMPLATE / "demo-tests"))
+import shoot   # noqa: E402
+
+
+def app_repo(tmp_path):
+    folder = tmp_path / "app"
+    (folder / "src").mkdir(parents=True)
+    (folder / "dist").mkdir()
+    (folder / "package.json").write_text("{}", encoding="utf-8")
+    (folder / "App.tsx").write_text("one", encoding="utf-8")
+    (folder / "dist" / "index.html").write_text("<p>one</p>", encoding="utf-8")
+    git(folder, "init", "-q")
+    git(folder, "add", "-A")
+    git(folder, "commit", "-q", "-m", "first")
+    return folder
+
+
+def test_dist_built_with_the_source_is_fresh(tmp_path):
+    assert shoot.dist_is_stale(app_repo(tmp_path)) is False
+
+
+def test_a_source_commit_after_the_build_makes_dist_stale(tmp_path):
+    folder = app_repo(tmp_path)
+    (folder / "App.tsx").write_text("two", encoding="utf-8")
+    git(folder, "commit", "-q", "-am", "change the app")
+    assert shoot.dist_is_stale(folder) is True
+
+
+def test_a_build_committed_after_the_source_is_fresh_again(tmp_path):
+    folder = app_repo(tmp_path)
+    (folder / "src" / "a.ts").write_text("x", encoding="utf-8")
+    git(folder, "add", "-A")
+    git(folder, "commit", "-q", "-m", "source")
+    (folder / "dist" / "index.html").write_text("<p>two</p>", encoding="utf-8")
+    git(folder, "commit", "-q", "-am", "rebuild")
+    assert shoot.dist_is_stale(folder) is False
+
+
+def test_a_change_outside_the_source_does_not_make_dist_stale(tmp_path):
+    folder = app_repo(tmp_path)
+    (folder / "README.md").write_text("words", encoding="utf-8")
+    git(folder, "add", "-A")
+    git(folder, "commit", "-q", "-m", "docs")
+    assert shoot.dist_is_stale(folder) is False
+
+
+def test_an_uncommitted_source_edit_made_after_the_build_makes_dist_stale(tmp_path):
+    folder = app_repo(tmp_path)
+    old = (folder / "dist" / "index.html").stat().st_mtime - 100
+    os.utime(folder / "dist" / "index.html", (old, old))
+    (folder / "App.tsx").write_text("edited", encoding="utf-8")
+    assert shoot.dist_is_stale(folder) is True
+
+
+def test_with_no_git_the_file_times_decide(tmp_path):
+    folder = tmp_path / "plain"
+    (folder / "dist").mkdir(parents=True)
+    (folder / "App.tsx").write_text("a", encoding="utf-8")
+    (folder / "dist" / "index.html").write_text("a", encoding="utf-8")
+    os.utime(folder / "App.tsx", (1000, 1000))
+    os.utime(folder / "dist" / "index.html", (2000, 2000))
+    assert shoot.dist_is_stale(folder) is False
+    os.utime(folder / "App.tsx", (3000, 3000))
+    assert shoot.dist_is_stale(folder) is True
+
+
+def test_no_dist_at_all_is_stale(tmp_path):
+    assert shoot.dist_is_stale(tmp_path) is True
+
+
+def test_without_npm_the_picture_still_comes_from_the_last_build_with_one_plain_line(tmp_path):
+    folder = app_repo(tmp_path)
+    (folder / "App.tsx").write_text("two", encoding="utf-8")
+    git(folder, "commit", "-q", "-am", "change the app")
+    empty = tmp_path / "nobin"
+    empty.mkdir()
+    still = tmp_path / "s.png"
+    out = subprocess.run([sys.executable, str(TEMPLATE / "demo-tests" / "shoot.py")], capture_output=True, text=True, timeout=60,
+                         env={"PATH": str(empty), "HOME": str(tmp_path), "DEMO_TEST_CHECKOUT": str(folder), "DEMO_TEST_STILL": str(still)})
+    first = out.stdout.splitlines()[0]
+    assert first == "Could not rebuild the app's web build: node and npm are not installed; the picture shows the last build."
+    assert "dist/index.html is missing" not in out.stdout   # it went on to photograph the existing dist/
