@@ -614,6 +614,8 @@ VITE = ("--", "--port", "4567", "--host", "127.0.0.1", "--strictPort")
     ({"dev": "vite build && vite preview"}, {}, VITE),   # npm appends the flags to the LAST command
     ({"dev": "tsc && vite"}, {}, VITE),
     ({"dev": "export FOO=1 && vite"}, {}, VITE),
+    ({"dev": "vite # open it"}, {}, ()),   # the flags would land in the comment
+    ({"dev": "vite \\\n --open"}, {}, VITE),   # a backslash-newline continues the line
     ({"dev": "vite; run-p a b"}, {}, ()),
     ({"dev": "(cd app && vite)"}, {}, ()),
     ({"dev": "npm-run-all --parallel vite api"}, {}, ()),
@@ -645,6 +647,16 @@ def test_ci_is_set_only_for_the_word_expo_never_for_export(tmp_path, runner, scr
     top = make(tmp_path / "w", {"package.json": {"scripts": {"dev": script}}})
     r = runner(top)
     assert r._mentions_expo(r.found(), r.checkout()) is expo
+
+
+def test_a_late_cancelled_launch_writes_into_its_own_output_buffer_not_the_next_runs(tmp_path, runner):
+    r = runner(web_project(tmp_path))
+    mine = bytearray()
+    r._buf = bytearray()                                 # the next run's buffer
+    proc = r._spawn(("echo", "from the old run"), tmp_path, os.environ.copy(), mine)
+    proc.wait(5)
+    proc.reader.join(5)
+    assert b"from the old run" in mine and bytes(r._buf) == b""
 
 
 def test_a_late_build_end_of_a_cancelled_run_never_untracks_the_next_runs_process(tmp_path, runner):

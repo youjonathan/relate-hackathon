@@ -293,7 +293,8 @@ def _last_command_tool(text: str) -> str:
     and `|` (not inside quotes), leading `NAME=value` words and the wrappers `cross-env`, `env`, `npx [--yes]`,
     `pnpm exec` and `yarn` are skipped, and a last command that is `concurrently`, `npm-run-all`, a subshell or anything
     else gets no flags."""
-    if re.search(r"[`<>]|\$\(", text):
+    text = text.replace("\\\n", " ")   # a backslash-newline continues the line
+    if re.search(r"[`<>]|\$\(", text) or re.search(r"(^|\s)#", text):   # a `#` word starts a comment: npm's flags would land inside it
         return ""
     lex = shlex.shlex(text.replace("\n", ";"), posix=True, punctuation_chars=True)
     lex.whitespace_split = True
@@ -1005,7 +1006,7 @@ class LiveRunner:
             self._last = time.monotonic()
             self._cancel = threading.Event()
             self._buf = bytearray()
-            thread = threading.Thread(target=self._launch, args=(found, self._cancel), daemon=True)
+            thread = threading.Thread(target=self._launch, args=(found, self._cancel, self._buf), daemon=True)
             self._thread = thread
             thread.start()
             if self._watch is None and found.how != "tool":
@@ -1013,7 +1014,8 @@ class LiveRunner:
                 self._watch.start()
             return self.state()
 
-    def _launch(self, found: Found, cancel: threading.Event) -> None:
+    def _launch(self, found: Found, cancel: threading.Event, buf=None) -> None:
+        buf = self._buf if buf is None else buf   # the output buffer of THIS run: a late cancelled launch never writes into the next run's
         try:
             with self._cv:   # an earlier run's group is gone (and its lock let go) before this one starts anything
                 self._cv.wait_for(lambda: not self._reaping or cancel.is_set())
@@ -1029,22 +1031,21 @@ class LiveRunner:
                 self._up(None, found, cancel)
                 return
             if found.build:
-                self._build(found, product, cancel)
+                self._build(found, product, cancel, buf)
             if cancel.is_set():
                 return
             if found.how == "static":
                 self._serve_static(found, product, cancel)
             else:
-                self._run_command(found, product, cancel)
+                self._run_command(found, product, cancel, buf)
         except LiveError as e:
             self._fail(str(e), cancel)
         except Exception as e:   # one plain line, never a trace on the page
             self._fail(f"the product could not be started: {type(e).__name__}", cancel)   # stand-in words (picks page)
 
-    def _spawn(self, argv, cwd, env):
+    def _spawn(self, argv, cwd, env, buf):
         proc = subprocess.Popen(list(argv), cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, start_new_session=True, env=env)
-        buf = self._buf
 
         def drain():
             """The reader owns the pipe: it is the only one that closes it, when the output ends (so a descriptor number it is
@@ -1072,9 +1073,10 @@ class LiveRunner:
         reader.start()
         return proc
 
-    def _build(self, found: Found, product: Path, cancel) -> None:
+    def _build(self, found: Found, product: Path, cancel, buf=None) -> None:
+        buf = self._buf if buf is None else buf
         try:
-            proc = self._spawn(found.build, product, clean_env())
+            proc = self._spawn(found.build, product, clean_env(), buf)
         except OSError as e:
             raise LiveError(f"the build step couldn't start: {e.strerror or e}") from None   # stand-in words (picks page)
         with self._mu:
@@ -1097,7 +1099,7 @@ class LiveRunner:
                 self._proc = None
         demotests._kill_group(proc)
         if code != 0:
-            raise LiveError("the build step failed: " + _tail(self._buf))   # stand-in words (picks page)
+            raise LiveError("the build step failed: " + _tail(buf))   # stand-in words (picks page)
 
     def _serve_static(self, found: Found, product: Path, cancel) -> None:
         # only the throwaway checkout of main is served, never the team's working folder, and never a built folder that is a
@@ -1144,13 +1146,14 @@ class LiveRunner:
             words += " " + (text if isinstance(text, str) else "")
         return bool(_EXPO_WORD.search(words))
 
-    def _run_command(self, found: Found, product: Path, cancel) -> None:
+    def _run_command(self, found: Found, product: Path, cancel, buf=None) -> None:
+        buf = self._buf if buf is None else buf
         port = _free_port()
         argv = self._command_argv(found, product, port)
         env = clean_env({"PORT": str(port), "HOST": "127.0.0.1", "BROWSER": "none", "CI": "1"} if self._mentions_expo(found, product) else
                         {"PORT": str(port), "HOST": "127.0.0.1", "BROWSER": "none"})
         try:
-            proc = self._spawn(argv, product, env)
+            proc = self._spawn(argv, product, env, buf)
         except OSError as e:
             raise LiveError(f"the start command couldn't run: {e.strerror or e}") from None   # stand-in words (picks page)
         with self._mu:
@@ -1166,9 +1169,9 @@ class LiveRunner:
                 break
             if proc.poll() is not None:
                 time.sleep(0.2)
-                raise LiveError("the product stopped before it answered: " + _tail(self._buf))   # stand-in words (picks page)
+                raise LiveError("the product stopped before it answered: " + _tail(buf))   # stand-in words (picks page)
             if time.monotonic() > deadline:
-                raise LiveError(f"the product didn't answer within {READY_SECONDS} seconds: " + _tail(self._buf))   # stand-in words (picks page)
+                raise LiveError(f"the product didn't answer within {READY_SECONDS} seconds: " + _tail(buf))   # stand-in words (picks page)
             time.sleep(0.1)
         self._up(f"http://127.0.0.1:{port}/", found, cancel)
 
@@ -1251,7 +1254,7 @@ class LiveRunner:
     def _check_alive(self) -> None:
         """A product that died by itself is noticed. The caller holds `_mu`; the clean-up is handed to a worker."""
         if self._running and self._proc is not None and self._proc.poll() is not None:
-            tail = _tail(self._buf)
+            tail = _tail(buf)
             self._cancel.set()
             bundle = self._detach()
             self._error = "the product stopped by itself" + (": " + tail if tail else "")   # stand-in words (picks page)
