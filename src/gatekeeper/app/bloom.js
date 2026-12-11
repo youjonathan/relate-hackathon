@@ -19,6 +19,7 @@
   function fontName() { return '600 13px ' + textFace(); }
   function fontSmall() { return '600 11px ' + textFace(); }
   var COL = { core: '#E9FAFF', glow: '#55D4FF', dim: '#2A3552', wait: '#97A3BC', late: '#F2BE5C', ring: '#17203A', dot: '#E9FAFF', stop: '#FF7A73', warned: '#C6CEDD', go: '#6DD6A2' };
+  var GLOW_W = 6, GLOW_A = 0.7, GLOW_A_KEEP = 0.4;   // the soft glow under a lit line: width, opacity, opacity while a focus keeps it a little dimmer
   var LINE_W = 1.6;   // the one stroke width of every link
   var SIGNIN_STEP_MS = 350, FILL_MS = 600, PULSE_MS = 1600;
   var NUDGES = [0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16, 20, -20, 25, -25, 30, -30];
@@ -1983,6 +1984,7 @@
     // or has hover words does, on its stroke
     var L = {
       ring: svgLayer(wrap, 'ring', size, 'pointer-events:none'), dim: svgLayer(wrap, 'dim', size, 'pointer-events:none'),
+      glow: svgLayer(wrap, 'glow', size, 'filter:blur(5px);pointer-events:none'),
       core: svgLayer(wrap, 'core', size, 'pointer-events:none'), dot: svgLayer(wrap, 'dot', size, 'pointer-events:none')
     };
     var onRing = {};   // one faint guide for each kind of mark that has marks, at the first ring of that kind
@@ -1991,7 +1993,7 @@
       return { key: 'ring:' + t, tag: 'circle', attrs: { cx: f1(m.C.x), cy: f1(m.C.y), r: Math.round(m.R[onRing[t]] * m.scale), stroke: COL.ring, 'stroke-width': 1 } };
     });
     sync(L.ring, rings, st);
-    var dim = [], core = [], dots = [];
+    var dim = [], glow = [], core = [], dots = [];
     var focusKind = focus ? kindOf(m, view, focus) : null, notHeardFocus = focusKind === 'soon' || focusKind === 'late';
     specs.forEach(function (sp) {
       var who = sp.helper ? { 'data-helper': sp.helper, 'data-role': sp.role, 'pointer-events': 'stroke' } : {};   // a helper's own last-step line says whose and which
@@ -2003,6 +2005,9 @@
       var strong = !focus || sp.focus, keep = !strong && notHeardFocus;
       var attrs = assign({ stroke: colour }, base);
       if (dashed) attrs['stroke-dasharray'] = '5 4';
+      else if (strong || keep) {   // a lit solid line has a soft glow of its own colour under it (one blur on the whole layer)
+        glow.push({ key: 'g:' + sp.key, attrs: { d: sp.d, stroke: colour, 'stroke-width': GLOW_W, 'stroke-linecap': 'round', 'stroke-opacity': strong ? GLOW_A : GLOW_A_KEEP, 'data-ends': sp.ends.join(' '), 'data-tone': sp.tone }, sp: sp });
+      }
       if (!strong && !keep) attrs['stroke-opacity'] = 0.4;
       var key = sp.role === 'waiting' ? 'wait:' + sp.key : sp.role === 'late' ? 'late:' + sp.key : sp.key;
       core.push({ key: key, attrs: assign(attrs, who), sp: sp });
@@ -2016,12 +2021,19 @@
         if (el.__title.textContent !== s.title) el.__title.textContent = s.title;
       } else if (el.__title) { el.removeChild(el.__title); el.__title = null; if (!el.getAttribute('data-helper')) el.removeAttribute('pointer-events'); }
     }
-    sync(L.core, core, st, { fade: fade, each: function (el, sp, created) {
+    function lightUp(el, sp, created) {   // the sign-in draw-in and the heard fill run on a line and on its glow alike
       var s = sp.sp; if (!s) return;
-      hoverWords(el, s);
       if (s.role === 'waiting' || s.role === 'late') return;
       if (intro && created && s.step != null) runLight(el, SIGNIN_STEP_MS, s.step * SIGNIN_STEP_MS);
       else if (created && fill[s.key] && !reduced) runLight(el, FILL_MS, 0);
+    }
+    var fadeGlow = {};
+    Object.keys(fade || {}).forEach(function (k) { fadeGlow['g:' + k] = fade[k]; });
+    sync(L.glow, glow, st, { fade: fadeGlow, each: lightUp });
+    sync(L.core, core, st, { fade: fade, each: function (el, sp, created) {
+      if (!sp.sp) return;
+      hoverWords(el, sp.sp);
+      lightUp(el, sp, created);
     } });
     sync(L.dot, dots, st, { fade: fade, each: function (el, sp, created) {
       if (created && !reduced && el.animate) {
