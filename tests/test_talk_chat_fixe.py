@@ -99,7 +99,8 @@ def test_105_and_1000_lines_with_the_notes_on_add_one_notes_line_and_still_drain
         assert len(notes) == 1 and news_of(f)[-1]["text"] == f"and {n - SHOWN} more"
         assert f["you"]["unread"] == SHOWN + 1                                                 # the notes line counts; "and N more" does not
         dock_read(fullpage, f)
-        assert not any(m["id"] == notes[0]["id"] for m in notes_of(feed(fullpage)))           # read once, it does not come back
+        again = feed(fullpage)
+        assert [m["id"] for m in notes_of(again)] == [notes[0]["id"]] and again["you"]["unread"] == SHOWN   # kept like any read line, shown once, no longer unread: only the next 40 things wait
         ever, reads, last = drain(fullpage, n)
         assert ever == {f"Thing {i} happened." for i in range(n)} and last["you"]["unread"] == 0
         assert notes_of(last) == [] and standin.calls == calls                                  # never back, and You never calls the model
