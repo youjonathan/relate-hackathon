@@ -273,3 +273,33 @@ def test_a_second_copy_joins_with_the_invite_code_and_records_travel_both_ways(j
 
     code_, out = world.run(["--stop", "--home", str(world.jh.root)], world.joiner_project).finish(timeout=120)
     assert code_ == 0 and "stopped" in out, out
+
+
+# ---- the lines a person pastes: POSIX as before, PowerShell on Windows (run on every system by switching the flag) ---
+
+def test_pasted_words_on_posix_are_shlex_quoted_as_before(monkeypatch):
+    from gatekeeper import cli
+    monkeypatch.setattr(cli.oscompat, "IS_WINDOWS", False)
+    assert cli.shell_quote("/a b/it's") == "'/a b/it'\"'\"'s'" and cli.shell_quote("/plain/path") == "/plain/path"
+    assert cli.script_command(Path("/a b/start")) == "'/a b/start'"
+    assert cli.cd_then("/a b", "x --y") == "cd '/a b' && x --y"
+
+
+def test_pasted_words_on_windows_are_for_powershell_and_name_the_cmd_twin(monkeypatch):
+    from gatekeeper import cli
+    monkeypatch.setattr(cli.oscompat, "IS_WINDOWS", True)
+    assert cli.shell_quote(r"C:\Users\a\x") == r"C:\Users\a\x"
+    assert cli.shell_quote(r"C:\Users\a b\x") == r'"C:\Users\a b\x"'
+    assert cli.shell_quote('a"b$c') == '"a`"b`$c"'
+    assert cli.script_command(r"C:\Users\a\All-Nighter\start") == r"C:\Users\a\All-Nighter\start.cmd"
+    assert cli.script_command(r"C:\Users\a b\All-Nighter\join") == r'& "C:\Users\a b\All-Nighter\join.cmd"'
+    assert cli.cd_then(r"C:\p q", "x") == r'cd "C:\p q"; x'
+
+
+def test_the_second_key_example_is_the_whole_path_on_windows(monkeypatch, tmp_path):
+    from gatekeeper import cli
+    monkeypatch.setattr(cli.oscompat, "IS_WINDOWS", True)
+    key = tmp_path / "relate-hackathon" / "owner.key"
+    key.parent.mkdir()
+    key.write_bytes(b"x")
+    assert cli.new_key_example(key, "jonathan") == cli.shell_quote(key.parent / "jonathan" / "owner.key")

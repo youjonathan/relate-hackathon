@@ -28,7 +28,7 @@ from pathlib import Path
 import pytest
 
 from conftest import unsigned_team_kinds
-from gatekeeper import cli, client, copy as copy_mod, hooks, keys, launcher, passkeys, slips, start
+from gatekeeper import cli, client, copy as copy_mod, hooks, keys, launcher, launcher_win, passkeys, slips, start
 from gatekeeper.copy import Copy
 
 REPO = Path(__file__).resolve().parent.parent
@@ -513,7 +513,7 @@ def closing(output: str) -> str:
 # ---- the pieces that need no running processes ----------------------------------------------------
 
 def test_the_script_runs_from_any_folder_and_the_default_home_is_outside_the_project(tmp_path):
-    out = subprocess.run([str(START), "--help"], cwd=tmp_path, env=ENV, capture_output=True, text=True)
+    out = subprocess.run([str(START) + (".cmd" if os.name == "nt" else ""), "--help"], cwd=tmp_path, env=ENV, capture_output=True, text=True)
     assert out.returncode == 0 and "--no-open" in out.stdout and "--stop" in out.stdout
     project = tmp_path / "my project"
     home = start.default_home(project)
@@ -561,7 +561,7 @@ def make_plain_owner_key(folder: Path) -> None:
 
 def example_in(message: str) -> str:
     """The path after `--key` in a refusal's example, with `~` expanded."""
-    found = re.search(r"--key (\S+/owner\.key)", message)
+    found = re.search(r"--key (\S+[/\\]owner\.key)", message)
     assert found, message
     return os.path.expanduser(found.group(1))
 
@@ -574,7 +574,7 @@ def test_an_old_unencrypted_owner_key_is_refused_with_a_folder_of_its_own_and_an
         start.check_owner_key(folder / "owner.key", PERSON)
     text = str(e.value)
     assert "has no passphrase" in text and "a folder of its own" in text and "owner.pub beside it" in text
-    assert f"--key {shlex.quote(str(folder / PERSON / 'owner.key'))}" in text
+    assert f"--key {cli.shell_quote(folder / PERSON / 'owner.key')}" in text
     assert tree(folder) == before and not (folder / PERSON).exists()
 
 
@@ -587,7 +587,7 @@ def test_a_new_key_name_in_a_folder_with_an_owner_pub_is_refused_with_the_same_e
         start.check_owner_key(folder / "owner-jonathan.key", PERSON)
     text = str(e.value)
     assert "is there but the key is not; not overwriting" in text and "a folder of its own" in text
-    assert f"--key {shlex.quote(str(folder / PERSON / 'owner.key'))}" in text
+    assert f"--key {cli.shell_quote(folder / PERSON / 'owner.key')}" in text
     assert tree(folder) == before
 
 
@@ -610,7 +610,7 @@ def test_the_example_skips_a_folder_that_already_holds_a_key(tmp_path):
     make_plain_owner_key(folder / PERSON)
     with pytest.raises(start.StartError) as e:
         start.check_owner_key(folder / "owner.key", PERSON)
-    assert example_in(str(e.value)) == str(folder / f"{PERSON}-2" / "owner.key")
+    assert Path(example_in(str(e.value))) == folder / f"{PERSON}-2" / "owner.key"
     assert start.check_owner_key(Path(example_in(str(e.value))), PERSON) is False
 
 
@@ -620,7 +620,9 @@ def test_the_example_is_written_from_the_home_folder_when_the_key_is_under_it(tm
     make_plain_owner_key(folder)
     with pytest.raises(start.StartError) as e:
         start.check_owner_key(folder / "owner.key")
-    assert "--key ~/relate-hackathon/new/owner.key" in str(e.value)   # no person known: `new`
+    # no person known: `new`; on Windows the whole path (PowerShell hands a `~` on as it is)
+    assert f"--key {cli.shell_quote(folder / 'new' / 'owner.key')}" in str(e.value) if os.name == "nt" \
+        else "--key ~/relate-hackathon/new/owner.key" in str(e.value)
 
 
 def test_the_cli_refusal_for_an_owner_key_names_a_folder_of_its_own(tmp_path, monkeypatch):
@@ -632,7 +634,8 @@ def test_the_cli_refusal_for_an_owner_key_names_a_folder_of_its_own(tmp_path, mo
         cli._check_owner_key_free(folder / "owner.key")
     text = str(e.value)
     assert "already exists; not overwriting" in text and "a folder of its own" in text
-    assert "For example: --key ~/.config/relate-hackathon/new/owner.key. Nothing was made or changed." in text
+    example = cli.shell_quote(folder / "new" / "owner.key") if os.name == "nt" else "~/.config/relate-hackathon/new/owner.key"
+    assert f"For example: --key {example}. Nothing was made or changed." in text
     assert tree(folder) == before
 
 
@@ -796,7 +799,8 @@ def test_a_working_folder_made_after_start_and_a_commit_is_covered_and_a_rerun_c
     rows = start.hooks_step(repo, kit_home, state, JONATHAN, "tell")
     said = " ".join(capsys.readouterr().out.split())
     assert said.count("Commit these files in") == 1
-    assert f"Commit these files in {repo.resolve()}: {hooks.LAUNCHER_PATH}, {hooks.SHARED_SETTINGS}, .gitattributes." in said
+    names = f"{hooks.LAUNCHER_PATH}, {hooks.SHARED_SETTINGS}, .gitattributes" + (f", {launcher_win.LAUNCHER_CMD_PATH}" if os.name == "nt" else "")
+    assert f"Commit these files in {repo.resolve()}: {names}." in said   # Windows writes the `.cmd` launcher too
     assert "so every working folder made from a commit that has them gets the hooks" in said and "Nothing is committed for you" in said
     assert [r["installed"] for r in rows] == [True]
     assert hooks_git("status", "--porcelain", "--untracked-files=all", cwd=repo).count("\n") == 3   # the two files and .gitattributes, uncommitted

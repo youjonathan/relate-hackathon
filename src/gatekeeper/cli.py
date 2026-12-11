@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 
 from . import (githubadmit, githubkeys, kindsupgrade, actions, changes, clashes, labels as labels_mod, permissions, copy as copy_mod, demo_seed, keys, kinds as kinds_mod,
-               passkeys, slips, sync as sync_mod)
+               oscompat, passkeys, slips, sync as sync_mod)
 from .copy import Copy, CopyError
 from .gatekeeper import UNFINISHED_LINE, Gatekeeper, GatekeeperError
 from .records import RecordError, parse_entry
@@ -35,6 +35,39 @@ class CliError(Exception):
     """A handled error: printed as one line, exit 1."""
 
 
+PS_UNSAFE = re.compile(r"[\s\"'`$&|;<>()^%,{}\[\]@#]")
+
+
+def shell_quote(text) -> str:
+    """One word as a person pastes it into their terminal. POSIX: `shlex.quote`. Windows (PowerShell, which `docs/windows.md`
+    has people use): the word as it is, or in double quotes (backtick escapes) when it holds a space or another character
+    PowerShell reads for itself."""
+    text = str(text)
+    if not oscompat.IS_WINDOWS:
+        return shlex.quote(text)
+    if text and not PS_UNSAFE.search(text):
+        return text
+    return '"' + text.replace("`", "``").replace('"', '`"').replace("$", "`$") + '"'
+
+
+def script_command(script) -> str:
+    """The kit's `start` or `join` script as the first word of a line to paste. POSIX: the script's quoted path. Windows:
+    its `.cmd` twin (the extensionless script is not a program there), behind `& ` when the path needs quotes (PowerShell
+    runs a quoted path only with it)."""
+    shown = str(script)
+    if not oscompat.IS_WINDOWS:
+        return shlex.quote(shown)
+    if not Path(shown).suffix:
+        shown += ".cmd"
+    word = shell_quote(shown)
+    return "& " + word if word.startswith('"') else word
+
+
+def cd_then(folder, line: str) -> str:
+    """`line` run from `folder`, as one paste: `cd F && line`; on Windows `cd F; line` (Windows PowerShell 5.1 has no `&&`)."""
+    return f"cd {shell_quote(folder)}{'; ' if oscompat.IS_WINDOWS else ' && '}{line}"
+
+
 def default_key_path() -> Path:
     return Path.home() / ".config" / PRODUCT_NAME / "owner.key"
 
@@ -44,7 +77,8 @@ def default_key_path() -> Path:
 def new_key_example(key_path: Path, name: str | None = None) -> str:
     """A `--key` value that works for a second owner key: a folder of its own beside `key_path`,
     named for the person (`new` when none is known), so its public key is not the old `owner.pub`.
-    The path is printed ready to paste (`~` for the home folder); nothing is made."""
+    The path is printed ready to paste (`~` for the home folder; on Windows the whole path, because PowerShell hands
+    a `~` to a program as it is); nothing is made."""
     folder = Path(os.path.abspath(key_path)).parent
     base = name or "new"
     candidate, n = base, 1
@@ -55,6 +89,8 @@ def new_key_example(key_path: Path, name: str | None = None) -> str:
         n += 1
         candidate = f"{base}-{n}"
     example = target / "owner.key"
+    if oscompat.IS_WINDOWS:
+        return shell_quote(example)
     try:
         return "~/" + shlex.quote(example.relative_to(Path.home()).as_posix())
     except ValueError:

@@ -33,8 +33,9 @@ def record(**extra):
 def cli(args, store, stdin="", env=None):
     e = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(SRC), "RELATE_SECRETSTORE": f"standin:{store}",
          "HOME": str(store.parent), "USERPROFILE": str(store.parent), **(env or {})}
-    if "SYSTEMROOT" in os.environ:
-        e["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+    for name in ("SYSTEMROOT", "USERNAME"):   # Windows always has both; `getpass.getuser` reads USERNAME there
+        if name in os.environ:
+            e[name] = os.environ[name]
     return subprocess.run([sys.executable, "-m", "gatekeeper.secretstore", *args], input=stdin.encode(), capture_output=True,
                           timeout=60, env=e)
 

@@ -33,7 +33,7 @@ from pathlib import Path
 
 from . import copy as copy_mod, githubadmit, githubkeys, hooks, invitecodes, keys, kindsupgrade, launcher, launcher_win, oscompat, passkeys, secretstore, setupkit, slips, teamrelease
 from .cli import (CliError, _ask_passphrase, _make_owner_key,
-                  _new_passphrase, default_key_path, new_key_example)
+                  _new_passphrase, cd_then, default_key_path, new_key_example, script_command, shell_quote)
 from .copy import Copy, CopyError
 from .gatekeeper import GatekeeperError
 from .invitecodes import (COPY_SUFFIX, DEFAULT_PREFIX, HELPER_SUFFIX, LEGACY_PREFIX, PERSON_MAX, Home, StartError, check_git_address,  # noqa: F401
@@ -321,7 +321,7 @@ def pending_upgrade(home: Home):
             f"The copy at {home.copy} was made with an older kinds file than this repo's kinds/team.toml, "
             "so the newer pieces would not work in it, and the newer file cannot be taken as an upgrade "
             f"because it does more than add: {'; '.join(wrong)}. Nothing was changed. To start a new copy, "
-            f"stop this one ({shlex.quote(str(START_SCRIPT))} --stop), then run again with a new --home.")
+            f"stop this one ({script_command(START_SCRIPT)} --stop), then run again with a new --home.")
     return copy, new, data
 
 
@@ -1608,8 +1608,8 @@ def codex_hooks_wanted(project: Path, home: Home, state: dict, person: str, mode
         return False
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         say(f"Not asked (no terminal): Codex was found in this project ({why}). To install the hooks for "
-            f"Codex too, run: python -m gatekeeper.hooks install {shlex.quote(str(project))} --shared --copy "
-            f"{shlex.quote(str(home.copy))} --person {shlex.quote(person)} --mode {mode} --codex")
+            f"Codex too, run: python -m gatekeeper.hooks install {shell_quote(project)} --shared --copy "
+            f"{shell_quote(home.copy)} --person {shell_quote(person)} --mode {mode} --codex")
         return False
     answer = ask(f"Codex was found in this project ({why}). Install the hooks for Codex too, so Codex helpers "
                  "hear a signed change at their next step? (yes/no) ")
@@ -1659,7 +1659,7 @@ def opencode_hooks_wanted(project: Path, home: Home, state: dict, person: str, m
         # stand-in words (picks page)
         say(f"Not asked (no terminal): OpenCode was found in this project ({why}). To be asked, and to install the "
             f"plugin for OpenCode too, run this again in a terminal: "
-            f"cd {shlex.quote(str(project))} && {command_line(home, '--person ' + shlex.quote(person))}")
+            f"{cd_then(project, command_line(home, '--person ' + shell_quote(person)))}")
         return False
     # stand-in words (picks page)
     answer = ask(f"OpenCode was found in this project ({why}). Install the plugin for OpenCode too, so OpenCode "
@@ -1802,7 +1802,7 @@ def offer_say_back_sentence(project: Path, state: dict, filename: str = "CLAUDE.
 
 def command_line(home: Home, extra: str = "") -> str:
     """The start command with the home named, so it works pasted into a terminal in any folder."""
-    parts = [shlex.quote(str(START_SCRIPT)), "--home", shlex.quote(str(home.root))]
+    parts = [script_command(START_SCRIPT), "--home", shell_quote(home.root)]
     if extra:
         parts.append(extra)
     return " ".join(parts)
@@ -1891,7 +1891,7 @@ def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str
         "",
         f"To stop everything this started (from any folder): {command_line(home, '--stop')}",
         f"After a restart of this laptop, run the same command again (from any folder of {state['project']}): "
-        f"cd {shlex.quote(state['project'])} && {command_line(home)}",
+        f"{cd_then(state['project'], command_line(home))}",
     ]
 
 
