@@ -5,7 +5,7 @@ time and the newest 100 stay; any number of lines in one second drain; a kept li
 
 Page servers run in this process on a port the system gives (never 8770); the model is the stand-in on 127.0.0.1."""
 
-from gatekeeper import noteswrites, talkchat, talknext, talknextwrites
+from gatekeeper import noteswrites, talkacts, talkchat, talknext, talknextwrites
 from test_talk_chat import feed, full, fullpage  # noqa: F401
 from test_talk_routes import Live, example, page, standin  # noqa: F401
 
@@ -36,7 +36,7 @@ def patch_news(monkeypatch, count, text="Thing {i} happened.", one_second=False)
 
 
 def news_of(f):
-    return [m for m in f["you"]["messages"] if m["id"].startswith("news:")]
+    return [m for m in talkacts.flat(f["you"]["messages"]) if m["id"].startswith("news:")]
 
 
 def things(f):
@@ -75,7 +75,7 @@ def test_105_150_and_1000_lines_drain_to_unread_zero_with_no_call_to_the_model(t
         calls = standin.calls
         f = feed(fullpage)
         assert things(f) == [f"Thing {i} happened." for i in range(SHOWN)] and news_of(f)[-1]["text"] == f"and {n - SHOWN} more"
-        assert f["you"]["unread"] == SHOWN                                                     # "and N more" is not counted
+        assert f["you"]["unread"] == 1                                                         # the shown lines are one folded group, unread while any line in it is; "and N more" is not counted
         ever, reads, last = drain(fullpage, n)
         assert ever == {f"Thing {i} happened." for i in range(n)} and reads == -(-n // SHOWN)  # every line shown, SHOWN a read
         assert last["you"]["unread"] == 0 and things(last) == [f"Thing {i} happened." for i in range(n - 100, n)]   # the newest 100 stay
@@ -98,10 +98,10 @@ def test_105_and_1000_lines_with_the_notes_on_add_one_notes_line_and_still_drain
         assert things(f) == [f"Thing {i} happened." for i in range(SHOWN)]
         notes = notes_of(f)
         assert len(notes) == 1 and news_of(f)[-1]["text"] == f"and {n - SHOWN} more"
-        assert f["you"]["unread"] == SHOWN + 1                                                 # the notes line counts; "and N more" does not
+        assert f["you"]["unread"] == 2                                                         # the folded group and the notes question card (no scoring card comes before it now); "and N more" does not count
         dock_read(fullpage, f)
         again = feed(fullpage)
-        assert [m["id"] for m in notes_of(again)] == [notes[0]["id"]] and again["you"]["unread"] == SHOWN   # kept like any read line, shown once, no longer unread: only the next 40 things wait
+        assert [m["id"] for m in notes_of(again)] == [notes[0]["id"]] and again["you"]["unread"] == 1   # kept like any read line, shown once, no longer unread: only the next 40 things wait, as one group (the notes card was read)
         ever, reads, last = drain(fullpage, n)
         assert ever == {f"Thing {i} happened." for i in range(n)} and last["you"]["unread"] == 0
         assert [m["id"] for m in notes_of(last)] == [notes[0]["id"]] and standin.calls == calls   # kept once, never new again, and You never calls the model
@@ -139,7 +139,7 @@ def test_a_read_that_keeps_nothing_marks_nothing_read(fullpage, monkeypatch):
     f = feed(fullpage)
     before = f["you"]["unread"]
     status, got = fullpage.post("/api/talk/chat/read", {"conversation": "you", "news": ["news:event-0005"]})   # it drew none of the waiting lines
-    assert status == 200 and talkchat.read_state(fullpage.copy, "jonathan")["news"] == [] and got["you"]["unread"] == before
+    assert status == 200 and talkchat.read_state(fullpage.copy, "jonathan")["news"] == [] and got["you"]["unread"] == before - 1   # the ten lines stay unread as one group; the notes question card is no news line, so any read marks it read
     assert talknext.read_state(fullpage.copy, "jonathan")["looked_at"] == ""
     fullpage.post("/api/talk/chat/read", {"conversation": "you", "news": ["news:event-0000", "news:event-0001", "news:event-0003"]})   # a gap: the run stops
     assert [k["id"] for k in talkchat.read_state(fullpage.copy, "jonathan")["news"]] == ["news:event-0000", "news:event-0001"]

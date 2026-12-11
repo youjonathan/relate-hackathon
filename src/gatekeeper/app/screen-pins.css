@@ -6,8 +6,7 @@
 .pn-h1{font-size:26px;line-height:32px;letter-spacing:-.01em}
 .pn-h2{font-size:18px;line-height:24px;margin-top:16px}
 .pn-lead{text-wrap:pretty}
-.pn-in{width:100%;min-width:0;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 13px/18px var(--font-text);outline:none;padding:6px 8px;overflow-wrap:anywhere}
-.pn-in:focus{border-color:var(--accent)}
+.pn-in{width:100%;min-width:0;overflow-wrap:anywhere}
 textarea.pn-in{resize:vertical}
 .pn-sel{height:28px;max-width:200px;background-color:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 12px/16px var(--font-text);padding:0 8px;outline:none}
 .pn-sel:focus{border-color:var(--accent)}

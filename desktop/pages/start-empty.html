@@ -1,24 +1,14 @@
 <!doctype html>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'unsafe-inline'">
 <title>Start a project</title>
+<link rel="stylesheet" href="app.css">
 <style>
-  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 36em; margin: 9vh auto; padding: 0 1.5em; color: #222; }
-  code { background: #eee; padding: 0.1em 0.4em; border-radius: 4px; }
-  button { font: inherit; padding: 0.55em 1.1em; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
-  button.main { background: #0b5fd9; border-color: #0b5fd9; color: #fff; }
-  [hidden] { display: none !important; }
-  h1 { font-size: 22px; }
-  input[type=text] { font: inherit; width: 100%; box-sizing: border-box; padding: 0.5em 0.6em; border-radius: 8px; border: 1px solid #999; background: #fff; color: inherit; }
-  .small { font-size: 13px; color: #666; overflow-wrap: anywhere; }
-  .warn { color: #a05a00; }
   .row { display: flex; gap: 0.5em; margin: 0.4em 0; }
   .kinds button { display: block; width: 100%; text-align: left; margin: 0.4em 0; }
-  ul { padding-left: 1.2em; }
   #steps { list-style: none; padding-left: 0; }
   #steps li { margin: 0.3em 0; }
   #code { font: 600 22px ui-monospace, SFMono-Regular, Menlo, monospace; }
-  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } code { background: #333; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } input[type=text] { background: #2a2a2c; border-color: #666; } .small { color: #aaa; } .warn { color: #ffb347; } }
 </style>
 <!-- Every line of this page is stand-in words (picks page). One question on each screen; Back is on every screen. -->
 <div id="q1">

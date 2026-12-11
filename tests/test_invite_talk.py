@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from gatekeeper import invites, invitetalk, join, keys, start, talkchat
+from gatekeeper import invites, invitetalk, join, keys, queuestate, start, talkchat
 from test_invites import Owned, owned, world  # noqa: F401
 from test_join import home_is_a_temporary_folder  # noqa: F401
 from test_talk_chat import feed, reply
@@ -227,7 +227,16 @@ def visible(page, conv):
     return [m for m in feed(page)[conv]["messages"]]
 
 
-def test_the_item_behind_a_next_step_goes_on_and_later_holds_it(owned, standin, monkeypatch):  # noqa: F811
+@pytest.fixture
+def earlier_item(monkeypatch):
+    """A stand-in queue item of the kind `marks` that comes before the invite's: the example's own earlier items were scoring
+    lines, which Talk no longer offers, so a "Next: ..." step only follows a tap on an item planted here."""
+    real = queuestate._mark_items
+    monkeypatch.setattr(queuestate, "_mark_items", lambda *a, **k: [*real(*a, **k), queuestate._item(
+        "marks:stand-in", "marks", "Check the marks", "A stand-in earlier item", "2026-12-01T00:00:00Z", "#/event")])   # stand-in words (picks page)
+
+
+def test_the_item_behind_a_next_step_goes_on_and_later_holds_it(owned, standin, earlier_item, monkeypatch):  # noqa: F811
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite,invite_talk")
     page = Live(owned.oh.copy)
     try:
@@ -256,7 +265,7 @@ def test_the_item_behind_a_next_step_goes_on_and_later_holds_it(owned, standin, 
         page.stop()
 
 
-def test_later_on_the_invite_step_holds_the_item(owned, standin, monkeypatch):  # noqa: F811
+def test_later_on_the_invite_step_holds_the_item(owned, standin, earlier_item, monkeypatch):  # noqa: F811
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite,invite_talk")
     page = Live(owned.oh.copy)
     try:
