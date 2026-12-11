@@ -116,7 +116,9 @@ def test_more_than_the_cap_of_report_lines_are_counted_not_shown(team, monkeypat
 
 def test_off_the_news_is_what_it_is_today_no_report_line_and_no_new_key(team, part_reports_off, monkeypatch):
     made, root = team
+    monkeypatch.setenv("RELATE_SWITCHES_ON", ON)   # the off fixture cleared it after the team was made
     on_found = news_of(root)
+    assert ids_of(on_found["lines"][:3]) == [f"report:{r}" for r in reversed(made)] and on_found["lines"][3:]
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)   # the fixture's own switch file says part_reports is off
     assert not switches.is_on("part_reports", root)
     off = news_of(root)
@@ -151,9 +153,9 @@ def test_the_route_reads_one_report_in_full_and_refuses_an_unknown_id(team):
         page.stop()
 
 
-def test_off_the_route_is_an_unknown_address(team, part_reports_off, monkeypatch):
+def test_off_the_route_is_an_unknown_address(team, off, part_reports_off, monkeypatch):
     made, root = team
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,work_list")
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,work_list")   # talk on, part_reports off
     page = Live(root, PERSON)
     try:
         got, want = page.request("GET", f"/api/reports/{made[0]}"), page.request("GET", f"/api/nothing-here/{made[0]}")
