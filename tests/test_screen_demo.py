@@ -62,7 +62,8 @@ def answer(steps=None, deadline=DEADLINE, compared=False, person="jonathan", dem
 
 
 def spec(ans=None, steps=(), person="jonathan", **extra):
-    out = {"hash": "#/demo", "person": person, "answers": {"/api/demo": answer() if ans is None else ans}, "steps": list(steps)}
+    out = {"hash": "#/demo", "person": person, "answers": {"/api/demo": answer() if ans is None else ans, "/api/switches": {"talk": True}},
+           "steps": list(steps), "talkScreen": True}   # Talk on: the links go to Talk's change block
     out.update(extra)
     return out
 
@@ -376,7 +377,7 @@ def runs_spec(extra=None, draft=None, passkey=None, person="jonathan", ans=None)
                "/api/demo/runs": draft or {"$status": 201, "$body": {"ok": True, "id": "run-laptop-r9", "statement": '{"copy":"laptop","person":"jonathan","result":"worked","run":"run-laptop-r9","step":"s4","what":"demo run"}'}}}
     if passkey is not None:
         answers["/api/passkey"] = passkey
-    return dict(spec(person=person), answers=dict(answers, **(extra or {})))
+    return dict(spec(person=person), answers=dict({"/api/switches": {"talk": True}, **answers}, **(extra or {})))
 
 
 ADMITTED = {"ok": True, "person": "jonathan", "state": "admitted", "fingerprint": "AAAA-BBBB", "slip_origin": None}

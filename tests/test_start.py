@@ -1252,7 +1252,7 @@ def test_the_browser_is_never_opened_in_tests_even_without_no_open(world, tmp_pa
     code, out = r.finish()
     time.sleep(1)   # a spawned opener would have written its marker by now
     assert not marker.exists(), marker.read_text()
-    assert f"http://localhost:{world.port}/#/talk/change" in out and "Opening the browser is switched off" in out, out
+    assert f"http://localhost:{world.port}/#/new" in out and "Opening the browser is switched off" in out, out
 
 
 def test_open_in_browser_with_the_switch_set_never_calls_subprocess(monkeypatch, capsys):

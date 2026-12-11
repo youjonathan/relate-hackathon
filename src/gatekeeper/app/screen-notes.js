@@ -256,7 +256,7 @@
     var counts = plural(C.added, 'line', 'lines') + ' added' + (C.replaced ? ', ' + C.replaced + ' replaced' : '') + (C.removed ? ', ' + C.removed + ' removed' : '');
     return '<div class="nt-bar"><span class="nt-bt"><b>' + counts + '</b>' + from + '.' +
       (pend ? ' Some change the product and wait to be confirmed.' : '') + '</span><span class="grow"></span>' +   // stand-in words (picks page)
-      (pend ? '<span class="lk" data-go="#/talk/change/suggested/' + enc(pend.id) + '">Review the change</span>' : '') +
+      (pend ? '<span class="lk" data-go="' + App.changeHref('/suggested/' + enc(pend.id)) + '">Review the change</span>' : '') +
       '<span class="btn sm ghost" data-nt="seen">Mark as seen</span></div>';
   }
 
@@ -313,7 +313,7 @@
     return '<div class="nt nt-empty"><div class="emptyst"><span class="ic">' + ico('<path d="M2.5 4.5h8l-2-2M11.5 9.5h-8l2 2"/>') +
       '</span><b style="color:var(--text)">No changes yet</b>' +
       '<span class="s12">Say a change once. Every AI helper hears it at its next step.</span>' +
-      '<span class="s12"><span class="lk" data-go="#/talk/change">Write a change in Talk</span></span></div></div>';   // stand-in words (picks page)
+      '<span class="s12"><span class="lk" data-go="' + App.changeHref('') + '">Write a change in ' + App.changeIn() + '</span></span></div></div>';   // stand-in words (picks page)
   }
 
   // ---- the panel: read-only ----
@@ -348,7 +348,7 @@
         h += '' +
           '<div class="note">Nothing here writes Notes for you until then.</div>' +
           '<div class="note">To change the product, write the change yourself.</div>' +
-          '<div><span class="lk" data-go="#/talk/change">Write a change in Talk</span></div>';   // stand-in words (picks page)
+          '<div><span class="lk" data-go="' + App.changeHref('') + '">Write a change in ' + App.changeIn() + '</span></div>';   // stand-in words (picks page)
       }
       (notes.log || []).forEach(function (e) {
         var by = e.by ? personName(e.by) : 'Someone';

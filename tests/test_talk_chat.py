@@ -757,3 +757,13 @@ def test_a_line_about_two_parts_neither_shown_offers_no_open_the_demo_button():
 def _the_who_takes_question_as_it_was(orchestrator_decides_off):
     """These tests check Talk's question "Who takes <part>?" and its buttons, which the switch `orchestrator_decides` (on in the
     shipped file) takes away: each starts with it off. `tests/test_handout_auto.py` and `tests/test_talk_run.py` hold the on case."""
+
+
+def test_an_old_saved_message_with_an_open_in_new_change_button_is_drawn_with_the_change_field():
+    old = {"id": "s1", "at": "2026-12-01T10:00:00Z", "text": "Drafted change: x", "conv": "team", "note": "",
+           "buttons": [{"id": "open", "label": "Open in New change", "href": "#/new/suggested/suggestion-1"},
+                       {"id": "other", "label": "Hand it over", "href": "#/helpers"}]}
+    kept = talkchat._clean_said(old)
+    assert kept["change"] == "suggested/suggestion-1" and [b["id"] for b in kept["buttons"]] == ["other"]
+    assert "New change" not in json.dumps(kept)
+    assert talkchat._clean_said({**old, "change": "plan/p1"})["change"] == "plan/p1"

@@ -167,8 +167,11 @@
     if (/^#\/(new|talk\/change)(\/|$)/.test(location.hash)) return;
     if (!newChangeShown()) return;
     e.preventDefault();
-    go(switchOn('talk') ? '#/talk/change' : '#/new');
+    go(changeHref(''));
   }
+  // The address a change is made at: Talk's change block with `talk` on and the Talk screen loaded, the New change screen otherwise.
+  function changeHref(rest) { return (screens.talk && switchOn('talk') ? '#/talk/change' : '#/new') + (rest || ''); }
+  function changeIn() { return screens.talk && switchOn('talk') ? 'Talk' : 'New change'; }   // the name of the place changeHref goes to
   function newRoute(hash) {   // the address an old New change link goes to while Talk is on (and its screen is loaded); null when the hash is not one
     var m = /^#\/new((?:\/.*)?)$/.exec(hash || '');
     return m && screens.talk && switchOn('talk') ? '#/talk/change' + m[1] : null;
@@ -661,7 +664,7 @@
         (by ? 'By ' + esc(by) : '') + (at ? (by ? ' at ' : 'At ') + esc(at) : '') + '.') + '</div><div class="acts jc-act">' +
         '<span class="btn sm ghost" data-jc="reopen" data-line="' + esc(l.id) + '">Change my answer</span>';
       if (!pending && j.answer === 'no' && j.id) {
-        h += '<span class="btn sm" data-go="#/talk/change/judgment/' + esc(encodeURIComponent(j.id)) + '">Open in Talk</span>';
+        h += '<span class="btn sm" data-go="' + changeHref('/judgment/' + esc(encodeURIComponent(j.id))) + '">Open in ' + changeIn() + '</span>';   // stand-in words (picks page)
       }
       return h + '</div></div>';
     }
@@ -1048,7 +1051,7 @@
     routeSection: function () { return resolveRoute().section; },   // 'demo' on Event opened from #/demo, 'rights' on Settings opened from #/rights, else null
     designScreen: designScreen,
     reviewHref: function (run, n) { return '#/review/' + encodeURIComponent(run) + '/' + encodeURIComponent(n); },   // the review of one agent's part
-    screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn, judgeCards: judgeCards, keepJudgeFocus: keepJudgeFocus,
+    screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn, changeHref: changeHref, changeIn: changeIn, judgeCards: judgeCards, keepJudgeFocus: keepJudgeFocus,
     util: {
       noHooks: noHooks, endedFor: endedFor, endedPill: endedPill, noHooksLine: noHooksLine, noHooksLead: noHooksLead, notHeardWords: notHeardWords, noHooksPill: noHooksPill,
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,

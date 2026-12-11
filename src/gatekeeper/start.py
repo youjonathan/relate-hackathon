@@ -2003,7 +2003,7 @@ def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str
     if github is not None:
         app = ["  The app:         open the desktop app, sign in with GitHub as " + github + ", and confirm changes there"]
     else:
-        app = [f"  The app:         http://localhost:{state['port']}/   (a change is made in Talk: http://localhost:{state['port']}/#/talk/change)"]
+        app = [f"  The app:         http://localhost:{state['port']}/   (make a change at http://localhost:{state['port']}/#/new)"]   # stand-in words (picks page)
     return [
         "",
         f"Ready. The kit is running for {state['person']} on this laptop.",
@@ -2330,7 +2330,7 @@ def run(args) -> int:
             jobs.append((person, text))
     elif person_slip is None:
         check_helpers(project, {p for p in (page_running, up_pid(home.copy)) if p})
-        url = f"{origin}/#/talk/change"
+        url = f"{origin}/#/new"   # the page sends this address on to Talk while Talk is on
         say(f"Next: make your passkey. Open {url} in your browser and choose \"Make a passkey for this laptop\".")
         if args.no_open:
             say("(--no-open: nothing was opened for you.)")
@@ -2346,7 +2346,7 @@ def run(args) -> int:
     elif person_slip.form == "github":
         say(f"{person} confirms changes in the desktop app: open it, sign in with GitHub as {person_slip.github}.")
     elif started_page and not args.no_open:
-        open_in_browser(f"{origin}/#/talk/change")
+        open_in_browser(f"{origin}/#/new")
     if (text := helper_slip_job(copy, helper, helper_slip)) is not None:
         if helper_slip is not None:
             say(f"The helper's slip in this copy (version {helper_slip.version}) lists other lines than this "

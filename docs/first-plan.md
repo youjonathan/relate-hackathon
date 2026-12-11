@@ -10,7 +10,7 @@ When a person starts an empty project in the app (the walk asks its name, one se
 - `asked` is the words Talk is asked with (below).
 
 ## Drafting
-There is no second drafter. `asked` starts "We are building <name>. <sentence>", which is how Talk reads words that name what the team is building when there is no plan (`docs/talk.md`, "Drafted changes and first plans"). The screen posts it to `POST /api/talk`; Talk's own path answers, checks the plan (`talk.check_plan`) and saves it as a Notes suggestion of kind `talk` with `first` true. The screen reads the turn (`GET /api/talk/<id>`, every second while it is "writing") and opens the draft at `#/new/plan/<suggestion id>`, where a person reads it and confirms it as the first version with the existing signing (the app's one-click confirm). Nothing is confirmed here.
+There is no second drafter. `asked` starts "We are building <name>. <sentence>", which is how Talk reads words that name what the team is building when there is no plan (`docs/talk.md`, "Drafted changes and first plans"). The screen posts it to `POST /api/talk`; Talk's own path answers, checks the plan (`talk.check_plan`) and saves it as a Notes suggestion of kind `talk` with `first` true. The screen reads the turn (`GET /api/talk/<id>`, every second while it is "writing") and opens the draft at `#/talk/change/plan/<suggestion id>` (`#/new/plan/<suggestion id>` with Talk off), where a person reads it and confirms it as the first version with the existing signing (the app's one-click confirm). Nothing is confirmed here.
 
 After the sentence, `asked` says:
 - **The kind.** "It is a website (a web app)." (or "a command-line tool (it runs in the terminal)", "a phone app (a mobile app)") and to begin the product statement with those words. The Product frame is picked by `productsketch.pick_frame` from the version's product statement (phone, then browser, then desktop, then terminal, words alone), so the statement carries words that pick the frame of that kind and no other kind's. `tests/test_firstplan.py` pins each kind's words to its frame. The model is asked to use them; the program does not rewrite what it drafts.
@@ -20,7 +20,7 @@ The screen asks only once for the same words: a ready draft of them made before 
 
 ## The screen
 - The project's name and sentence, and its kind in words ("A website", "A command-line tool", "A phone app").
-- One status block: "Drafting a first plan from your sentence…" then it opens the draft; with no assistant "No assistant is connected, so the plan is not drafted. Write the parts yourself." with a "Write the plan" button that opens New change empty (`#/new`); a refusal, a failed draft or Talk switched off says why in one line with the same button.
+- One status block: "Drafting a first plan from your sentence…" then it opens the draft; with no assistant "No assistant is connected, so the plan is not drafted. Write the parts yourself." with a "Write the plan" button that opens an empty change (`#/talk/change`, or `#/new` with Talk off); a refusal, a failed draft or Talk switched off says why in one line with the same button.
 - "Your team": each name from `setup.json` with "Invite <person>" when `window.relateDesktop.invite` exists (the desktop app; the button is hidden without it). It calls `invite({github, person})`; a result of `{ok: false, reason}` is shown under the name, anything else reads "Invited <person>.".
 - Once a first version exists the address goes to Talk, or to Product when Talk is off.
 

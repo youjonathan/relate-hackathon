@@ -48,7 +48,7 @@ def with_notes(n, a=None):
 
 
 def run(answers, hash="#/notes", steps=None):
-    spec = {"defaults": False, "answers": answers, "hash": hash}
+    spec = {"defaults": False, "answers": {"/api/switches": {"talk": True}, **answers}, "hash": hash, "talkScreen": True}   # Talk on: the links go to Talk's change block
     if steps:
         spec["steps"] = steps
     return run_app(spec, SCREEN)
@@ -449,3 +449,13 @@ def test_no_call_to_a_language_model_and_no_fetch_but_the_page_servers():
 
 def test_no_errors():
     assert run(with_notes(notes(pending=[pending()])))["errors"] == []
+
+
+def test_with_talk_off_the_links_lead_to_the_new_change_screen_and_say_so():
+    off = {"/api/switches": {}}
+    s = run({**with_notes(notes(pending=[pending()])), **off})["screen"]
+    assert 'data-go="#/new/suggested/suggestion-jonathan-0007">Review the change</span>' in s and "#/talk/change" not in s
+    a = with_notes(notes())
+    a["/api/changes"] = {"changes": []}
+    s = run({**a, **off})["screen"]
+    assert '<span class="lk" data-go="#/new">Write a change in New change</span>' in s and "#/talk/change" not in s
