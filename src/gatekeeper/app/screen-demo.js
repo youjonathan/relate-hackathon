@@ -21,7 +21,7 @@
 
   function fresh() {
     return { ans: null, loaded: false, idea: null, watch: null, ctx: null, mode: 'read',
-      run: null, ed: null, pins: null, pinsWatch: null, layers: {}, cap: null, seeOpen: false, workedOpen: false, open: {}, outOpen: {}, nextKey: 1 };
+      section: false, run: null, ed: null, pins: null, pinsWatch: null, layers: {}, cap: null, seeOpen: false, workedOpen: false, open: {}, outOpen: {}, nextKey: 1 };
   }
 
   // ---- small helpers ----
@@ -405,7 +405,8 @@
     var h = '<div class="dm-grid"><div class="dm-wrap"><div class="dm-col" id="dm-col"><div class="dm-name">Can we demo right now?</div>';
     h += '<div class="dm-answer">' + answerHtml(steps) + '</div>';
     if (dl) h += '<div class="dm-dl">' + dl + '</div>';
-    if (!signer()) h += '<div class="note dm-warn dm-nosigner">No one is set to confirm changes on this laptop, so nothing here can be confirmed. <span class="lk dm-link" data-go="#/new">Open New change</span></div>';
+    if (S.section) h += '<div class="acts dm-acts dm-secbar"><span class="btn sm" data-dm="edit" role="button" tabindex="0">' + ico(ICON.pencil) + 'Edit the steps</span></div>';   // on Event the top bar is Event's own
+    if (!signer() && !(S.section && S.hostNote)) h += '<div class="note dm-warn dm-nosigner">No one is set to confirm changes on this laptop, so nothing here can be confirmed. <span class="lk dm-link" data-go="#/new">Open New change</span></div>';
     h += '<div class="dm-list' + (testsOn() ? ' dm-tx' : '') + '">' + steps.map(stepHtml).join('') + '</div>' + videoRow() + '</div></div>';
     // the check's own small print, in the right column
     h += '<aside class="dm-side"><div class="dm-sh">About this check</div>';
@@ -735,7 +736,10 @@
     S.ed = null; S.mode = 'read'; render();
   }
 
+  function mine(t) { return !S.section || !!(t && t.closest && t.closest('.dm-sec')); }   // as a section on Event, only what is inside it is Demo's
+
   function onInput(e) {
+    if (S && !mine(e.target)) return;
     if (S && S.cap && e.target && e.target.getAttribute && e.target.getAttribute('data-f') === 'pinaddr') { S.cap.address = oneLine(e.target.value); return; }
     if (!S || !S.ed || S.mode !== 'edit') return;
     var t = e.target, f = t && t.getAttribute ? t.getAttribute('data-f') : null;
@@ -758,14 +762,118 @@
       return;
     }
     if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.getAttribute && e.target.getAttribute('role') === 'button' &&
-        e.target.getAttribute('data-go') && e.target.click) {   // a link drawn as a button (Open New change): the frame follows a click
+        e.target.getAttribute('data-go') && e.target.click && mine(e.target)) {   // a link drawn as a button (Open New change): the frame follows a click
       if (e.preventDefault) e.preventDefault();
       e.target.click();
       return;
     }
-    if (e.key !== 'Escape') return;
+    if (e.key !== 'Escape' || !mine(e.target)) return;   // on Event, Escape in Event's own editor is Event's
     if (S.mode === 'edit') cancelEdit();
     else if (S.mode === 'review' && S.ed && !S.ed.busy) { S.ed.mode = 'edit'; S.mode = 'edit'; S.ed.draft = null; S.ed.foot = null; S.ed.passkey = false; render(); }
+  }
+
+  // ---- the section: this screen's content on the Event screen (the switch tabs_seven) ----
+  // Event gives a slot in its page; the section draws into an element of its own, kept between Event's redraws and set
+  // into the new slot each time Event replaces its html, so what is open, typed or drawn here is not torn down by Event's draw.
+  var rootEl = null;
+  function rootFor(host) {   // a kept element when the page can make one, else the host itself
+    if (!rootEl && typeof document !== 'undefined' && document.createElement) { rootEl = document.createElement('div'); rootEl.className = 'dm-sec-root'; }
+    return rootEl || host;
+  }
+  function keepFocus() {   // before Event replaces its html: what is focused in the section, put back by the returned function
+    var a = typeof document !== 'undefined' ? document.activeElement : null, root = rootEl;
+    if (!S || !root || !a || !a.getAttribute || !root.contains || !root.contains(a)) return null;
+    var key = a.getAttribute('data-f'), dm = a.getAttribute('data-dm'), id = a.getAttribute('data-id'), s0 = a.selectionStart, s1 = a.selectionEnd;
+    return function () {
+      var n = null;
+      if (key != null) n = root.querySelector('[data-f="' + key + '"]');
+      else if (dm && root.querySelectorAll) {
+        var all = root.querySelectorAll('[data-dm="' + dm + '"]');
+        for (var i = 0; i < all.length; i++) if (all[i].getAttribute('data-id') === id) { n = all[i]; break; }
+      }
+      if (!n || !n.focus || n === document.activeElement) return;
+      n.focus();
+      if (key != null) { try { n.setSelectionRange(s0, s1); } catch (e) { /* not a text field */ } }
+    };
+  }
+  App.demoSection = {
+    mount: function (host, ctx) { if (!S) start(ctx, true); },
+    draw: function (host, ctx, opts) {   // `host` is the slot on Event's page; none while Event shows an editor (the state stays); opts.noSignerShown: Event already shows the no-signer note
+      if (!S || !S.section) return;
+      S.ctx = ctx;
+      S.hostNote = !!(opts && opts.noSignerShown);
+      if (!host) return;
+      var el = rootFor(host);
+      if (el !== host && el.parentNode !== host) host.appendChild(el);
+      paint(el, ctx);
+    },
+    unmount: function () { if (S && S.section) { stop(); rootEl = null; } },
+    keep: keepFocus,
+    ready: function () { return !!(S && S.section && S.loaded); },
+    state: function () { return S; }
+  };
+
+  function start(ctx, section) {
+    S = fresh();
+    S.ctx = ctx;
+    S.section = !!section;
+    startWatch(ctx.ver && ctx.ver.idea_id ? ctx.ver.idea_id : null);
+    listeners = [['click', onClick], ['input', onInput], ['keydown', onKey]];
+    listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
+  }
+  function stop() {
+    (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
+    listeners = null;
+    if (S && S.watch) S.watch.stop();
+    if (S && S.pinsWatch) S.pinsWatch.stop();
+    if (S) dropLayers();
+    S = null;
+  }
+
+  function paint(el, ctx) {   // draws the answer into `el` and keeps focus, selection, scroll and the pictures' layers across it
+    if (!S) return;
+    S.ctx = ctx;
+    var idea = ctx.ver && ctx.ver.idea_id ? ctx.ver.idea_id : null;
+    if (idea && idea !== S.idea) startWatch(idea);   // the drawn idea is known: ask for its demo
+    if (pinsOn() && !S.pinsWatch) S.pinsWatch = App.watch('/api/pins', EVERY_MS, takePins);   // the pictures and pins, read only with the switch on
+    var out = html();
+    if (S.section && out) out = '<div class="dm-sec">' + out + '</div>';   // the section's own box: its events are told by it
+    if (el._html === out) { syncLayers(el, false); return; }
+    var box = el.querySelector ? el.querySelector('.dm-wrap') : null, scroll = box ? box.scrollTop : 0;
+    var a = typeof document !== 'undefined' ? document.activeElement : null;
+    var key = a && a.getAttribute ? a.getAttribute('data-f') : null, s0, s1;
+    var runStep = S.run ? S.run.step : S.lastRunStep;
+    if (S.run) S.lastRunStep = S.run.step;
+    var fold = a && a.getAttribute && key == null ? a.getAttribute('data-dm') : null;   // a row or fold that opens: focus stays on it
+    var foldId = fold ? a.getAttribute('data-id') : null;
+    if (key != null) { s0 = a.selectionStart; s1 = a.selectionEnd; }
+    U.setHtml(el, out);
+    var again = el.querySelector ? el.querySelector('.dm-wrap') : null;
+    if (again && scroll) again.scrollTop = scroll;   // a redraw keeps the scroll position
+    if (key != null && el.querySelector) {
+      var n = el.querySelector('[data-f="' + key + '"]');
+      if (n) { n.focus(); try { n.setSelectionRange(s0, s1); } catch (e2) { /* not a text field */ } }
+    } else if (fold && /^((step|worked|see|out)-toggle|ran|run-sign|run-cancel)$/.test(fold) && el.querySelectorAll) {
+      var found = null, opens = el.querySelectorAll('[data-dm="' + fold + '"]');
+      for (var i = 0; i < opens.length; i++) if (opens[i].getAttribute('data-id') === foldId) { found = opens[i]; break; }
+      if (!found && /^(ran|run-)/.test(fold)) {   // the run panel opened, changed or closed: focus goes to its first button, or back to the step's row
+        var btns = el.querySelectorAll('.dm-run [role="button"]');
+        if (btns.length) found = btns[0];
+        else {
+          var rows = el.querySelectorAll('[data-dm="step-toggle"]');
+          for (var j = 0; j < rows.length; j++) if (rows[j].getAttribute('data-id') === runStep) { found = rows[j]; break; }
+        }
+      } else if (fold === 'ran' && found) {   // pressed: the panel is drawn under the step, move into it
+        var inside = el.querySelectorAll('.dm-run [role="button"]');
+        if (inside.length) found = inside[0];
+      }
+      if (found && found.focus) found.focus();
+    }
+    syncLayers(el, true);
+    if (S.focusRun && el.querySelectorAll) {   // "I ran it" was pressed: the panel's first button takes focus when it is there
+      var first = el.querySelectorAll('.dm-run [role="button"]');
+      if (first.length && first[0].focus) { first[0].focus(); S.focusRun = false; }
+    }
   }
 
   var def = {
@@ -774,65 +882,9 @@
       var edit = S && S.mode === 'read' && demo() ? '<span class="btn" data-dm="edit">' + ico(ICON.pencil) + 'Edit the steps</span>' : '';
       return CRUMB + edit + U.topRight('Search');
     },
-    mount: function (el, ctx) {
-      S = fresh();
-      S.ctx = ctx;
-      startWatch(ctx.ver && ctx.ver.idea_id ? ctx.ver.idea_id : null);
-      listeners = [['click', onClick], ['input', onInput], ['keydown', onKey]];
-      listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
-    },
-    draw: function (el, ctx) {
-      if (!S) return;
-      S.ctx = ctx;
-      var idea = ctx.ver && ctx.ver.idea_id ? ctx.ver.idea_id : null;
-      if (idea && idea !== S.idea) startWatch(idea);   // the drawn idea is known: ask for its demo
-      if (pinsOn() && !S.pinsWatch) S.pinsWatch = App.watch('/api/pins', EVERY_MS, takePins);   // the pictures and pins, read only with the switch on
-      var out = html();
-      if (el._html === out) { syncLayers(el, false); return; }
-      var box = el.querySelector ? el.querySelector('.dm-wrap') : null, scroll = box ? box.scrollTop : 0;
-      var a = typeof document !== 'undefined' ? document.activeElement : null;
-      var key = a && a.getAttribute ? a.getAttribute('data-f') : null, s0, s1;
-      var runStep = S.run ? S.run.step : S.lastRunStep;
-      if (S.run) S.lastRunStep = S.run.step;
-      var fold = a && a.getAttribute && key == null ? a.getAttribute('data-dm') : null;   // a row or fold that opens: focus stays on it
-      var foldId = fold ? a.getAttribute('data-id') : null;
-      if (key != null) { s0 = a.selectionStart; s1 = a.selectionEnd; }
-      U.setHtml(el, out);
-      var again = el.querySelector ? el.querySelector('.dm-wrap') : null;
-      if (again && scroll) again.scrollTop = scroll;   // a redraw keeps the scroll position
-      if (key != null && el.querySelector) {
-        var n = el.querySelector('[data-f="' + key + '"]');
-        if (n) { n.focus(); try { n.setSelectionRange(s0, s1); } catch (e2) { /* not a text field */ } }
-      } else if (fold && /^((step|worked|see|out)-toggle|ran|run-sign|run-cancel)$/.test(fold) && el.querySelectorAll) {
-        var found = null, opens = el.querySelectorAll('[data-dm="' + fold + '"]');
-        for (var i = 0; i < opens.length; i++) if (opens[i].getAttribute('data-id') === foldId) { found = opens[i]; break; }
-        if (!found && /^(ran|run-)/.test(fold)) {   // the run panel opened, changed or closed: focus goes to its first button, or back to the step's row
-          var btns = el.querySelectorAll('.dm-run [role="button"]');
-          if (btns.length) found = btns[0];
-          else {
-            var rows = el.querySelectorAll('[data-dm="step-toggle"]');
-            for (var j = 0; j < rows.length; j++) if (rows[j].getAttribute('data-id') === runStep) { found = rows[j]; break; }
-          }
-        } else if (fold === 'ran' && found) {   // pressed: the panel is drawn under the step, move into it
-          var inside = el.querySelectorAll('.dm-run [role="button"]');
-          if (inside.length) found = inside[0];
-        }
-        if (found && found.focus) found.focus();
-      }
-      syncLayers(el, true);
-      if (S.focusRun && el.querySelectorAll) {   // "I ran it" was pressed: the panel's first button takes focus when it is there
-        var first = el.querySelectorAll('.dm-run [role="button"]');
-        if (first.length && first[0].focus) { first[0].focus(); S.focusRun = false; }
-      }
-    },
-    unmount: function () {
-      (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
-      listeners = null;
-      if (S && S.watch) S.watch.stop();
-      if (S && S.pinsWatch) S.pinsWatch.stop();
-      if (S) dropLayers();
-      S = null;
-    },
+    mount: function (el, ctx) { start(ctx, false); },
+    draw: function (el, ctx) { if (S && !S.section) paint(el, ctx); },
+    unmount: stop,
     // the plain functions, so tests can call them
     state: function () { return S; },
     payload: function () { return S && S.ed ? payload() : null; },

@@ -125,3 +125,6 @@ body.td-open .ev-side{width:auto;flex:none;border-left:0;border-top:1px solid va
    column it ends at the band's right padding (12 px) and grows leftward, 16 px type then fits from 376 px; under 376 px the type is 13 px (286 px, fits from 298 px) */
 @container (max-width: 450px){ .sky-on .ev-col:not(:has(.ev-empty))>.ev-cd{right:12px} }
 @container (max-width: 375px){ .sky-on .ev-col:not(:has(.ev-empty))>.ev-cd{font-size:13px} }
+/* Demo's content as a section under the event's own (the switch tabs_seven): the box is Demo's, a line above it sets it apart */
+.ev-demo{margin-top:40px;padding-top:32px;border-top:1px solid var(--line);min-width:0}
+.ev-demo>.dm-sec-root{min-width:0}

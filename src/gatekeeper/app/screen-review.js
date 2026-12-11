@@ -62,7 +62,7 @@
   function codeHref(ctx) { return App.reviewHref(ctx.params[0], ctx.params[1]) + '/code'; }
   function rootOf() {   // the screen the person came from: Agents (only with orchestrator_decides off), else AI helpers
     return App.cameFrom && App.cameFrom() === 'agents' && !App.switchOn('orchestrator_decides') ? { nav: 'agents', href: '#/agents', label: 'Agents' } :
-      { nav: 'helpers', href: '#/helpers', label: 'AI helpers' };   // stand-in words (review of a part)
+      { nav: 'helpers', href: '#/helpers', label: App.switchOn && App.switchOn('tabs_seven') ? 'Agents' : 'AI helpers' };   // stand-in words (review of a part)
   }
   function review() { return S && S.diff && S.diff.review ? S.diff.review : null; }
   function promisesOf(r) { return r && r.promises ? r.promises : []; }

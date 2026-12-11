@@ -5,7 +5,7 @@ A pin is a note a person drops on a picture, kept with the picture and the spot.
 Emma looks at a picture of the Clipboard example's paste step. She clicks the Paste button (a point) or drags around it (a
 box); a numbered pin drops and she types "move this above the keyboard row". The note is kept with the picture and the spot.
 Matthew's helper, whose current task serves the keyboard row part, hears it at its next step with a copy of the picture with
-the numbered marks drawn in. The team sees it on a Pins screen, in "Since you last looked", in Talk's Team tab and as an
+the numbered marks drawn in. The team sees it on a Design screen, in "Since you last looked", in Talk's Team tab and as an
 open-pin count on the part in the Graph. When the work is done Emma marks it done.
 
 Pins are recorded like a Talk `Message`: through the laptop's running gatekeeper as the laptop's helper identity, with `by` =
@@ -55,7 +55,8 @@ The ids are `picture-<copy>-<16 hex>`, `pin-<copy>-<16 hex>`, `pinreply-<copy>-<
 `"pins": true` is the last key of `src/gatekeeper/app/switches.json`. A test of the off case uses the `pins_off` fixture
 (`tests/conftest.py`) and never edits the file. With the switch off nothing a person sees
 or a helper hears changes, and every pins route answers what an unknown address answers (GET 404, POST 405). The page's
-side bar row and address `#/pins` exist only with it on (`App` reads `/api/switches`).
+side bar row and the addresses `#/pins` exist only with it on (`App` reads `/api/switches`). With the switch `tabs_seven` on too, the row is
+"Design" and `#/design` and `#/comments` open the screen; with `tabs_seven` off the row is "Pins" and `#/design` and `#/comments` are unknown.
 
 ## `src/gatekeeper/pins.py`
 
@@ -139,7 +140,7 @@ Rules the routes keep:
 `can_record` and `why` are `pins.may_record`'s answer. Each picture has `here` (its file is in `<copy>/pictures/`; false while
 the file has not synced) and each pin `drawn_here` (the same for its drawn copy). `state` is the newest PinState (`open` when
 none; two states in the same second are ordered by their place in the change log, then the id, by `pins.newest`, the one rule
-the Pins screen, the helper's hook note and the talk box all use), read as `heard` when it is
+the Design screen, the helper's hook note and the talk box all use), read as `heard` when it is
 `open`, the pin was sent to at least one helper and every helper it was sent to has heard it. `offer_done` is the rule in
 `pinstate.py`: the state is `open` or `heard`, and a helper the pin was sent to has a Heard of it and a Work it took that
 serves one of the pin's parts has a file changed after that Heard (the time of the change log's record of the Work's `CHANGED`
@@ -149,12 +150,12 @@ pins (`open` and `heard`) per part; `done` and `wont` are not counted.
 
 ## The app
 
-`src/gatekeeper/app/app.js` has `pins` in `ROUTE_NAMES`; `#/pins` and `#/pins/<picture id>` and the side bar row "Pins" (right
-after Demo, the word is a stand-in) exist only while `/api/switches` says `pins` is on. `index.html` loads `pin-layer.css` and
+`src/gatekeeper/app/app.js` has `pins` in `ROUTE_NAMES`; `#/pins` and `#/pins/<picture id>` and the side bar row exist only while `/api/switches` says `pins` is on. With `tabs_seven` on the row is "Design" (address `#/design`; `#/comments` opens it too);
+with `tabs_seven` off the row is "Pins" and `#/design` and `#/comments` are unknown. `index.html` loads `pin-layer.css` and
 `screen-pins.css`, then `pin-layer.js` before `screen-demo.js` (so before every screen that uses it: demo, video, talk-dock,
 pins), then `screen-pins.js`. `pageserver.SCREENS` has `pins` and `FRAME_FILES` has the two `pin-layer` files.
 
-Class prefixes: `pl2-` for the pin layer (`pl-` is the Product screen's), `pn-` for the Pins screen.
+Class prefixes: `pl2-` for the pin layer (`pl-` is the Product screen's), `pn-` for the Design screen.
 
 ### The JS API (`App.pins`, defined in `pin-layer.js`)
 
@@ -178,9 +179,9 @@ App.pins = { layer(el, opts), upload(blob), imageFrom(event), drawCopy(picture, 
   message is the server's plain reason.
 - `imageFrom(event) -> Blob | null`: the first PNG or JPEG a paste or drop event carries, or null.
 - `drawCopy(picture, pins) -> Promise<Blob | null>`: the picture with every pin's mark numbered, as a PNG (made in the browser
-  on a canvas); the Pins screen uploads it and sends the hash as `drawn`. A drawn copy that cannot be made never stops the pin.
+  on a canvas); the Design screen uploads it and sends the hash as `drawn`. A drawn copy that cannot be made never stops the pin.
 
-### The Pins screen
+### The Design screen
 
 `screen-pins.js`, `screen-pins.css`. `#/pins` is a heading and lead line, a bar (filter by part, filter by person, the count of
 open pins), the way to add a picture (paste or drop an image, or type the address of a page running on this laptop and press
@@ -239,10 +240,10 @@ a version (`docs/hooks.md`, "Waking an idle session"). A helper never writes a P
 
 ## Where people look
 
-- **Pins screen** and the side bar row, above.
+- **Design screen** and the side bar row, above.
 - **Talk.** Pasting or dropping a picture on the dock's box uploads and records it and opens `#/pins/<picture id>`. Team shows a
   line when a pin is made ("Emma pinned a note on the Paste step's picture: move this above the keyboard row") and when one is
-  marked done or won't do, each with a button "Open the pins" (`talkchat.pin_messages`; the newest 40). A part that has an
+  marked done or won't do, each with a button "Open Design" (`talkchat.pin_messages`; the newest 40). A part that has an
   open pin and no helper whose current task serves it is offered by "Who takes <part>?" even when it answers no scoring line,
   and the item names up to three of those pins (`talknext.unowned_pins`).
 - **Since you last looked** carries the same events (`talknext.pin_events`), each with the pin's parts.

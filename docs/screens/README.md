@@ -5,15 +5,15 @@ Pictures of the app's screens, 1440 x 900, time zone UTC. `helpers.png` and `cha
 | File | Screen | Command |
 | --- | --- | --- |
 | `product.png` | Product | `/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR` |
-| `change.png` | the change (version 2); in its AI helpers list, under emma-claude and emma-claude-2, each helper's `Said back` line | same run |
-| `helpers.png` | AI helpers, matthew-codex-1 selected: `Said back` lines under emma-claude and emma-claude-2 (the second is cut with "…" at the table's edge), nothing under the other three helpers; the side panel is open on the right with its close X | same run (`--helper NAME` selects another helper) |
+| `change.png` | the change (version 2); in its agents list, under emma-claude and emma-claude-2, each helper's `Said back` line | same run |
+| `helpers.png` | Agents, matthew-codex-1 selected: `Said back` lines under emma-claude and emma-claude-2 (the second is cut with "…" at the table's edge), nothing under the other three helpers; the side panel is open on the right with its close X | same run (`--helper NAME` selects another helper) |
 | `graph.png` | Graph | same run |
 | `notes.png` | Notes (the assistant is not connected) | same run |
 | `notes-added.png` | Notes with the lines of the example's own newest Notes edit (11:03) as added lines, Talk hidden | same run (taken on the played example at the research clock) |
 | `new-change.png` | New change, step 1 (`new.png` in the tool's output) | same run |
 | `talk-paste-standin.png` | Talk with a team chat pasted, sent and answered | `/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR --assistant` |
 | `new-suggested-standin.png` | New change from a change Talk drafted, one row accepted | same `--assistant` run |
-| `pins-screen.png` | Pins: two open pins on the Clipboard screenshot, one with a helper's reply | `/opt/miniconda3/bin/python tools/pins-check/stills.py OUT_DIR` |
+| `pins-screen.png` | Design: two open pins on the Clipboard screenshot, one with a helper's reply | `/opt/miniconda3/bin/python tools/pins-check/stills.py OUT_DIR` |
 | `pins-drop.png` | a pin dropped on the Paste button, the card open with "move this above the keyboard row" typed | same run |
 | `pins-picture.png` | the big pinned picture with its two marks (a point and a box) | same run |
 | `pins-drawn-copy.png` | the drawn copy a helper opens: the picture with every pin's mark numbered | same run |
@@ -21,7 +21,7 @@ Pictures of the app's screens, 1440 x 900, time zone UTC. `helpers.png` and `cha
 | `pins-graph.png` | Graph, Keyboard row with its count of open pins | same run |
 | `pins-talk.png` | Talk, the Team line for each pin | same run |
 
-The Demo screen (`#/demo`, "Can we demo right now?") and New change's "This cut breaks" review are taken by the same tool (`demo.png`, `newchange-breaks.png`, `tools/screen-stills/README.md`); no picture of them is committed here yet.
+The Demo section of the Event screen (`#/demo`, "Can we demo right now?") and New change's "This cut breaks" review are taken by the same tool (`demo.png`, `newchange-breaks.png`, `tools/screen-stills/README.md`); no picture of them is committed here yet.
 
 The `pins-*.png` pictures are taken with the switches `pins` and `talk` on, on the saved example with a small Clipboard screenshot drawn for the run (`tools/pins-check/README.md`); the page server allows one person, so both pins are Jonathan's.
 
@@ -41,11 +41,11 @@ Product.
 
 ![The page for one change](change.png)
 
-The page for one change; under emma-claude and emma-claude-2 in its AI helpers list, each helper's `Said back` line.
+The page for one change; under emma-claude and emma-claude-2 in its agents list, each helper's `Said back` line.
 
-![AI helpers: each helper, whether it heard, and when](helpers.png)
+![Agents: each helper, whether it heard, and when](helpers.png)
 
-AI helpers, with matthew-codex-1 selected: Emma's two Claude Code helpers show their own `Said back` lines (written by the example's script); the helpers with no line show nothing.
+Agents, with matthew-codex-1 selected: Emma's two Claude Code helpers show their own `Said back` lines (written by the example's script); the helpers with no line show nothing.
 
 ![Graph: the change and a line of light to each helper that has heard](graph.png)
 
@@ -71,9 +71,9 @@ Talk with a team chat pasted, sent and answered. From a stand-in for Anthropic.
 
 New change from a change Talk drafted, one row accepted. From a stand-in for Anthropic.
 
-![Pins: two open pins and a helper's reply](pins-screen.png)
+![Design: two open pins and a helper's reply](pins-screen.png)
 
-The Pins screen.
+The Design screen.
 
 ![A pin dropped on the Paste button](pins-drop.png)
 

@@ -83,7 +83,7 @@ def _empty(person, can: bool, why: str) -> dict:
 
 
 def read(copy_dir, data, person: str | None) -> dict:
-    """`GET /api/pins`: the pictures, pins, counts, parts, helpers and people the Pins screen draws (docs/pins.md; each
+    """`GET /api/pins`: the pictures, pins, counts, parts, helpers and people the Design screen draws (docs/pins.md; each
     picture also has `here`, whether its file is in `<copy>/pictures/`, and each pin `drawn_here`, whether its drawn copy
     is). `data` is the page server's `PageData`. A copy whose kinds have no pins yet answers with nothing in it."""
     from . import research

@@ -24,7 +24,7 @@ This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the em
 
 ## What only this project does
 
-In the example (the team is in "Use case"), Jonathan signs a change of mind, and `./try` reports what it means for each of five AI helpers.
+In the example (the team is in "Use case"), Jonathan signs a change of mind, and `./try` reports what it means for each of five agents.
 
 1. **Who has heard, and who heard late.** `./try` has a HEARD LATE section: a helper that heard 30 seconds or more after the signing. In the example `matthew-codex-1` heard six minutes late; the other four heard seven seconds after ([docs/example.md](docs/example.md)).
 2. **Which work was built before its helper heard.** Each piece of work is labelled built before the change, built before the helper heard, or built after it heard, worked out from the signed log ([docs/labels.md](docs/labels.md)). In the saved example four of the seven pieces were written before Jonathan signed, so they read "built before the change"; "Sign-in button" (taken by matthew-codex-1 at 11:04, after Jonathan signed and before it heard) reads "built before it heard"; "Pin search" (taken by emma-claude-2 at 11:26, after it heard) reads "built after it heard".
@@ -35,7 +35,7 @@ In the example (the team is in "Use case"), Jonathan signs a change of mind, and
 
 ## Use case
 
-The problem: when someone changes their mind, a helper keeps building the old thing, and nobody can see who has heard. The story used throughout is a small team: Jonathan, Matthew and Emma are building Clipboard, an app that keeps everything you copy on your iPhone so you can paste it again later. Their AI helpers (Claude Code, Codex, OpenCode) each work on one task. Jonathan changes his mind, and the question is who needs to know, and what it means for each of them.
+The problem: when someone changes their mind, a helper keeps building the old thing, and nobody can see who has heard. The story used throughout is a small team: Jonathan, Matthew and Emma are building Clipboard, an app that keeps everything you copy on your iPhone so you can paste it again later. Their agents (Claude Code, Codex, OpenCode) each work on one task. Jonathan changes his mind, and the question is who needs to know, and what it means for each of them.
 
 The relationships that carry the answer: a signed version drops parts; a part sits under or needs another part; a helper's work serves a part; a helper took that work; and a helper heard the version (or has not).
 
@@ -134,7 +134,7 @@ STOP: 2 of 5 helpers
     version 2 -DROPS-> part "Account sign-in" <-SERVES- work "Account sign-in" <-TOOK- matthew-codex-1
 ```
 
-The whole example, with the warned, carry-on, not-heard, heard-late and said-back answers: [docs/example.md](docs/example.md). `KEEP=1 ./try` leaves the Relate store on disk to query yourself. Other ways to run it (`./try whatif`, `./try --pace 20`, and the app, with a screen for the product, each change, the AI helpers, notes, the demo check and the graph): [docs/try-more.md](docs/try-more.md).
+The whole example, with the warned, carry-on, not-heard, heard-late and said-back answers: [docs/example.md](docs/example.md). `KEEP=1 ./try` leaves the Relate store on disk to query yourself. Other ways to run it (`./try whatif`, `./try --pace 20`, and the app, with a screen for the product, each change, the Agents screen, notes, the demo check and the graph): [docs/try-more.md](docs/try-more.md).
 
 ### The Notes assistant and Talk need your own Claude Code, or your own Anthropic key
 
@@ -151,7 +151,7 @@ To use your Claude Code instead of a key, leave out the `export` line and add `-
 
 ### Use it on your own project
 
-After `./setup`, stand in your project's folder (the one your AI helpers work in) and run the repo's `start` by its path, for example `~/Projects/relate-hackathon/start`. In one run it:
+After `./setup`, stand in your project's folder (the one your agents work in) and run the repo's `start` by its path, for example `~/Projects/relate-hackathon/start`. In one run it:
 
 - makes your owner key, protected by a passphrase you type, and your own copy of the kit, kept outside your project;
 - opens the app, where you make your passkey, and shows the same fingerprint on the terminal for you to compare with the page's;
@@ -181,16 +181,16 @@ What works, each with its evidence in [docs/evidence.md](docs/evidence.md):
 - **The gatekeeper:** permission slips, signed records, refusals that become items in the graph, syncing between copies in any order, clashes the owner settles (`tests/test_gatekeeper.py`, `tests/test_sync.py`, `tests/test_clashes.py`).
 - **A signed change:** one exact statement, signed with a passkey and checked on every copy (`tests/test_changes.py`, `tests/test_passkeys.py`, with software passkeys).
 - **Hooks for Claude Code, Codex and OpenCode,** a gatekeeper that stays running, and the dark line: `tests/test_hooks.py`, `tests/test_codex_hooks.py`, `tests/test_opencode_hooks.py`, `tests/test_start_codex.py`, `tests/test_always_on.py`, `tests/test_darkline.py`. One real Claude Code helper heard a signed change in about 5 seconds (signed at 22:18:27 UTC, `Heard` record at 22:18:32 UTC; `checks/output/hooks-real-check-2026-11-28/`, saved at commit `9f96a83`). Saying it back was checked on 2026-12-03 with 4 real helpers (2 haiku, 2 sonnet), saved at commit `691cf6f` ([docs/evidence.md](docs/evidence.md)). On 2026-12-05 one real Codex helper (Codex 0.172.0, OpenAI's `gpt-6-luna`, on the owner's own Codex login, in Codex's default sandbox) heard a signed change at its next step and stopped its task, with the hooks at commit `1657317` (before the later file and text limits; the whole test set at `6de0976` passed on Modal, 2,444 passed, 0 failed); the evidence is in the owner's own notes, not in this repo, and `tools/codex-check/real_check.py` repeats it ([docs/hooks.md](docs/hooks.md), "Codex"; [docs/evidence.md](docs/evidence.md)). On 2026-12-09, with a stand-in model on Modal, real Claude Code 2.1.314 woke an idle session with no keystroke in all three cases with `wake` on (`tools/claude-wake-check/`), and real OpenCode 2.5.0 with the real plugin passed six cases: `tell`, `wake`, `stop`, `sayback`, `files`, `record` (`tools/opencode-check/`); that evidence is kept outside the repo ([docs/evidence.md](docs/evidence.md)).
-- **The app:** Product, a change, AI helpers, New change (with signing), Demo, Notes and the Graph, checked in `node` and in headless Chromium (`tools/app-check/`, `tools/screen-stills/`).
+- **The app:** Product, a change, the Agents screen, New change (with signing), Demo, Notes and the Graph, checked in `node` and in headless Chromium (`tools/app-check/`, `tools/screen-stills/`).
 - **Demo tests:** each step of a demo can have a real test that runs on each laptop's own checkout; its result is shared with the team and shown on the Demo screen ([docs/demo-tests.md](docs/demo-tests.md)).
-- **Pins (switch `pins`, on by default):** a person drops a numbered note on a picture of a screen, a demo step or a video frame; the helper working on that part hears it with the picture, can reply, and the team sees it on the Pins screen, in Talk and as a count on the part in the Graph ([docs/pins.md](docs/pins.md)).
+- **Pins (switch `pins`, on by default):** a person drops a numbered note on a picture of a screen, a demo step or a video frame; the helper working on that part hears it with the picture, can reply, and the team sees it on the Design screen, in Talk and as a count on the part in the Graph ([docs/pins.md](docs/pins.md)).
 - **The tests:** under section 4.
 
 ### Pictures of the app
 
 ![The page for one change](docs/screens/change.png)
 
-![AI helpers: each helper, whether it heard, and when](docs/screens/helpers.png)
+![Agents: each helper, whether it heard, and when](docs/screens/helpers.png)
 
 ![Graph: the change and a line of light to each helper that has heard](docs/screens/graph.png)
 
@@ -210,7 +210,7 @@ The full table, with where each item is stated: [docs/evidence.md](docs/evidence
 
 ## 3. Usefulness
 
-On a hackathon team some people write code and some do not, and each person's AI helper builds from the last thing it was told. The product leans toward the people who do not write code: what the team is building is shown as parts in plain words, a change is a sentence a person signs, and each AI helper's screen says whether it has heard and what it heard. A helper cannot sign a change for a person. The example above is that story with five helpers. How the signing is protected, and what it does not protect against: [docs/limits.md](docs/limits.md).
+On a hackathon team some people write code and some do not, and each person's agent builds from the last thing it was told. The product leans toward the people who do not write code: what the team is building is shown as parts in plain words, a change is a sentence a person signs, and each agent's screen says whether it has heard and what it heard. A helper cannot sign a change for a person. The example above is that story with five helpers. How the signing is protected, and what it does not protect against: [docs/limits.md](docs/limits.md).
 
 ## 4. Documentation and reproducibility
 

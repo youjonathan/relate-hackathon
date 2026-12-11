@@ -73,6 +73,9 @@ button.btn.pri{color:var(--on-fill,#fff)}
 .lap.off .st{color:var(--attn)}
 .me{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px}
 .me .st{margin-left:auto;font-size:12px;line-height:16px;color:var(--text3)}
+.me .gear{display:flex;align-items:center;justify-content:center;width:24px;height:24px;margin-left:4px;padding:0;border:0;border-radius:6px;background:none;color:var(--text3);cursor:pointer}
+.me .gear:first-child{margin-left:auto}
+.me .gear:hover,.me .gear.act{background:var(--raised);color:var(--text)}
 .foot{display:flex;align-items:center;gap:4px;height:28px;padding:0 8px;font-size:12px;line-height:16px;color:var(--text3)}
 .foot span:first-child{margin-right:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .foot span:last-child{white-space:nowrap}

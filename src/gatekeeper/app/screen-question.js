@@ -12,7 +12,9 @@
   var EVERY_MS = 5000;       // the answer is read again this often while the screen is shown
   var TITLE_MAX = 200, OPTIONS_MAX = 12;
   var STATE_WORD = { 'open': 'Open', 'picked': 'Picked', 'set aside': 'Set aside, kept' };
-  var CONFIRMED = 'Confirmed. Every AI helper hears it at its next step.';
+  function T7() { return !!(App.switchOn && App.switchOn('tabs_seven')); }   // with the switch on, AI helpers are called Agents
+  function aih(one, many) { return T7() ? (one ? 'agent' : 'agents') : (one ? 'AI helper' : 'AI helpers'); }
+  function confirmed() { return 'Confirmed. Every ' + aih(true) + ' hears it at its next step.'; }
   var BEST_REASON = 'Our best call: nothing clear came back';
 
   var S = null;              // the shown screen's state; null when it is not shown
@@ -207,7 +209,7 @@
     var a = S.ans || {}, b = S.build;
     var h = '<div class="qu-sec"><div class="qu-st">Build each option on its own branch</div>';
     if (a.can_build === true) {
-      h += '<div class="qu-plain t2">Starts one AI helper for each option, each in its own folder on its own branch. Your own folder and branch stay as they are.</div>' +
+      h += '<div class="qu-plain t2">Starts one ' + aih(true) + ' for each option, each in its own folder on its own branch. Your own folder and branch stay as they are.</div>' +
         '<div class="acts"><span class="btn' + (b.busy ? ' off' : '') + '"' + (b.busy ? ' aria-disabled="true"' : '') + ' role="button" tabindex="0" data-qu="build">' +
         (b.busy ? 'Starting\u2026' : 'Build each option') + '</span></div>';
       if (b.foot) h += '<div class="note qu-foot">' + esc(b.foot) + '</div>';
@@ -218,7 +220,7 @@
         }).join('') + '</div>';
       }
     } else {
-      h += '<div class="qu-plain t2">Start an AI helper for each option in its own folder on its own branch, and give each the line that records its task.</div>';
+      h += '<div class="qu-plain t2">Start ' + (T7() ? 'an agent' : 'an AI helper') + ' for each option in its own folder on its own branch, and give each the line that records its task.</div>';
       (q.options || []).forEach(function (o) {
         if (o.state !== 'open') return;
         var line = claimLine(o);
@@ -259,7 +261,7 @@
   function questionSide(q, ctx) {
     var h = '';
     if (q.state === 'open') h += buildHtml(q) + panelHtml(q, ctx);
-    if (S.said) h += '<div class="qu-sec qu-said">' + esc(CONFIRMED) + '</div>';
+    if (S.said) h += '<div class="qu-sec qu-said">' + esc(confirmed()) + '</div>';
     return h;
   }
 
@@ -302,7 +304,7 @@
     fillRaised();
     var a = S.ask, v = askValues(ctx);
     var h = '<div class="qu-kicker">New question</div><h1 class="qu-h1">Ask the team a question</h1>' + raisedNote() +
-      '<div class="qu-plain t2">An open question names the options the team is choosing between. AI helpers can build each option on its own branch until a person picks one.</div>' +
+      '<div class="qu-plain t2">An open question names the options the team is choosing between. ' + aih(false) + ' can build each option on its own branch until a person picks one.</div>' +
       '<label class="qu-f qu-top"><span class="qu-fl">The question</span><input class="qu-in" type="text" maxlength="' + TITLE_MAX + '" data-jf="qu:ask-title" placeholder="Which sign-up flow?" value="' + esc(a.title) + '"></label>' +
       '<label class="qu-f"><span class="qu-fl">About</span>' + partSelect(ctx, 'qu:ask-under', v.under) + '</label>' +
       '<div class="qu-f"><span class="qu-fl">Options</span>';
@@ -320,7 +322,7 @@
       '<label class="qu-f"><span class="qu-fl">The reason</span><textarea class="qu-in" rows="3" data-jf="qu:ask-reason" placeholder="Why the team has not decided yet">' + esc(a.reason) + '</textarea></label>';
     if (a.busy) h += '<div class="note">' + esc(sw.will) + '\u2026</div>';
     if (a.foot) h += '<div class="note qu-foot">' + esc(a.foot) + '</div>';
-    if (a.said) h += '<div class="note">' + esc(CONFIRMED) + '</div>';
+    if (a.said) h += '<div class="note">' + esc(confirmed()) + '</div>';
     return h + '<div class="acts qu-act"><span class="btn pri' + (a.busy || a.said ? ' off' : '') + '"' + (a.busy || a.said ? ' aria-disabled="true"' : '') +
       ' role="button" tabindex="0" data-qu="ask-go">Confirm</span></div></div>';
   }

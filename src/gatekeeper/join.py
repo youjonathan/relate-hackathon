@@ -84,7 +84,7 @@ WORDS = {
     # stand-in words (picks page)
     "no_repo": "This folder is not in a git project, so this machine joins with no project folder.",
     # stand-in words (picks page)
-    "no_project_ready": "It joined with no project folder. No AI helper on this laptop is told about the team's record.",
+    "no_project_ready": "It joined with no project folder. No agent on this laptop is told about the team's record.",
     # stand-in words (picks page)
     "no_project_had": "{home} joined with the project at {project}, so --no-project cannot be used with it; nothing "
                       "was changed",
