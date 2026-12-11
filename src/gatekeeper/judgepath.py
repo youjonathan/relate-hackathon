@@ -4,6 +4,7 @@ Clipboard project on this Mac, with no Terminal.
     PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.judgepath default
     PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.judgepath check PROJECT
     PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.judgepath make PROJECT
+    PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.judgepath make PROJECT --owner-key-stdin [--github LOGIN [--key-fingerprint FP]]
 
 `default` prints {"folder"}: the folder the app's picker offers first (`~/All-Nighter Clipboard`).
 `check` prints {"ok", "problems", "notes"} and makes nothing. `make` does the whole path:
@@ -20,6 +21,14 @@ It prints {"ok": true, "project", "home", "copy_dir", "notes"} or {"ok": false, 
 is {"line", "fix"}: what is wrong in plain words and the one step that fixes it. A `make` that fails part way removes
 only what it made. Exit 0 either way; 2 for a bad command line.
 
+With the switch `app_setup` on and `--owner-key-stdin` (the owner key as ONE line of JSON on stdin, `ownerkeyio`), the judge OWNS
+the copy (`make_owned`): the example's story is made again at make time under the judge's owner key (`demo/sessions/make_example.py`,
+its `owner`/`salt` parameters), so every slip is signed by the judge's key and the story's three people (Jonathan, Matthew, Emma) are
+teammates whose private keys are made fresh and thrown away; the copy is the judge's own laptop `judge-laptop` (the story played into it,
+as `session.play` does, under that name), holds the judge's person slip (GitHub form with `--github LOGIN`, the app's key; else none) and
+the judge laptop's helper slip, `up` runs for it and the hooks are installed in the project (and committed). The owner key is only read
+from stdin and used in memory: it is never written. judge.json then also holds `owned`, `github` and `story` (the story's copies and people).
+
 `page_state` and `tour_seen` answer the page server's `GET /api/judge` and `POST /api/judge/tour-seen`.
 """
 
@@ -31,7 +40,14 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import switches
+import importlib.util
+import secrets
+import tempfile
+from unittest import mock
+
+from . import githubadmit, githubkeys, hooks, keys, ownerkeyio, session, slips, switches, teamrelease
+from . import copy as copy_mod
+from .invitecodes import COPY_SUFFIX, HELPER_SUFFIX, Home, StartError
 from .name import DISPLAY_NAME
 
 REPO = Path(__file__).resolve().parents[2]
@@ -40,6 +56,12 @@ EXAMPLE = REPO / "demo" / "sessions" / "example"
 EXAMPLE_COPY = "jonathan"           # the copy of the example the app shows, as `./try` reports on it
 PERSON = "judge"                    # the judge's own name in their copy (shown as "Judge"); also their laptop's name
 SWITCH = "judge_path"
+OWNED_SWITCH = "app_setup"          # with it on, `make --owner-key-stdin` makes a copy the judge owns
+MAKE_EXAMPLE = REPO / "demo" / "sessions" / "make_example.py"
+COPY_NAME = PERSON + COPY_SUFFIX    # the judge's own laptop in an owned copy
+HELPER = COPY_NAME + HELPER_SUFFIX  # the one helper identity of the judge's laptop: their own Claude Code helpers write through it
+MODE = "tell"                       # what the hooks do (start.DEFAULT_MODE)
+UP_SECONDS = 180
 JUDGE_FILE = "judge.json"           # in the home, beside `start.json`
 HOME_PREFIX = "judge-"
 SKIP = shutil.ignore_patterns("node_modules", "__pycache__", ".pytest_cache", ".expo", ".venv", "*.pyc", ".DS_Store")
@@ -82,13 +104,25 @@ WORDS = {
     "play_failed": ("The example's story could not be played into the project.",
                     "Press the button again; if it says the same, run ./try in Terminal in the {name} folder to see why."),
     # stand-in words (picks page)
+    "bad_owner_key": ("{why}",
+                      "Sign in again in the app, then press the button again."),
+    # stand-in words (picks page)
+    "github_failed": ("GitHub did not give the app's key for {login}: {why}",
+                      "Sign in with GitHub in the app again, then press the button again."),
+    # stand-in words (picks page)
+    "up_failed": ("The project's team could not be started on this Mac.",
+                  "Press the button again; if it says the same, run ./start in Terminal in the {name} folder to see why."),
+    # stand-in words (picks page)
     "no_claude": ("Claude Code is not installed, so no AI helper can build on the project yet; every screen still opens.",
                   "Open Terminal, run curl -fsSL https://claude.ai/install.sh | bash, then run claude once and sign in."),
 }
 
 
 class JudgeError(Exception):
-    pass
+    """`str(e)` is a key of WORDS; `fill` is what its words need (a plain reason, a login)."""
+    def __init__(self, key: str, **fill):
+        super().__init__(key)
+        self.fill = fill
 
 
 def item(key: str, **fill) -> dict:
@@ -135,7 +169,7 @@ def check(project) -> dict:
         return {"ok": False, "problems": [item("switched_off")], "notes": []}
     if not project.is_absolute():
         return {"ok": False, "problems": [item("not_absolute")], "notes": []}
-    if not (TEMPLATE / "dist" / "index.html").is_file() or not (EXAMPLE / "session.toml").is_file():
+    if not (TEMPLATE / "dist" / "index.html").is_file() or not (EXAMPLE / "session.toml").is_file() or not MAKE_EXAMPLE.is_file():
         problems.append(item("no_template"))
     if not git_works():
         problems.append(item("no_git"))
@@ -191,10 +225,106 @@ def play_example(home: Path) -> Path:
     return copy
 
 
-def make(project, now=None) -> dict:
-    """The whole path; see the module's words. Removes what it made when a step fails."""
+def story_maker():
+    """`demo/sessions/make_example.py` loaded by its path (it is a script of the kit, not a package)."""
+    spec = importlib.util.spec_from_file_location("relate_make_example", MAKE_EXAMPLE)
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        raise JudgeError("play_failed") from None
+    return module
+
+
+def play_story(home: Path, owner_key) -> tuple[Path, list[str]]:
+    """The example's story made again under the judge's owner key, then played into `home/copy` as the judge's own laptop.
+    Returns the copy and the story's people. The story's people keys come from a fresh random salt held in memory only."""
+    maker = story_maker()
+    work, saved = home / "story-work", home / "story"
+    try:
+        maker.build(work, saved, owner=owner_key, salt=secrets.token_hex(16),
+                    note="The judge's own project: the example's story, signed under the judge's owner key. Its people's keys were made "
+                         "for this one run and thrown away; no private key is saved here.")
+        shutil.rmtree(work, ignore_errors=True)
+        root = home / PLAYED
+        with mock.patch.object(session, "replay_name", lambda c: COPY_NAME):   # the copy is the judge's laptop, not a viewer
+            summary = session.play(saved, root, copy=EXAMPLE_COPY, pace="instant")
+        if not summary.ok:
+            raise JudgeError("play_failed")
+        copy = home / "copy"
+        os.replace(root / EXAMPLE_COPY, copy)
+    except (session.SessionError, AssertionError, OSError):
+        raise JudgeError("play_failed") from None
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(home / PLAYED, ignore_errors=True)
+        shutil.rmtree(saved, ignore_errors=True)
+    return copy, list(maker.COPIES)
+
+
+def github_slip_text(copy, login: str, fingerprint: str | None) -> bytes:
+    """The judge's person slip in the GitHub form, from the app's own key on GitHub (as `start --github` makes it, without the
+    fingerprint question: the app made the key a moment ago, or the app gives its fingerprint)."""
+    try:
+        user = githubkeys.read_user(login)
+        found = githubkeys.read_relate_keys(user.login)
+        if not found:
+            raise JudgeError("github_failed", login=login, why="it has no Relate key on GitHub.")
+        chosen = githubadmit.choose_relate_key(user.login, found, fingerprint)
+        plan = githubadmit.plan_github_slip(copy, PERSON, user.login, user.id, chosen.key)
+        githubadmit.keep_new_carrier(copy, PERSON, plan)
+    except (githubkeys.GitHubError, githubadmit.AdmitError, slips.SlipError, copy_mod.CopyError, OSError) as e:
+        raise JudgeError("github_failed", login=login, why=str(e).rstrip(".") + ".") from None
+    return plan.text.encode("utf-8")
+
+
+def make_owned(home: Path, project: Path, owner_key, github: str | None, fingerprint: str | None) -> tuple[Path, int, list[str]]:
+    """The judge's own team in `home`: the story signed by the judge, the judge's slips, `up` and the hooks. Returns the copy,
+    `up`'s process id and the story's copies. The owner key is only used in memory."""
+    from . import start
+    copy_dir, story_copies = play_story(home, owner_key)
+    h = Home(home)
+    h.shared.mkdir(exist_ok=True)
+    h.logs.mkdir(exist_ok=True)
+    os.chmod(home, 0o700)
+    copy = copy_mod.Copy.open(copy_dir)
+    try:
+        jobs = []
+        if github is not None:
+            jobs.append(github_slip_text(copy, github, fingerprint))
+        helper_slip = start.helper_slip_job(copy, HELPER, None)
+        jobs.append(helper_slip)
+        for data in jobs:
+            copy_mod.install_slip(copy, data, keys.sign(owner_key, data))
+        teamrelease.write_marker(copy, HELPER, h.shared)
+        start.make_graph_once(copy)
+    except (StartError, slips.SlipError, copy_mod.CopyError, OSError):
+        raise JudgeError("play_failed") from None
+    return copy_dir, story_copies
+
+
+def start_team(home: Path, project: Path) -> int:
+    """`up` for the judge's laptop, then the hooks in the project (committed, so a helper's own working folder has them too)."""
+    from . import start
+    h = Home(home)
+    copy = copy_mod.Copy.open(h.copy)
+    try:
+        up = start.start_up(h, copy, HELPER, project)
+        changed = start.install_hooks(project, copy.root, PERSON, MODE)
+    except (StartError, OSError):
+        raise JudgeError("up_failed") from None
+    if changed:
+        _git(project, "add", "-A")
+        _git(project, "commit", "-q", "-m", "Hooks, so the helpers hear the team's plan")
+    return up
+
+
+def make(project, now=None, owner_key=None, github=None, fingerprint=None) -> dict:
+    """The whole path; see the module's words. Removes what it made when a step fails. With `owner_key` (and the switch
+    `app_setup` on) the judge owns the copy (`make_owned`); without, it is the played viewer of the example."""
     from .start import write_json
     project = Path(project)
+    owned = owner_key is not None and switches.is_on(OWNED_SWITCH)
     looked = check(project)
     if not looked["ok"]:
         return {"ok": False, "problems": looked["problems"], "notes": looked["notes"]}
@@ -205,18 +335,41 @@ def make(project, now=None) -> dict:
         made.append(project)
         home.mkdir(parents=True)
         made.append(home)
-        copy = play_example(home)
+        if owned:
+            copy, story_copies = make_owned(home, project, owner_key, github, fingerprint)
+        else:
+            copy = play_example(home)
         at = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        write_json(home / JUDGE_FILE, {"tour_seen": False, "notes": looked["notes"], "made_at": at})
-        write_json(home / "start.json", {"judge": True, "project": str(project), "person": PERSON, "port": None,
-                                         "example": EXAMPLE_COPY, "made_at": at})
+        judge = {"tour_seen": False, "notes": looked["notes"], "made_at": at}
+        state = {"judge": True, "project": str(project), "person": PERSON, "port": None, "example": EXAMPLE_COPY, "made_at": at}
+        if owned:
+            judge.update(owned=True, github=github, story={"copies": story_copies, "people": story_copies})
+            state.update(version=1, copy=COPY_NAME, helper=HELPER, mode=MODE, home=str(home), copy_dir=str(copy),
+                         shared=str(home / "shared"), owned=True)   # no "key": the owner key is the app's, never a file here
+        write_json(home / JUDGE_FILE, judge)
+        write_json(home / "start.json", state)
+        if owned:
+            start_team(home, project)
     except JudgeError as e:
+        if owned:
+            stop_team(home)
         for path in reversed(made):
             shutil.rmtree(path, ignore_errors=True)
         if project not in made and project.exists() and str(e) == "copy_failed":
             shutil.rmtree(project, ignore_errors=True)   # a copy that stopped part way left only our own files
-        return {"ok": False, "problems": [item(str(e), folder=project)], "notes": looked["notes"]}
-    return {"ok": True, "project": str(project), "home": str(home), "copy_dir": str(copy), "notes": looked["notes"]}
+        return {"ok": False, "problems": [item(str(e), folder=project, **e.fill)], "notes": looked["notes"]}
+    return {"ok": True, "project": str(project), "home": str(home), "copy_dir": str(copy), "notes": looked["notes"],
+            **({"owned": True} if owned else {})}
+
+
+def stop_team(home: Path) -> None:
+    """Stops the `up` a failed `make` started (by its own process id, as `start --stop` does)."""
+    from . import start
+    try:
+        if start.up_pid(Home(home).copy) is not None:
+            start.stop_up(Home(home))
+    except (StartError, OSError):
+        pass
 
 
 # ---- what the page server answers (GET /api/judge, POST /api/judge/tour-seen) -----------------------------------
@@ -245,7 +398,11 @@ def page_state(copy_dir) -> dict:
         return {"judge": False}
     notes = [n for n in data.get("notes") or [] if isinstance(n, dict)
              and isinstance(n.get("line"), str) and isinstance(n.get("fix"), str)][:5]
-    return {"judge": True, "tour_seen": data.get("tour_seen") is True, "mark": MARK, "notes": notes}
+    state = {"judge": True, "tour_seen": data.get("tour_seen") is True, "mark": MARK, "notes": notes}
+    story = data.get("story")
+    if data.get("owned") is True and isinstance(story, dict):   # the judge owns it; the story's copies are the example's, the rest is theirs
+        state.update(owned=True, story={k: [x for x in story.get(k) or [] if isinstance(x, str)] for k in ("copies", "people")})
+    return state
 
 
 def is_judge_copy(copy_dir) -> bool:
@@ -274,8 +431,41 @@ def main(argv: list[str] | None = None) -> int:
             answer = {"ok": False, "problems": [item("play_failed")], "notes": [], "error": type(e).__name__}
         print(json.dumps(answer))
         return 0
+    owned = owned_args(argv)
+    if owned is not None and switches.is_on(OWNED_SWITCH):
+        project, github, fingerprint = owned
+        try:
+            key = ownerkeyio.read_owner_key(sys.stdin)
+        except ownerkeyio.OwnerKeyError as e:   # the key line is never echoed: the error holds only a plain reason
+            print(json.dumps({"ok": False, "problems": [item("bad_owner_key", why=str(e))], "notes": []}))
+            return 0
+        try:
+            answer = make(project, owner_key=key, github=github, fingerprint=fingerprint)
+        except Exception as e:
+            answer = {"ok": False, "problems": [item("play_failed")], "notes": [], "error": type(e).__name__}
+        print(json.dumps(answer))
+        return 0
     print("usage: python -m gatekeeper.judgepath default | check PROJECT | make PROJECT", file=sys.stderr)
     return 2
+
+
+def owned_args(argv: list[str]):
+    """(project, github, fingerprint) for `make PROJECT --owner-key-stdin [--github LOGIN [--key-fingerprint FP]]`, else None."""
+    if len(argv) < 3 or argv[0] != "make" or "--owner-key-stdin" not in argv[2:]:
+        return None
+    rest, github, fingerprint, i = [a for a in argv[2:] if a != "--owner-key-stdin"], None, None, 0
+    if len(rest) != len(argv) - 3:
+        return None
+    while i < len(rest):
+        if rest[i] == "--github" and i + 1 < len(rest) and github is None and githubkeys.is_login(rest[i + 1]):
+            github, i = rest[i + 1], i + 2
+        elif rest[i] == "--key-fingerprint" and i + 1 < len(rest) and fingerprint is None:
+            fingerprint, i = rest[i + 1], i + 2
+        else:
+            return None
+    if fingerprint is not None and github is None:
+        return None
+    return argv[1], github, fingerprint
 
 
 if __name__ == "__main__":
