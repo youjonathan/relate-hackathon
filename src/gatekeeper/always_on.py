@@ -1180,7 +1180,7 @@ def run(copy_dir, shared, helper: str, every: float, project=None, push_marker=N
     root = Path(copy_dir).resolve()
     gk = Gatekeeper.open(root, lock_attempts=4)
     up = AlwaysOn(gk, shared, helper, every, project, push_marker)
-    for signum in (signal.SIGTERM, signal.SIGINT):
+    for signum in (signal.SIGTERM, signal.SIGINT, *([signal.SIGBREAK] if hasattr(signal, "SIGBREAK") else [])):  # Windows: Ctrl-Break is its SIGTERM
         signal.signal(signum, lambda *_: up.stop_event.set())
     try:
         for line in gk.recovery_lines():
