@@ -190,23 +190,23 @@ def test_up_starts_its_round_when_another_copys_records_arrive_in_the_shared_fol
     assert time.monotonic() - t0 < 2
 
 
-def test_the_measured_figure_is_shown_only_once_it_is_filled_in(tmp_path, monkeypatch):
+def test_the_measured_figure_is_shown_in_git_mode_only(tmp_path, monkeypatch):
     from gatekeeper import share
 
     home = tmp_path / "home"
     (home / "shared").mkdir(parents=True)
     (home / "join.json").write_text(json.dumps({"copy": "emma-laptop", "share": "git", "shared": str(home / "shared"),
                                                 "git_url": "https://github.com/acme/proj.git", "git_store": str(home / "plan.git")}))
-    assert share.MEASURED_SECONDS is None   # the real measurement fills it (docs/sync.md "Speed")
+    assert share.MEASURED_SECONDS == (5.57, 12.68)   # the real measurement of 2026-12-10 (docs/sync.md "Speed")
+    assert share.connection(home)["speed"] == "A signed change reaches a teammate in about 5.57 seconds (the slowest took 12.68)."
+    monkeypatch.setattr(share, "MEASURED_SECONDS", None)
     assert "speed" not in share.connection(home)
-    monkeypatch.setattr(share, "MEASURED_SECONDS", (6.2, 9.0))
-    assert share.connection(home)["speed"] == "A signed change reaches a teammate in about 6.2 seconds (the slowest took 9)."
+    monkeypatch.undo()
     (home / "join.json").write_text(json.dumps({"copy": "emma-laptop", "share": "folder", "shared": str(home / "shared")}))
     assert "speed" not in share.connection(home)   # a shared folder has no measured figure
 
 
-def test_the_readme_holds_the_placeholder_line_until_the_measurement_fills_it():
-    from gatekeeper import share
-
+def test_the_readme_has_the_measured_sentence_and_no_placeholder_line():
     readme = (Path(__file__).resolve().parent.parent / "README.md").read_text()
-    assert ("<!-- MEASURED: median and slowest, filled by the real measurement -->" in readme) == (share.MEASURED_SECONDS is None)
+    assert "<!-- MEASURED:" not in readme
+    assert "a median of about 5.6 seconds" in readme and "took 12.7 seconds" in readme
