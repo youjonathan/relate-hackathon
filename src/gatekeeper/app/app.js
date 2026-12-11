@@ -330,7 +330,7 @@
   var screens = {};
   var current = { name: null, watches: [] };
   var cameFrom = null;   // the screen shown before the current one (the review of a part names the screen it was opened from)
-  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, agents: 1, review: 1, rights: 1, work: 1, research: 1, talk: 1, question: 1, video: 1, pins: 1, settings: 1, comments: 1, design: 1, compare: 1, 'first-plan': 1 };
+  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, agents: 1, review: 1, rights: 1, work: 1, research: 1, talk: 1, question: 1, video: 1, pins: 1, settings: 1, comments: 1, compare: 1, design: 1, 'first-plan': 1 };
 
   function screen(name, def) { screens[name] = def || {}; }
   function screenDef(name) {   // the registered definition, so a screen's plain functions can hang on it and tests reach them
@@ -341,15 +341,16 @@
     return screens.product && screens.product.built ? 'product' : 'graph';
   }
 
-  // What the Design row and #/design (and #/comments) open while the switch tabs_seven is on: today the Pins screen.
-  // The one place to change when Design gets a screen of its own.
-  function designScreen() { return 'pins'; }
+  // What the Design row and #/design open while the switch tabs_seven is on: the Design screen when it is built and its
+  // switches (pins, pins_options) are on, otherwise the Pins screen.
+  function designScreen() { return screens.design && switchOn('pins') && switchOn('pins_options') ? 'design' : 'pins'; }
   // The route from the hash: { name, params }. An empty or unknown hash opens Product when it is
   // built, otherwise Graph.
   // With the switch `tabs_seven` on, seven side bar rows stand for more screens: an address that no longer has a row opens the
   // screen that took its place (`section` says where on it). null when the address is not one of those.
   function sevenRoute(name, params) {
-    if (name === 'design' || name === 'comments') return { name: designScreen(), params: params, section: null, needs: 'pins' };   // Design is the Pins screen
+    if (name === 'design') { var d = designScreen(); return { name: d, params: params, section: null, needs: d === 'design' ? 'pins_options' : 'pins' }; }   // Design is its own screen when it can open, else the Pins screen
+    if (name === 'comments') return { name: 'pins', params: params, section: null, needs: 'pins' };   // Comments stay on Pins
     if (name === 'demo') return { name: 'event', params: [], section: 'demo' };
     if (name === 'notes') return { name: 'product', params: [], section: null };
     if (name === 'rights') return { name: 'settings', params: [], section: 'rights' };
@@ -374,13 +375,14 @@
       } catch (e7) { /* a malformed hash is an unknown one */ }
     }
     if (m && Object.prototype.hasOwnProperty.call(ROUTE_NAMES, m[1]) && screens[m[1]] &&
-        ((m[1] !== 'settings' && m[1] !== 'comments' && m[1] !== 'design') || seven) &&   // Settings', Comments' and Design's addresses are unknown while tabs_seven is off
+        ((m[1] !== 'settings' && m[1] !== 'comments') || seven) &&   // Settings' and Comments' addresses are unknown while tabs_seven is off
         (m[1] !== 'talk' || switchOn('talk')) &&   // Talk's address is unknown while its switch is off
         (m[1] !== 'agents' || switchOn('overnight')) &&   // so is Agents' while the All-Nighter's switch is off
         (m[1] !== 'review' || switchOn('overnight')) &&   // and the review of a part's
         (m[1] !== 'rights' || switchOn('team_calls')) &&   // and Rights' while the team calls switch is off
         (m[1] !== 'pins' || switchOn('pins')) &&   // and Pins' while the pins switch is off
         (m[1] !== 'compare' || (switchOn('pins') && switchOn('pins_options'))) &&   // and the compare screen's unless the options switch is on too
+        (m[1] !== 'design' || (switchOn('pins') && switchOn('pins_options'))) &&   // and the Design screen's
         (m[1] !== 'work' || switchOn('work_list')) &&   // and the work list's while its switch is off
         !(screens[m[1]].unknownWhenOff && !screens[m[1]].built)) {   // a screen that is switched off has no address
       try {
