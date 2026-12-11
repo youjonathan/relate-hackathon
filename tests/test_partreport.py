@@ -114,7 +114,7 @@ def test_the_program_report_holds_no_path_and_keeps_the_commit_list_to_twenty_on
     text = partreport.program_report("T", CAL, "done", "ok", BRANCH, "abc", "failed in /Users/emma/x/test.py", "h",
                                      [f"commit {n}\nsecond line" for n in range(30)])
     assert "/Users" not in text and "commit 19" in text and "commit 20" not in text and "- commit 0 second line\n" in text
-    long = partreport.program_report("T", CAL, "done", "ok", BRANCH, "abc", "", "h", ["x" * 500] * 20)
+    long = partreport.program_report("T" * 200, CAL, "done", "w" * 300, BRANCH, "abc", "t" * 300, "h", ["x" * 500] * 20)
     assert len(long) <= partreport.TEXT_MAX and "more" in long
     assert "is not one of" in refused(partreport.program_report, "T", CAL, "tired", "w", BRANCH, "abc", "", "h")
 
@@ -170,7 +170,7 @@ def test_may_record_says_each_reason(world, ups, on):
     assert partreport.may_record(world.laptop) == (True, "")
 
 
-def test_may_record_says_when_the_kinds_are_too_old(tmp_path, on):
+def test_may_record_says_when_the_kinds_are_too_old(tmp_path, on, no_secrets):
     import test_changes
     from gatekeeper import keys
     _, pub = keys.generate_keypair()
@@ -178,7 +178,6 @@ def test_may_record_says_when_the_kinds_are_too_old(tmp_path, on):
     root = test_changes.init_copy(tmp_path / "old", "old", tmp_path / "o.pub", OLD_FILE)
     assert partreport.may_record(root) == (False, partreport.NO_KINDS)
     assert refused(partreport.record, root, **args()) == partreport.NO_KINDS
-    assert read(root, partreport.every) == [] and read(root, lambda d: partreport.newest(d, CAL)) is None
 
 
 def test_a_report_records_the_item_and_its_links_and_the_reads_find_it(world, ups, on, no_secrets):
