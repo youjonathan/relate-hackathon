@@ -102,7 +102,7 @@ The switch `github_keep` in `src/gatekeeper/app/switches.json` is `true`. With i
 
 **Signing out.** With the switch on and the Keychain program set, the File menu has "Sign out of GitHub…". It shows a page that asks once. Signing out removes the Keychain item, the signing key and the identity from this Mac, all or nothing: if the Keychain item cannot be removed, the key and identity stay and the page says so. It then clears "continue without GitHub" and shows the sign-in page. After she signs in again each team must admit her new key. Signing out does not take the permission back on GitHub: doing that from a program needs the OAuth app's client secret, which the app does not have (https://docs.github.com/en/rest/apps/oauth-applications). She does it on GitHub under Settings, Applications. GitHub's page says that revoking an OAuth app also deletes the SSH keys it made for her.
 
-**What it does not stop.** Any program that runs as her on the Mac, an AI helper included, can read the item with one `security find-generic-password` command and no prompt, as it can read `gh`'s token. A token that leaks can add signing keys to her GitHub account. The sections "What it stops" and "What it does not stop" above still hold for the signing key.
+**What it does not stop.** Any program that runs as her on the Mac, an agent included, can read the item with one `security find-generic-password` command and no prompt, as it can read `gh`'s token. A token that leaks can add signing keys to her GitHub account. The sections "What it stops" and "What it does not stop" above still hold for the signing key.
 
 **Switch off.** The app asks only for `write:ssh_signing_key` (as with the switch on), keeps no token, and never runs the Keychain program.
 

@@ -286,7 +286,7 @@ def main():
                 dec = page.locator(".td .tc-decided")
                 dtxt = " ".join(dec.inner_text().split())
                 link = dec.locator("a.tc-lk")
-                check("AI helpers decided 2 things without a person." in dtxt and dj["count"] == 2, "4: the Talk dock says: %s (record count %d)" % (dtxt, dj["count"]))
+                check("Agents decided 2 things without a person." in dtxt and dj["count"] == 2, "4: the Talk dock says: %s (record count %d)" % (dtxt, dj["count"]))
                 check(link.count() == 1 and link.inner_text().strip() == "See the choice log" and link.get_attribute("href") == "#/product",
                       "4: the dock has a 'See the choice log' link whose target is %s" % (link.get_attribute("href") if link.count() else "missing"))
                 page.evaluate("window.scrollTo(0, 0); document.querySelectorAll('.scr').forEach(e => e.scrollTop = 0)")

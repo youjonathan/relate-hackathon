@@ -13,7 +13,7 @@ The code is `src/gatekeeper/app/screen-review.js` and `screen-review.css` (every
 The screen reads `GET /api/agents` every 2 seconds (the agent with key `<run>/<n>` gives its program, state, `can_merge` and merge state) and `GET /api/agents/<run>/<n>/diff` once on entering and again when that agent's state or its merge changes (the merge's `state`, `merged`, `tests_passed`, `reason` or `at`: the merge decides whether the tests passed, and it does not change `state`). Going from the closed view to the opened one (or back) does not ask again.
 
 ## The top bar and the side bar
-The crumbs are "<root> / <agent name> / <part title>". The root is "AI helpers" (`#/helpers`) always when the switch `orchestrator_decides` is on, and by default (also what a page opened straight at the address gets); it is "Agents" (`#/agents`) only when the person came from the Agents screen and that switch is off. Nothing on the screen links to `#/agents` while the switch is on. The root's side bar row is lit. The agent name is `review.name`, else the agent's program name ("Claude Code"). The Talk opener is the frame's own. In the opened view the Merge button sits in the top bar (28 px high); in the closed view it is top right of the head.
+The crumbs are "<root> / <agent name> / <part title>". The root is "Agents" (`#/helpers`) always when the switch `orchestrator_decides` is on, and by default (also what a page opened straight at the address gets); it is "Agents" (`#/agents`) only when the person came from the Agents screen and that switch is off. Nothing on the screen links to `#/agents` while the switch is on. The root's side bar row is lit. The agent name is `review.name`, else the agent's program name ("Claude Code"). The Talk opener is the frame's own. In the opened view the Merge button sits in the top bar (28 px high); in the closed view it is top right of the head.
 
 ## The closed view
 - The part's title, large, then one sentence with the agent's name and what happened in bold, then the promise sentence (below), then the agent: its letter in a round mark and "<name>, <Program> on <laptop>’s laptop" (no laptop: "<name>, <Program>"; no session name, `review.name` null: only "<Program> on <laptop>’s laptop", or "<Program>", never the program twice).
@@ -57,7 +57,7 @@ From the promises' states only; number words one to twelve (digits beyond). The 
 The route keeps every key it had (`ok`, `key`, `branch`, `against`, `part`, `files`, `diff`, `cut`) and gains `review`, built by the server (read-only git, `--no-optional-locks`; every text passes through the same hiding as the rest of the route: a token becomes "[token]", private key text "[key]"):
 ```
 "review": {
-  "name": "emma-claude-2" | null,      // the agent's session name as the AI helpers screen shows it; null when not found
+  "name": "emma-claude-2" | null,      // the agent's session name as the Agents screen shows it; null when not found
   "laptop": "emma" | null,
   "ended": true|false,                  // the helper's record has ended_at / an end_reason
   "finished": true|false,               // end_reason == "finished"

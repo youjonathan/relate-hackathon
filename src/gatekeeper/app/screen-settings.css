@@ -1,0 +1,9 @@
+/* the Settings screen's own lines (class names start with st-); the Rights section inside it keeps its rt- lines */
+.st-wrap{flex:1;min-width:0;min-height:0;overflow-y:auto}
+.st-main{max-width:760px;margin:0 auto;padding:28px 24px 48px;display:flex;flex-direction:column;gap:32px}
+.st-main>*{flex:none}
+.st-sec{display:flex;flex-direction:column;gap:12px}
+.st-h1,.st-h2{font-family:var(--font-heading);font-weight:var(--weight-heading);font-variation-settings:normal;font-size-adjust:.496;font-synthesis-weight:none;color:var(--text);margin:0}
+.st-h1{font-size:26px;line-height:32px;letter-spacing:-.01em}
+.st-h2{font-size:20px;line-height:26px}
+.st-sky .foot{height:40px;padding:0;font-size:14px;line-height:20px;color:var(--text);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}

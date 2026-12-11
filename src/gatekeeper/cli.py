@@ -1373,7 +1373,7 @@ def cmd_change_draft(args) -> int:
 
 
 def cmd_list_helper(args) -> int:
-    """A person lists an AI helper whose program has no hooks (`docs/listed-helpers.md`): the statement is
+    """A person lists an agent whose program has no hooks (`docs/listed-helpers.md`): the statement is
     made, checked against this copy's graph with every check the copy makes when it is signed, and saved
     unsigned in DIR/drafts/. Nothing signs at the command line."""
     import relate
@@ -1617,7 +1617,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="a research note this change cites (repeat for more; at most 20)")
 
     sp = add("list-helper", cmd_list_helper,
-             "list an AI helper whose program has no hooks: write its unsigned listing to DIR/drafts/ and show its text")
+             "list an agent whose program has no hooks: write its unsigned listing to DIR/drafts/ and show its text")
     sp.add_argument("dir")
     sp.add_argument("--person", required=True, metavar="NAME", help="who will sign it")
     sp.add_argument("--name", required=True, help="the helper's name: one word of lowercase letters, digits and hyphens")
@@ -1649,7 +1649,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--show-query", action="store_true", help="also print the Cypher of each graph read")
 
     sp = add("crew", cmd_crew,
-             "AI helpers research and challenge the idea on their own, stop at set limits and write a report")
+             "Agents research and challenge the idea on their own, stop at set limits and write a report")
     from . import crew
     crew.add_arguments(sp)
 

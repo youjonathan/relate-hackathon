@@ -8,7 +8,7 @@ event's deadline), so the sky and the deadline lines (Product, Event, Demo) all 
 page. The judges' page (web/index.html over python's http.server) answers from its own replay, which runs on the replay's
 clock (its deadline line reads that clock's hours); only its sky is set to 8 hours, by giving Sky a clock 8 hours before the deadline.
 Pictures: <screen>-sky-on.png and <screen>-sky-off.png (the side bar's "Sky behind the app" switch, localStorage
-`relate.sky`, "on" or "off") for Product, Event, AI helpers, Notes, Research, a change's page, New change, Graph, Demo and the judges' Product and Graph.
+`relate.sky`, "on" or "off") for Product, Event, the Agents screen, Notes, Research, a change's page, New change, Graph, Demo and the judges' Product and Graph.
 
 It also checks, on every screen, that every heading look.css's top-block rule names has the settings computed on it
 (`font-size-adjust` .496, `font-variation-settings` normal and `font-synthesis-weight` none), that each screen shows at least one such

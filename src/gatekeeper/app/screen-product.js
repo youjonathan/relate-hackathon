@@ -28,6 +28,8 @@
   var SCROLLERS = ['.pr-ov', '.pr-side', '.pl-ov'];
   var watched = null;   // { loaded, sortId, sort, older: {id: watch}, event: {json, failed} } of the shown screen
 
+  function T7() { return !!(App.switchOn && App.switchOn('tabs_seven')); }   // with the switch on, AI helpers are called Agents
+  function AIH(n) { return T7() ? (n === 1 ? 'agent' : 'agents') : (n === 1 ? 'AI helper' : 'AI helpers'); }
   function enc(id) { return encodeURIComponent(id); }
   function ms(iso) { var t = Date.parse(iso); return isNaN(t) ? null : t; }
 
@@ -373,10 +375,10 @@
     var h = '<div class="hd">' + esc(HEAD_NOW) + '</div>';
     var n = heardCount(ctx, ver, rows);
     if (!n.total) return h;
-    if (n.heard === n.total) return h + '<div style="display:flex">' + U.pill('go', 'Every AI helper has heard') + '</div>';
+    if (n.heard === n.total) return h + '<div style="display:flex">' + U.pill('go', 'Every ' + AIH(1) + ' has heard') + '</div>';
     var bare = U.noHooksLead(rows.filter(function (r) { return r.kind === 'nohooks'; }).map(function (r) { return r.tool; }), rows.filter(function (r) { return r.kind === 'nohooks'; }).map(function (r) { return r.listed_by; }));
     var waits = U.notHeardWords(rows);
-    h += '<div class="s12 t2 pr-pre">' + n.heard + ' of ' + n.total + ' AI helpers have heard the last change.' +
+    h += '<div class="s12 t2 pr-pre">' + n.heard + ' of ' + n.total + ' ' + AIH(2) + ' have heard the last change.' +
       (waits ? ' ' + esc(waits) : '') + (bare ? ' ' + esc(bare) : '') + '</div>';
     var parts = (ctx.graph && ctx.graph.parts) || {};
     rows.filter(function (r) { return r.kind === 'late'; }).forEach(function (r) {
@@ -516,12 +518,12 @@
   // ("helper 450acfb1"); with no name to show, the program, else "an AI helper".
   function bareName(n) { return !n || /^(helper|project|agent)[ -][0-9a-f]{6,}$/i.test(String(n).trim()) || /^agent-/.test(String(n).trim()); }
   function helperWords(ctx, h) {
-    if (!h) return 'an AI helper';
+    if (!h) return 'an ' + AIH(1);
     var rec = h.agent && ctx ? helperById(ctx, h.agent) : null;
     if (h.name && !bareName(h.name)) return h.name;
     if (rec && rec.name && !bareName(rec.name)) return rec.name;
     var prog = U.programName(h.program || (rec && rec.tool) || '');
-    return prog || 'an AI helper';
+    return prog || 'an ' + AIH(1);
   }
 
   function decidedLine(ctx, d, ov) {
@@ -597,7 +599,7 @@
   function emptyHtml() {
     return '<div class="pr-empty"><div class="emptyst"><span class="ic">' + ico('<path d="M2.5 4.5h8l-2-2M11.5 9.5h-8l2 2"/>') +
       '</span><b style="color:var(--text)">No changes yet</b>' +
-      '<span class="s12">Say a change once. Every AI helper hears it at its next step.</span>' +
+      '<span class="s12">Say a change once. Every ' + AIH(1) + ' hears it at its next step.</span>' +
       '<div class="acts" style="gap:8px"><span class="btn" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span></div></div></div>';
   }
 

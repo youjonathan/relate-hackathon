@@ -39,6 +39,7 @@
     rights: '<path d="M7 2.5v9M3.5 11.5h7M3 4.5h8M4.2 4.5L2.8 8h2.8L4.2 4.5zM9.8 4.5L8.4 8h2.8L9.8 4.5z"/>',
     work: '<path d="M3 3.5h8M3 7h8M3 10.5h8"/><path d="M1.6 3.5h.1M1.6 7h.1M1.6 10.5h.1"/>',
     agents: '<rect x="2.5" y="2.5" width="9" height="9" rx="2"/><path d="M5 7.2l1.5 1.5L9.2 5.6"/>',
+    gear: '<circle cx="7" cy="7" r="1.8"/><path d="M7 2v1.4M7 10.6V12M2 7h1.4M10.6 7H12M3.5 3.5l1 1M9.5 9.5l1 1M3.5 10.5l1-1M9.5 4.5l1-1"/>',
     pins: '<path d="M7 12V8"/><circle cx="7" cy="5.2" r="2.7"/>',
     event: '<path d="M4 12V2.5"/><path d="M4 3h6.2l-1.4 2.3 1.4 2.3H4"/>',
     copy: '<rect x="5" y="5" width="6.5" height="6.5" rx="1.2"/>' +
@@ -319,7 +320,7 @@
   var screens = {};
   var current = { name: null, watches: [] };
   var cameFrom = null;   // the screen shown before the current one (the review of a part names the screen it was opened from)
-  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, agents: 1, review: 1, rights: 1, work: 1, research: 1, talk: 1, question: 1, video: 1, pins: 1, compare: 1, 'first-plan': 1 };
+  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, agents: 1, review: 1, rights: 1, work: 1, research: 1, talk: 1, question: 1, video: 1, pins: 1, settings: 1, comments: 1, design: 1, compare: 1, 'first-plan': 1 };
 
   function screen(name, def) { screens[name] = def || {}; }
   function screenDef(name) {   // the registered definition, so a screen's plain functions can hang on it and tests reach them
@@ -330,12 +331,40 @@
     return screens.product && screens.product.built ? 'product' : 'graph';
   }
 
+  // What the Design row and #/design (and #/comments) open while the switch tabs_seven is on: today the Pins screen.
+  // The one place to change when Design gets a screen of its own.
+  function designScreen() { return 'pins'; }
   // The route from the hash: { name, params }. An empty or unknown hash opens Product when it is
   // built, otherwise Graph.
+  // With the switch `tabs_seven` on, seven side bar rows stand for more screens: an address that no longer has a row opens the
+  // screen that took its place (`section` says where on it). null when the address is not one of those.
+  function sevenRoute(name, params) {
+    if (name === 'design' || name === 'comments') return { name: designScreen(), params: params, section: null, needs: 'pins' };   // Design is the Pins screen
+    if (name === 'demo') return { name: 'event', params: [], section: 'demo' };
+    if (name === 'notes') return { name: 'product', params: [], section: null };
+    if (name === 'rights') return { name: 'settings', params: [], section: 'rights' };
+    if (name === 'settings') return { name: 'settings', params: [], section: null };
+    if (name === 'work') return { name: 'helpers', params: [], section: null };
+    if (name === 'agents' && params.length < 2) return { name: 'helpers', params: [], section: null };   // a run's own addresses keep theirs
+    return null;
+  }
+
   function resolveRoute() {
     var h = location.hash || '';
     var m = /^#\/([^\/?]+)((?:\/[^\/]*)*)$/.exec(h);
+    var seven = switchOn('tabs_seven');
+    if (m && seven && Object.prototype.hasOwnProperty.call(ROUTE_NAMES, m[1])) {
+      try {
+        var rest7 = m[2].replace(/^\//, '').replace(/\/$/, '');
+        var to = sevenRoute(m[1], rest7 === '' ? [] : rest7.split('/').map(decodeURIComponent));
+        if (to) {
+          if (screens[to.name] && (!to.needs || switchOn(to.needs))) return { name: to.name, params: to.params, section: to.section };
+          return { name: defaultRoute(), params: [], section: null };
+        }
+      } catch (e7) { /* a malformed hash is an unknown one */ }
+    }
     if (m && Object.prototype.hasOwnProperty.call(ROUTE_NAMES, m[1]) && screens[m[1]] &&
+        ((m[1] !== 'settings' && m[1] !== 'comments' && m[1] !== 'design') || seven) &&   // Settings', Comments' and Design's addresses are unknown while tabs_seven is off
         (m[1] !== 'talk' || switchOn('talk')) &&   // Talk's address is unknown while its switch is off
         (m[1] !== 'agents' || switchOn('overnight')) &&   // so is Agents' while the All-Nighter's switch is off
         (m[1] !== 'review' || switchOn('overnight')) &&   // and the review of a part's
@@ -347,12 +376,12 @@
       try {
         var rest = m[2].replace(/^\//, '').replace(/\/$/, '');   // "#/helpers/" has no params
         var params = rest === '' ? [] : rest.split('/').map(decodeURIComponent);
-        if (m[1] === 'agents' && params.length < 2 && switchOn('orchestrator_decides')) return { name: 'helpers', params: [] };   // All-Nighter decides: no Agents screen, AI helpers shows the run; #/agents/<run> alone has no screen either
-        if (m[1] === 'work' && switchOn('orchestrator_decides')) return { name: 'helpers', params: [] };   // All-Nighter decides: no Work list screen, AI helpers opens instead
-        return { name: m[1], params: params };
+        if (m[1] === 'agents' && params.length < 2 && switchOn('orchestrator_decides')) return { name: 'helpers', params: [], section: null };   // All-Nighter decides: no Agents screen, AI helpers shows the run; #/agents/<run> alone has no screen either
+        if (m[1] === 'work' && switchOn('orchestrator_decides')) return { name: 'helpers', params: [], section: null };   // All-Nighter decides: no Work list screen, AI helpers opens instead
+        return { name: m[1], params: params, section: null };
       } catch (e) { /* a malformed hash is an unknown one */ }
     }
-    return { name: defaultRoute(), params: [] };
+    return { name: defaultRoute(), params: [], section: null };
   }
 
   function makeCtx(r) {
@@ -363,7 +392,7 @@
     var late = work ? work.rows.filter(function (x) { return x.kind === 'late'; }) : [];
     var longest = late.reduce(function (m, x) { return Math.max(m, x.wait || 0); }, 0);
     return {
-      route: r.name, params: r.params, ver: ver, versions: versionList(), graph: graph, work: work, now: now,
+      route: r.name, params: r.params, section: r.section || null, ver: ver, versions: versionList(), graph: graph, work: work, now: now,
       lateCount: late.length, longestLate: longest, copies: state.copies, helpers: state.helpers,
       person: personOnThisLaptop(), thisLaptop: thisLaptop()
     };
@@ -768,6 +797,16 @@
     var dot = ctx.lateCount > 0 ? '<span class="dot attn"></span>' : '';
     var h = '<div class="ws"><span class="wsav">' + esc(first(idea)) + '</span><b>' + esc(idea) + '</b>' +
       '</div>';
+    var seven = switchOn('tabs_seven');
+    if (seven) {   // seven rows; the rest of the old rows are sections of these screens (Settings has its own gear below)
+      if (switchOn('talk')) h += navItem('talk', ICON.talk, 'Talk', '', nav === 'talk');
+      h += navItem('event', ICON.event, 'Event', '', nav === 'event');
+      h += navItem('product', ICON.product, 'Product', '', nav === 'product');
+      if (switchOn('pins')) h += navItem('design', ICON.pins, 'Design', '', nav === designScreen());
+      if (switchOn('research')) h += navItem('research', ICON.research, 'Research', '', nav === 'research');
+      h += navItem('agents', ICON.helpers, 'Agents', dot + (nHelpers == null ? '' : nHelpers), nav === 'helpers');
+      h += navItem('graph', ICON.graph, 'Graph', '', nav === 'graph');
+    } else {
     if (switchOn('talk')) h += navItem('talk', ICON.talk, 'Talk', '', nav === 'talk');
     h += navItem('event', ICON.event, 'Event', '', nav === 'event');
     h += navItem('product', ICON.product, 'Product', '', nav === 'product');
@@ -780,6 +819,7 @@
     if (switchOn('work_list') && !switchOn('orchestrator_decides')) h += navItem('work', ICON.work, 'Work list', '', nav === 'work');   // stand-in words (picks page)
     if (switchOn('team_calls')) h += navItem('rights', ICON.rights, 'Rights', '', nav === 'rights');   // stand-in words (picks page)
     h += navItem('graph', ICON.graph, 'Graph', '', nav === 'graph');
+    }
     var laptops = [];
     var c = state.copies;
     if (c) {
@@ -795,13 +835,15 @@
     });
     if (switchOn('invite') && window.Invite) h += Invite.sidebar(state);
     h += '<span class="grow"></span>';
+    var gear = seven ? '<button type="button" class="gear' + (nav === 'settings' ? ' act' : '') + '" data-go="#/settings" aria-label="Settings" title="Settings">' +
+      ico(ICON.gear) + '</button>' : '';   // stand-in words (picks page): the gear's name is Settings
     if (ctx.person) {
       h += '<div class="me">' + avatar(first(personName(ctx.person))) + esc(personName(ctx.person)) +
-        '<span class="st">you</span></div>';
-    }
+        '<span class="st">you</span>' + gear + '</div>';
+    } else if (seven) h += '<div class="me">' + gear + '</div>';
     h += '<div class="foot"><span>' + (c ? 'Synced across ' + plural(laptops.length, 'laptop', 'laptops') : '') +
       '</span><span>' + esc(displayName()) + '</span></div>';
-    if (window.Sky) h += window.Sky.switchHtml();   // "Sky behind the app" (sky.js)
+    if (window.Sky && !seven) h += window.Sky.switchHtml();   // "Sky behind the app" (sky.js)
     return h;
   }
 
@@ -986,6 +1028,8 @@
   window.App = {
     overturns: overturns,
     cameFrom: function () { return cameFrom; },
+    routeSection: function () { return resolveRoute().section; },   // 'demo' on Event opened from #/demo, 'rights' on Settings opened from #/rights, else null
+    designScreen: designScreen,
     reviewHref: function (run, n) { return '#/review/' + encodeURIComponent(run) + '/' + encodeURIComponent(n); },   // the review of one agent's part
     screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn, judgeCards: judgeCards, keepJudgeFocus: keepJudgeFocus,
     util: {

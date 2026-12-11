@@ -1,4 +1,4 @@
-"""An AI helper's question to the team, answered from the chat (docs/talk.md, "An AI helper's question"): the question
+"""An agent's question to the team, answered from the chat (docs/talk.md, "An agent's question"): the question
 shows in Team, a person's one click sends the answer to that helper, and the helper's hook shows it as an answer.
 
 Real `up`, the real `ask-team` command and hook in subprocesses, page servers in this process on a port the system gives

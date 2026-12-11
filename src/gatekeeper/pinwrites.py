@@ -82,7 +82,7 @@ def make_pin(copy_dir, data, person: str, body: dict) -> dict:
     known = {r["id"] for r in data._read(lambda: data._rows(_AGENTS))}
     for a in to:
         if a not in known:
-            raise WriteError(422, f"{a} is not an AI helper in the plan, so nothing was recorded")
+            raise WriteError(422, f"{a} is not an agent in the plan, so nothing was recorded")
     owners = pins.owners_of(data.helpers()["helpers"], live, parts)
     sent = list(dict.fromkeys([*owners, *to]))
     source, version = found[0].get("source") or "", ""

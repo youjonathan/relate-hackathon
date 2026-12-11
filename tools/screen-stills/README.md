@@ -9,7 +9,7 @@ From the repo root:
 /opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR [--port N] [--browser PATH] [--helper NAME] [--assistant] [--switch decided] [--drawn] [--size WxH] [--scale N]
 ```
 
-`OUT_DIR` is made if missing. `--port` is the first page server's port (a free one by default). `--browser` is a Chromium headless shell to launch instead of the one found in Playwright's cache. `--drawn` is kept and does nothing new: `product_drawn` is on in the shipped file, so Product shows the example's Clipboard drawing without it. `--helper` is the helper selected on the AI helpers picture, by the name the page shows (default `matthew-codex-1`; `emma-claude-2` shows its `Said back` line in the side panel). `--size WxH` is the browser window in CSS px (default `1440x900`) and `--scale N` is Playwright's `device_scale_factor` (default 1): a picture is W x N by H x N px (`--size 1440x900 --scale 2` gives 2880 x 1800). `stills.py` keeps the one place for the size; the other two tools reuse it.
+`OUT_DIR` is made if missing. `--port` is the first page server's port (a free one by default). `--browser` is a Chromium headless shell to launch instead of the one found in Playwright's cache. `--drawn` is kept and does nothing new: `product_drawn` is on in the shipped file, so Product shows the example's Clipboard drawing without it. `--helper` is the helper selected on the Agents picture, by the name the page shows (default `matthew-codex-1`; `emma-claude-2` shows its `Said back` line in the side panel). `--size WxH` is the browser window in CSS px (default `1440x900`) and `--scale N` is Playwright's `device_scale_factor` (default 1): a picture is W x N by H x N px (`--size 1440x900 --scale 2` gives 2880 x 1800). `stills.py` keeps the one place for the size; the other two tools reuse it.
 
 The third play's wait holds for the whole demo story: the play has ended and `/api/demo` gives the same steps twice running, whatever state each step is in (with `demo_tests` on, step 2 reads "broken (test failed)", not "run it again").
 
@@ -28,7 +28,7 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 | `notes.png` | `#/notes`, Talk's dock hidden |
 | `new.png` | `#/new`, step 1 ("Review the change"), once its Keep/Drop list is drawn; nothing is typed or sent |
 | `product-before.png` | `#/product` with only version 1 |
-| `demo.png` | `#/demo`, the Demo screen at the end of the example (every record played; the deadline line is the same on every run) |
+| `demo.png` | `#/demo`, the Demo section of Event at the end of the example (every record played; the deadline line is the same on every run) |
 | `event.png` | `#/event`, the Event screen's read view at the end of the example (the event Jonathan signs at 10:58, before version 1, and his marks of 11:28; same play and clock as `demo.png`) |
 | `product-event.png` | `#/product` at the end of the example, with the event's hours-left line, name and scoring lines (each with what answers it) at the top of the left column; same play as `demo.png` |
 | `newchange-breaks.png` | `#/new`, step 2 ("Review and sign" pressed, never signed) with a drafted cut of Pins, showing "This cut breaks"; the same play as `demo.png` |

@@ -4,13 +4,13 @@ and does what a tapped reply asks.
 
 The feed is the talk turns (an answer becomes one message for each sentence, each with the lines it rests on; an offer,
 a drafted change and the team's call become messages with a button), the news ("Since you last looked", with the demo
-checks), the one thing at a time, and a count of what AI helpers decided without a person. The program decides what
+checks), the one thing at a time, and a count of what agents decided without a person. The program decides what
 comes first and who a message is for; the agent names no pick among the buttons of a question.
 
 Where a new kind of item plugs in: `ITEM_BUILDERS` lists, in order, the functions that may make the one thing that
 waits at the foot of the chat. Each is called with the `Inputs` and answers an `Item` or None; the first that answers
 wins, so a new kind goes in the list at the place it should come in. `take_item` ("Who takes <part>?") is the first,
-then the queue's own item (`queue_item`); `invite_item` (the key-id check of an invite that has asked, the switch
+then the queue's own item (`queue_item`), then the Notes question (`notes_item`); `invite_item` (the key-id check of an invite that has asked, the switch
 `invite_talk`) is the last.
 
 A person's own messages never count as unread. Unread is kept per person and conversation in
@@ -22,6 +22,7 @@ with one summary line (`talkacts.fold`) before unread is counted; a group is unr
 builds add actions by appending a function to `talkacts.SOURCES`.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -46,7 +47,7 @@ WORDS_MAX = 500
 CHANGED_A = "Out of date: this rested on “"
 CHANGED_B = "”, which now reads “"
 GONE_B = "”, which is no longer in the plan."
-HELD_BACK = "This answer looked back through old chat, so it offers nothing to an AI helper. Type what you want sent in your own words."
+HELD_BACK = "This answer looked back through old chat, so it offers nothing to an agent. Type what you want sent in your own words."
 KEPT = "Kept on this laptop only"
 ANSWERED_IN_YOU = "Answered in You: only you see this"   # stand-in words (picks page): Team's one line where a kept answer would be
 NOT_SAID = "The plan does not say."
@@ -106,7 +107,8 @@ TAKE_QUESTION = "Who takes {part}?"
 # stand-in words (picks page)
 TAKE_PIN_WAITS = "{who}'s pin waits on it: {words}"
 TAKE_PINS_WAIT = "{who}'s pins wait on it: {words}"   # one person's several pins: said once, the pins' words listed
-OPEN_PINS = "Open the pins"
+OPEN_PINS = "Open the pins"   # with `tabs_seven` off
+OPEN_DESIGN = "Open Design"   # with `tabs_seven` on
 OPEN_PRODUCT = talknext.LIVE_OPEN_PRODUCT   # the words are marked where they are defined, in talknext.py
 PIN_NOTES_MAX = 3                                  # the pins a "Who takes" note names
 PINS_TEAM_MAX = 40                                 # the newest pin lines in Team
@@ -154,7 +156,7 @@ class Inputs:
     people: list                     # the names of the team's people
     decided: dict
     local_replies: list = field(default_factory=list)
-    asks: list = field(default_factory=list)   # the AI helpers' questions to the team (`talkrecords.helper_questions`)
+    asks: list = field(default_factory=list)   # the agents' questions to the team (`talkrecords.helper_questions`)
     invites: list = field(default_factory=list)   # `invites.state`, filled only while the switch `invite_talk` is on and this laptop is the owner's
     rooms: list | None = None        # `PageData.rooms()`'s rows while the switch `room` is on, else None (the take item is then as it always was)
     tools: dict = field(default_factory=dict)   # helper id to its program (`claude-code`, `codex`), read with `rooms`
@@ -162,6 +164,8 @@ class Inputs:
     auto: bool = False               # the switch `orchestrator_decides` (with `talk`): All-Nighter hands parts out itself, so Talk asks no "Who takes <part>?"
     pull: bool = False               # the switch `orchestrator_decides`, a project with a kit and no run going on this laptop: Team ends with the standing "Pull an all-nighter" message
     pins: list = field(default_factory=list)   # `talknext.pin_events`, filled only while the switch `pins` is on
+    design_tab: bool = False         # the switch `tabs_seven`: a pin line's button says "Open Design" and goes to `#/design`; off, "Open the pins" and `#/pins`
+    notes: dict | None = None        # `{"edits", "seen"}` (the Notes edits and the person's notes seen mark), filled only while `tabs_seven` and `notes_writer` are on; else None (Talk is then as it was)
     design: list = field(default_factory=list)   # `design.read`'s rounds, filled only while design options are on
 
 
@@ -760,13 +764,84 @@ def queue_item(inp: Inputs) -> Item | None:
                 subject=with_stop(str(item.get("title") or "")), after=more)
 
 
+# ---- the notes, said in Talk (the switches `tabs_seven` and `notes_writer`; docs/talk.md) ----------------
+# stand-in words (picks page)
+NOTES_CHANGED = "The notes changed: {parts}."
+NOTES_ADDED = "added “{line}” under {section}"
+NOTES_GONE = "gone “{line}” under {section}"
+NOTES_SECTIONS = {"who": "Who it is for", "undecided": "Not decided yet"}
+NOTES_ASK = "Not decided yet: {question}"
+NOTES_WAITING = "Waiting for you."
+NOTES_TALK = "Talk about it"
+NOTES_NEWS_MAX = 5                                 # the newest edits one look says
+NOTES_NEWS = "news:notes-"                         # the id every notes news line starts with
+NOTES_LINE_MAX = 120
+
+
+def notes_id(question: str) -> str:
+    """One undecided question's own id, from its words, so a hidden one stays hidden and a new one can show."""
+    return "notes:" + hashlib.sha1(question.encode("utf-8")).hexdigest()[:12]
+
+
+def notes_unseen(edits: list, seen: dict | None) -> list:
+    """The edits newer than the person's seen mark, oldest first (as `noteswrites.compose` reads the mark: none or one
+    that is not in the list is the newest edit alone)."""
+    ids = [e["id"] for e in edits]
+    if seen is not None and seen.get("edit") == "":
+        return edits
+    if seen is not None and seen.get("edit") in ids:
+        return edits[ids.index(seen["edit"]) + 1:]
+    return edits[-1:]
+
+
+def notes_line(edit: dict, before: dict) -> str:
+    """What one edit changed in the two sections against the edit (or the empty notes) before it; "" when neither changed."""
+    parts = []
+    for name, section in NOTES_SECTIONS.items():
+        for line in edit[name]:
+            if line not in before[name]:
+                parts.append(NOTES_ADDED.format(line=talknext._fit(line, NOTES_LINE_MAX), section=section))
+        for line in before[name]:
+            if line not in edit[name]:
+                parts.append(NOTES_GONE.format(line=talknext._fit(line, NOTES_LINE_MAX), section=section))
+    return NOTES_CHANGED.format(parts="; ".join(parts)) if parts else ""
+
+
+def notes_news(notes: dict | None) -> list:
+    """One news line for each unseen edit that changed "Who it is for" or "Not decided yet", by the edit's own time, oldest first."""
+    if not notes or not notes.get("edits"):
+        return []
+    edits = notes["edits"]
+    before = {e["id"]: (edits[i - 1] if i else {"who": [], "undecided": []}) for i, e in enumerate(edits)}
+    out = []
+    for e in notes_unseen(edits, notes.get("seen")):
+        line = notes_line(e, before[e["id"]])
+        if line:
+            out.append(msg(NOTES_NEWS + e["id"], "agent", line, e["at"], buttons=[button("later", LATER)]))
+    return out[-NOTES_NEWS_MAX:]
+
+
+def notes_item(inp: Inputs) -> Item | None:
+    """One question the notes say is not decided yet, as a waiting card; the first one the person has not set aside."""
+    edits = (inp.notes or {}).get("edits") or []
+    if not edits:
+        return None
+    waiting = [q for q in edits[-1]["undecided"] if not inp.state["held"].get(notes_id(q))]
+    if not waiting:
+        return None
+    q = waiting[0]
+    fill = {"id": "talk", "label": NOTES_TALK, "kind": "fill", "text": q}   # the screen puts the words in Talk's box; no reply is sent
+    return Item(id=notes_id(q), text=NOTES_ASK.format(question=q), buttons=[fill, button("notyet", NOT_YET)], note=NOTES_WAITING,
+                subject=with_stop(q), after=len(waiting) - 1, for_people=[inp.person] if inp.person else [])   # the question is for the person who has it, so it sits in You and "Not yet" is theirs alone
+
+
 def invite_item(inp: Inputs) -> Item | None:
     """The key-id check of an invite that has asked (the switch `invite_talk`); `invitetalk.py` makes it."""
     from . import invitetalk   # inside the function: invitetalk reads this module's types
     return invitetalk.item(inp)
 
 
-ITEM_BUILDERS = (take_item, queue_item, invite_item)
+ITEM_BUILDERS = (take_item, queue_item, invite_item, notes_item)
 
 
 def the_item(inp: Inputs) -> Item | None:
@@ -840,7 +915,7 @@ def read_news(waiting: list, sent) -> tuple[list, str]:
         if sent is not None and m["id"] not in sent:
             break
         kept.append(m)
-    dated = [m["at"] for m in kept if talknext.TIME_RE.fullmatch(m["at"] or "")]
+    dated = [m["at"] for m in kept if not m["id"].startswith(NOTES_NEWS) and talknext.TIME_RE.fullmatch(m["at"] or "")]   # the notes' lines keep their own seen mark: their time never moves `looked_at`
     return [m["id"] for m in kept], max(dated, default="")
 
 
@@ -858,12 +933,12 @@ def keep_news(state: dict, messages: list, looked_at: str, upto: str) -> None:
                         "buttons": [{"id": b["id"], "label": b["label"], "kind": b["kind"], "href": b.get("href", "")} for b in m["buttons"]]})
     state["news"] = sorted(out, key=lambda k: k["at"])[-LOCAL_KEPT:]
     if upto:
-        ids = [m["id"][len("news:"):] for m in messages if m["at"] == upto]
+        ids = [m["id"][len("news:"):] for m in messages if m["at"] == upto and not m["id"].startswith(NOTES_NEWS)]
         same = state["tied"]["at"] == upto and upto == looked_at
         state["tied"] = {"at": upto, "ids": ([*state["tied"]["ids"], *ids] if same else ids)[-TIED_KEPT:]}
 
 
-def news_messages(news: dict | None, later: list, kept: list = ()) -> list:
+def news_messages(news: dict | None, later: list, kept: list = (), notes: list = ()) -> list:
     """What the news shows in You: the lines kept at an earlier read (unless set aside with "Later"), then what is
     new now, all in time order."""
     now = (news or {}).get("kept_lines") or {}   # a kept line reads as it reads now (a message heard since, or said back)
@@ -872,7 +947,9 @@ def news_messages(news: dict | None, later: list, kept: list = ()) -> list:
            for k in kept if k["id"][len("news:"):] not in later]
     have = {m["id"] for m in out}
     out += [m for m in _live_news(news, later) if m["id"] not in have]
-    out = sorted(out, key=lambda m: (not m["at"], m["at"], m["id"] == "news:more"))   # "and N more" after the lines it follows
+    have |= {m["id"] for m in out}
+    out += [m for m in notes if m["id"] not in have and m["id"][len("news:"):] not in later]   # the notes' lines, kept or set aside like any other
+    out = sorted(out, key=lambda m: (m["id"] == "news:more", not m["at"], m["at"]))   # "and N more" last: after the lines it follows, the notes' lines (placed by their own time) before it
     reports = [m for m in out if m["id"].startswith(REPORT_ID)]
     if reports:   # the part reports first, newest first, then the rest as they were
         hidden = (news or {}).get("reports_more") or 0
@@ -914,15 +991,16 @@ def merge_by_time(base: list, extra: list) -> list:
     return out + waiting
 
 
-def pin_messages(pins: list) -> list:
+def pin_messages(pins: list, design: bool = False) -> list:
     """The pins made and the pins marked done or won't do, by their own times, as lines from the program with a link that opens
-    the Pins screen; the newest `PINS_TEAM_MAX`."""
-    return [msg(f"pin:{e['id']}", "agent", plain_times(e["line"]), e["at"], buttons=[button("pins", OPEN_PINS, "open", "#/pins")])
+    the pins screen (`design`, the switch `tabs_seven` on: the Design screen); the newest `PINS_TEAM_MAX`."""
+    link = button("pins", OPEN_DESIGN, "open", "#/design") if design else button("pins", OPEN_PINS, "open", "#/pins")
+    return [msg(f"pin:{e['id']}", "agent", plain_times(e["line"]), e["at"], buttons=[link])
             for e in sorted(pins, key=lambda e: (e["at"], e["id"]))[-PINS_TEAM_MAX:]]
 
 
 def helper_messages(asks: list, person: str | None) -> list:
-    """Each AI helper's question to the team, by its own time, as a turn from the program that names the helper and
+    """Each agent's question to the team, by its own time, as a turn from the program that names the helper and
     quotes the question; under an unanswered one a small box and one button, and once it is answered the answer: this
     person's as their own message with the status lines under it, another person's as "<who> answered: ...", and
     under it each later answer as "<who> also answered, later: ...". Never
@@ -956,7 +1034,7 @@ def decided_block(d: dict) -> dict:
     n = int(d.get("count") or 0)
     if not n:
         return {"count": 0, "line": "", "link": ""}
-    return {"count": n, "line": f"AI helpers decided {n} thing{'' if n == 1 else 's'} without a person.", "link": "#/product"}
+    return {"count": n, "line": f"Agents decided {n} thing{'' if n == 1 else 's'} without a person.", "link": "#/product"}
 
 
 def _word_command(t: dict) -> bool:
@@ -1036,16 +1114,16 @@ def build(inp: Inputs) -> dict:
         if s["id"] not in placed:
             convs[s["conv"]].append(said_msg(s))
     convs["team"] = merge_by_time(convs["team"], [m for i, m in handed.items() if i not in placed])   # a hand-off no tap of this person's caused goes by its own time
-    convs["team"] = merge_by_time(convs["team"], helper_messages(inp.asks, person))   # an AI helper's question and its answer go by their own times
+    convs["team"] = merge_by_time(convs["team"], helper_messages(inp.asks, person))   # an agent's question and its answer go by their own times
     for source in talkacts.SOURCES:   # what other builds did, by their own times
         made = source(inp)
         for c in CONVERSATIONS:   # a message may say which conversation it is for; Team otherwise
             convs[c] = merge_by_time(convs[c], [m for m in made if m.get("conv", "team") == c])
         for m in made:
             m.pop("conv", None)
-    convs["team"] = merge_by_time(convs["team"], pin_messages(inp.pins))   # so does each pin line
+    convs["team"] = merge_by_time(convs["team"], pin_messages(inp.pins, inp.design_tab))   # so does each pin line
     convs["team"] = merge_by_time(convs["team"], designtalk.messages(inp.design, person))   # and each design round line
-    convs["you"] = merge_by_time(convs["you"], news_messages(inp.news, inp.state["later"], inp.state["news"]))   # and so does each news line
+    convs["you"] = merge_by_time(convs["you"], news_messages(inp.news, inp.state["later"], inp.state["news"], notes_news(inp.notes)))   # and so does each news line
     item = the_item(inp)
     if item is not None:
         conv = conversation_of(item.for_people, person)

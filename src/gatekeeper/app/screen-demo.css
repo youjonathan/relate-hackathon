@@ -105,3 +105,11 @@ body.td-open .dm-side{width:auto;flex:none;border-left:0;border-top:1px solid va
 .dm-pn-run{display:flex;align-items:center;gap:6px}
 .dm-pn-away{display:flex;align-items:center;justify-content:center;max-width:560px;min-height:96px;padding:8px;border:1px dashed var(--line2);border-radius:8px;text-align:center}
 .dm-pn-earlier{max-width:560px}
+/* the section on the Event screen (the switch tabs_seven): the same content in Event's main column, the small print below it */
+.dm-sec .dm-grid{display:block}
+.dm-sec .dm-wrap{display:block;overflow:visible;padding:0}
+.dm-sec .dm-grid>.dm-wrap{padding:0}
+.dm-sec .dm-col{max-width:none}
+.dm-sec .dm-grid .dm-name{font:var(--weight-heading) 22px/28px var(--font-heading)}
+.dm-sec .dm-secbar{margin-top:12px}
+.dm-sec .dm-side{width:auto;border-left:0;border-top:1px solid var(--line);padding:24px 0 0;margin-top:32px;overflow:visible}

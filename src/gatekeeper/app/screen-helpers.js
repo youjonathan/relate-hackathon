@@ -197,7 +197,7 @@
       sub += gone.length ? ' dropped ' + listOf(gone) + '.' : ' drops no part.';
     } else sub += '.';
     var bare = U.noHooksLead(rows.filter(noHooksRow).map(function (r) { return r.tool; }), rows.filter(noHooksRow).map(function (r) { return r.listed_by; })), waits = U.notHeardWords(rows);
-    if (rows.length) sub += ' ' + (heard === rows.length ? 'Every AI helper has heard it.' : heard + ' of ' + rows.length + ' AI helpers have heard it.') + (waits ? ' ' + waits : '') + (bare ? ' ' + bare : '');
+    if (rows.length) sub += ' ' + (heard === rows.length ? 'Every ' + AIH(1) + ' has heard it.' : heard + ' of ' + rows.length + ' ' + AIH(2) + ' have heard it.') + (waits ? ' ' + waits : '') + (bare ? ' ' + bare : '');
     return '<div class="hp-lead"><div class="hp-q">' + (ver.sentence ? '“' + esc(ver.sentence) + '”' : '') + '</div><div class="hp-sub">' + esc(sub) + '</div></div>';
   }
 
@@ -366,7 +366,7 @@
         (g.here ? '<span class="n">(this laptop)</span>' : '') + '</div>';
       g.list.forEach(function (x) { h += rowHtml(ctx, x, selectedId, built); });
     });
-    if (!list.length && ctx.helpers) h += '<div class="hp-empty t3 s12">No AI helpers here.</div>';
+    if (!list.length && ctx.helpers) h += '<div class="hp-empty t3 s12">No ' + AIH(2) + ' here.</div>';
     return h + '</div></div>';
   }
 
@@ -484,8 +484,11 @@
     App.redraw();
   }
 
+  function T7() { return !!(App.switchOn && App.switchOn('tabs_seven')); }
+  function AIH(n) { return T7() ? (n === 1 ? 'agent' : 'agents') : (n === 1 ? 'AI helper' : 'AI helpers'); }
+
   function topbar() {
-    var h = '<div class="crumb"><span>AI helpers</span></div><span style="width:8px"></span>';
+    var h = '<div class="crumb"><span>' + (T7() ? 'Agents' : 'AI helpers') + '</span></div><span style="width:8px"></span>';
     FILTERS.forEach(function (f) {
       h += '<span class="chip' + (filter === f[0] ? ' on' : '') + '" data-hp-filter="' + f[0] + '">' + f[1] + '</span>';
     });

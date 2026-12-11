@@ -30,7 +30,7 @@ from .schema import ITEM_ID, MAX_TEXT
 KIND = "TalkTurn"
 FIELDS = ("at", "by", "asked", "answered", "answer", "rests_on", "drafted", "version", "kind")
 # `asked`: a person asked and the talk box answered; `says`: the talk box spoke first (`asked` and `by` may be
-# empty); `reply`: a person's reply to a turn (`asked` holds their words, no answer); `helper`: an AI helper's question
+# empty); `reply`: a person's reply to a turn (`asked` holds their words, no answer); `helper`: an agent's question
 # to the team (`asked` holds its words, `by` its name, no answer; the Talk list leaves it out for now)
 KINDS = ("asked", "says", "reply", "helper")
 MESSAGE = "Message"
@@ -63,8 +63,8 @@ LINK_LINES = (
     f"link Decided DECIDED_IN {KIND}")
 ASKED_TEAM_LINE = f"link Agent ASKED_TEAM {KIND}"
 NEWER_LINES = (*LINK_LINES, ASKED_TEAM_LINE)
-NO_ASK_KINDS = "This copy's kinds have no AI helper questions to the team yet; ./start offers the upgrade."
-NO_ASK_SLIP = "This laptop's helper slip does not allow AI helper questions to the team yet; ./start offers a newer one."
+NO_ASK_KINDS = "This copy's kinds have no agent questions to the team yet; ./start offers the upgrade."
+NO_ASK_SLIP = "This laptop's helper slip does not allow agent questions to the team yet; ./start offers a newer one."
 NO_LINK_KINDS = "This copy's kinds have no links from a talk turn to what it led to yet; ./start offers the upgrade."
 NO_LINK_SLIP = "This laptop's helper slip does not allow those links yet; ./start offers a newer one."
 
@@ -158,7 +158,7 @@ def fields_of(turn: dict, kind: str | None = None) -> dict:
     breaks a cap. The `answer` and `rests_on` JSON are fitted into `schema.MAX_TEXT` by shortening the
     longest lines at a word, with "…"; no line is dropped or moved. `kind` (else the turn's own, else `asked`)
     is `asked`, `says`, `reply` or `helper`: only a `says` turn may have empty words and no asker, a `reply`
-    carries no answer and a `helper` turn (an AI helper's question) has its name in `by` and no answer."""
+    carries no answer and a `helper` turn (an agent's question) has its name in `by` and no answer."""
     if not isinstance(turn, dict):
         raise TalkRecordError("the turn is not a set of fields, so it was not recorded")
     turn_kind = turn.get("kind", "asked") if kind is None else kind
@@ -475,7 +475,7 @@ def read_turns(data, limit: int = 50, helpers: bool = False) -> tuple[list[dict]
     `mentions` (the ids of the parts it mentions, sorted) and `became` (the ids of the versions it led to by `LED_TO`,
     sorted; `[]` when this copy's kinds lack the link). Read through
     `data`'s own read-only connection (`PageData._read`), never a new one. A copy whose kinds have no TalkTurn
-    gives no turns and a coverage line that says so. A `helper` turn (an AI helper's question) is left out unless
+    gives no turns and a coverage line that says so. A `helper` turn (an agent's question) is left out unless
     `helpers` is true."""
     from . import research
     if not _kinds_allow(research._kinds_in_force(Path(data.root))):
@@ -568,7 +568,7 @@ def record_message(copy_dir, agent_id: str, words: str, by: str, turn_id: str | 
     except research.ResearchError as e:
         raise TalkRecordError(str(e)) from None
     if found.get(agent_id, ("",))[0] != "Agent":
-        raise TalkRecordError(f"{agent_id} is not an AI helper in the plan, so the message was not recorded")
+        raise TalkRecordError(f"{agent_id} is not an agent in the plan, so the message was not recorded")
     mid = message_id(name)
     steps = [("message", {"action": "add_item", "kind": MESSAGE, "item_id": mid,
                           "fields": {"by": by, "words": words}}),
@@ -620,7 +620,7 @@ def record_heads_up(copy_dir, agent_id: str, words: str, message_id_: str, turn_
     except research.ResearchError as e:
         raise TalkRecordError(str(e)) from None
     if found.get(agent_id, ("",))[0] != "Agent":
-        raise TalkRecordError(f"{agent_id} is not an AI helper in the plan, so the message was not recorded")
+        raise TalkRecordError(f"{agent_id} is not an agent in the plan, so the message was not recorded")
     steps = [("message", {"action": "add_item", "kind": MESSAGE, "item_id": message_id_,
                           "fields": {"by": "", "words": words}}),
              research._link_step("SENT_TO", message_id_, agent_id),
@@ -701,7 +701,7 @@ _HELPER_ASKS = ("MATCH (a:Agent)-[:ASKED_TEAM]->(t:TalkTurn) "
 
 
 def helper_questions(data, limit: int = 200) -> list:
-    """For the talk chat, the newest `limit` AI helpers' questions to the team, oldest first, each `{"id", "at",
+    """For the talk chat, the newest `limit` agents' questions to the team, oldest first, each `{"id", "at",
     "asked", "agent", "agent_name", "answer", "later"}`; `answer` is the counted Message sent to that agent in that
     turn (the `messages_sent` shape) or None: the earliest by `at`, a tie going to the lower id, the same on every
     laptop once the records are swapped. `later` is every other answer sent to it in that turn, in the same order
@@ -783,10 +783,10 @@ def record_link(copy_dir, link: str, from_id: str, to_id: str) -> bool:
     return True
 
 
-# ---- an AI helper's question to the team --------------------------------------------------------
+# ---- an agent's question to the team --------------------------------------------------------
 
 def may_ask_team(copy_dir) -> tuple[bool, str]:
-    """Whether this copy's kinds and the laptop's helper slip allow an AI helper's question to the team: (True,
+    """Whether this copy's kinds and the laptop's helper slip allow an agent's question to the team: (True,
     "") or (False, the plain reason). `ASKED_TEAM` is a link of its own, never `ASKED`."""
     from . import research
     copy = Path(copy_dir)
@@ -808,7 +808,7 @@ def may_ask_team(copy_dir) -> tuple[bool, str]:
 
 
 def record_helper_question(copy_dir, agent_id: str, words: str, session: str | None = None) -> str:
-    """An AI helper asks the team: record a `TalkTurn` of kind `helper` (`asked` = the words, cleaned and cut as a
+    """An agent asks the team: record a `TalkTurn` of kind `helper` (`asked` = the words, cleaned and cut as a
     person's question is; `by` = the agent's name; `at` now, UTC; no answer) and `ASKED_TEAM` from the Agent to
     it, through the running gatekeeper as the laptop's helper. Returns the new turn's id; raises TalkRecordError
     with one plain line, writing nothing, when the agent is not in the graph or the kinds or the slip lack the
@@ -829,7 +829,7 @@ def record_helper_question(copy_dir, agent_id: str, words: str, session: str | N
     except research.ResearchError as e:
         raise TalkRecordError(str(e)) from None
     if found.get(agent_id, ("",))[0] != "Agent":
-        raise TalkRecordError(f"{agent_id} is not an AI helper in the plan, so the question was not recorded")
+        raise TalkRecordError(f"{agent_id} is not an agent in the plan, so the question was not recorded")
     turn = {"at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "by": found[agent_id][1][:BY_MAX],
             "asked": words, "answered": False, "sentences": [], "rests_on": [], "drafted": "", "version": ""}
     try:

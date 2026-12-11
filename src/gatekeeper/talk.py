@@ -252,7 +252,7 @@ def handout_context(data) -> dict:
     """What the handouts and messages need from the plan now: `{"parts": {id: title}, "laptops": [copy names],
     "current": handout.current(data), "kinds": whether the copy's kinds have handouts, "agents": {id: {"name",
     "person"}}, "message_kinds": whether they have messages}`; the parts are those live under a current
-    version, the agents the AI helpers (never the talk box's own agent)."""
+    version, the agents (never the talk box's own agent)."""
     from pathlib import Path
     from . import research
     parts = {r["id"]: r["title"] or r["id"] for r in data._read(lambda: sorting.live_choices(data._rows))}
@@ -526,7 +526,7 @@ def schema_for(facts_: list[dict], state, first=None, offers=None) -> dict:
     plan at all (it is true when `state` is None unless told otherwise): the schema then holds `wants_plan`
     and `plan`, the first plan's words, in place of `wants_change` and `change`. `offers` (`{"parts": [ids],
     "laptops": [copy names]}`) adds `handout` when there is a plan: `wants`, a `part` of the plan now or "" and
-    a `laptop` the plan knows or "" and the `brief` for the helper. `offers["agents"]` (a list of the AI helpers' agent ids) adds `message`:
+    a `laptop` the plan knows or "" and the `brief` for the helper. `offers["agents"]` (a list of those agents' ids) adds `message`:
     `wants`, an `agent` from that list or "" and the `words`. Every answer that is not a first plan also holds
     `team_call` (`is`, a `class` from the team's list or "", and `ask`: `wants`, `title`, `options`, `under`) and
     `decided` (`wants`, `chose`, `why`, `rests`: fact ids)."""

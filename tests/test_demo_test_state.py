@@ -167,7 +167,7 @@ def test_show_query_lists_the_test_read(tworld, clock):
 def test_without_the_switch_the_answer_is_exactly_the_old_one_with_no_new_key(tworld, clock):
     laptop = scene(tworld, clock)
     result_of(laptop, "a1", S1, "failed")
-    plain, withkw = read(laptop), read(laptop, tests=False)
+    plain, withkw = read(laptop, now=clock.t), read(laptop, tests=False, now=clock.t)   # one fixed clock: two real-time reads can straddle a second
     assert plain == withkw and "tests" not in plain
     assert all("test" not in s and "test_again" not in s for s in plain["steps"])
     assert states(plain)[S1] != demostate.TEST_FAILED
