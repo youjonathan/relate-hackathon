@@ -398,8 +398,8 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_research_shelf():
     old = kinds_mod.loads((Path(__file__).resolve().parent / "fixtures" / "team-before-research-shelf.toml").read_bytes())
     new = load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == {"ReportWriting", "ReportSection", "Quote", "Reading", "RunChange", "SignIn", "GiveBack", "NotesEdit", "Picture", "Pin", "PinReply", "PinState", "ProductDrawing"}   # NotesEdit is the Notes page's and the last five the pins' and the product drawing's, merged from main
-    assert set(new.links) - set(old.links) == {"WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS", "CHANGES_RUN", "RUNS_UNDER", "TO_SIGNIN", "GIVES_BACK", "RETURNS", "GAVE_BACK", "CARRIES", "NOTES_FROM", "WROTE_NOTES", "REPLIED", "PINNED_ON", "DRAWS", "DRAWN_ON"}   # the last two are the Notes page's
+    assert set(new.fields) - set(old.fields) == {"ReportWriting", "ReportSection", "Quote", "Reading", "RunChange", "SignIn", "GiveBack", "NotesEdit", "Picture", "Pin", "PinReply", "PinState", "ProductDrawing", "PartReport", "DesignRound", "DesignVersion", "DesignAdvice", "DesignPick"}   # NotesEdit is the Notes page's and the last five the pins' and the product drawing's, merged from main
+    assert set(new.links) - set(old.links) == {"WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS", "CHANGES_RUN", "RUNS_UNDER", "TO_SIGNIN", "GIVES_BACK", "RETURNS", "GAVE_BACK", "CARRIES", "NOTES_FROM", "WROTE_NOTES", "REPLIED", "PINNED_ON", "DRAWS", "DRAWN_ON", "REPORTED", "REPORT_OF", "ROUND_ON", "ROUND_FOR", "ROUND_AFTER", "VERSION_OF", "SHOWN_AS", "MADE_VERSION", "ADVICE_OF", "ADVISED", "PICK_IN"}   # the last two are the Notes page's
     assert new.links["ASKED_IN"] - old.links["ASKED_IN"] == {("ResearchReport", "TalkTurn"), ("ResearchRun", "TalkTurn")}
     assert new.links["RESTS_ON"] - old.links["RESTS_ON"] == {("TalkTurn", "ResearchReport")}
     assert new.links["PART_OF"] - old.links["PART_OF"] == {("ReportSection", "ReportWriting")}
