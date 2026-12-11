@@ -55,7 +55,7 @@ def test_when_the_draft_is_ready_the_plan_draft_screen_opens():
     out = run(steps=[{"fire": 1000}], **{"/api/talk": {"$status": 202, "$body": {"ok": True, "id": TURN}},
               "/api/suggestions": {"suggestions": []},
               f"/api/talk/{TURN}": [{**READY, "status": "writing", "draft": None}, READY]})
-    assert out["steps"][0]["hash"] == "#/new/plan/suggestion-1"
+    assert out["steps"][0]["hash"] == "#/talk/change/plan/suggestion-1"
     assert len(posted_to(out, "/api/talk")) == 1
 
 
@@ -64,12 +64,14 @@ def test_a_draft_made_from_these_words_before_is_opened_not_asked_again():
     out = run(**{"/api/suggestions": {"suggestions": [
         {"id": "suggestion-0", "status": "ready", "version": "", "first_line": "We are building Something else. x"},
         {"id": "suggestion-9", "status": "ready", "version": "", "first_line": first}]}})
-    assert out["hash"] == "#/new/plan/suggestion-9" and posted_to(out, "/api/talk") == []
+    assert out["hash"] == "#/talk/change/plan/suggestion-9" and posted_to(out, "/api/talk") == []
 
 
-def test_with_no_assistant_it_says_so_in_one_line_and_offers_new_change_empty():
+def test_with_no_assistant_it_says_so_in_one_line_and_offers_an_empty_change_in_talk():
     out = run(info={**INFO, "assistant": False}, steps=[{"click": {"attrs": {"data-fp": "hand"}}}])
-    assert out["posted"] == [] and out["hash"] == "#/new"
+    assert out["posted"] == [] and out["hash"] == "#/talk/change"
+    off = run(info={**INFO, "assistant": False}, switches={"app_setup": True}, steps=[{"click": {"attrs": {"data-fp": "hand"}}}])
+    assert off["hash"] == "#/new"   # Talk off: the old screen stays the place to write
     # the line was on screen before the click
     before = run(info={**INFO, "assistant": False})
     t = text(before["screen"])

@@ -158,7 +158,7 @@
       (t.getAttribute && /^(|true|plaintext-only)$/.test(t.getAttribute('contenteditable') == null ? 'no' : t.getAttribute('contenteditable')));
   }
   function newChangeShown() {   // false on the judges' page (it has its own control bar): its key does nothing there
-    return !(document.getElementById && document.getElementById('rp-bar'));
+    return !(document.querySelector && document.querySelector('#rp-bar'));
   }
   function onKeyC(e) {   // "c" with no modifier opens a change in Talk (New change while Talk is off), unless a field has the focus or a change is open
     if (e.key !== 'c' && e.key !== 'C') return;

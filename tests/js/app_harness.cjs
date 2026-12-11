@@ -134,7 +134,8 @@ function elFor(id) {
   return els[id];
 }
 let hash = spec.hash || '';
-const location = { get hash() { return hash; }, set hash(v) { hash = v; (winL.hashchange || []).forEach((f) => f()); } };
+const location = { get hash() { return hash; }, set hash(v) { hash = v; (winL.hashchange || []).forEach((f) => f()); },
+  replace(v) { this.hash = v; } };   // location.replace: the same hash change
 const intros = [];
 const bloom = { render(g, d) {   // draws into the element it is given: the first drawing of an element is an intro
   renders.push(d);

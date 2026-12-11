@@ -442,14 +442,14 @@ def test_a_signing_that_fails_shows_the_plain_reason_and_keeps_the_statement(stu
     assert "Not confirmed: the passkey was not used." in text(out["screen"]) and 'data-dm="run-sign"' in out["screen"]
 
 
-def test_a_person_with_no_admitted_passkey_is_sent_to_new_change_with_one_line_and_nothing_is_drafted(stub):
+def test_a_person_with_no_admitted_passkey_is_sent_to_talk_with_one_line_and_nothing_is_drafted(stub):
     for state in ("none", "waiting"):
         s = runs_spec(passkey={"ok": True, "person": "jonathan", "state": state, "fingerprint": None, "slip_origin": None})
         s["steps"] = [click("ran", id="s4")]
         out = run_signing(s, stub)
         assert not [p for p in out["posted"] if p["path"] == "/api/demo/runs"]
-        assert "You have no admitted passkey on this page, so nothing can be confirmed yet. Make one in New change; this step stays as it is." in text(out["screen"])
-        assert 'data-go="#/new" role="button" tabindex="0">Open New change' in out["screen"]
+        assert "You have no admitted passkey on this page, so nothing can be confirmed yet. Make one in Talk; this step stays as it is." in text(out["screen"])
+        assert 'class="lk dm-link" data-go="#/talk/change">Open Talk</span>' in out["screen"] and "#/new" not in out["screen"]
     nobody = runs_spec(passkey=ADMITTED, person=None, ans=answer(person=None))
     nobody["steps"] = [click("ran", id="s4")]
     gone = run_signing(nobody, stub)
@@ -668,7 +668,7 @@ def test_a_refused_signing_of_the_steps_keeps_the_review_and_says_why(stub):
     assert "You are about to confirm" in out["screen"] and "the steps name a part that is not live" in text(out["screen"])
     s["steps"][2] = {"eval": "window.signAnswer = { ok: false, reason: 'no person slip', passkey: true }"}
     out = run_signing(s, stub)
-    assert "You have no admitted passkey on this page" in text(out["screen"]) and 'data-go="#/new"' in out["screen"]
+    assert "You have no admitted passkey on this page" in text(out["screen"]) and 'data-go="#/talk/change"' in out["screen"]
 
 
 def test_a_statement_this_page_cannot_read_is_shown_but_never_signed(stub):

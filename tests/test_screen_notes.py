@@ -102,7 +102,7 @@ def test_the_screen_is_built_and_the_top_bar_is_the_designs():
     assert out["screen"] != ""
     assert 'class="ni act" data-go="#/notes"' in out["sb"]
     assert out["tb"].count("<span>Notes</span>") == 1
-    assert "searchbox" not in out["tb"] and "Search" not in out["tb"] and "New change" in out["tb"] and 'data-go="#/new"' in out["tb"]
+    assert "searchbox" not in out["tb"] and "Search" not in out["tb"] and "New change" not in out["tb"] and 'data-go="#/new"' not in out["tb"]
 
 
 # ---- B1: nothing to type into ----
@@ -181,7 +181,7 @@ def test_a_pending_draft_draws_as_a_diff_under_waiting_for_a_signature_with_the_
         ("del", "Pins", "Copies you pin stay at the top and are never cleared."), ("add", "Pinned row", "A short row of copies you pinned.")]
     assert group(s, "Waiting to be confirmed", "What was dropped, and why") == [("add", "Pins", "Pinned copies move into the row itself.")]
     assert "The product as confirmed is on" not in s and "Keyboard row" not in s       # unchanged parts are not drawn
-    assert 'data-go="#/new/suggested/suggestion-jonathan-0007">Review the change</span>' in s
+    assert 'data-go="#/talk/change/suggested/suggestion-jonathan-0007">Review the change</span>' in s
 
 
 def test_with_no_pending_draft_there_is_no_pill_and_no_review_button():
@@ -190,8 +190,8 @@ def test_with_no_pending_draft_there_is_no_pill_and_no_review_button():
 
 
 def test_the_review_link_goes_to_the_draft():
-    out = run(with_notes(notes(pending=[pending()])), steps=[{"click": "#/new/suggested/suggestion-jonathan-0007"}])
-    assert out["hash"] == "#/new/suggested/suggestion-jonathan-0007"
+    out = run(with_notes(notes(pending=[pending()])), steps=[{"click": "#/talk/change/suggested/suggestion-jonathan-0007"}])
+    assert out["hash"] == "#/talk/change/suggested/suggestion-jonathan-0007"
 
 
 # ---- B4: the signed words since the person last looked ----
@@ -244,7 +244,7 @@ def test_the_bar_with_a_draft_names_the_signature_and_has_the_review_button():
     b = bar(run(with_notes(n))["screen"])
     assert "<b>2 lines added, 1 replaced, 1 removed</b>" in b                       # Pinned row and the drop's reason; the statement; Pins
     assert "Some change the product and wait to be confirmed." in b
-    assert re.search(r'data-go="#/new/suggested/suggestion-jonathan-0007">Review the change</span>', b) and 'data-nt="seen">Mark as seen</span>' in b
+    assert re.search(r'data-go="#/talk/change/suggested/suggestion-jonathan-0007">Review the change</span>', b) and 'data-nt="seen">Mark as seen</span>' in b
     assert "from Emma’s draft in Talk at 11:04" in b
 
 
@@ -330,7 +330,7 @@ def test_the_panel_when_not_connected_has_the_existing_lines_and_the_new_change_
     p = panel(run(with_notes(notes(source=None, log=[]))))
     assert "The assistant needs Claude Code on this laptop. Open Terminal, run claude once and sign in." in p
     assert "To change the product, write the change yourself." in p
-    assert re.search(r'<span class="btn sm" data-go="#/new">.*New change<kbd>C</kbd></span>', p)
+    assert re.search(r'<span class="lk" data-go="#/talk/change">Write a change in Talk</span>', p)
 
 
 def test_with_app_setup_on_the_panel_shows_the_servers_step_the_install_line_or_the_sign_in_words():
@@ -409,14 +409,14 @@ def test_the_empty_state():
     a["/api/changes"] = {"changes": []}
     s = run(a)["screen"]
     assert "No changes yet" in s and "Say a change once. Every AI helper hears it at its next step." in s
-    assert re.search(r'<span class="btn" data-go="#/new">.*New change<kbd>C</kbd></span>', s)
+    assert re.search(r'<span class="lk" data-go="#/talk/change">Write a change in Talk</span>', s)
     assert "nt-doc" not in s and "What is in it" not in s and "Only the assistant writes Notes" in s
 
 
 # ---- redraw and leaving ----
 def test_every_link_of_the_screen():
     s = run(with_notes(notes(pending=[pending()])))["screen"]
-    assert re.findall(r'data-go="([^"]*)"', s) == ["#/new/suggested/suggestion-jonathan-0007"]
+    assert re.findall(r'data-go="([^"]*)"', s) == ["#/talk/change/suggested/suggestion-jonathan-0007"]
     assert re.findall(r'data-go="([^"]*)"', run(with_notes(notes()))["screen"]) == ["#/product"]
 
 
