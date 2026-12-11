@@ -934,12 +934,14 @@ _PINS_SENT = "MATCH (p:Pin)-[:SENT_TO]->(a:Agent) RETURN p.id AS pin, a.id AS ag
 _PINS_STATES = "MATCH (s:PinState)-[:OF]->(p:Pin) RETURN p.id AS pin, s.id AS id, s.at AS at, s.state AS state"
 _PINS_HEARD = "MATCH (a:Agent {id: $a})-[:HEARD]->(:Heard)-[:OF]->(p:Pin) RETURN DISTINCT p.id AS id"
 _PINS_AGENT = "MATCH (a:Agent {id: $a}) RETURN a.tool AS tool"
+_PINS_ROUNDS = ("MATCH (r:DesignRound)-[:ROUND_ON]->(p:Pin) OPTIONAL MATCH (r)-[:ROUND_FOR]->(a:Agent) "
+                "RETURN p.id AS pin, r.id AS id, r.count AS count, a.id AS owner")
 
 
 def pins_to(conn, agent_id: str, copy_dir=None) -> list[dict]:
     """The open pins this Agent has not heard that are its to hear, oldest first and at most `PINS_VIEW`, each
     `{"id", "at", "by", "n", "x", "y", "w", "h", "words", "drawn", "picture", "hash", "ext", "step", "parts":
-    [{"id", "title"}]}`. A pin is its to hear when it is sent to this Agent, or when it is sent to no one and one of
+    [{"id", "title"}], "round": {"id", "count", "owner"} or None}`. A pin is its to hear when it is sent to this Agent, or when it is sent to no one and one of
     its parts is served by this Agent's current task (`pins.owners_of`, the reading the talk box uses). A pin whose
     newest state (`pins.newest`: the newest `at`, then the change-log order of `copy_dir` when two share a second, then the id) is
     `done` or `wont` is left out. A copy whose kinds lack Pin gives []."""
@@ -970,6 +972,11 @@ def pins_to(conn, agent_id: str, copy_dir=None) -> list[dict]:
         helper = {"id": agent_id, "tool": tool, "works": list(works.values())}
     except Exception:   # a copy that cannot answer tells the helper nothing, and the rest of its view stands
         return []
+    try:   # the design round a pin started: a copy whose kinds have no DesignRound has none
+        rounds = {r["pin"]: {"id": str(r["id"]), "count": str(r.get("count") or ""), "owner": r.get("owner")}
+                  for r in sorting.run(conn, _PINS_ROUNDS)}
+    except Exception:
+        rounds = {}
     out, seen = [], set()
     for r in rows:
         pid = r["id"]
@@ -987,7 +994,7 @@ def pins_to(conn, agent_id: str, copy_dir=None) -> list[dict]:
                     "h": str(r.get("h") or "0"), "words": str(r.get("words") or ""), "drawn": str(r.get("drawn") or ""),
                     "picture": str(r.get("picture") or ""), "hash": str(r.get("hash") or ""), "ext": str(r.get("ext") or ""),
                     "step": str(r.get("step") or ""),
-                    "parts": [{"id": i, "title": t} for i, t in parts.get(pid, {}).items()]})
+                    "parts": [{"id": i, "title": t} for i, t in parts.get(pid, {}).items()], "round": rounds.get(pid)})
         if len(out) == PINS_VIEW:
             break
     return out
@@ -1388,10 +1395,10 @@ def pins_hash_ok(value) -> bool:
     return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
 
-def pin_note(group: list[dict], copy_dir, session: str = "SESSION_ID") -> str:
+def pin_note(group: list[dict], copy_dir, session: str = "SESSION_ID", agent: str | None = None) -> str:
     """One picture's unheard pins as one note in a person's words: who pinned, on what picture and which part, each pin
     numbered as it is on the picture with its spot in words, the path to the picture to open, and the command that
-    replies."""
+    replies. With design options on, each pin whose design round this `agent` owns adds the round's job lines."""
     group = sorted(group, key=lambda p: (int(p["n"]) if p["n"].isdigit() else 0, p["at"], p["id"]))
     who = list(dict.fromkeys(person_name(p["by"]) if plain(p["by"]) else "Someone" for p in group))
     many = len(group) > 1
@@ -1411,7 +1418,13 @@ def pin_note(group: list[dict], copy_dir, session: str = "SESSION_ID") -> str:
         ask = PIN_ASK_MANY.format(where=where, command=pin_reply_command(copy_dir, "PIN_ID", session))
     else:
         ask = PIN_ASK.format(where=where, command=pin_reply_command(copy_dir, group[0]["id"], session))
-    return "\n".join([head, *lines, seen, ask])
+    jobs = []
+    if agent:
+        from . import design, designhooks
+        if design.switched_on(copy_dir):
+            jobs = [line for p in group if (p.get("round") or {}).get("owner") == agent
+                    for line in designhooks.job_lines(copy_dir, p["round"], agent, session, p)]
+    return "\n".join([head, *lines, seen, ask, *jobs])
 
 
 def pin_groups(sent: list[dict], skip: set, limit: int, used: int) -> list[list[dict]]:
@@ -2092,7 +2105,7 @@ class Run:
         limit = CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX
         shown, notes = [], []
         for group in pin_groups(sent, skip, limit, used):
-            note = pin_note(group, self.copy, self.session)
+            note = pin_note(group, self.copy, self.session, self.agent_id)
             if used + len(note) + 2 > limit and (shown or used):
                 break  # the rest follow at the next step
             shown.extend(group)
@@ -5520,6 +5533,8 @@ def main(argv=None) -> int:
     pr.add_argument("--session")
     pr.add_argument("--folder")
     pr.add_argument("line")
+    from . import designhooks
+    designhooks.add_arguments(sub)
     gb = sub.add_parser("give-back", help="give this helper's part back to the open list, with its committed state note (switch work_list)")  # stand-in words (picks page)
     gb.add_argument("--copy", required=True)
     gb.add_argument("--reason", required=True, choices=("near", "ended", "cap"))
@@ -5598,6 +5613,9 @@ def main(argv=None) -> int:
             for out_line in pin_reply(args.copy, args.pin, args.line, args.folder, args.session):
                 print(out_line)
             return 0
+        if args.cmd in ("design-start", "design-done"):
+            from . import designhooks
+            return designhooks.cli(args.cmd, args)
         if args.cmd == "give-back":
             for out_line in give_back(args.copy, args.reason, args.note, args.folder, args.session):
                 print(out_line)
