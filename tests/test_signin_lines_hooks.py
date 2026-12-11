@@ -81,26 +81,44 @@ def test_at_90_percent_it_hears_nothing(world, ups, codex_folder):
     assert code == 0 and not said(out)
 
 
-def test_with_a_switch_off_or_no_sign_in_or_no_reading_it_hears_nothing(world, ups, codex_folder, monkeypatch, tmp_path):
+@pytest.mark.parametrize("on", ["signin_lines,work_list", "work_list,room"])   # room off, lines off
+def test_with_a_switch_off_it_hears_nothing(world, ups, codex_folder, monkeypatch, on):
+    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", on)   # `up` writes the run's switches before the hooks read them
+    monkeypatch.setenv("RELATE_SWITCHES_ON", on)
     used(codex_folder, 99)
-    opened(world, ups, codex_folder)
-    for n, on in enumerate(("signin_lines,work_list", "signin_lines,room", "work_list,room")):   # room, work list, lines off
-        monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", on)
-        out, code, err = prompt(world, codex_folder, f"{CS}-off{n}")
-        assert code == 0 and not said(out), on
-    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", ALL)
-    out, code, err = prompt(world, codex_folder, f"{CS}-on")   # the same fresh session with all on does hear it
-    assert code == 0 and said(out)
+    out = opened(world, ups, codex_folder)
+    assert not said(out)
+    out, code, err = prompt(world, codex_folder, f"{CS}-b")
+    assert code == 0 and not said(out)
+
+
+def test_with_the_work_list_off_it_hears_nothing(work_list_off, world, ups, codex_folder, monkeypatch):
+    for put in (monkeypatch.setenv, lambda k, v: monkeypatch.setitem(ENV, k, v)):
+        put("RELATE_SWITCHES_ON", "signin_lines,room")   # the shipped file's work_list is made false by the fixture
+    used(codex_folder, 99)
+    out = opened(world, ups, codex_folder)
+    assert not said(out)
+    out, code, err = prompt(world, codex_folder, f"{CS}-b")
+    assert code == 0 and not said(out)
+
+
+def test_with_no_matching_sign_in_or_no_reading_it_hears_nothing(world, ups, codex_folder, tmp_path):
     other = tmp_path / "codex-other"   # a folder no sign-in names
     other.mkdir()
     used(other, 99)
-    out, code, err = prompt(world, other, f"{CS}-other")
-    assert code == 0 and not said(out)
     empty = tmp_path / "codex-empty"   # a sign-in with no reading
     empty.mkdir()
     signins.add(world.laptop.parent, "codex", "idle", str(empty))
-    out, code, err = prompt(world, empty, f"{CS}-empty")
+    up = start(world, ups)
+    sign(world, up, first())
+    for folder in (other, empty):
+        out, code, err = prompt(world, folder, f"{CS}-{folder.name}")
+        assert code == 0 and not said(out)
+    out, code, err = prompt(world, codex_folder, f"{CS}-none")   # the matching sign-in's folder has no rollout yet
     assert code == 0 and not said(out)
+    used(codex_folder, 99)
+    out, code, err = prompt(world, codex_folder, f"{CS}-later")   # the same switches and sign-in do tell once there is a reading
+    assert code == 0 and said(out)
 
 
 # ---- the rules of the line, in one process ---------------------------------------------------------
