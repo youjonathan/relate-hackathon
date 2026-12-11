@@ -3,6 +3,7 @@
 // owner key and a fake key file; nothing here touches the Keychain, a Terminal or a real program.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const lib = require('../lib.js');
 const jm = require('../judgemain.js');
 
@@ -103,7 +104,7 @@ test('judgemain: an existing passphrase-locked owner.key keeps the Terminal way 
 test('judgemain: an existing unencrypted owner.key is imported, not replaced by a new key', async () => {
   const f = fakes({ has: false, plain: true });
   assert.equal((await jm.runMake(f.deps)).ok, true);
-  assert.deepEqual(f.log.ownerkey, ['available', 'has', ['importFile', '/Users/emma/.config/relate-hackathon/owner.key'], 'use:' + lib.JUDGE_WORDS.unlockReason]);
+  assert.deepEqual(f.log.ownerkey, ['available', 'has', ['importFile', path.join('/Users/emma', '.config', 'relate-hackathon', 'owner.key')], 'use:' + lib.JUDGE_WORDS.unlockReason]);
 });
 
 test('judgemain: a refused Mac prompt makes nothing and says so; a failed make is the plain failure with no key in it', async () => {

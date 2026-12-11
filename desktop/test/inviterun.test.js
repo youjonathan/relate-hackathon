@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
+const path = require('node:path');
 const run = require('../inviterun.js');
 
 const PEM = '-----BEGIN PRIVATE KEY-----\nTEST-ONLY-NOT-A-KEY\n-----END PRIVATE KEY-----\n';
@@ -64,7 +65,7 @@ test('the child is run with the kit python in the team home, the answers on stdi
   assert.deepEqual(args, ['-u', '-m', 'gatekeeper.join', 'invite', '--home', '/homes/team', '--github', 'emma-gh', '--person', 'emma', '--events', '--owner-key-stdin']);
   assert.equal(opts.cwd, '/proj');
   assert.deepEqual(opts.stdio, ['pipe', 'pipe', 'ignore']);
-  assert.equal(opts.env.PYTHONPATH, '/repo/src');
+  assert.equal(opts.env.PYTHONPATH, path.join('/repo', 'src'));
   assert.equal(s.made.ok, true);
   assert.equal(s.made.state.line, INVITE.join_line);
   assert.equal(s.made.state.installLine, 'curl x | bash');

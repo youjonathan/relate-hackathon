@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { execFileSync } = require('node:child_process');
+const BIRDS = path.resolve('/Users/x/Projects/birds');   // a rooted path on this machine (drive letter on Windows)
 const { createStartRunner, checkOptions, personFromLogin, register, START_STEPS, STEP_TEXT } = require('../startrun.js');
 
 const PEM = '-----BEGIN PRIVATE KEY-----\nSECRETSECRETSECRET\n-----END PRIVATE KEY-----\n';
@@ -96,7 +97,7 @@ test('the team name is made from the GitHub login the way start.py wants it', ()
 });
 
 test('every bad argument is refused with a plain line before anything is made', () => {
-  const ok = { way: 'empty', name: 'Birds', sentence: 'x', parent: '/tmp', kind: 'cli', team: [], makeRepo: false };
+  const ok = { way: 'empty', name: 'Birds', sentence: 'x', parent: path.resolve('/tmp'), kind: 'cli', team: [], makeRepo: false };
   const bad = [
     null, 'x', [], {}, { way: 'other' },
     { way: 'folder' }, { way: 'folder', folder: 'relative/path' }, { way: 'folder', folder: '/a/../b' }, { way: 'folder', folder: '/a\0b' }, { way: 'folder', folder: 5 },
@@ -165,7 +166,7 @@ test('empty way: folder, README, first commit under the git name, setup.json aft
   assert.equal(execFileSync('git', ['-C', folder, 'branch', '--show-current'], { encoding: 'utf8' }).trim(), 'main');
   assert.equal(w.spawn.calls[0].opts.cwd, folder);
   const file = path.join(w.home, 'setup.json');
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);   // Windows has no owner-only file mode
   const j = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.deepEqual(Object.keys(j), ['v', 'name', 'sentence', 'kind', 'team', 'made_at']);
   assert.equal(j.v, 1); assert.equal(j.name, 'Bird Tracker'); assert.equal(j.kind, 'website');
@@ -229,8 +230,8 @@ test('no Keychain program: one plain Terminal line and nothing made', async () =
   const s = await finish(w.runner);
   assert.equal(s.phase, 'failed');
   assert.match(s.error, /Nothing was made\. In Terminal/);
-  assert.equal(s.terminalLine, '/fake/repo/start');
-  assert.ok(s.error.endsWith('/fake/repo/start'));
+  assert.equal(s.terminalLine, path.join('/fake/repo', 'start'));
+  assert.ok(s.error.endsWith(path.join('/fake/repo', 'start')));
   assert.equal(w.spawn.calls.length, 0);
   assert.deepEqual(fs.readdirSync(w.parent), []);
   assert.deepEqual(w.key.calls, []);
@@ -245,7 +246,7 @@ test('an existing owner.key with a passphrase: one Terminal line, nothing made, 
   const s = await finish(w.runner);
   assert.equal(s.phase, 'failed');
   assert.match(s.error, /owner key with a passphrase/);
-  assert.equal(s.terminalLine, '/fake/repo/start');
+  assert.equal(s.terminalLine, path.join('/fake/repo', 'start'));
   assert.equal(w.spawn.calls.length, 0);
   assert.deepEqual(fs.readdirSync(w.parent), []);
   assert.ok(!w.key.calls.some((c) => c === 'make' || (Array.isArray(c) && c[0] === 'importFile')));
@@ -333,13 +334,13 @@ function fakeIpc() {
 test('the three channels refuse a page that is not the app’s own, and the pickers answer folders or cancelled', async () => {
   const ipcMain = fakeIpc();
   const picked = [];
-  const dialog = { showOpenDialog: async (win, o) => { picked.push(o); return picked.length === 3 ? { canceled: true, filePaths: [] } : { canceled: false, filePaths: ['/Users/x/Projects/birds'] }; } };
+  const dialog = { showOpenDialog: async (win, o) => { picked.push(o); return picked.length === 3 ? { canceled: true, filePaths: [] } : { canceled: false, filePaths: [BIRDS] }; } };
   let bundled = true;
   register({ ipcMain, switchesNow: SW_ON, dialog, fromBundledPage: () => bundled, getWin: () => null, selfTestPath: () => null, getIdentity: () => null, pythonPath: '/p', repoRoot: '/r', product: 'relate-hackathon', showTeamHome() {}, ownerkey: fakeKey() });
   assert.deepEqual(Object.keys(ipcMain.handlers).sort(), ['relate:setup-start-pick', 'relate:setup-start-project', 'relate:setup-start-state']);
-  assert.deepEqual(await ipcMain.handlers['relate:setup-start-pick']({}, 'project'), { folder: '/Users/x/Projects/birds' });
+  assert.deepEqual(await ipcMain.handlers['relate:setup-start-pick']({}, 'project'), { folder: BIRDS });
   assert.deepEqual(picked[0].properties, ['openDirectory']);
-  assert.deepEqual(await ipcMain.handlers['relate:setup-start-pick']({}, 'parent'), { folder: '/Users/x/Projects/birds' });
+  assert.deepEqual(await ipcMain.handlers['relate:setup-start-pick']({}, 'parent'), { folder: BIRDS });
   assert.deepEqual(picked[1].properties, ['openDirectory', 'createDirectory']);
   assert.deepEqual(await ipcMain.handlers['relate:setup-start-pick']({}, 'project'), { cancelled: true });
   assert.equal(await ipcMain.handlers['relate:setup-start-pick']({}, 'anything-else'), null);
