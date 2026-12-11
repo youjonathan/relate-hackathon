@@ -104,7 +104,7 @@ def test_a_source_function_adds_its_act_by_time_inside_the_right_group_in_team(m
     monkeypatch.setattr(talkacts, "SOURCES", [*talkacts.SOURCES, mine])
     after = talkchat.build(inp)["team"]["messages"]
     assert [(m["from"], m["id"]) for m in after] == [("me", turn["id"] + ":asked"), ("agent", turn["id"] + ":s0"), ("agent", "acts:orch:1")]   # an action of no reply stays at its time, below the earlier answer
-    assert after[1]["summary"] == "Handed out 1 part"
+    assert after[2]["summary"] == "Handed out 1 part"
     monkeypatch.undo()
     assert not any(m.get("kind") == "acts" for m in talkchat.build(inp)["team"]["messages"])
 
