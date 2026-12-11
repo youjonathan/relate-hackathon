@@ -79,7 +79,7 @@ def messages(rounds: list, person) -> list:
         advice, versions = r.get("advice"), r.get("versions") or []
         if advice and versions:
             count = f"{len(versions)} version{'' if len(versions) == 1 else 's'}"
-            text = READY.format(owner=owner or advice["by"] or DISPLAY_NAME, count=count, about=about(r))
+            text = READY.format(owner=owner or advice.get("who") or advice["by"] or DISPLAY_NAME, count=count, about=about(r))
             text += READY_ADVICE.format(name=owner or advice.get("who") or DISPLAY_NAME, n=advice["n"], why=advice["why"])
             line = msg(f"design:{r['id']}:ready", "agent", text, advice["at"] or r["at"],
                        buttons=[button("open", OPEN_SIDE_BY_SIDE, "open", f"#/compare/{r['id']}")])

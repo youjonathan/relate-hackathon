@@ -149,3 +149,11 @@ def test_the_advice_line_names_the_owner_then_the_advice_helper_then_all_nighter
     assert line().endswith("emma-claude's pick: 2, “calmer”.")
     assert line(owner=None, advice={"n": 2, "why": "calmer", "by": "a1", "who": "kim-claude", "at": ""}).endswith("kim-claude's pick: 2, “calmer”.")
     assert line(owner=None).endswith("All-Nighter's pick: 2, “calmer”.")
+
+
+def test_the_versions_line_names_the_owner_then_the_advice_helper_then_the_id():
+    def line(**kw):
+        return designtalk.messages([a_round_dict(**kw)], "emma")[1]["text"]
+    assert line().startswith("emma-claude made 2 versions")
+    assert line(owner=None, advice={"n": 2, "why": "calmer", "by": "a1", "who": "kim-claude", "at": ""}).startswith("kim-claude made")
+    assert line(owner=None, advice={"n": 2, "why": "calmer", "by": "a1", "at": ""}).startswith("a1 made")

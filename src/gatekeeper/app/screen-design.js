@@ -455,9 +455,19 @@
   // The phone: the product kit draws the iPhone into each holder in the markup and the holder's picture moves into its screen,
   // in a box that leaves the status bar above and the home bar below (the same insets as product-live.js: 54 and 21).
   // A holder that already has its phone is left alone, so a redraw with the same markup never stacks a second one.
+  // Each kit handle is kept with its holder: a redraw lets go of the handles whose holder is gone, and unmount of all of them.
+  var kits = [];
+  function letGo(el) {   // el: the panel, to keep the handles whose holder is still inside it; none: let all go
+    kits = kits.filter(function (e) {
+      if (el && el.contains && el.contains(e.h)) return true;
+      if (e.k && typeof e.k.destroy === 'function') e.k.destroy();
+      return false;
+    });
+  }
   function phones(el) {
     var kit = typeof App !== 'undefined' ? App.productKit : null;
     if (!kit || !kit.render || !el.querySelectorAll || typeof document === 'undefined') return;
+    letGo(el);
     var hs = el.querySelectorAll('[data-dz-phone]');
     for (var i = 0; i < hs.length; i++) {
       var h = hs[i];
@@ -468,6 +478,7 @@
       inner.className = 'dz-ph-in';
       kids.forEach(function (c) { inner.appendChild(c); });
       if (k && k._screen) k._screen.appendChild(inner);
+      if (k) kits.push({ h: h, k: k });
     }
   }
   // A redraw rebuilds the markup, and a fresh <img> shows nothing until it is fetched again: the pictures already on the screen
@@ -519,9 +530,13 @@
       el.addEventListener('keydown', onKey);
       off = App.compare.onPicked(function () { kick(); });
       if (typeof window !== 'undefined' && typeof window.ResizeObserver === 'function' && window.requestAnimationFrame) {
-        ro = new window.ResizeObserver(function () {   // the phones refit themselves; the card's anchor follows a frame later
+        // The kit's own observer rescales the phone in a frame it asks for when its holder changes, and it may be called after this
+        // one; the anchor is placed one frame after that frame, so it always measures the picture where the phone has settled.
+        ro = new window.ResizeObserver(function () {
           if (raf) return;
-          raf = window.requestAnimationFrame(function () { raf = 0; if (S) { placeAnchor(el); placeCard(el); } });
+          raf = window.requestAnimationFrame(function () {
+            raf = window.requestAnimationFrame(function () { raf = 0; if (S) { placeAnchor(el); placeCard(el); } });
+          });
         });
         ro.observe(el);
       }
@@ -548,7 +563,9 @@
       if (off) off();
       off = null; S = null;
       if (ro) ro.disconnect();
+      if (raf && window.cancelAnimationFrame) window.cancelAnimationFrame(raf);
       ro = null; raf = 0;
+      letGo();
     },
     // the plain functions, so tests can call them
     state: function () { return S; },
