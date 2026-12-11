@@ -7,7 +7,7 @@ import shlex
 from datetime import datetime, timezone
 from pathlib import Path
 
-from gatekeeper import decided
+from gatekeeper import decided, partreport, switches
 from . import cards, checks, donewhen, layout, merge, plan, power, procs, safety, usage
 from .layout import Kit, RunPaths
 
@@ -26,6 +26,7 @@ HELPER_ENDS = {
     "max-turns": "ran out of turns before it finished",
     "stopped": "was stopped",
     "cap": "was stopped when a usage limit or cap was reached",
+    "usage-line": "was stopped at the usage line of its account",  # stand-in words (picks page)
     "stop-time": "was stopped at the stop time",
     "dropped": "was stopped because its part left the plan",
     "claim-missing": "did not take its part, so it was stopped",
@@ -40,6 +41,7 @@ NO_MERGE_WHY = {
     "max-turns": "the helper ran out of turns before it finished, so no merge was tried",
     "stopped": "the helper was stopped before it finished, so no merge was tried",
     "cap": "the helper was stopped when a usage limit or cap was reached, before it finished, so no merge was tried",
+    "usage-line": "the helper was stopped at the usage line of its account, before it finished, so no merge was tried",  # stand-in words (picks page)
     "stop-time": "the helper was stopped at the stop time before it finished, so no merge was tried",
     "dropped": "the helper was stopped because its part left the plan, so no merge was tried",
     "claim-missing": "the helper did not take its part and was stopped, so no merge was tried",
@@ -449,16 +451,18 @@ def _cap_end(record: dict, run_json: dict) -> tuple[str, str]:
     cause = run_json.get("stop_cause")
     window = next((m.group(1) for m in map(LIMIT_NOTE.search, map(str, run_json.get("notes") or [])) if m), None)
     if record.get("program") == "codex":
-        said = "Codex's usage limit" if cause == "codex-limit" else "the usage cap you set" if cause == "usage-cap" else None
+        said = ("Codex's usage limit" if cause == "codex-limit" else "the usage cap you set" if cause == "usage-cap"
+                else "the usage line of its account" if cause == "usage-line" else None)  # stand-in words (picks page)
     elif window:
         said = f"Claude's {window} limit"
     elif cause == "claude-limit":
         said = "Claude's usage limit"
     else:
-        said = "the usage cap you set" if cause == "usage-cap" else None
+        said = ("the usage cap you set" if cause == "usage-cap"
+                else "the usage line of its account" if cause == "usage-line" else None)  # stand-in words (picks page)
     if said is None:
         return HELPER_ENDS["cap"], NO_MERGE_WHY["cap"]
-    when = "at" if said.startswith("the usage cap") else "when"
+    when = "at" if said.startswith(("the usage cap", "the usage line")) else "when"
     tail = "was reached" if when == "when" else ""
     ended = f"was stopped {when} {said}" + (f" {tail}" if tail else "")
     return ended, f"the helper {ended}, before it finished, so no merge was tried"
@@ -619,6 +623,35 @@ def _decided_part(kit_copy: Path, started_at, helpers: list[dict]) -> dict:
             "parts_by_work": parts_by_work, "overturn_note": OVERTURN_NOTE if read.get("decided") else None}
 
 
+def _reports_part(copy: Path, records: list[dict]) -> list[dict]:
+    """The report of each helper that has one (switch `part_reports`), newest first: as the plan holds it now when the
+    helper's saved id is in it (read once, read-only), else as the helper's record saved it."""
+    saved = [(r, r["report"]) for r in records if isinstance(r.get("report"), dict)]
+    if not saved:
+        return []
+    now: dict[str, dict] = {}
+    if any(isinstance(s.get("id"), str) and s.get("id") for _, s in saved):
+        try:
+            from gatekeeper.pagedata import PageData
+            data = PageData(copy)
+            try:
+                now = {r["id"]: r for r in partreport.every(data)}
+            finally:
+                data.close()
+        except Exception:  # a plan that cannot be read leaves the saved copy of each report
+            now = {}
+    out = []
+    for record, mine in saved:
+        report = now.get(mine.get("id")) if isinstance(mine.get("id"), str) else None
+        report = report or partreport.from_saved(mine)
+        out.append({"id": report.get("id"), "n": record.get("n"), "end": report.get("end"), "by": report.get("by"),
+                    "at": report.get("at"), "line": partreport.line(report), "title": report.get("title"),
+                    "part": report.get("part"), "branch": report.get("branch"), "commit": report.get("commit"),
+                    "tests": report.get("tests"), "text": report.get("text"), "in_plan": mine.get("id") in now})
+    out.sort(key=lambda e: (e["at"] or "", e["id"] or ""), reverse=True)
+    return out
+
+
 def _cards_part(run: RunPaths, dec: dict, rights: dict | None = None) -> list[dict]:
     """The cards for a person; a left-out card shows the words of `rights` (the record the run read; the starter's when None)."""
     left = []
@@ -667,7 +700,9 @@ def _usage_part(run: RunPaths, run_json: dict, records: list[dict]) -> dict | No
     gone = not run_json.get("stopped_at") and not _runner_alive(run_json)
     hours = usage.helper_hours(records, end, died=run if gone else None)
     week, five = read["week"], read["five_hour"]
-    if cap.get("kind") == "percent":
+    if cap.get("kind") == usage.ROOM:
+        line = f"The helpers used {_hours_words(hours)} helper-hours."
+    elif cap.get("kind") == "percent":
         if week:
             at = _local(week["at"])
             line = f"Claude's week read {week['percent']:g}%" + (f" at {at}" if at else "") + "."
@@ -680,7 +715,8 @@ def _usage_part(run: RunPaths, run_json: dict, records: list[dict]) -> dict | No
         at, resets = _local(five["at"]), _local(five["resets_at"])
         five_line = (f"Claude's 5-hour window read {five['percent']:g}%" + (f" at {at}" if at else "")
                      + (f" and resets at {resets}" if resets else "") + ".")
-    text = f"Usage: the cap was {words}. {line}" + (f" {five_line}" if five_line else "")
+    text = (f"Usage: the run was {words}. {line}" if cap.get("kind") == usage.ROOM
+            else f"Usage: the cap was {words}. {line}") + (f" {five_line}" if five_line else "")
     return {"cap": words, "hours": round(hours, 2), "week": week, "five_hour": five, "text": text}
 
 
@@ -706,6 +742,8 @@ def _stop_sentence(run_json: dict) -> str:
         if cause == "codex-limit":
             return "It stopped because Codex's usage limit was reached."
         words = usage.cap_words(settings.get("cap"))
+        if cause == "usage-line":
+            return ("It stopped because every account was down to its usage line" + (f" ({words})." if words else "."))  # stand-in words (picks page)
         return "It stopped at the usage cap you set" + (f" ({words})." if words else ".")
     return "It ended."
 
@@ -908,6 +946,8 @@ def _build(run: RunPaths) -> dict:
              if not (error and run_json.get("stop_reason") == "error" and str(n).startswith(ERROR_NOTE))]
     notes = list(dict.fromkeys(n for n in notes if n))
     ref_changes = [c["text"] for c in run_json.get("ref_changes") or [] if isinstance(c, dict) and c.get("text")]
+    copy_dir = Path(run_json.get("copy") or ".")
+    reports = _reports_part(copy_dir, records) if switches.is_on(partreport.SWITCH, copy_dir) else None
     return {
         "display": layout.DISPLAY,
         "title": f"{layout.DISPLAY}: since you last looked",
@@ -917,6 +957,7 @@ def _build(run: RunPaths) -> dict:
                 "until_local": _local(settings.get("until"))},
         "ended": ended,
         "usage": usage_part,
+        **({"reports": reports} if reports is not None else {}),
         "notes": notes,
         "ref_changes": ref_changes,
         "gaps": _gap_entries(report),
@@ -984,6 +1025,13 @@ def as_text(summary: dict) -> str:
     out.append(ended + (f" {WAITING_NOTE}" if summary.get("cards") and ended else ""))
     if summary.get("usage"):
         out.append(summary["usage"]["text"])
+    if summary.get("reports"):
+        out += ["", "Reports"]  # stand-in words (picks page)
+        for r in summary["reports"]:
+            out.append(f"- {r['line']}")
+            out += [f"    {t}" if t else "" for t in (r.get("text") or "").split("\n")]
+            out.append(f"    Branch {r.get('branch') or '?'}, last commit {r.get('commit') or '?'}; "  # stand-in words (picks page)
+                       f"last tests: {r.get('tests') or 'none ran'}")  # stand-in words (picks page)
     out += ["", "Waiting for you"]
     if not summary.get("cards"):
         out.append("- Nothing is waiting.")

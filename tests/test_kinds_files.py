@@ -136,6 +136,7 @@ TEAM_KINDS = {
     "Dependency": ["name"],
     "Room": ["tool", "reading", "left", "at"],
     "Taking": ["at", "until", "helpers", "free"],
+    "RunChange": ["at", "setting", "value", "laptop", "by", "why"],
     "Picture": ["at", "by", "hash", "ext", "width", "height", "source", "seconds", "address"],
     "Pin": ["at", "by", "n", "x", "y", "w", "h", "words", "drawn"],
     "PinReply": ["at", "by", "words"],
@@ -144,6 +145,7 @@ TEAM_KINDS = {
     "Raised": ["options", "at"],
     "SignIn": ["tool", "label", "at"],
     "GiveBack": ["at", "reason", "why", "note", "branch", "commit", "tests", "by"],
+    "PartReport": ["at", "end", "by", "title", "branch", "commit", "tests", "text", "note"],
 }
 
 TEAM_LINKS = {
@@ -188,7 +190,7 @@ TEAM_LINKS = {
     "RUN_OF": {("ResearchRun", "Idea"), ("ResearchRun", "Version")},
     "STARTED_BY": {("ResearchRun", "Person")},
     "FOUND_IN": {("ResearchNote", "ResearchRun")},
-    "REPORTS_ON": {("ResearchReport", "ResearchRun")},
+    "REPORTS_ON": {("ResearchReport", "ResearchRun"), ("PartReport", "Choice")},
     "TAGS": {("LineKinds", "Event")},
     "CHECKS": {("Check", "ScoringLine")},
     "CHECKED_IN": {("Check", "ResearchRun")},
@@ -230,12 +232,15 @@ TEAM_LINKS = {
     "CREATED": {("Work", "File")},
     "READ_ROOM": {("Agent", "Room"), ("SignIn", "Room")},
     "TAKES": {("Agent", "Taking")},
+    "CHANGES_RUN": {("Agent", "RunChange")},
     "RUNS_UNDER": {("Agent", "SignIn")},
     "TO_SIGNIN": {("Handout", "SignIn")},
     "GIVES_BACK": {("GiveBack", "Choice")},
     "RETURNS": {("GiveBack", "Handout")},
     "GAVE_BACK": {("Agent", "GiveBack")},
     "CARRIES": {("Handout", "GiveBack")},
+    "REPORTED": {("Agent", "PartReport")},
+    "REPORT_OF": {("PartReport", "GiveBack")},
     "RAISES": {("Raised", "SaidBack")},
     "RAISED_ON": {("Raised", "Work")},
     "ASKED_FROM": {("Question", "Raised")},
@@ -251,7 +256,7 @@ def test_team_content():
         "File": "path", "Person": "name", "Dependency": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 52 and len(data["links"]) == 84
+    assert len(data["kinds"]) == 54 and len(data["links"]) == 87
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
                      "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn", "Rights",

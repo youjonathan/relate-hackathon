@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 550,
-  "next_rel_id": 1063,
-  "checkpoint_lsn": 291,
-  "commit_ts": 291,
+  "next_node_id": 567,
+  "next_rel_id": 1078,
+  "checkpoint_lsn": 293,
+  "commit_ts": 293,
   "node_parts": [
     {
-      "path": "nodes/0-262144-82cba1fa72c50b7c0179093d5a0ea60e.parquet",
+      "path": "nodes/0-262144-a0f1703f919dfbcad12a25e171ac710b.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 550,
-      "bytes": 33257
+      "rows": 567,
+      "bytes": 33808
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-bd0f388baa10cfe6d714974a6a94d1ba.parquet",
+      "path": "relationships/0-262144-8e8be1df59a9b5c65d68aa6284d00bdb.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 1063,
-      "bytes": 13853
+      "rows": 1078,
+      "bytes": 14079
     }
   ],
-  "bytes_per_node": 60.46727272727273,
-  "bytes_per_rel": 13.031984948259643,
+  "bytes_per_node": 59.62610229276896,
+  "bytes_per_rel": 13.060296846011132,
   "codec": "parquet",
   "indexes": [
     {
@@ -177,6 +177,11 @@
       "property": "id"
     },
     {
+      "name": "item_id_PartReport",
+      "label": "PartReport",
+      "property": "id"
+    },
+    {
       "name": "item_id_Person",
       "label": "Person",
       "property": "id"
@@ -269,6 +274,11 @@
     {
       "name": "item_id_Run",
       "label": "Run",
+      "property": "id"
+    },
+    {
+      "name": "item_id_RunChange",
+      "label": "RunChange",
       "property": "id"
     },
     {
@@ -674,6 +684,17 @@
         ],
         "with_properties": []
       },
+      "item_id_PartReport": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "PartReport"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Person": {
         "kind": "Range",
         "relationship": false,
@@ -883,6 +904,17 @@
         ],
         "with_properties": []
       },
+      "item_id_RunChange": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "RunChange"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_SaidBack": {
         "kind": "Range",
         "relationship": false,
@@ -1036,6 +1068,7 @@
       "item_id_NotesEdit": {},
       "item_id_Option": {},
       "item_id_Overturn": {},
+      "item_id_PartReport": {},
       "item_id_Person": {},
       "item_id_Pick": {},
       "item_id_Picture": {},
@@ -1055,6 +1088,7 @@
       "item_id_RightsLine": {},
       "item_id_Room": {},
       "item_id_Run": {},
+      "item_id_RunChange": {},
       "item_id_SaidBack": {},
       "item_id_ScoringLine": {},
       "item_id_Session": {},

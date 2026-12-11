@@ -46,7 +46,8 @@ from pathlib import Path
 
 from . import decided, hooks, reviewdata, sessions, switches
 from .appwrites import WriteError
-from .overnight import cards, checks, claude, donewhen, layout, merge, plan, procs, prompt, runner, safety, summary, workspace
+from .overnight import (cards, checks, choose, claude, donewhen, layout, merge, plan, procs, prompt, runner, safety, summary,
+                        workspace)
 from .overnight.layout import OvernightError, RunPaths
 
 NO_PROJECT = "the page server was started without --project, so the Agents screen has no project"
@@ -86,6 +87,27 @@ def screen_words(text) -> str:
         head = text[:found.start()] if found else text
         return head.rstrip(" .,:") + ". " + KIT_ADVICE
     return text
+
+
+ADVICE_CUT = re.compile(r"[;,.]? give (?:--until and --cap|an hours cap such as --cap 6|helper-hours such as 6)\.?$")
+TELL_TALK = 'Tell All-Nighter in Talk what to use instead, for example "stop at 6".'  # stand-in words (picks page)
+
+
+PARTS_CUT = re.compile(r"\. The parts you can pick are listed by .*$")
+PICK_SHOWN = "Pick a part the screen shows."  # stand-in words (picks page)
+
+
+def decided_words(text) -> str:
+    """A refusal reached by a start whose settings All-Nighter decides, in the words the screen uses: the terminal advice
+    (give --until and --cap, give helper-hours) is cut, and the line ends by saying to tell All-Nighter in Talk."""
+    text = _one_line(text)
+    listed = PARTS_CUT.search(text)
+    if listed:   # a part that is not in the plan: the terminal's list command is no use on the screen
+        return text[:listed.start()].rstrip(" .;,") + ". " + PICK_SHOWN
+    found = ADVICE_CUT.search(text)
+    if not found:
+        return screen_words(text)
+    return text[:found.start()].rstrip(" .;,") + ". " + TELL_TALK
 
 
 def _one_line(text) -> str:
@@ -661,6 +683,8 @@ def _agent_entry(run: RunPaths, data: dict, record: dict, ctx: dict) -> dict:
         "output": stream_to_output(program, _tail_lines(paths.stream), token or [], record.get("worktree")),
         "waiting": waiting, "decided": ctx["decided"].get(id(record), []),
         "merge": merge_info, "can_merge": ok, "merge_why_not": why}
+    if ctx.get("named"):   # the switch `orchestrator_decides`: the name the AI helpers screen gives this helper, when its session is known
+        entry["name"] = (session or {}).get("name")
     if (seen := checks.route_view(record)) is not None:
         entry["checks"] = seen
     return _hide_all(entry, token)
@@ -745,6 +769,15 @@ def _run_view(data: dict, running: bool, token=None) -> dict:
             "notes": [str(n) for n in data.get("notes") or []]}, token)
 
 
+def _choice_view(data: dict, token=None) -> dict | None:
+    """What All-Nighter chose for a run (switch `orchestrator_decides`): its line and the reasons, from run.json."""
+    settings = data.get("settings") or {}
+    choice = settings.get("choice")
+    if not settings.get("decided") or not isinstance(choice, dict):
+        return None
+    return _hide_all({"line": str(choice.get("line") or ""), "why": dict(choice.get("why") or {})}, token)
+
+
 def _codex_ok(state: _State) -> bool:
     command = _codex_cmd()
     return state.cached(("codex", command), CODEX_CACHE_SECONDS, lambda: runner._command_ok(command))
@@ -761,7 +794,7 @@ def get_agents(server) -> tuple[int, dict]:
     alive = {r.root.name: _runner_alive_cached(state, r, d) for r, d in runs[:1] + recent}
     newest = runs[0] if runs else None
     running_run = next(((r, d) for r, d in ([newest] if newest else []) + recent if alive.get(r.root.name)), None)
-    ctx = {"reads": reads, "alive": alive, "decided": {}, "merges": {}, "cards": {}}
+    ctx = {"reads": reads, "alive": alive, "decided": {}, "merges": {}, "cards": {}, "named": choose.is_on(kit.copy)}
     records_of = {}
     for r, d in recent:
         records_of[r.root.name] = runner._records(r)
@@ -778,6 +811,8 @@ def get_agents(server) -> tuple[int, dict]:
               "run": _run_view(newest[1], bool(alive.get(newest[0].root.name)), reads.get("hidden")) if newest else None,
               "agents": agents,
               "takes_next": switches.is_on(runner.SWITCH_NEXT, kit.copy)}   # the switch `runner_next`: the run panel may offer "take the next parts itself"
+    if choose.is_on(kit.copy):   # the switch `orchestrator_decides`: the newest run's choice, said in one line
+        answer["choice"] = _choice_view(newest[1], reads.get("hidden")) if newest else None
     if reads["plan_error"]:
         answer["plan_error"] = _hide(reads["plan_error"], reads.get("hidden"))
     return 200, answer
@@ -891,6 +926,11 @@ def _start(server, body: dict) -> tuple[int, dict]:
     if program not in PROGRAMS:
         raise WriteError(400, "program is claude or codex")
     found = _running(kit)
+    if found is None and choose.is_on(kit.copy):   # a part with no run going starts a run that All-Nighter decides
+        code, answer = decided_start(server, [part_id])
+        if code == 200:
+            answer = {"ok": True, "started": True, "run": answer.get("run"), "lines": answer.get("lines")}
+        return code, answer
     if found is None:
         # 200, so the browser's console stays quiet: the screen opens the settings panel on `needs_settings`
         return 200, {"ok": True, "started": False, "needs_settings": True, "reason": NO_RUN}
@@ -910,9 +950,49 @@ def _start(server, body: dict) -> tuple[int, dict]:
     return 200, {"ok": True, "started": True, "agent": entry}
 
 
+def decided_start(server, parts=None) -> tuple[int, dict]:
+    """Starts a run whose every setting All-Nighter decides (switch `orchestrator_decides`): the same as `_overnight` with
+    until, cap, test, Codex and helpers left out. `parts` None takes the plan's next parts."""
+    kit = _kit_of(server)
+    state = _state_of(server)
+    if not choose.is_on(kit.copy):
+        return 409, {"ok": False, "reason": "All-Nighter does not choose its settings here."}  # stand-in words (picks page)
+    if parts is not None and (not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts)):
+        raise WriteError(400, "parts is the ids of the parts to work on")
+    if _running(kit) is not None:
+        return 409, {"ok": False, "reason": "A run is already going: stop it or wait for it to end first."}  # stand-in words (picks page)
+    before = {r.root.name for r, _ in _runs(kit)}
+    args = Namespace(project=str(kit.project), home=None, idea=None, parts=[p.strip() for p in parts] if parts else None,
+                     until=None, cap=None, test=None, test_timeout=DEFAULT_TEST_TIMEOUT, codex=False, codex_only=False,
+                     codex_cmd=_codex_cmd(), claude=_claude_cmd(), helpers=None, model=None, modal=False, foreground=False)
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            runner.cmd_start(args)
+    except OvernightError as e:
+        return (409 if str(e) == runner.RUN_GOING else 400), {"ok": False, "reason": decided_words(e)}
+    made = [(r, d) for r, d in _runs(kit) if r.root.name not in before]
+    if not made:
+        return 500, {"ok": False, "reason": "the run was started but its folder was not found"}
+    run, data = made[0]
+    _reap(state, data.get("runner_pid"))
+    with state.lock:
+        state.cache.clear()
+    return 200, {"ok": True, "run": run.root.name, "lines": [screen_words(line) for line in out.getvalue().splitlines()
+                                                   if line.strip() and not line.startswith(APP_HIDES)]}
+
+
+SETTING_KEYS = ("until", "cap", "test", "codex", "helpers", "program")
+CHOOSES_ITSELF = "All-Nighter chooses this itself; say what you want changed in Talk."  # stand-in words (picks page)
+
+
 def _overnight(server, body: dict) -> tuple[int, dict]:
     kit = _kit_of(server)
     state = _state_of(server)
+    if choose.is_on(kit.copy):   # the switch `orchestrator_decides`: no settings are taken
+        if any(k in body for k in SETTING_KEYS):
+            raise WriteError(400, CHOOSES_ITSELF)
+        return decided_start(server, body.get("parts") or None)
     parts = body.get("parts")
     takes_next = isinstance(parts, list) and not parts and switches.is_on(runner.SWITCH_NEXT, kit.copy)  # `parts: []`: the run takes the plan's next parts itself
     if not takes_next and (not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts)):
@@ -936,7 +1016,7 @@ def _overnight(server, body: dict) -> tuple[int, dict]:
     if isinstance(helpers, bool) or not isinstance(helpers, int) or not 1 <= helpers <= 4:
         raise WriteError(400, "helpers is a number from 1 to 4")
     if _running(kit) is not None:
-        return 409, {"ok": False, "reason": "A run is already going: stop it or wait for it to end first."}
+        return 409, {"ok": False, "reason": "A run is already going: stop it or wait for it to end first."}  # stand-in words (picks page)
     before = {r.root.name for r, _ in _runs(kit)}
     args = Namespace(project=str(kit.project), home=None, idea=None, parts=None if takes_next else [p.strip() for p in parts],
                      until=until.strip(), cap=str(cap).strip(), test=(test or "").strip() or None,
@@ -948,7 +1028,7 @@ def _overnight(server, body: dict) -> tuple[int, dict]:
         with contextlib.redirect_stdout(out):
             runner.cmd_start(args)
     except OvernightError as e:
-        return 400, {"ok": False, "reason": screen_words(e)}
+        return (409 if str(e) == runner.RUN_GOING else 400), {"ok": False, "reason": screen_words(e)}
     made = [(r, d) for r, d in _runs(kit) if r.root.name not in before]
     if not made:
         return 500, {"ok": False, "reason": "the run was started but its folder was not found"}
