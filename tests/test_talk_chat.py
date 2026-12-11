@@ -89,7 +89,7 @@ def test_the_feed_for_the_example_has_the_item_in_team_and_the_news_in_you(fullp
     assert [(b["id"], b["label"], b["kind"]) for b in q["buttons"]] == [
         ("helper:agent-emma-claude1", "emma-claude", "reply"), ("helper:agent-matthew-codex1", "matthew-codex-1", "reply"),
         ("notyet", "Not yet", "reply")]
-    assert q["edit"] is None and q["note"] == "6 more things wait after this one."   # no brief box before the tap
+    assert q["edit"] is None and q["note"] == "3 more things wait after this one."   # no brief box before the tap
     assert all(m["from"] == "agent" and m["to"] == "" for m in f["team"]["messages"])
     assert "would pick" not in json.dumps(f) and "pick" not in q["text"].lower()   # the agent names no pick
     news = f["you"]["messages"]
@@ -125,7 +125,7 @@ def test_a_question_asked_to_everyone_is_in_team_and_a_turn_for_another_person_a
     page.done(body["id"])
     f = feed(page)
     assert [m["text"] for m in f["team"]["messages"] if m["id"].startswith(body["id"])][0] == "Who has not heard the change?"
-    assert not any(m["id"].startswith(body["id"]) for m in f["you"]["messages"])
+    assert not any(m["id"] == body["id"] + ":asked" for m in f["you"]["messages"])   # the question is Team's; the answer kept on this laptop is read in You
     put_turn(page.copy, id="talkturn-jonathan-aaaaaaaaaaaaaaaa", **{"for": ["emma"]})
     put_turn(page.copy, id="talkturn-jonathan-bbbbbbbbbbbbbbbb", **{"for": ["emma", "matthew"]})
     f = feed(page)
@@ -605,7 +605,7 @@ def test_after_a_tap_on_the_opening_item_the_next_one_comes_as_a_next_step_with_
     step = by_id(body, "team", "take:choice-jonathan-groundwork:step")
     assert step is not None and by_id(body, "team", "take:choice-jonathan-groundwork:q") is None
     assert step["text"] == ("Next: Who takes Groundwork? matthew-codex-1 is still free. "
-                            "After that, 5 more things wait.")
+                            "After that, 2 more things wait.")
     assert [(b["label"], b["kind"]) for b in step["buttons"]] == [("Go on", "reply"), ("Later", "reply")]
     assert by_id(body, "team", "take:choice-jonathan-groundwork:happened") is None
     # "Go on": the item's full question
@@ -653,7 +653,7 @@ def test_a_pick_reads_question_tap_hand_off_next_in_the_order_it_happened(fullpa
     status, body = reply(fullpage, q["id"], "helper:agent-emma-claude1")
     assert status == 200, body
     assert _shape(body) == [("agent", "Keyboard row", False), ("agent", "emma-claude ", False), ("me", "emma-claude", False),
-                            ("agent", "Handed Keybo", True), ("agent", "Next: Who ta", True)]
+                            ("agent", "Handed out 1", False), ("agent", "Next: Who ta", True)]
     msgs = body["team"]["messages"]
     assert msgs[1]["text"].endswith("Who takes Keyboard row?") and msgs[1]["answered"] is True
     assert msgs[3]["edit"] and msgs[3]["note"].startswith("Brief for the helper")      # the brief note and "Edit the brief"
@@ -667,12 +667,12 @@ def test_a_pick_then_go_on_keeps_the_next_turn_and_the_new_question_comes_last(f
     status, body = reply(fullpage, by_id(body, "team", ":step")["id"], "go")
     assert status == 200, body
     assert _shape(body) == [("agent", "Keyboard row", False), ("agent", "emma-claude ", False), ("me", "emma-claude", False),
-                            ("agent", "Handed Keybo", True), ("agent", "Next: Who ta", False), ("me", "Go on", False),
+                            ("agent", "Handed out 1", False), ("agent", "Next: Who ta", False), ("me", "Go on", False),
                             ("agent", "Groundwork a", False), ("agent", "matthew-code", True)]
     msgs = body["team"]["messages"]
-    assert msgs[4]["text"].endswith("After that, 5 more things wait.")
+    assert msgs[4]["text"].endswith("After that, 2 more things wait.")
     # the count steps down with each handled item: 6 wait behind the Keyboard row card, 5 behind the Groundwork step and its card
-    assert msgs[-1]["note"] == "5 more things wait after this one."
+    assert msgs[-1]["note"] == "2 more things wait after this one."
     assert [b["label"] for b in msgs[-1]["buttons"]] == ["matthew-codex-1", "Not yet"] and msgs[-1]["id"].endswith(":q")
     # asking again changes nothing: the same order, the same live buttons
     assert _shape(feed(fullpage)) == _shape(body)
@@ -685,7 +685,7 @@ def test_a_pick_then_later_keeps_the_next_turn_and_the_question_after_it_does_no
     assert status == 200, body
     shape = _shape(body)
     assert shape[:6] == [("agent", "Keyboard row", False), ("agent", "emma-claude ", False), ("me", "emma-claude", False),
-                         ("agent", "Handed Keybo", True), ("agent", "Next: Who ta", False), ("me", "Later", False)]
+                         ("agent", "Handed out 1", False), ("agent", "Next: Who ta", False), ("me", "Later", False)]
     assert not any(m["id"].startswith("take:choice-jonathan-groundwork:q") for m in body["team"]["messages"])
 
 

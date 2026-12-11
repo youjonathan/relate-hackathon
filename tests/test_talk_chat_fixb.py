@@ -128,13 +128,13 @@ def test_a_news_line_that_arrives_while_you_is_open_stays_after_the_read_and_is_
 
 def test_unread_reaches_zero_after_reading_when_more_messages_than_the_state_keeps(page):  # noqa: F811
     for i in range(400):
-        put_turn(page.copy, id=f"talkturn-jonathan-{i:016x}", at=f"2026-11-28T11:{i // 60:02d}:{i % 60:02d}Z", by="jonathan")
+        put_turn(page.copy, id=f"talkturn-jonathan-{i:016x}", at=f"2026-11-28T11:{i // 60:02d}:{i % 60:02d}Z", by="jonathan", shared=True)   # shared: the answer is Team's, not kept in You
     f = feed(page)
-    assert len(f["team"]["messages"]) > talkchat.READ_KEPT and f["team"]["unread"] >= 1   # the routed lines fold into one group of acts
+    assert len(f["team"]["messages"]) > talkchat.READ_KEPT and f["team"]["unread"] >= 400
     status, got = page.post("/api/talk/chat/read", {"conversation": "team"})
     assert status == 200 and got["team"]["unread"] == 0
     assert feed(page)["team"]["unread"] == 0
-    put_turn(page.copy, id="talkturn-jonathan-ffffffffffffffff", at="2026-11-28T23:00:00Z", by="jonathan")
+    put_turn(page.copy, id="talkturn-jonathan-ffffffffffffffff", at="2026-11-28T23:00:00Z", by="jonathan", shared=True)
     assert feed(page)["team"]["unread"] == 1                          # what comes after is unread again
 
 
