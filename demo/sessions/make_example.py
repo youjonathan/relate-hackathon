@@ -65,11 +65,11 @@ V1_SENTENCE = "An app saves everything you copy, so you can paste it again later
 V1_REASON = ""  # an idea's first version may have no reason
 V2_REASON = ("iOS doesn't let an app read the clipboard in the background, so the app missed most copies; "
              "people paste from the keyboard")  # the team plan
-# What the product is as of each version, a description for each part and a reason for each
-# dropped part, word for word from the design's Product screen (Evidence/Page design 2026-11-28/).
+# What the product is as of each version is stand-in words (picks page). Each part's description and each dropped
+# part's reason are word for word from the design's Product screen (Evidence/Page design 2026-11-28/).
 # Parts are named by their key in team_example.CHOICES; _cid turns a key into the part's id.
-V1_PRODUCT = ("Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you "
-              "each time it saves a copy; you sign in so your copies follow you to your laptop.")
+V1_PRODUCT = ("A phone app for iPhone users who miss clipboard history. It saves everything you copy so you can find it "
+              "again on any of your devices.")  # stand-in words (picks page)
 V1_PART_NOTES = {
     "background-saver": "The app watches the clipboard and saves each copy.",
     "copy-alerts": "A notice each time a copy is saved.",
@@ -79,8 +79,8 @@ V1_PART_NOTES = {
     "history": "Where copies are kept, with when and where each was copied.",
     "groundwork": "The project's setup.",
 }
-V2_PRODUCT = ("Everything you copied today is one tap away, in a row above the keyboard. Copies you pin stay at the "
-              "top, and what you copy on your laptop shows up on your phone, with no account to sign in to.")
+V2_PRODUCT = ("A phone app for iPhone users who miss clipboard history. What you copied today is one tap away while you "
+              "type, on your phone and your laptop.")  # stand-in words (picks page)
 V2_PART_NOTES = {
     "keyboard-row": "A row above the keyboard shows your latest copies; tap one to paste it.",
     "laptop-link": "What you copy on the laptop shows up on the phone, with no account.",
@@ -470,21 +470,20 @@ CREW_NOTES = [
      "crew:review-2", "reviewer-switching-keyboards.txt", "2026-11-28",
      [("CONCERNS", "keyboard-row")]),
     ("c-facts", "judge", "11:18:10", "Relate features Clipboard uses: a directory store, copy links, two saved queries",
-     "Facts from the team's own project notes: a directory store on the laptop with copies and devices as items, links "
-     "for where each copy came from and which are pinned, and saved queries for today's copies and copies from the "
-     "laptop. Not used: search by meaning, the MCP server, the browser build.",
+     "Clipboard keeps copies and devices in a Relate store on the laptop, with links for where each copy came from and "
+     "which are pinned. It doesn't use search by meaning, the MCP server or the browser build.",  # stand-in words (picks page)
      "crew:judge", "clipboard-relate-use.txt", "2026-11-28",
      [("CONCERNS", LINE1)]),
 ]
 # (line name, whole points given as text, what the helper found, its proof: the page, the line it starts at, the line it ends at)
 CREW_CHECKS = [
     ("Functionality and completeness", "18",
-     "Three keyboard tests pass: the row shows the latest three copies, a tap pastes the copy, a pinned copy stays first. "
-     "The laptop link has no passing test, and demo step 3 is broken by version 2's cut of Account sign-in.",
+     "Three keyboard tests pass. The laptop link has no passing test yet, and demo step 3 broke when Account sign-in "
+     "was cut.",  # stand-in words (picks page)
      "clipboard-keyboard-test.txt", "$ python", "There is no test file"),
     ("Documentation and reproducibility", "11",
-     "The README has all four of the contest's template headings (use case, how it uses Relate with the mode, setup and run, "
-     "where the data lives). Its setup steps were never run on a fresh laptop: demo step 4 has no run.",
+     "The README has all four headings the contest asks for. No one has tried its setup steps on a fresh laptop yet.",
+     # stand-in words (picks page)
      "clipboard-readme.txt", "## Use case", "The store is the directory"),
 ]
 # (line name, the card's one plain question: it holds no number)
@@ -496,9 +495,9 @@ CREW_CARDS = [
 # what the editor said; the runner's own `build_report` checks every id and counts what it drops
 CREW_REPORT_TEXT = (
     "The crew checked the two lines it can check with proof. Functionality and completeness: the keyboard tests pass, the laptop "
-    "link has no passing test and demo step 3 is broken by the cut. Documentation and reproducibility: the README has the "
-    "template's headings, but its setup steps were never run. It listed the facts for Relate and connected context. "
-    "Usefulness, Creativity and the Relate line wait for the team: each has one question, and no helper scored them.")
+    "link has no passing test and demo step 3 broke when Account sign-in was cut. Documentation and reproducibility: the README "
+    "has all four headings, but no one has tried its setup steps yet. It listed the facts for Relate and connected context. "
+    "Usefulness, Creativity and the Relate line wait for the team: each has one question, and no helper scored them.")  # stand-in words (picks page)
 CREW_SUGGESTIONS = [
     {"sentence": "You paste earlier copies from the keyboard, and passwords and codes are never kept.",
      "reason": "A copied password would sit in the history and show up in the keyboard row.",
@@ -646,8 +645,8 @@ KIT_TREE = REPO / "src" / "gatekeeper" / "app" / "product-examples" / "clipboard
 
 def example_tree(version_parts: list[str]) -> dict:
     """The hand-made Clipboard phone drawing (the kit's gallery tree) for version 2: each tagged part id becomes the
-    example's own id for that part (`_cid`). Groundwork is an underneath part (the project's setup, listed in the screen's
-    "Underneath:" line) and has no block; every IN IT part of version 2 is on exactly one block."""
+    example's own id for that part (`_cid`). Groundwork is an underneath part (the project's setup, listed in the Product
+    requirements view's "Underneath" section) and has no block; every IN IT part of version 2 is on exactly one block."""
     tree = json.loads(KIT_TREE.read_text(encoding="utf-8"))
 
     def retag(block):

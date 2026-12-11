@@ -36,6 +36,16 @@ def test_with_the_switch_off_product_is_unchanged_and_never_asks_for_a_drawing()
             assert "pd-" not in out["screen"]
 
 
+def test_with_the_switch_off_the_requirements_address_is_the_ordinary_product_with_no_part_selected():
+    for name in ("after", "first"):
+        a = dict(scenario(name))
+        a["/api/switches"] = {"product_drawn": False}
+        plain = run_app({"defaults": False, "answers": a, "hash": "#/product"}, SCREEN, DRAWN)
+        req = run_app({"defaults": False, "answers": a, "hash": "#/product/requirements"}, SCREEN, DRAWN)
+        assert req["screen"] == plain["screen"], name
+        assert "pd-" not in req["screen"]
+
+
 def test_the_screen_registers_and_answers_false_when_it_cannot_draw():
     out = run_app({"defaults": False, "answers": {"/api/switches": {"product_drawn": True}, **scenario("none")}, "hash": "#/product",
                    "steps": [{"eval": "App.productDrawn.draw({}, {ver: null, params: []})"}]}, SCREEN, DRAWN)

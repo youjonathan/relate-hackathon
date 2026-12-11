@@ -43,7 +43,7 @@ def test_on_a_judge_copy_the_mark_and_the_first_card_show_by_themselves():
     host = out["els"]["judge-tour"]
     assert MARK.replace("'", "&#39;") in host and 'data-jt="open"' in host and ">Tour<" in host
     assert 'class="tourcard"' in host and "1 of 7" in host and "<b>Product</b>" in host
-    assert "the app drawn on the right" in host and "IN IT list" in host   # the first card points at the drawn Product screen (docs/product-drawing.md)
+    assert "the app drawn on the right" in host and "Product requirements" in host   # the first card points at the drawn Product screen (docs/product-drawing.md)
     assert 'data-jt="skip"' in host and 'data-jt="next"' in host and 'data-jt="back"' not in host   # no Back on the first
     assert out["errors"] == []
 

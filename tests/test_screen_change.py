@@ -16,8 +16,8 @@ HARNESS = ROOT / "tests" / "js" / "app_harness.cjs"
 V1, V2, V3 = "version-jonathan-1", "version-jonathan-2", "version-emma-3"
 SIGNED = "2026-11-28T11:02:00Z"
 HEARD = "2026-11-28T11:02:07Z"
-PRODUCT1 = "Everything you copy on your iPhone is saved in one app. You sign in so your copies follow you to your laptop."
-PRODUCT2 = "Everything you copied today is one tap away, in a row above the keyboard."
+PRODUCT1 = "A phone app for iPhone users who miss clipboard history. It saves everything you copy so you can find it again on any of your devices."
+PRODUCT2 = "A phone app for iPhone users who miss clipboard history. What you copied today is one tap away while you type, on your phone and your laptop."
 
 
 def fill_ticks(html, els):

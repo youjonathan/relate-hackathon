@@ -60,8 +60,8 @@ def beside(s, line_id):   # the part beside one scoring line
 def test_a_checkable_line_shows_given_of_points_its_finding_and_its_proof_behind_show_proof():
     s = run(ans([line("line-1", "Functionality", "checkable", check=CHECK), line("line-2", "Documentation", "checkable")]))["screen"]
     t = text(beside(s, "line-1"))
-    assert "The crew checked it. 15 of 20 points. Found: The demo runs end to end." in t and "Show proof" in t and "x.example/run/1" not in t
-    assert "The crew has not checked this line yet." in text(beside(s, "line-2"))
+    assert "15 of 20 points. The demo runs end to end." in t and "The crew" not in t and "Found:" not in t and "Show proof" in t and "x.example/run/1" not in t
+    assert "Not checked yet." in text(beside(s, "line-2"))
 
 
 def test_a_proof_is_text_never_a_link():
@@ -84,7 +84,7 @@ def test_a_mixed_line_shows_the_facts_the_crew_listed_and_the_persons_answer():
     facts = {"note": "note-f", "title": "Features used", "summary": "Three of five features are used.", "by": "crew judge", "person": "jonathan", "at": "2026-12-05T12:00:00Z"}
     no = dict(YES, answer="no", words="Only two matter.", by="jonathan")
     t = text(beside(run(ans([line("line-1", "Relate", "mixed", facts=facts, judgment=no, answers=[no])]))["screen"], "line-1"))
-    assert "The crew listed the facts. Three of five features are used." in t and "No" in t and "Only two matter." in t
+    assert "Three of five features are used." in t and "The crew listed" not in t and "No" in t and "Only two matter." in t
 
 
 def test_an_answer_is_a_word_and_a_mark_never_colour_alone():
@@ -108,4 +108,4 @@ def test_everything_from_the_server_is_escaped():
 def test_a_check_that_could_not_be_read_says_so_and_never_shows_a_number():
     l = [line("line-1", "Functionality", "checkable", check={"id": "check-9", "given": None, "unreadable": True, "found": "x", "proof": None, "by": "crew judge", "person": "jonathan", "at": "2026-12-05T12:00:00Z"})]
     t = text(beside(run(ans(l))["screen"], "line-1"))
-    assert "The check could not be read." in t and " of 20" not in t
+    assert "We couldn't read the check." in t and " of 20" not in t

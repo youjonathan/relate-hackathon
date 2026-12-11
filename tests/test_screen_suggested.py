@@ -16,7 +16,7 @@ SUG_URL = "/api/suggestions/" + SUG_ID
 
 def suggestion(**over):
     s = {"fits": True, "why_not": "", "sentence": "You paste earlier copies from the keyboard", "reason": "Nobody opens a clipboard app in the middle of typing",
-         "product": "Everything you copied today is one tap away, in a row above the keyboard.",
+         "product": "A phone app for iPhone users who miss clipboard history. What you copied today is one tap away while you type, on your phone and your laptop.",
          "parts": [{"part": "choice-bgs", "keep": False, "drop_reason": "Nobody opens a saver", "quote": "the saver goes too"},
                    {"part": "choice-acct", "keep": True, "drop_reason": "", "quote": ""},
                    {"part": "choice-link", "keep": True, "drop_reason": "", "quote": "NOT in the paste"},
@@ -140,8 +140,8 @@ def test_ready_draws_the_form_with_no_paste_column_or_numbers_and_a_talk_draft_s
 def test_ready_fills_every_field_and_shows_the_suggested_look_until_accepted():
     s = run_new(saved("ready"))["screen"]
     assert ">You paste earlier copies from the keyboard</textarea>" in s and ">Nobody opens a clipboard app in the middle of typing</textarea>" in s
-    assert ">Everything you copied today is one tap away, in a row above the keyboard.</textarea>" in s
-    assert '<div class="was">Everything you copy on your iPhone is saved in one app.</div>' in s
+    assert ">A phone app for iPhone users who miss clipboard history. What you copied today is one tap away while you type, on your phone and your laptop.</textarea>" in s
+    assert '<div class="was">A phone app for iPhone users who miss clipboard history. It saves everything you copy so you can find it again on any of your devices.</div>' in s
     cal = s[s.index("Background saver"):s.index("Laptop link")]   # the parts are listed by id: Account sign-in, Background saver, Copy alerts, Laptop link, Pins
     assert 'class="on goes sug" data-nw="sg-goes"' in cal and 'class="" data-nw="sg-stays"' in cal
     assert 'value=""' not in cal and "Why it goes" in cal and 'data-f="dw:choice-bgs"' in cal and 'value="Nobody opens a saver"' in cal
@@ -180,7 +180,7 @@ def test_review_and_sign_posts_the_edited_fields_to_the_drafts_route_as_today():
     assert body["add"] == ["Keyboard paste"]
     assert ["Keyboard paste", "Tap a copy to paste it"] in body["part_notes"]
     assert ["choice-link", NOTES[0]["text"]] in body["part_notes"] and all(n[0] != "choice-alert" for n in body["part_notes"])
-    assert body["product"] == "Everything you copied today is one tap away, in a row above the keyboard."
+    assert body["product"] == "A phone app for iPhone users who miss clipboard history. What you copied today is one tap away while you type, on your phone and your laptop."
     assert set(body) == {"sentence", "reason", "replaces", "goes", "drop_reasons", "add", "part_notes", "product"}   # the same fields as by hand
 
 
