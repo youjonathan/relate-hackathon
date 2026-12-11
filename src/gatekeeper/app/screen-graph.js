@@ -433,7 +433,12 @@
   function fitDrawing(out, size) {
     var g = els.gwrap;
     if (!g || !g.style || !size || !out || !out.size) return;
-    var fit = window.Bloom.fitInRoom(out, size, toastBox());
+    var fit;
+    try { fit = window.Bloom.fitInRoom(out, size, toastBox()); } catch (e) { fit = null; }
+    if (!fit) {   // the old centring
+      var sc = out.scale > 0 ? out.scale : 1;
+      fit = { left: Math.max(0, Math.round((size.w - out.size.w * sc) / 2)), top: Math.max(0, Math.round((size.h - out.size.h * sc) / 2)), scale: sc };
+    }
     g.style.width = out.size.w + 'px';
     g.style.height = out.size.h + 'px';
     g.style.transformOrigin = '0 0';

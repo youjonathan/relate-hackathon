@@ -14,9 +14,12 @@ const S = require('./bloom_shapes.cjs');
 //   dock open: `body.td-open .scr{margin-right:420px}` takes 420 px of the width: 490
 const CANVAS_H = 838;
 const ROOMS = { 'dock closed': { w: 910, h: CANVAS_H }, 'dock open': { w: 910 - 420, h: CANVAS_H } };
-// the banner (`.toast` in look.css): top 8, height 36, centred, one line, at most the canvas width less 32; its width is the padding
+// the banner (`.toast` in look.css): top and height read from look.css, centred, one line, at most the canvas width less 32; its width is the padding
 // (12 + 12), border (1 + 1), dot (8), bar (64) and three 8 px gaps, plus the two texts
-const TOP = 8, HEIGHT = 36, FIXED_W = 24 + 2 + 8 + 64 + 3 * 8;
+const fs = require('node:fs'), path = require('node:path');
+const toastRule = /\.toast\{([^}]*)\}/.exec(fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'gatekeeper', 'app', 'look.css'), 'utf8'));
+const cssPx = (prop) => { const m = new RegExp('(?:^|;)' + prop + ':(\\d+)px').exec(toastRule && toastRule[1]); assert.ok(m, `look.css .toast has no ${prop} in px`); return Number(m[1]); };
+const TOP = cssPx('top'), HEIGHT = cssPx('height'), FIXED_W = 24 + 2 + 8 + 64 + 3 * 8;
 const BOLD = '600 13px Atkinson Hyperlegible Next', PLAIN = '400 13px Atkinson Hyperlegible Next';
 
 function bannerBox(room) {
@@ -43,7 +46,7 @@ function place(graph, room, banner) {
   return { L, fit, r, boxes: boxes.map(([n, b]) => [n, at(b)]), content: at(L.content) };
 }
 
-const plans = [['example', S.fixtures()[0]], ['short', S.fixtures()[1]], ['generated s1-0', S.shapes(1)[0]], ['generated s1-1', S.shapes(2)[1]], ['sixteen helpers', S.awkward()[4]]];
+const plans = [['example', S.fixtures()[0]], ['short', S.fixtures()[1]], ['generated s1-0', S.shapes(1)[0]], ['generated s2-1', S.shapes(2)[1]], ['sixteen helpers', S.awkward()[4]]];
 
 for (const [name, graph] of plans) {
   for (const [roomName, room] of Object.entries(ROOMS)) {
