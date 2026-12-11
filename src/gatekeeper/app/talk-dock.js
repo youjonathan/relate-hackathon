@@ -31,7 +31,7 @@
   };
 
   var ui = { open: null, tab: 'team', feed: null, rev: 0, text: '', busy: false, err: '', started: false,
-    reading: {}, readDone: {}, seq: 0, newest: {}, scrolled: 0, route: '', at: null, seen: {}, focus: false };
+    reading: {}, readDone: {}, seq: 0, newest: {}, scrolled: 0, route: '', at: null, seen: {}, focus: false, pin: false };
 
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; } }
   function isOpen() {
@@ -54,7 +54,8 @@
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
   }
   function settle(route) {   // once the first feed is in, and again whenever the screen changes
-    if (!ui.feed || ui.at === route) return;
+    if (!ui.feed) return;
+    if (ui.at === route) { ui.pin = false; return; }
     var first = !ui.seen[route], s = store(), kept = null, firstOfDay = false;
     ui.seen[route] = true; ui.at = route;
     if (s) {
@@ -65,6 +66,7 @@
     }
     var unread = first && ui.feed.you && ui.feed.you.unread > 0;
     ui.tab = firstOfDay || unread ? 'you' : (kept === 'you' ? 'you' : 'team');   // the You rules win; otherwise the screen's remembered tab replaces only the Team default
+    if (ui.pin) { ui.tab = 'team'; ui.pin = false; }   // openWith asked for Team: that wins on this first draw
   }
   function pick(tab) {   // a tab picked by hand is kept for this screen
     ui.tab = tab;
@@ -239,7 +241,7 @@
   // Opens the dock on the Team conversation with its box focused; a text puts that text in the box (Notes' "Open Talk"
   // gives none).
   function openWith(text) {
-    setOpen(true); ui.tab = 'team'; ui.focus = true;
+    setOpen(true); ui.tab = 'team'; ui.focus = true; ui.pin = true;
     if (typeof text === 'string' && text !== '') ui.text = text.slice(0, ASK_MAX + 1);
     App.redraw();
   }
