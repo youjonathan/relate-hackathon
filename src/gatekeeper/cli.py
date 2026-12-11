@@ -1225,7 +1225,7 @@ def cmd_demo_setup(args) -> int:
                 src = DEMO_SLIPS / f"{helper}.toml"
                 dest = tmp_dir / src.name
                 dest.write_text(_slip_text_with_key(src, helper_pubs[helper], helper_copy[helper]),
-                                encoding="utf-8")
+                                encoding="utf-8", newline="\n")
                 slips.sign_slip(dest, private)
                 for copy in copies.values():
                     copy_mod.install_slip(copy, dest.read_bytes(),

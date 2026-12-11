@@ -5,6 +5,7 @@ Every `up` here is a real subprocess, started and stopped by its own process id.
 software passkeys (`passkeys.SoftwarePasskey`), so these tests show the checks work, not that a
 real passkey protects anyone."""
 
+import contextlib
 import json
 import os
 import signal
@@ -434,8 +435,14 @@ def test_heard_survives_a_kill_five_times(world, ups):
         stop_at = 4 + 3 * rnd  # kill after this many answers, with a request in the air
         for i, (request, heard_agent) in enumerate(steps):
             if i == stop_at:
-                raw = None
-                if not WINDOWS:  # the request in the air is a raw Unix-socket line; on Windows `up` is killed between requests
+                raw = air = None
+                if WINDOWS:  # the request in the air goes through the named-pipe client, on its own thread so the kill lands while it waits
+                    def in_the_air(request=request):
+                        with contextlib.suppress(GatekeeperDown, NoAnswer, OSError):
+                            client.call(world.laptop, {"op": "submit", "request": request}, timeout=5)
+                    air = threading.Thread(target=in_the_air, daemon=True)
+                    air.start()
+                else:
                     raw = socket.socket(socket.AF_UNIX)
                     with client.socket_address(world.laptop / "gatekeeper.sock") as address:
                         raw.connect(address)
@@ -445,6 +452,8 @@ def test_heard_survives_a_kill_five_times(world, ups):
                 up.kill()
                 if raw:
                     raw.close()
+                if air:
+                    air.join(10)
                 break
             if heard_agent:
                 sent_heard.add(heard_agent)
