@@ -211,7 +211,7 @@
     if (f.can_ask === false && ui.step === 'install' && /^Talk needs Claude Code/.test(f.cannot_ask || '')) {
       return '<div class="td-cant">' + esc(W.installHead) + '<br><code style="font-size:11px">' + ui.line.split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</code><br>' + esc(W.installTail) + '</div>' + who;
     }
-    if (f.can_ask === false) return '<div class="td-cant">' + esc(f.cannot_ask || '') + '</div>' + who;
+    if (f.can_ask === false) return '<div class="td-cant">' + (f.cannot_ask || '').split(' ').map(function (w) { return '<span style="white-space:nowrap">' + esc(w) + '</span>'; }).join(' ') + '</div>' + who;
     return '<div class="td-box"><textarea id="td-in" class="td-in" rows="1" data-td="in" placeholder="' + esc(HINT) +
       '" aria-label="' + esc(HINT) + '">' + esc(ui.text) + '</textarea><button class="td-ask' + (ui.busy ? ' off' : '') +
       '" data-td="ask" aria-label="' + (ui.busy ? 'Asking…' : 'Ask') + '">' + SEND + '</button></div>' + who +

@@ -236,7 +236,8 @@ def test_a_refused_ask_shows_the_servers_line_and_keeps_the_words(tmp_path):
 
 def test_when_the_feed_says_cannot_ask_its_line_takes_the_boxs_place(tmp_path):
     foot = go(tmp_path, feed(can_ask=False))["els"]["td-foot"]
-    assert "Talk is not connected on this laptop." in foot and "textarea" not in foot and "td-ask" not in foot
+    assert "Talk is not connected on this laptop." in re.sub(r"<[^>]+>", "", foot) and '<span style="white-space:nowrap">laptop.</span>' in foot
+    assert "textarea" not in foot and "td-ask" not in foot
 
 
 def test_with_app_setup_on_the_box_says_the_servers_step_and_off_it_keeps_the_feeds_line(tmp_path):
@@ -250,10 +251,10 @@ def test_with_app_setup_on_the_box_says_the_servers_step_and_off_it_keeps_the_fe
     install = foot("install", on)
     assert "it is not installed" in install and '<code style="font-size:11px"><span style="white-space:nowrap">paste-this-line</span> <span style="white-space:nowrap">--now</span></code>' in install
     assert "Open Terminal, run claude once" not in install and "Then run claude once and sign in." in install
-    assert claude in foot("signin", on) and "curl" not in foot("signin", on)
-    assert claude in foot("install", {"talk": True}) and "curl" not in foot("install", {"talk": True})   # app_setup off: exactly as today
+    assert claude in re.sub(r"<[^>]+>", "", foot("signin", on)) and "curl" not in foot("signin", on)
+    assert claude in re.sub(r"<[^>]+>", "", foot("install", {"talk": True})) and "curl" not in foot("install", {"talk": True})   # app_setup off: exactly as today
     person = "Talk needs a person for this page. Start the page server with --person NAME."
-    assert person in foot("install", on, person) and "curl" not in foot("install", on, person)
+    assert person in re.sub(r"<[^>]+>", "", foot("install", on, person)) and "curl" not in foot("install", on, person)
 
 
 def test_texts_from_the_feed_are_escaped(tmp_path):
