@@ -14,9 +14,7 @@
   var EVERY_MS = 5000;   // the rights are read again this often while the screen is shown
   // stand-in words (picks page)
   var W = {
-    heading: 'Rights',
-    lead: 'What only a person decides, and what a helper may decide on its own.',
-    starter: 'These are the starter rights. Nobody has confirmed a record yet.',
+    starter: 'These are the starting rules. No one has confirmed them yet.',
     signed: 'A confirmed record is in force.',
     signedBy: 'A confirmed record is in force, confirmed by ',
     classes: 'Actions',
@@ -26,11 +24,19 @@
     group: 'Who decides: ',
     fixed: 'Only a person can hold this line.',
     saving: 'Confirming…',
-    unreadable: 'The rights could not be read just now.',
+    unreadable: 'The rules could not be read just now.',
     unreached: 'The server could not be reached.',
     notYours: 'Not confirmed: the server’s draft is not what you asked for.',
     classWho: { person: 'Person', draft: 'Draft', ai: 'AI' }
   };
+  // stand-in words (picks page): with the switch tabs_seven on AI helpers are called agents (as screen-product.js's AIH)
+  function names() { return App.switchOn && App.switchOn('tabs_seven') ? ['agents', 'agent'] : ['AI helpers', 'AI helper']; }
+  function heading() { return 'What ' + names()[0] + ' may do'; }
+  function lead() {
+    var n = names()[1];
+    return 'These are the rules your team\u2019s ' + names()[0] + ' follow. On each line, pick who decides: a person, ' +
+      (n === 'agent' ? 'an agent' : 'an AI helper') + ' with a person\u2019s yes, or the ' + n + ' alone.';
+  }
   var CHOICES = ['person', 'draft', 'ai'];
 
   var S = null;   // the shown screen's state; null when it is not shown
@@ -82,7 +88,7 @@
   }
   function body() {   // the lead, the record's line, the 14 lines and the classes: the Rights screen and the Settings section draw the same
     var a = S.ans;
-    var h = '<div class="rt-lead t2">' + esc(W.lead) + '</div>' +
+    var h = '<div class="rt-lead t2">' + esc(lead()) + '</div>' +
       '<div class="rt-src s12 t3">' + esc(sourceLine(a)) + '</div><ul class="rt-lines">';
     (a.lines || []).forEach(function (l) { h += row(l); });
     h += '</ul><h2 class="rt-h2">' + esc(W.classes) + '</h2><ul class="rt-classes">';
@@ -94,7 +100,7 @@
   }
   function html() {
     if (!S.loaded) return S.bad ? '<div class="rt-wrap"><div class="rt-main"><div class="note">' + esc(W.unreadable) + '</div></div></div>' : '';
-    return '<div class="rt-wrap"><div class="rt-main"><h1 class="rt-h1">' + esc(W.heading) + '</h1>' + body() + '</div></div>';
+    return '<div class="rt-wrap"><div class="rt-main"><h1 class="rt-h1">' + esc(heading()) + '</h1>' + body() + '</div></div>';
   }
   function sectionHtml() {   // inside Settings: no heading (Settings draws its own), nothing until the rights are read
     if (!S.loaded) return S.bad ? '<div class="note">' + esc(W.unreadable) + '</div>' : '';
@@ -165,6 +171,7 @@
   // Rights as a section of the Settings screen (screen-settings.js): the same reading, switches and signing, drawn into
   // a host element the page gives; Settings calls mount and unmount with its own and draw (the html) on each of its draws.
   App.rightsSection = {
+    heading: heading,
     mount: start,
     html: function () { return S ? sectionHtml() : ''; },
     after: function (el) { if (S) keepFocus(el); },
@@ -172,7 +179,7 @@
   };
   var def = {
     built: true, nav: 'rights',
-    topbar: function () { return '<div class="crumb"><span>' + esc(W.heading) + '</span></div><span class="grow"></span>'; },
+    topbar: function () { return '<div class="crumb"><span>' + esc(heading()) + '</span></div><span class="grow"></span>'; },
     mount: function (el) { start(); },
     draw: function (el) {
       if (!S) return;

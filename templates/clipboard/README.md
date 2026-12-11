@@ -1,6 +1,6 @@
 # Clipboard
 
-Everything you copied today is one tap away, in a row above the keyboard. Copies you pin stay at the top, and what you copy on your laptop shows up on your phone, with no account to sign in to.
+A phone app for iPhone users who miss clipboard history. What you copied today is one tap away while you type, on your phone and your laptop.
 
 ## Use case
 
