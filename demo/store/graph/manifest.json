@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 659,
-  "next_rel_id": 1355,
-  "checkpoint_lsn": 384,
-  "commit_ts": 384,
+  "next_node_id": 693,
+  "next_rel_id": 1384,
+  "checkpoint_lsn": 389,
+  "commit_ts": 389,
   "node_parts": [
     {
-      "path": "nodes/0-262144-d658be70ac4841961cee92479c259b25.parquet",
+      "path": "nodes/0-262144-654cc44b6a235f907aeca35b06c7fd9e.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 659,
-      "bytes": 40045
+      "rows": 693,
+      "bytes": 40845
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-2ea17e1b61c2c13aa087f833950cdb58.parquet",
+      "path": "relationships/0-262144-baaa6456906d9e01f41f7ffcc8669745.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 1355,
-      "bytes": 16922
+      "rows": 1384,
+      "bytes": 17298
     }
   ],
-  "bytes_per_node": 60.76631259484067,
-  "bytes_per_rel": 12.488560885608855,
+  "bytes_per_node": 58.93939393939394,
+  "bytes_per_rel": 12.498554913294798,
   "codec": "parquet",
   "indexes": [
     {
@@ -89,6 +89,26 @@
     {
       "name": "item_id_Dependency",
       "label": "Dependency",
+      "property": "id"
+    },
+    {
+      "name": "item_id_DesignAdvice",
+      "label": "DesignAdvice",
+      "property": "id"
+    },
+    {
+      "name": "item_id_DesignPick",
+      "label": "DesignPick",
+      "property": "id"
+    },
+    {
+      "name": "item_id_DesignRound",
+      "label": "DesignRound",
+      "property": "id"
+    },
+    {
+      "name": "item_id_DesignVersion",
+      "label": "DesignVersion",
       "property": "id"
     },
     {
@@ -174,6 +194,11 @@
     {
       "name": "item_id_Overturn",
       "label": "Overturn",
+      "property": "id"
+    },
+    {
+      "name": "item_id_PartReport",
+      "label": "PartReport",
       "property": "id"
     },
     {
@@ -512,6 +537,50 @@
         ],
         "with_properties": []
       },
+      "item_id_DesignAdvice": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "DesignAdvice"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_DesignPick": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "DesignPick"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_DesignRound": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "DesignRound"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_DesignVersion": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "DesignVersion"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Ended": {
         "kind": "Range",
         "relationship": false,
@@ -693,6 +762,17 @@
         "relationship": false,
         "labels": [
           "Overturn"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_PartReport": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "PartReport"
         ],
         "properties": [
           "id"
@@ -1099,6 +1179,10 @@
       "item_id_Demo": {},
       "item_id_DemoStep": {},
       "item_id_Dependency": {},
+      "item_id_DesignAdvice": {},
+      "item_id_DesignPick": {},
+      "item_id_DesignRound": {},
+      "item_id_DesignVersion": {},
       "item_id_Ended": {},
       "item_id_Event": {},
       "item_id_Field": {},
@@ -1116,6 +1200,7 @@
       "item_id_NotesEdit": {},
       "item_id_Option": {},
       "item_id_Overturn": {},
+      "item_id_PartReport": {},
       "item_id_Person": {},
       "item_id_Pick": {},
       "item_id_Picture": {},

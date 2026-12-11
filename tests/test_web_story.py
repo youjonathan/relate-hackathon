@@ -154,6 +154,7 @@ def test_every_says_id_is_in_its_feed_and_every_held_text_in_an_answer(story):
 
 def test_held_follows_the_stand_in_marks_in_talkchat(story, recorder):
     named = {name for name, _ in recorder.stand_ins()}
+    assert story["held"] == recorder.held_lines(story["beats"])   # every marked line that the recorded answers show is held, no other
     held = {h["source"].split()[-1] for h in story["held"]}
     assert "AUTO_HANDED" in held and held <= named   # the story is made with `orchestrator_decides` on: All-Nighter's own hand-out line is a stand-in, held whole
     assert all(len(h["text"]) > 40 for h in story["held"] if h["source"].endswith("AUTO_HANDED"))
@@ -246,7 +247,7 @@ def test_the_permission_layer_is_in_step_0_once_and_not_remade(story):
 
 
 def test_the_file_is_small(story):
-    assert STORY.stat().st_size < 550_000   # the first step sets up every kind and slip line; the cap covers those of the work list, pins and the product drawing
+    assert STORY.stat().st_size < 600_000   # the first step sets up every kind and slip line; the cap covers those of the work list, pins, the product drawing and the design options
 
 
 # ---- 4. no private key, and only 127.0.0.1 ------------------------------------------------------------

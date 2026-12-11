@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import time
 import urllib.request
 
 REPO = os.getcwd()
@@ -109,6 +110,37 @@ PROBE = """() => {
 }"""
 
 # where the first message sits: the empty space above it, measured in the page (the body's own box, its padding, the first row, the scroll)
+# every visible text, button, link and input outside the closed Talk opener whose box the opener's box overlaps
+COVERED = """() => {
+  const op = document.querySelector('.td-opener');
+  if (!op) return {opener: false, hits: []};
+  const o = op.getBoundingClientRect(), hits = [];
+  const seen = (el, r) => {
+    if (r.width < 1 || r.height < 1) return false;
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) return false;
+      if (n !== el && cs.overflow !== 'visible') { const c = n.getBoundingClientRect(); if (r.right <= c.left || r.left >= c.right || r.bottom <= c.top || r.top >= c.bottom) return false; }
+    }
+    return true;
+  };
+  const hit = (name, r) => { if (Math.min(r.right, o.right) - Math.max(r.left, o.left) > 1 && Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top) > 1) hits.push(name); };
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let t = w.nextNode(); t; t = w.nextNode()) {
+    const el = t.parentElement;
+    if (!el || !t.nodeValue.trim() || op.contains(el) || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(el.tagName)) continue;
+    const rg = document.createRange(); rg.selectNodeContents(t);
+    const r = rg.getBoundingClientRect();
+    if (seen(el, r)) hit('text "' + t.nodeValue.trim().slice(0, 40) + '"', r);
+  }
+  document.querySelectorAll('button,a,input,textarea,select,[role=button],[data-go]').forEach(el => {
+    if (op.contains(el)) return;
+    const r = el.getBoundingClientRect();
+    if (seen(el, r)) hit(el.tagName.toLowerCase() + ' ' + (el.className && el.className.baseVal === undefined ? '.' + String(el.className).split(' ')[0] : '') + ' "' + (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 30) + '"', r);
+  });
+  return {opener: [o.left, o.top, o.right, o.bottom].map(Math.round), hits};
+}"""
+
 DOCK_BOX = """() => { const r = document.querySelector('.td').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }"""
 
 MOON = """() => {
@@ -142,8 +174,18 @@ def run(args):
     sport = free_port_from(8990)
     S.start("stand-in for Anthropic on port %d" % sport, [os.path.join(REPO, "tests", "talk_standin.py"), str(sport)])
     S.wait_until(lambda: _listening(sport), "the stand-in to listen", 20, 0.2)
+    # the chat is checked with "Who takes <part>?" asked: the shipped file has orchestrator_decides on, which takes that question away, so
+    # the on side runs from a switch file with it off (the same way the tests' orchestrator_decides_off fixture does), in the check's own folder
+    on_dir = tempfile.mkdtemp(prefix="talk-check-switches-on-", dir=os.environ.get("TMPDIR") or "/tmp")
+    S.folders.append(on_dir)
+    shipped_on = json.loads(open(os.path.join(REPO, "src", "gatekeeper", "app", "switches.json"), encoding="utf-8").read())
+    with open(os.path.join(on_dir, "switches.json"), "w", encoding="utf-8") as f:
+        json.dump(dict(shipped_on, orchestrator_decides=False), f)
+    with open(os.path.join(on_dir, "sitecustomize.py"), "w", encoding="utf-8") as f:
+        f.write("import pathlib\nfrom gatekeeper import switches\n"
+                "switches.FILE = pathlib.Path(%r)\n" % os.path.join(on_dir, "switches.json"))
     env_on = {"HOME": iso_home, "CFFIXED_USER_HOME": iso_home, "RELATE_NO_BROWSER": "1", "RELATE_SWITCHES_ON": "talk,questions",
-              "ANTHROPIC_API_KEY": FAKE_KEY, "RELATE_ANTHROPIC_URL": "http://127.0.0.1:%d/v1/messages" % sport}
+              "PYTHONPATH": on_dir + os.pathsep + "src", "ANTHROPIC_API_KEY": FAKE_KEY, "RELATE_ANTHROPIC_URL": "http://127.0.0.1:%d/v1/messages" % sport}
     port = free_port_from(8991 if sport == 8990 else 8990)
     play, server, folder = S.play_and_serve("talk", S.PACE_ALL, port, extra_env=env_on, clock=CLOCK)
     copy = os.path.join(folder, "jonathan")
@@ -156,7 +198,7 @@ def run(args):
     S.folders.append(shared)
     up = S.start("gatekeeper (up) on the played copy",
                  ["-m", "gatekeeper", "up", copy, "--shared", shared, "--helper", "talk-check-helper", "--every", "1"],
-                 log_path=os.path.join(folder, "up.log"))
+                 log_path=os.path.join(folder, "up.log"), extra_env={"PYTHONPATH": env_on["PYTHONPATH"]})   # the on side's switch file, not its RELATE_SWITCHES_ON: `up` writes those names into the copy's run file, which the talk-off server reads too
     S.wait_until(lambda: up.poll() is not None or os.path.exists(os.path.join(copy, "gatekeeper.sock")), "the gatekeeper's socket", 30, 0.2)
     if up.poll() is not None:
         raise S.Failure("The gatekeeper (up) stopped early: " + open(os.path.join(folder, "up.log")).read()[-300:])
@@ -197,6 +239,7 @@ def run(args):
                 page = context.new_page()
                 page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
                 page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
+                page.on("response", lambda r: errors.append("agents poll 409") if r.status == 409 and r.url.split("?")[0].endswith("/api/agents") else None)
                 page.goto("http://localhost:%d/#/product" % p)
                 return context, page
 
@@ -368,6 +411,92 @@ def run(args):
             check(w_main > w_app - 40, "hidden: Product runs the full width of the app (right edge %d of %d)" % (w_main, w_app))
             shoot(page, out, "talk-hidden", "Product with the chat hidden")
 
+            # 5b. the closed opener covers nothing on any screen (the app is one 1440 x 900 stage at any window size, look.css, so one size is measured)
+            first_change = (S.get_json(port, "/api/changes").get("changes") or [{}])[0].get("id")
+            routes = [("graph", "#/graph"), ("product", "#/product"), ("change", "#/change/%s" % first_change if first_change else "#/change"), ("helpers", "#/helpers"),
+                      ("new", "#/new"), ("notes", "#/notes"), ("demo", "#/demo"), ("event", "#/event"), ("agents", "#/agents"), ("review", "#/review"),
+                      ("rights", "#/rights"), ("work", "#/work"), ("research", "#/research"), ("question", "#/question"), ("video", "#/video"), ("pins", "#/pins")]
+            crumb = "() => ((document.getElementById('tb') || {}).innerText || '').trim()"
+            filled = ("() => { const s = document.getElementById('scr'); return !!s && [...s.children].some(e => { const r = e.getBoundingClientRect();"
+                      " return r.width > 0 && r.height > 0 && (e.innerText || '').trim() !== ''; }); }")
+
+            def draw_route(h):
+                """Goes to a route and waits for its screen to have content and to stop changing; the top bar's words and whether it drew anything."""
+                page.evaluate("(h) => { location.hash = h; }", h)
+                last = {"html": None, "since": time.monotonic()}
+
+                def stable():
+                    if not js(page, filled):
+                        last["html"] = None
+                        return False
+                    html = js(page, "() => document.getElementById('scr').innerHTML")
+                    if html != last["html"]:
+                        last["html"], last["since"] = html, time.monotonic()
+                        return False
+                    return time.monotonic() - last["since"] >= 0.5
+                try:
+                    S.wait_until(stable, "the screen of " + h, 15, 0.1)
+                except S.Failure:
+                    return js(page, crumb), False
+                return js(page, crumb), True
+
+            # where an address that is not a screen goes, and the top bar of every route as drawn
+            where, _ = draw_route("#/no-such-screen")
+            drawn = {name: draw_route(route) for name, route in routes}
+            for name, route in routes:
+                bar, has = drawn[name]
+                went = [n for n, (b2, _h) in drawn.items() if n != name and b2 == bar]
+                went_to = went[0] if went else ("the default screen" if bar == where else "")
+                if not has:
+                    S.say("   %s: its screen drew nothing within 15 s: skipped" % name)
+                    continue
+                if went_to:
+                    S.say("   %s: the app drew %s instead (the route is off or redirects with the shipped switches): skipped" % (name, went_to))
+                    continue
+                page.evaluate("(h) => { location.hash = h; }", route)
+                draw_route(route)
+                c = js(page, COVERED)
+                shown = js(page, "() => document.body.classList.contains('td-closed-pill')")
+                if not c["opener"]:
+                    S.say("   %s: no closed opener on the screen it drew: skipped" % name)
+                    continue
+                if name in ("graph", "research"):
+                    shoot(page, out, "talk-closed-" + name, "%s with the dock closed: the opener sits in the top bar" % name)
+                check(shown and not c["hits"], "closed: the Talk opener covers nothing on %s (opener box %s; covered %s)" % (name, c["opener"], c["hits"][:3] or "nothing"))
+            page.set_viewport_size({"width": S.WIDTH, "height": S.HEIGHT})
+            page.evaluate("(h) => { location.hash = h; }", "#/product")
+            S.settled(page, {"sel": [".pd-rows"]}, "product")
+            S.nap(0.5)
+
+            # 5c. a teammate's message (seeded into the chat feed the page reads: the saved example admits only Jonathan) is a bubble on the left with the name above; his own are on the right
+            def seed_teammate(route):
+                if route.request.method != "GET":
+                    return route.continue_()
+                resp = route.fetch()
+                feed = resp.json()
+                feed["team"]["messages"].append({"id": "tm-seed", "from": "person", "by": "emma", "at": "2026-12-11T09:55:00Z", "text": "I would wait for the plan.", "to": "",
+                                                 "status": "ready", "note": "", "rests_on": [], "buttons": [], "edit": None})
+                route.fulfill(response=resp, json=feed)
+            page.route("**/api/talk/chat", seed_teammate)
+            page.click(".td-opener")
+            S.wait_until(lambda: js(page, PROBE)["open"], "the dock to open for the teammate check", 20, 0.2)
+            page.click('.td-tab[data-tab="team"]')
+            S.wait_until(lambda: js(page, "() => !!document.querySelector('[data-tc-conv] .tc-other .tc-b')"), "the teammate's bubble", 30, 0.2)
+            S.nap(0.5)
+            tm = js(page, "() => { const col = document.querySelector('[data-tc-conv]').getBoundingClientRect(), o = document.querySelector('[data-tc-conv] .tc-other .tc-b'),"
+                          " m = document.querySelector('[data-tc-conv] .tc-me .tc-b'), by = document.querySelector('[data-tc-conv] .tc-other .tc-by');"
+                          " const a = o.getBoundingClientRect(), b = m && m.getBoundingClientRect(), n = by && by.getBoundingClientRect();"
+                          " return {left: Math.round(a.left - col.left), mineRight: b ? Math.round(col.right - b.right) : null, name: by ? by.textContent : null, nameAbove: !!n && n.bottom <= a.top + 1,"
+                          " nameLeft: !!n && Math.abs(n.left - a.left) <= 1, side: Math.round(col.width)}; }")
+            check(tm["left"] <= 40 and tm["mineRight"] is not None and tm["mineRight"] <= 40,
+                  "team: a teammate's bubble starts at the column's left (%s px in) and his own ends at its right (%s px in) (column %s px wide)" % (tm["left"], tm["mineRight"], tm["side"]))
+            check(tm["name"] == "emma" and tm["nameAbove"] and tm["nameLeft"], "team: the teammate's name sits above her bubble, at its left edge (%s)" % (tm,))
+            shoot(page, out, "talk-teammate", "Product, Team: a teammate's bubble on the left, his own on the right")
+            page.unroute("**/api/talk/chat")
+            page.click(".td-hide")
+            S.wait_until(lambda: not js(page, PROBE)["open"], "the chat to fold away again", 20, 0.2)
+            S.nap(0.4)
+
             # 6. wide
             page.click(".td-opener")
             page.evaluate("(h) => { location.hash = h; }", "#/talk")
@@ -492,7 +621,14 @@ def main():
     code = 0
     try:
         errors = run(args)
+        # the Agents screen's own poll of GET /api/agents answers 409 when the page server has no --project (agentroutes.py), and this
+        # check's page servers have none: the browser logs each such answer as a console error, which is not a fault of the chat
         console = [e for e in errors if e.startswith(("console", "page error"))]
+        for _ in [e for e in errors if e == "agents poll 409"]:
+            for e in console:
+                if e.endswith("409 (Conflict)"):
+                    console.remove(e)
+                    break
         check(not console, "page console errors: %s" % ("none" if not console else "; ".join(console)))
     except S.Failure as e:
         S.say("Failed: %s" % e)

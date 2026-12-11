@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import agentroutes, assistant, claudecode, drawingroutes, judgepath, pinroutes, pins, productsketch, queuestate, slips
+from . import agentroutes, assistant, claudecode, design, designroutes, drawingroutes, judgepath, pinroutes, pins, productsketch, queuestate, slips
 from . import switches as switch_file
 from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
@@ -44,7 +44,7 @@ MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
              "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/questions", "/api/listings",
-             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/notes", "/api/invite", "/api/room", "/api/rights", "/api/connection", "/api/work", "/api/judge",
+             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/reports/<id>", "/api/notes", "/api/invite", "/api/room", "/api/rights", "/api/connection", "/api/work", "/api/judge",
              "/api/agents", "/api/agents/weekly/<id>", "/api/agents/<run>/<n>/diff"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
@@ -55,10 +55,11 @@ WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview"
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs/app-screens.md)
 SWITCHES_ENV = switch_file.ENV          # comma-separated names switched on for this run, over the file
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "review", "rights", "work", "research", "question", "video", "pins")
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "review", "rights", "work", "research", "question", "video", "pins", "compare")
 FRAME_FILES = {"talk-record.js": "text/javascript", "talk-record.css": "text/css",
                "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css",
                "pin-layer.js": "text/javascript", "pin-layer.css": "text/css",
+               "compare-view.js": "text/javascript", "compare-view.css": "text/css",
                "screen-product-drawn.js": "text/javascript", "screen-product-drawn.css": "text/css",
                "product-kit.js": "text/javascript", "product-kit.css": "text/css",
                "people.js": "text/javascript", "people.css": "text/css", "judge-cards.css": "text/css"}   # the talk box, the people's colours and the judgment cards' lines (docs/research-shelf.md) (docs/app-screens.md)
@@ -287,6 +288,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("video", path)
         if pins_on(self.server.data.root) and pinroutes.match_post(path):
             return ("pins", path)
+        if design.switched_on(self.server.data.root) and designroutes.match_post(path):
+            return ("design", path)
         if product_drawn_on(self.server.data.root) and drawingroutes.match_post(path):
             return ("drawing", path)
         parts = path.split("/")
@@ -410,6 +413,9 @@ class Handler(BaseHTTPRequestHandler):
         if name == "pins":
             self._pins_post(draft_id)
             return
+        if name == "design":
+            self._design_post(draft_id)
+            return
         if name == "drawing":
             self._drawing_post(draft_id)
             return
@@ -471,6 +477,24 @@ class Handler(BaseHTTPRequestHandler):
         body = self._body()
         if body is not None:
             self._answer(lambda: routes.post(route, argument, body, self.server.data))
+
+    def _design_post(self, path: str) -> None:
+        """A design POST (a person's pick in a design round)."""
+        route, argument = designroutes.match_post(path)
+        routes: designroutes.DesignRoutes = self.server.design
+        body = self._body()
+        if body is not None:
+            self._answer(lambda: routes.post(route, argument, body, self.server.data))
+
+    def _design_get(self, path: str) -> bool:
+        """Answer a design GET address; False when it is not one."""
+        found = designroutes.match_get(path)
+        if found is None:
+            return False
+        name, argument = found
+        routes: designroutes.DesignRoutes = self.server.design
+        self._answer(lambda: routes.get(name, argument, self.server.data))
+        return True
 
     def _drawing_post(self, path: str) -> None:
         """A product drawing POST (the person's picture with each part boxed)."""
@@ -606,6 +630,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(self.server.talk_chat.get)
             elif path == "/api/talk/next" and talk_on(self.server.data.root):
                 self._answer(self.server.talk_next.get)
+            elif path.startswith("/api/reports/") and talk_on(self.server.data.root) and switches(self.server.data.root).get("part_reports") is True:
+                self._answer(lambda: self.server.talk_next.report(path[len("/api/reports/"):]))
             elif path.startswith("/api/talk/") and talk_on(self.server.data.root):
                 self._answer(lambda: self.server.talk.get_turn(path[len("/api/talk/"):]))
             elif path == "/api/invite" and invite_on(self.server.data.root):
@@ -617,6 +643,8 @@ class Handler(BaseHTTPRequestHandler):
             elif (path == "/api/video" or path.startswith("/api/video/")) and video_on(self.server.data.root):
                 self.server.video.read(self, path)
             elif pins_on(data.root) and self._pins_get(path):
+                pass
+            elif design.switched_on(data.root) and self._design_get(path):
                 pass
             elif product_drawn_on(data.root) and self._drawing_get(url):
                 pass
@@ -755,6 +783,7 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
     server.invite = InviteWrites(copy_dir, person)
     server.video = VideoRoutes(copy_dir, person, project, server.writes, data)
     server.pins = pinroutes.PinRoutes(copy_dir, person, project)
+    server.design = designroutes.DesignRoutes(copy_dir, person, project)
     server.drawing = drawingroutes.DrawingRoutes(copy_dir, person, project)
     server.person = person
     server.headsup = TalkHeadsUp(copy_dir, person, lambda: talk_on(copy_dir), log)   # checks every 30 seconds while the talk switch is on

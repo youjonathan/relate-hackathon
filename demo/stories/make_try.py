@@ -834,12 +834,12 @@ def held_lines(beats: list) -> list:
     for name, template in stand_ins():
         rx = _pattern(template)
         for beat in beats:
-            for key, answer in beat["answers"].items():
+            for key, answer in sorted(beat["answers"].items()):   # sorted: the file is written with sorted keys, and the first place a line shows is the same in memory and read back
                 for where, text in _strings(answer["body"], f"{beat['id']} beat, {key}:"):
                     for m in rx.finditer(text):
                         found.setdefault((name, m.group(0)), where)
             for choice in beat.get("choices", []):
-                for key, answer in choice["answers"].items():
+                for key, answer in sorted(choice["answers"].items()):
                     for where, text in _strings(answer["body"], f"{beat['id']} beat, {choice['label']} button, {key}:"):
                         for m in rx.finditer(text):
                             found.setdefault((name, m.group(0)), where)

@@ -80,11 +80,14 @@ def test_waiting_message_is_the_reading_bubble_and_failed_is_plain():
     assert "Looking at the lines…" in html and "Reading the plan" not in html
 
 
-def test_my_message_is_on_the_right_and_another_persons_has_a_name_above():
+def test_my_message_is_a_bubble_on_the_right_a_teammates_on_the_left_with_a_name_and_the_agents_has_none():
     html, _, _ = draw(feed(msg("a", "Who takes Keyboard row?"), msg("b", "emma-claude", "me"), msg("c", "I would wait.", "person", by="emma")))
     assert '<div class="tc-row tc-me"><div class="tc-col"><div class="tc-b">' in html
     assert '<div class="tc-row tc-other"><div class="tc-col"><span class="tc-by">emma</span>' in html
     assert html.count('class="tc-b"') == 2 and html.count('class="tc-say"') == 1   # the two people's are bubbles, the agent's is plain
+    css = CSS.read_text()
+    assert re.search(r"\.tc-row\.tc-me\{justify-content:flex-end\}", css) and "tc-other{justify-content" not in css.replace(" ", "")   # only my row is pushed right
+    assert not re.search(r"\.tc-other \.tc-col\{[^}]*align-items:flex-end", css)   # a teammate's column starts at the left
 
 
 def test_no_agent_message_has_a_mark_before_or_after_a_persons_turn():

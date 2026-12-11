@@ -125,6 +125,10 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | Pin | at, by, n, x, y, w, h, words, drawn | a person's note pinned on a picture: `n` (the number they saw on it), `x`, `y`, `w`, `h` (fractions 0 to 1 of the picture as decimal text; `w` and `h` are 0 for a point), `words` (1 to 500 characters) and `drawn` (the hash of the picture drawn with every pin's mark, or empty); a helper's record, not signed |
 | PinReply | at, by, words | a reply to a pin (1 to 500 characters); a helper's reply is also linked `REPLIED` from its Agent; a helper's record, not signed |
 | PinState | at, by, state | a pin's state, `open`, `done` or `wont`; the newest is in force; a helper's record, not signed  |
+| DesignRound | at, by, count | a pin asked for options: `by` (the person who pinned), `count` (`3` or `4`, the versions asked); its state is read, never written; a helper's record, not signed |
+| DesignVersion | at, by, n, title, branch, base, commit, files | one version a helper made for a round: `n` (1 up), `title` (1 to 120 characters), the scratch `branch`, `base` and `commit` (40-hex git ids) and `files` (the changed paths as JSON text of a list, at most 50, each at most 300 characters); a helper's record, not signed |
+| DesignAdvice | at, by, n, why | the maker's own pick `n` for a round and one line of why (1 to 300 characters); a helper's record, not signed |
+| DesignPick | at, by, n, words, message | a person's pick in a round: `n` (the version, or empty for a mix in words), `words` (1 to 500 characters, or empty for a plain pick) and `message` (the id of the Talk message that carried the brief, or empty); the newest is in force; a helper's record, not signed |
 | Message | at, by, words | a person's message to one named agent: when (UTC), `by` (the person who clicked to send it) and `words` (1 to 500 characters); a helper's record, signed by the laptop's helper identity after the person's click: the team's word, not a person's signature |
 | Question | title, at | what the team has not decided yet, asked by a person's signed change (`asks`, `docs/changes.md`); open until a Pick names it; `at` is the record's time |
 | Option | title, at | one answer the team might give to a question; helpers may build several side by side until a person picks; `at` is the record's time |
@@ -244,6 +248,15 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | CHANGES_RUN | Agent | RunChange | the laptop's own helper recorded this change to the run  |
 | PINNED_ON | Pin | Picture | the picture the pin is on (not `ON`: that name is the permission layer's) |
 | REPLIED | Agent | PinReply | the helper that wrote the reply |
+| ROUND_ON | DesignRound | Pin | the pin that started the round |
+| ROUND_FOR | DesignRound | Agent | the helper that owns the round (none when no helper owns the part) |
+| ROUND_AFTER | DesignRound | DesignVersion | the version this round's pin was pinned on (a further round) |
+| VERSION_OF | DesignVersion | DesignRound | the round the version is for |
+| SHOWN_AS | DesignVersion | Picture | the version's picture (none when it could not be taken) |
+| MADE_VERSION | Agent | DesignVersion | the helper that made the version |
+| ADVICE_OF | DesignAdvice | DesignRound | the round the advice is for |
+| ADVISED | Agent | DesignAdvice | the helper that gave the advice |
+| PICK_IN | DesignPick | DesignRound | the round the pick is in |
 | OF | Picture | DemoStep | the demo step the picture shows |
 | OF | PinReply | Pin | the pin the reply is to |
 | OF | PinState | Pin | the pin the state is for |
@@ -331,3 +344,5 @@ A Message, its `SENT_TO` link (to the one agent it is for) and its `ASKED_IN` li
 
 ## Pins
 A Picture, a Pin, a PinReply and a PinState, with their links (`PINNED_ON`, `REPLIED` and the added pairs of `OF`, `ABOUT` and `SENT_TO`), are written by the laptop's helper under its slip (`pins.SLIP_LINES`) after a person's click, so a pin syncs to every laptop; none is signed and none changes a plan. Every value is text (numbers as digits, fractions as decimal text). Behind the `pins` switch (on by default); the full contract is `docs/pins.md`. A copy made with a team file before pins takes the newer file as an upgrade and records no pin until it has; a helper slip without the lines is refused with one plain line ("This laptop's helper slip does not allow pins yet; ./start offers a newer one.").
+
+A DesignRound, a DesignVersion, a DesignAdvice and a DesignPick, with their nine links (`ROUND_ON` to `PICK_IN`), are written the same way under the slip's `design.SLIP_LINES`, none signed and none changing a plan; every value is text. Behind the `pins_options` switch (off by default, and only with `pins` on); a copy with a team file before them takes the newer file as an upgrade and records no round until it has, and a helper slip without the lines is refused with one plain line ("This laptop's helper slip does not allow design options yet; ./start offers a newer one.").

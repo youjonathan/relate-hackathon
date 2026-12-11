@@ -3,6 +3,7 @@
 .td{position:absolute;z-index:4;top:44px;right:0;bottom:0;width:420px;display:flex;flex-direction:column;min-height:0;
   background:var(--panel);border-left:1px solid var(--line)}
 body.td-open .scr{margin-right:420px}
+body.td-closed-pill .tb{padding-right:84px}   /* the closed Talk opener sits in the top bar's right end; the bar's own controls stop short of it, so it covers nothing */
 .sky-on .td{background:transparent;border-left-color:rgba(190,210,255,.13)}
 .sky-on .td::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(rgba(110,135,220,.04),rgba(110,135,220,.04)),rgb(15,22,50);
   -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 20px);mask-image:linear-gradient(90deg,transparent 0,#000 20px)}   /* the glass of the main card painted in full over the card's own moon layer (the moon is that layer's top picture, so nothing behind the panel can blur it away); at the dock's left border the glass thins to nothing over 20 px, so the moon's glow fades out into the panel instead of ending on a hard vertical edge, and no word sits on it (the text starts 20 px in, where the glass is whole) */
@@ -58,7 +59,7 @@ body.td-open .scr{margin-right:420px}
 .td-cant,.td-err{padding:8px 4px 0;color:var(--text2);font-size:12px;line-height:16px}
 .td-cant{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 .td-err{color:var(--stop)}
-.td-shut{top:52px;right:12px;bottom:auto;width:auto;background:transparent;border-left:0}
+.td-shut{top:9px;right:12px;bottom:auto;width:auto;background:transparent;border-left:0}
 .sky-on .td-shut::before{display:none}
 .td-opener{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid var(--line2);border-radius:13px;
   background:var(--raised);color:var(--text);font:600 12px/16px var(--font-text);cursor:pointer}

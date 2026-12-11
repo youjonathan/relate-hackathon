@@ -17,7 +17,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import assistant, client, decided, handout, handoutauto, invites, invitetalk, questiondraft, queuestate, switches, talkacts, talknext, talkchat, talkrecords
+from . import assistant, client, decided, design, handout, handoutauto, invites, invitetalk, questiondraft, queuestate, switches, talkacts, talknext, talkchat, talkrecords
 from .appwrites import WriteError
 from .pagedata import PageDataError
 
@@ -146,11 +146,17 @@ class TalkChatWrites:
                 rooms = data.rooms()
             except Exception:   # a reading that cannot be read leaves the order as it was, with every reading unknown
                 rooms = []
+        rounds = []
+        if design.switched_on(self.root):
+            try:
+                rounds = design.read(self.root, data, self.person)["rounds"]
+            except Exception:   # a design read that fails leaves the design lines out, not the whole feed
+                rounds = []
         pins = talknext.pins_read(data)   # empty unless the switch `pins` is on
         live = {p["id"] for p in (event or {}).get("parts") or []}
         unowned = {"pinned": u} if (u := talknext.unowned_pins(pins, helpers, live)) else {}   # the open pins no helper serves
         return talkchat.Inputs(
-            research=self._research(data, turns), pins=talknext.pin_events(pins),
+            research=self._research(data, turns), pins=talknext.pin_events(pins), design=rounds,
             rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
             auto=handoutauto.enabled(self.root), pull=self._pull_offered(),
             person=self.person, turns=turns, state=cstate, found=found, news=news,
@@ -299,7 +305,7 @@ class TalkChatWrites:
             feed, inp, _, _, nstate = self._feed()
             seen = talkacts.flat(feed[conv]["messages"])   # what the person had in front of them, each group's actions one by one
             if conv == "you":   # the news lines the page drew stay in You as the person's own kept messages, then `looked_at` moves to the newest
-                waiting = [m for m in seen if m["id"].startswith("news:") and m["id"] != "news:more" and m["id"] not in {k["id"] for k in inp.state["news"]}]
+                waiting = [m for m in seen if m["id"].startswith("news:") and m["id"] not in ("news:more", talkchat.MORE_REPORTS_ID) and m["id"] not in {k["id"] for k in inp.state["news"]}]
                 ids, upto = talkchat.read_news(waiting, sent)
                 if ids:
                     talkchat.keep_news(inp.state, [m for m in waiting if m["id"] in ids], nstate.get("looked_at") or "", upto)

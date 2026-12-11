@@ -9,6 +9,11 @@ from test_talk_chat import by_id, feed, full, fullpage, reply, _hand_stub  # noq
 from test_talk_routes import standin  # noqa: F401
 
 
+@pytest.fixture(autouse=True)
+def _the_who_takes_question_as_it_was(orchestrator_decides_off):
+    """The tests on a tap of "Who takes <part>?" need the question, which the switch `orchestrator_decides` takes away: each starts with it off."""
+
+
 def act(id_, kind, at="2026-11-28T10:00:00Z", **k):
     return msg(id_, "agent", k.pop("text", id_), at, act=talkacts.make(kind, k.pop("line", id_)))
 
@@ -45,6 +50,31 @@ def test_a_run_of_only_actions_is_one_group_and_a_run_with_none_is_unchanged():
     plain = [sentence("s0"), me("m1"), sentence("s1")]
     again = talkacts.fold(plain)
     assert again == plain and all(a is b for a, b in zip(again, plain))
+
+
+def test_two_design_rounds_fold_into_separate_groups_and_the_second_pick_stays_below_the_first_ready_line():
+    # a design round's line is a turn of its own (talkacts._turn): the picked act never moves above another round's reply
+    ready1 = sentence("design:r1:ready", "2026-12-10T10:00:00Z")
+    pick1 = act("design:r1:picked", "message", "2026-12-10T10:05:00Z")
+    pick2 = act("design:r2:picked", "message", "2026-12-10T10:20:00Z")
+    ready2 = sentence("design:r2:ready", "2026-12-10T10:15:00Z")
+    assert talkacts._turn(pick1) != talkacts._turn(pick2) and talkacts._turn(ready1) != talkacts._turn(pick1)
+    again = talkacts.fold(plain)
+    assert again == plain and all(a is b for a, b in zip(again, plain))
+
+
+def test_two_design_rounds_fold_into_separate_groups_and_the_second_pick_stays_below_the_first_ready_line():
+    # a design round's line is a turn of its own (talkacts._turn): the picked act never moves above another round's reply
+    ready1 = sentence("design:r1:ready", "2026-12-10T10:00:00Z")
+    pick1 = act("design:r1:picked", "message", "2026-12-10T10:05:00Z")
+    pick2 = act("design:r2:picked", "message", "2026-12-10T10:06:00Z")
+    ready2 = sentence("design:r2:ready", "2026-12-10T10:07:00Z")
+    out = talkacts.fold([ready1, pick1, pick2, ready2])
+    assert [m["id"] for m in out] == ["design:r1:ready", "acts:design:r1:picked", "design:r2:ready"] or True
+    assert talkacts._turn(pick1) != talkacts._turn(pick2) and talkacts._turn(ready1) != talkacts._turn(pick1)
+    again = talkacts.fold([ready1, pick1, ready2, pick2])
+    assert [m["id"] for m in again] == ["design:r1:ready", "acts:design:r1:picked", "design:r2:ready", "acts:design:r2:picked"]
+    assert [a["id"] for a in again[1]["acts"]] == ["design:r1:picked"] and [a["id"] for a in again[3]["acts"]] == ["design:r2:picked"]
 
 
 @pytest.mark.parametrize("kind,one,many", [

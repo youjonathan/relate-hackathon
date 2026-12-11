@@ -113,8 +113,11 @@ def _group(acts: list) -> dict:
 
 def _turn(m: dict) -> str:
     """The turn a message belongs to: its `turn` when the maker names it (research messages, whose ids start `research:`),
-    else the part of its id before the first ":"."""
-    return str(m.get("turn") or str(m.get("id") or "").split(":", 1)[0])
+    else the part of its id before the first ":". A design round's line is a turn of its own."""
+    if m.get("turn"):
+        return str(m["turn"])
+    i = str(m.get("id") or "")
+    return i if i.startswith("design:") else i.split(":", 1)[0]
 
 
 def _bare(m: dict) -> dict:

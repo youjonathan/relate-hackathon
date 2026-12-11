@@ -258,9 +258,11 @@ def try_checks(browser, base, out):
     # the typed decision: other case and other punctuation
     variants = [pick.upper(), re.sub(r"[,.]", "", pick).replace(" ", "  ").title() + "!", pick]
     choice0 = tap["choices"][0]
-    done_line = [m["text"] for m in choice0["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"] if m["from"] == "agent" and m["text"].startswith("Done:")][0]
-    tap_message = [m for m in beats["confirm"]["answers"]["GET /api/talk/chat"]["body"]["you"]["messages"] + beats["confirm"]["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"] if m["id"] == tap["message"]][0]
-    start_texts = [m["text"] for m in story["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"] if m["text"]]
+    def flat(ms):   # each group of actions replaced by its actions (the chat feed folds a run's actions)
+        return [x for m in ms for x in (m["acts"] if m.get("kind") == "acts" else [m])]
+    done_line = [m["text"] for m in flat(choice0["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"]) if m["from"] == "agent" and m["text"].startswith("Done:")][0]
+    tap_message = [m for m in flat(beats["confirm"]["answers"]["GET /api/talk/chat"]["body"]["you"]["messages"] + beats["confirm"]["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"]) if m["id"] == tap["message"]][0]
+    start_texts = [m["text"] for m in flat(story["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"]) if m["text"]]
     ctx = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT})
     page = ctx.new_page()
     watch = Watch(page, False)

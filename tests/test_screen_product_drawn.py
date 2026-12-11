@@ -49,3 +49,18 @@ def test_product_drawn_in_node():
         pytest.skip("node is not on the path here, so the product drawn screen tests do not run")
     run = subprocess.run([node, "--test", str(TEST)], cwd=ROOT, capture_output=True, text=True, timeout=300)
     assert run.returncode == 0, run.stdout[-4000:] + run.stderr[-2000:]
+
+
+def test_handed_to_is_found_inside_an_actions_group_of_the_folded_feed():
+    from gatekeeper import talkacts, talkchat
+    said = talkchat.handed_messages([{"part": "choice-jonathan-keyboardrow", "title": "Keyboard row", "laptop": "emma", "helper": "emma-claude",
+                                      "at": "2026-11-28T12:00:00Z", "by": "jonathan", "brief": "", "handout": "h1"}])[0]
+    public = {k: v for k, v in said.items() if not k.startswith("_")}   # what /api/talk sends
+    folded = talkacts.fold([{**public, "act": talkacts.make("handout", public["text"])}])
+    assert folded[0]["kind"] == "acts"
+    dock = "App.talkDock={state:function(){return {feed:" + json.dumps({"team": {"messages": folded}}) + "};}};"
+    a = dict(scenario("after"))
+    a["/api/switches"] = {"product_drawn": True}
+    out = run_app({"defaults": False, "answers": a, "hash": "#/product", "steps": [{"eval": dock}, {"hash": "#/product/choice-jonathan-keyboardrow"}]},
+                  SCREEN, DRAWN)
+    assert "Handed to emma-claude" in out["steps"][1]["screen"]

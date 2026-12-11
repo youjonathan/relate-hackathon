@@ -146,9 +146,14 @@ TEAM_KINDS = {
     "PinReply": ["at", "by", "words"],
     "PinState": ["at", "by", "state"],
     "ProductDrawing": ["at", "by", "source", "frame", "hash", "ext", "regions"],
+    "DesignRound": ["at", "by", "count"],
+    "DesignVersion": ["at", "by", "n", "title", "branch", "base", "commit", "files"],
+    "DesignAdvice": ["at", "by", "n", "why"],
+    "DesignPick": ["at", "by", "n", "words", "message"],
     "Raised": ["options", "at"],
     "SignIn": ["tool", "label", "at"],
     "GiveBack": ["at", "reason", "why", "note", "branch", "commit", "tests", "by"],
+    "PartReport": ["at", "end", "by", "title", "branch", "commit", "tests", "text", "note"],
 }
 
 TEAM_LINKS = {
@@ -193,7 +198,7 @@ TEAM_LINKS = {
     "RUN_OF": {("ResearchRun", "Idea"), ("ResearchRun", "Version")},
     "STARTED_BY": {("ResearchRun", "Person")},
     "FOUND_IN": {("ResearchNote", "ResearchRun")},
-    "REPORTS_ON": {("ResearchReport", "ResearchRun")},
+    "REPORTS_ON": {("ResearchReport", "ResearchRun"), ("PartReport", "Choice")},
     "TAGS": {("LineKinds", "Event")},
     "CHECKS": {("Check", "ScoringLine")},
     "CHECKED_IN": {("Check", "ResearchRun")},
@@ -212,6 +217,15 @@ TEAM_LINKS = {
     "REPLIED": {("Agent", "PinReply")},
     "DRAWS": {("ProductDrawing", "Version")},
     "DRAWN_ON": {("ProductDrawing", "Picture")},
+    "ROUND_ON": {("DesignRound", "Pin")},
+    "ROUND_FOR": {("DesignRound", "Agent")},
+    "ROUND_AFTER": {("DesignRound", "DesignVersion")},
+    "VERSION_OF": {("DesignVersion", "DesignRound")},
+    "SHOWN_AS": {("DesignVersion", "Picture")},
+    "MADE_VERSION": {("Agent", "DesignVersion")},
+    "ADVICE_OF": {("DesignAdvice", "DesignRound")},
+    "ADVISED": {("Agent", "DesignAdvice")},
+    "PICK_IN": {("DesignPick", "DesignRound")},
     "ASKED_IN": {("Message", "TalkTurn"), ("ResearchReport", "TalkTurn"), ("ResearchRun", "TalkTurn")},
     "FOR": {("TalkTurn", "Person")},
     "MENTIONS": {("TalkTurn", "Choice")},
@@ -249,6 +263,8 @@ TEAM_LINKS = {
     "RETURNS": {("GiveBack", "Handout")},
     "GAVE_BACK": {("Agent", "GiveBack")},
     "CARRIES": {("Handout", "GiveBack")},
+    "REPORTED": {("Agent", "PartReport")},
+    "REPORT_OF": {("PartReport", "GiveBack")},
     "RAISES": {("Raised", "SaidBack")},
     "RAISED_ON": {("Raised", "Work")},
     "ASKED_FROM": {("Question", "Raised")},
@@ -264,7 +280,7 @@ def test_team_content():
         "File": "path", "Person": "name", "Dependency": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 57 and len(data["links"]) == 92
+    assert len(data["kinds"]) == 62 and len(data["links"]) == 103
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
                      "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn", "Rights",
