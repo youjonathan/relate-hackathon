@@ -26,7 +26,7 @@ PIN_FIELDS = ("at", "by", "n", "x", "y", "w", "h", "words", "drawn")
 REPLY_FIELDS = ("at", "by", "words")
 STATE_FIELDS = ("at", "by", "state")
 
-SOURCES = ("demo-step", "pasted", "video-frame", "capture")
+SOURCES = ("demo-step", "pasted", "video-frame", "capture", "design-version")
 STATES = ("open", "done", "wont")
 PICTURE_EXTS = {"png": "image/png", "jpg": "image/jpeg"}
 MAX_PICTURE_BYTES = 5 * 1024 * 1024

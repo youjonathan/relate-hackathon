@@ -210,12 +210,13 @@ def test_a_route_that_sorts_answers_its_last_good_answer_when_the_store_keeps_ch
 
 
 APP = ROOT / "src" / "gatekeeper" / "app"
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "review", "rights", "work", "research", "talk", "question", "video", "pins")
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "review", "rights", "work", "research", "talk", "question", "video", "pins", "compare")
 STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript", "invite.js": "text/javascript", "invite.css": "text/css", "tour.js": "text/javascript", "talk-next.js": "text/javascript", "talk-next.css": "text/css",
           "talk-record.js": "text/javascript", "talk-record.css": "text/css",
           "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css",
           "connection.js": "text/javascript", "connection.css": "text/css",
           "pin-layer.js": "text/javascript", "pin-layer.css": "text/css",
+          "compare-view.js": "text/javascript", "compare-view.css": "text/css",
           "screen-product-drawn.js": "text/javascript", "screen-product-drawn.css": "text/css",
           "product-kit.js": "text/javascript", "product-kit.css": "text/css",
           **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
