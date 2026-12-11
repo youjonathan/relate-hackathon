@@ -80,10 +80,15 @@ def run(args):
                 return c is not None and c - c.replace(hour=0, minute=0, second=0, microsecond=0) >= ss.MOMENT - ss.datetime.timedelta(seconds=2)
             ss.wait_until(at_moment, "the session clock to reach 11:02:46", 150, 0.2)
             page.evaluate("(h) => { location.hash = h; }", "#/graph")
-            want = {"sel": [".gwrap .gcard", "[data-helper]", "#toastbox .toast"]}
+            want = {"sel": [".gwrap .gcard", "[data-helper]"]}   # what screen-stills waits for before its graph.png
             for name, dock_open in STATES:
                 ss.talk_dock(page, dock_open)
-                ss.settled(page, want, name)
+                try:
+                    ss.settled(page, want, name)
+                except ss.Failure:
+                    page.screenshot(path=os.path.join(out, name + "-not-ready.png"))
+                    ss.say("Not ready: %s" % page.evaluate("() => ({hash: location.hash, tdopen: document.body.classList.contains('td-open'), main: (document.querySelector('.main')||{}).innerText, fonts: document.fonts && document.fonts.status, cards: document.querySelectorAll('.gwrap .gcard').length, helpers: document.querySelectorAll('[data-helper]').length, toasts: document.querySelectorAll('.toast').length})"))
+                    raise
                 ss.nap(0.5)
                 got = page.evaluate(MEASURE)
                 path = os.path.join(out, name + ".png")
