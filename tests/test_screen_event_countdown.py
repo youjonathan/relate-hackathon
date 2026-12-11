@@ -2,6 +2,7 @@
 has a clock the steps set (`clock`) and runs the timeouts set for a given wait (`fire`), so the tick is tested in the app itself."""
 
 import re
+from pathlib import Path
 
 import pytest
 
@@ -104,3 +105,11 @@ def test_the_rest_of_the_read_view_is_the_same_with_or_without_the_timer():
     without = run(answer(clock=dict(CLOCK, seconds_left=None, passed=None)))["screen"]
     assert re.sub(r'<div class="ev-cd"[^>]*></div>', "", with_t) == without
     assert run(answer())["screen"] == without
+
+
+def test_the_countdown_sits_at_the_bands_right_end_with_the_sky_on():
+    css = (Path(__file__).resolve().parents[1] / "src" / "gatekeeper" / "app" / "screen-event.css").read_text()
+    sky = re.search(r"\.sky-on \.ev-col:not\(:has\(\.ev-empty\)\)>\.ev-cd\{([^}]*)\}", css).group(1)
+    assert "right:3.3%" in sky and "left:" not in sky and "left:22%" not in css
+    assert re.search(r"max-width: 450px\)\{[^}]*>\.ev-cd\{right:12px\}", css)
+    assert re.search(r"^\.ev-cd\{[^}]*text-align:right", css, re.M)
