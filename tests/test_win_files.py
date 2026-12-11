@@ -62,11 +62,26 @@ def _serve(tmp_path):
     return stub, t
 
 
+class _Closed:
+    """What `_accept_loop` finds in `_listener` once the server is told to stop: `accept` fails the way a closed one does."""
+
+    def accept(self):
+        raise OSError(errno.EBADF, "closed")
+
+
 def _stop(stub, t):
-    if isinstance(stub._listener, socket.socket):   # a socket: on Linux `close` alone leaves a blocked `accept` waiting; `shutdown` wakes it
+    # On Linux neither `close` nor `shutdown` wakes a thread blocked in `accept` on a listening socket. So: swap in a
+    # listener whose `accept` fails (the loop ends on that `OSError`), make one throwaway connection so the blocked
+    # `accept` returns, then close the real one.
+    real = stub._listener
+    stub._listener = _Closed()
+    if isinstance(real, socket.socket):
         with contextlib.suppress(OSError):
-            stub._listener.shutdown(socket.SHUT_RDWR)
-    stub._listener.close()
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as poke, client.socket_address(stub.copy.socket_path) as address:
+                poke.settimeout(2)
+                poke.connect(address)
+    with contextlib.suppress(OSError):
+        real.close()
     t.join(5)
     assert not t.is_alive()
 
