@@ -10,7 +10,7 @@ import pytest
 
 from gatekeeper import client, giveback, signins
 from gatekeeper.overnight import runner as runner_mod
-from test_always_on import ups  # noqa: F401  (the `ups` fixture)
+from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
 from test_handout_records import world  # noqa: F401  (the `world` fixture)
 from test_room_read import NOW, codex_event, codex_file, hours
 from test_work_list_runner import (finished_night, givebacks, kitchen, leaves, argv, one_helper_env, with_prefix,  # noqa: F401
@@ -20,8 +20,9 @@ from test_work_list_runner import (finished_night, givebacks, kitchen, leaves, a
 @pytest.fixture
 def lines_on(monkeypatch):
     """`signin_lines` and `room` on here (a test asks for it after `work_on` and before `kitchen`)."""
-    names = [n for n in os.environ.get("RELATE_SWITCHES_ON", "").split(",") if n.strip()]
-    monkeypatch.setitem(os.environ, "RELATE_SWITCHES_ON", ",".join(names + ["signin_lines", "room"]))
+    for env in (ENV, os.environ):   # the kitchen copies ENV into the environment, so both
+        names = [n for n in env.get("RELATE_SWITCHES_ON", "").split(",") if n.strip()]
+        monkeypatch.setitem(env, "RELATE_SWITCHES_ON", ",".join(names + ["signin_lines", "room"]))
 
 
 def night_with(kitchen, tmp_path, *labels, **more):
