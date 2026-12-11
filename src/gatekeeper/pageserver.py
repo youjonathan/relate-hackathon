@@ -77,7 +77,7 @@ FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-scre
     "fonts/pt-serif-caption/PTSerifCaption-Regular.woff2": "font/woff2",
     "fonts/pt-serif-caption/PTSerifCaption-Italic.woff2": "font/woff2", "fonts/pt-serif-caption/LICENSE.txt": "text/plain",
     "fonts/doto/Doto-var.woff2": "font/woff2", "fonts/doto/OFL.txt": "text/plain"}
-BRAND_MARK = "brand/all-nighter-mark.svg"   # the real mark: the one name to change if the file arrives as a .png (then also BRAND_MARK_KIND, app.js BRAND_MARK and the desktop pages' src)
+BRAND_MARK = "brand/all-nighter-mark.svg"   # the real mark (the film's end card); a second copy for the desktop pages is desktop/pages/brand/
 BRAND_MARK_KIND = "image/svg+xml"
 APP_FILES = {"index.html": "text/html", "look.css": "text/css", "invite.js": "text/javascript", "invite.css": "text/css",
              "tour.js": "text/javascript",   # the judge's path: the example's mark and the tour (docs/judge-path.md)

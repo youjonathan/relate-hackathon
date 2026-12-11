@@ -1,5 +1,5 @@
-"""The one All-Nighter mark: every place that shows the brand points at the same file name (a grey placeholder until the real
-file is dropped in under that name), the page server serves it, and no page draws a stand-in mark."""
+"""The one All-Nighter mark: every place that shows the brand points at the same file name (the real mark from the film's end
+card), the page server serves it, and no page draws a stand-in mark."""
 import re
 from pathlib import Path
 
@@ -75,3 +75,13 @@ def test_the_mac_icon_is_made_from_the_real_mark_and_given_to_the_packager():
     assert (build / "icon.icns").read_bytes()[:4] == b"icns"
     js = (ROOT / "desktop" / "build.js").read_text(encoding="utf-8")
     assert "icon: path.join(HERE, 'build', 'icon.icns')," in js
+
+
+def test_brand_files_are_stored_byte_exact():
+    """No checkout (Windows with core.autocrlf included) changes a byte of the mark or the icon."""
+    import subprocess
+    root = __import__("pathlib").Path(__file__).resolve().parent.parent
+    for f in ["src/gatekeeper/app/brand/all-nighter-mark.svg", "desktop/pages/brand/all-nighter-mark.svg",
+              "desktop/build/icon-1024.png", "desktop/build/icon.icns"]:
+        out = subprocess.run(["git", "check-attr", "text", "--", f], cwd=root, capture_output=True, text=True).stdout
+        assert out.strip().endswith("text: unset"), out
