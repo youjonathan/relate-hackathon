@@ -5,7 +5,7 @@ time and the newest 100 stay; any number of lines in one second drain; a kept li
 
 Page servers run in this process on a port the system gives (never 8770); the model is the stand-in on 127.0.0.1."""
 
-from gatekeeper import noteswrites, talkchat, talknext, talknextwrites
+from gatekeeper import noteswrites, talkacts, talkchat, talknext, talknextwrites
 from test_talk_chat import feed, full, fullpage  # noqa: F401
 from test_talk_routes import Live, example, page, standin  # noqa: F401
 
@@ -36,7 +36,7 @@ def patch_news(monkeypatch, count, text="Thing {i} happened.", one_second=False)
 
 
 def news_of(f):
-    return [m for m in f["you"]["messages"] if m["id"].startswith("news:")]
+    return [m for m in talkacts.flat(f["you"]["messages"]) if m["id"].startswith("news:")]
 
 
 def things(f):

@@ -1,7 +1,6 @@
-"""Scoring answers in Talk and on Event (docs/judgment.md, docs/talk.md "Waiting things", docs/app-screens.md "Event"): a scoring line that
-needs this person's view is one waiting item in Talk's chat with the line, the crew's check with its proof, Yes / No / Unsure and
-their own words (src/gatekeeper/app/talk-chat.js, through App.judgeCards), and the Event screen shows the crew's check and every
-person's answer beside each line, with "Answer it" opening Talk's item for that line. Run in node through tests/js/app_harness.cjs
+"""Scoring answers and the Event screen (docs/judgment.md, docs/app-screens.md "Event"): a scoring line that needs this person's view is
+answered on a judgment card (App.judgeCards; Talk's chat draws none), and the Event screen shows the crew's check and every
+person's answer beside each line. Run in node through tests/js/app_harness.cjs
 on made-up answers; the card's own behaviour (confirm, refusal, escaping) is in test_screen_judgment_cards.py."""
 
 import json
@@ -23,30 +22,6 @@ def stub(tmp_path):
 
 USE_LINE = line("l-use", "Usefulness", "judgment", waiting=True, evidence=EVIDENCE, question="Would people use this?",
                 card={"id": "card-1", "question": "Would people use this?", "at": "2026-12-05T11:00:00Z"}, answers=[], judgment=None)
-
-
-def test_a_waiting_thing_shows_the_line_the_choices_and_a_box_in_talks_chat():
-    s = go(research([USE_LINE]))["screen"]
-    t = text(s)
-    assert "Your view on Usefulness" in t and "Usefulness (20 points): the contest's words." in t and "Would people use this?" in t
-    for a in ("yes", "no", "unsure"):
-        assert 'data-answer="' + a + '"' in s
-    assert 'data-jf="l-use"' in s and 'data-jc="confirm"' in s and 'class="btn pri off"' in s
-    assert "Evidence" in t   # the evidence is folded behind its own line
-
-
-def test_a_checked_line_shows_the_crews_check_and_its_proof_behind_show_proof():
-    checked = dict(USE_LINE, check=CHECK, points=20)
-    t = text(go(research([checked]))["screen"])
-    assert "The crew checked it. 15 of 20 points. Found: The demo runs end to end." in t
-    assert "Show proof" in t and "x.example/run/1" not in t   # the proof is closed until pressed
-
-
-def test_one_item_for_each_line_that_waits_and_none_for_a_line_this_person_answered():
-    other = dict(USE_LINE, id="l-cre", name="Creativity")
-    done = dict(USE_LINE, id="l-done", name="Polish", waiting=False, judgment=dict(YES, by="jonathan"))
-    s = go(research([USE_LINE, other, done]))["screen"]
-    assert s.count('data-judge-line="') == 2 and 'data-judge-line="l-use"' in s and 'data-judge-line="l-cre"' in s
 
 
 def test_a_view_is_confirmed_through_the_same_draft_route_and_signed_by_the_persons_own_path(stub):

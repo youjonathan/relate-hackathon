@@ -92,7 +92,7 @@ def test_the_feed_for_the_example_has_the_item_in_team_and_the_news_in_you(fullp
     assert q["edit"] is None and q["note"] == "3 more things wait after this one."   # no brief box before the tap
     assert all(m["from"] == "agent" and m["to"] == "" for m in f["team"]["messages"])
     assert "would pick" not in json.dumps(f) and "pick" not in q["text"].lower()   # the agent names no pick
-    news = f["you"]["messages"]
+    news = talkacts.flat(f["you"]["messages"])
     assert [m["from"] for m in news] == ["agent"] * len(news) and news[0]["id"].startswith("news:")
     with_check = [m for m in news if m["buttons"] and not m["id"].startswith(talkchat.NOTES_NEWS)]   # the notes' lines carry only "Later"
     assert with_check and all([b["label"] for b in m["buttons"]] == ["Open the demo", "Later"] for m in with_check)
