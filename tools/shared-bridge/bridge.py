@@ -258,7 +258,7 @@ class Bridge:
         self.last_error = None
         self.offset = 0.0
         self.last_clock = None
-        self.stop = threading.Event()
+        self.stop = StopFlag()
 
     def warn(self, key, msg):
         if key not in self.warned:
@@ -566,6 +566,31 @@ def shown(name):
     return json.dumps(name)[:90]
 
 
+class StopFlag:
+    """The stop request, safe to set from a signal handler. `threading.Event.set` takes the Event's own lock; a handler that runs
+    while the main thread is inside `Event.wait` (holding that lock) waits for it forever, and the process never ends. This takes
+    no lock: `set` is one assignment, and `wait` sleeps in short slices, so a stop is seen within `SLICE` seconds."""
+    SLICE = 0.05
+
+    def __init__(self):
+        self.flag = False
+
+    def set(self):
+        self.flag = True
+
+    def is_set(self):
+        return self.flag
+
+    def wait(self, timeout=None):
+        end = None if timeout is None else time.monotonic() + timeout
+        while not self.flag:
+            left = self.SLICE if end is None else end - time.monotonic()
+            if left <= 0:
+                break
+            time.sleep(min(self.SLICE, left))
+        return self.flag
+
+
 class Stopped(Exception):
     """A stop request (SIGTERM or SIGINT) arrived while a step was running."""
 
@@ -611,7 +636,8 @@ class GitBridge:
         self.paced = 0  # pushes held back by the wait in this round
         self.tried = False  # a push of our own was tried in this round
         self.laptop_cache = {}  # slip blob id -> the copy a machine slip names (or None)
-        self.stop = threading.Event()
+        self.stop = StopFlag()
+        self.stop_at = None   # when the stop request came (monotonic)
         self.child = None
         self.env = {k: v for k, v in os.environ.items() if k not in _GIT_DROP}
         # a home that uses the app's kept GitHub permission has the credential helper in its settings (paths only)
@@ -652,12 +678,22 @@ class GitBridge:
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, env=env or self.env, cwd=cwd, start_new_session=True)
         self.child = p
+        if self.stop.is_set():   # the stop request came while Popen ran, when the handler found no child yet: end it now, not at its end
+            self.end_child(p)
+        end = time.monotonic() + timeout
         try:
-            out, err = p.communicate(input, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            self.end_child(p, wait=0)
-            p.communicate()
-            raise
+            while True:
+                try:   # in short turns, so the hard kill after a stop request needs no timer thread (a thread cannot be started safely in a handler)
+                    out, err = p.communicate(input, timeout=max(0.01, min(0.5, end - time.monotonic())))
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() >= end:
+                        self.end_child(p, wait=0)
+                        p.communicate()
+                        raise
+                    if self.stop_at is not None and time.monotonic() - self.stop_at >= 3.0:
+                        self.end_child(p, wait=0)
+                input = None
         finally:
             self.child = None
         if self.stop.is_set():
@@ -666,21 +702,18 @@ class GitBridge:
 
     @staticmethod
     def end_child(p, wait=3.0):
-        """SIGTERM to the child's group (git then removes its own lock files); SIGKILL after `wait` seconds if it is still there."""
-        def hit(sig):
-            try:
-                os.killpg(p.pid, sig)
-            except OSError:
-                pass
-        hit(signal.SIGTERM)
-        if wait:
-            threading.Timer(wait, lambda: hit(signal.SIGKILL)).start()
-        else:
-            hit(signal.SIGKILL)
+        """SIGTERM to the child's group (git then removes its own lock files); with `wait=0`, SIGKILL to it."""
+        try:
+            os.killpg(p.pid, signal.SIGTERM if wait else signal.SIGKILL)
+        except OSError:
+            pass
 
     def request_stop(self):
-        """On SIGTERM or SIGINT: stop between steps, and end any running child now."""
+        """On SIGTERM or SIGINT: stop between steps, and end any running child now (`run` kills it for good 3 seconds on, if it is still
+        there). Runs inside a signal handler: it takes no lock and starts no thread."""
         self.stop.set()
+        if self.stop_at is None:
+            self.stop_at = time.monotonic()
         p = self.child
         if p is not None and p.poll() is None:
             self.end_child(p)
