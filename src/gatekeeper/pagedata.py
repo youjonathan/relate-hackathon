@@ -658,12 +658,9 @@ class PageData:
                 o["highest_seq"] = max(o["highest_seq"], rec["seq"])
             o["newest_record_at"] = _newest(o["newest_record_at"], rec.get("at"))
             o["last_received_at"] = _newest(o["last_received_at"], e.get("at"))
+        replay_of = self._replay_of(bool(own), set(others))
+        others.pop(self.name, None)   # this copy is never one of the other laptops
         listed = [others[k] for k in sorted(others)]
-        replay_of = None
-        suffix = "-replay"
-        if self.name.endswith(suffix) and len(self.name) > len(suffix) \
-                and (self.root.parent / ".relate-session-root").is_file():
-            replay_of = self.name[:-len(suffix)]
         skipped = f"; {_plural(bad, 'unreadable line')} skipped" if bad else ""
         return {
             "copy": self.name, "replay_of": replay_of, "kinds": self.kinds.name, "served_at": _utc_now(),
@@ -671,6 +668,28 @@ class PageData:
             "others": listed,
             "coverage": f"all {_plural(len(entries), 'log entry')} in changes.jsonl: {_plural(len(own), 'own record')}, "
                         f"records read from {_plural(len(listed), 'other copy')}{skipped}"}
+
+    def _replay_of(self, has_own: bool, received_from: set[str]) -> str | None:
+        """The laptop this copy replays when it is a played session's copy (a viewer), else None. A played copy is named
+        `<laptop>-replay` (`session.replay_name`) and its folder sits in the play folder (the session marker beside it); one moved
+        out of its play folder is still known by what a viewer holds: no record of its own and the replayed laptop's records as
+        received ones."""
+        suffix = "-replay"
+        if not self.name.endswith(suffix) or len(self.name) <= len(suffix):
+            return None
+        base = self.name[:-len(suffix)]
+        if (self.root.parent / ".relate-session-root").is_file() or (not has_own and base in received_from):
+            return base
+        return None
+
+    def _viewer_laptop(self, name: str) -> str:
+        """A record's or helper's laptop; the played copy stands for the laptop it replays."""
+        if name != self.name:
+            return name
+        entries = self._log_entries()[0]
+        own = any(e.get("kind") == "own" for e in entries)
+        received = {e["record"].get("copy") for e in entries if e.get("kind") != "own"}
+        return self._replay_of(own, received) or name
 
     # ---- changes of mind ----
 
@@ -773,7 +792,8 @@ class PageData:
         found = self._change_sorted(version_id, entries)
         mine = [r for r in self._rows(CHANGES) if r["id"] == version_id]
         found.update(self._product_fields(mine)[version_id] if mine else {})
-        taken = [e["record"] for e in entries if e.get("kind") in ("own", "received")]
+        viewer = self._viewer_laptop(self.name) != self.name   # a played copy's own name is no laptop of the change
+        taken = [e["record"] for e in entries if e.get("kind") in ("own", "received") and not (viewer and e["record"].get("copy") == self.name)]
         found["laptops"], laptops_note = _laptops_of(taken, version_id, mine[0]["at"] if mine else None)
         built_note = self._add_built(found, entries, version_id)
         notes = researchstate.read_notes(demostate.Reader(self.conn), self.kinds)["notes"]
@@ -996,7 +1016,7 @@ class PageData:
 
     def _laptops(self) -> dict[str, str]:
         """{Agent id: the copy that made it}, `laptops_in` over this copy's log."""
-        return laptops_in(self._log_entries()[0])
+        return {agent: self._viewer_laptop(copy) for agent, copy in laptops_in(self._log_entries()[0]).items()}
 
     def _parts(self, version_id: str) -> dict[str, str]:
         replaces = next((v["replaces"] for v in self._versions() if v["id"] == version_id), [])

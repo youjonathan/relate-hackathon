@@ -324,6 +324,35 @@ def test_copies_gives_replay_of_only_for_a_session_replay_copy(tmp_path):
     assert got["replay_of"] is None and got["own_records"] == 0
 
 
+def test_the_played_example_lists_three_laptops_and_never_its_replay_copy_where_ever_its_folder_is(tmp_path):
+    inside = played_example(tmp_path)   # in its play folder: the session marker is beside it
+    moved = tmp_path / "moved" / "copy"   # taken out of the play folder (no marker beside it), as a film or a copy of it may do
+    shutil.copytree(inside, moved)
+    assert not (moved.parent / ".relate-session-root").exists()
+    for d in (inside, moved):
+        with PageData(d) as data:
+            got = data.copies()
+            helpers = data.helpers()["helpers"]
+            laptops = [l["copy"] for l in data.change("version-jonathan-2")["laptops"]]
+        assert got["copy"] == "jonathan-replay" and got["replay_of"] == "jonathan"
+        assert [o["copy"] for o in got["others"]] == ["emma", "jonathan", "matthew"]
+        assert "records read from 3 other copies" in got["coverage"]
+        assert {h["laptop"] for h in helpers if h["laptop"]} <= {"jonathan", "emma", "matthew"}
+        assert laptops == ["jonathan", "emma", "matthew"]
+
+
+def test_a_record_naming_the_replay_copy_is_no_laptop_and_a_viewer_helper_stands_for_the_laptop_it_replays(tmp_path):
+    d = played_example(tmp_path)
+    with PageData(d) as data:
+        entries, bad = data._log_entries()
+        copy = dict(next(e for e in entries if e["record"]["copy"] == "emma"))
+        copy["record"] = {**copy["record"], "copy": "jonathan-replay"}   # a record of the viewer's name that arrived as a received one
+        data._log_entries = lambda: (entries + [copy], bad)
+        got = data.copies()
+        assert [o["copy"] for o in got["others"]] == ["emma", "jonathan", "matthew"]
+        assert data._viewer_laptop("jonathan-replay") == "jonathan" and data._viewer_laptop("emma") == "emma"
+
+
 def test_copies_says_the_servers_clock(data):
     import re
     from datetime import datetime, timezone

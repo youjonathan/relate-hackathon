@@ -405,6 +405,16 @@ def test_app_js_side_bar_and_panel_agree_on_the_laptops_in_a_replay():
     assert "3 AI helpers, 3 laptops" in card
 
 
+def test_app_js_never_lists_the_replay_copy_as_a_laptop_even_when_an_answer_names_it_among_the_others():
+    stamp = {"newest_record_at": "2026-11-28T12:00:48Z", "last_received_at": "2026-11-28T12:00:48Z"}
+    copies = {"copy": "jonathan-laptop-replay", "replay_of": "jonathan-laptop", "served_at": "2026-11-28T12:00:50Z", "own_records": 0,
+              "person": None, "others": [{"copy": c, **stamp} for c in ("emma-laptop", "jonathan-laptop", "jonathan-laptop-replay", "matthew-laptop")]}
+    out = run_app({"own": 0, "replay": True, "answers": {"/api/copies": copies}})
+    assert out["sb"].count('class="lap"') == 3 and "-replay" not in out["sb"]
+    assert 'jonathan-laptop<span class="st">this laptop</span>' in out["sb"] and "emma-laptop" in out["sb"] and "matthew-laptop" in out["sb"]
+    assert "Synced across 3 laptops" in out["sb"]
+
+
 def test_app_js_lists_a_real_laptop_that_has_only_read_its_teammates_records():
     out = run_app({"own": 0})   # no records of its own, reads three others, not a replay
     assert out["sb"].count('class="lap"') == 4 and "jonathan-desk" in out["sb"]
