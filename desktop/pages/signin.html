@@ -106,6 +106,7 @@
     let on = null;
     try { on = await api.joinSwitches(); } catch (e) { on = null; }
     if (!on || on.judge_path !== true) return;     // with the switch off the page is exactly as it was
+    if (await onStartPath) return;
     show('judge', true);
     $('judgego').onclick = async () => {
       $('judgego').disabled = true; show('judgebusy', true); judgeShow([]);
@@ -129,12 +130,14 @@
     let on = null, copy = true, flow = null;
     try { on = await api.joinSwitches(); } catch (e) { on = null; }
     try { copy = await api.hasCopy(); } catch (e) { copy = true; }
-    if (!on || on.app_setup !== true || copy !== false) return;
+    if (!on || on.app_setup !== true || copy !== false) return false;
     try { flow = await api.setupState(); } catch (e) { flow = null; }
-    if (!flow || flow.step !== 'start-folder') return;
+    if (!flow || flow.step !== 'start-folder') return false;
     $('stepsignin').textContent = 'Step 1 of 2'; show('stepsignin', true);
+    return true;
   }
-  startStep();
+  // on the way to Start a project the person chose to start one: the judge's block stays away (setup's first screen has the example)
+  const onStartPath = startStep();
   startJudge();
   tick();
 </script>

@@ -77,3 +77,14 @@ test('signin.html says Step 1 of 2 only on setup\'s way to Start a project: app_
     assert.equal(page.els.stepsignin.hidden, want === '');
   }
 });
+
+test('signin.html on the way to Start a project keeps the judge\'s block away; elsewhere it shows as before', async () => {
+  const api = (step) => ({ state: async () => ({ phase: 'code', code: 'ABCD-1234', identity: null }), joinSwitches: async () => ({ app_setup: true, judge_path: true }),
+    hasCopy: async () => false, setupState: async () => ({ step, signedIn: false }) });
+  const start = makePage('signin.html', api('start-folder'));
+  await settle();
+  assert.equal(start.els.judge.hidden, true);
+  const other = makePage('signin.html', api('choose'));
+  await settle();
+  assert.equal(other.els.judge.hidden, false);
+});
