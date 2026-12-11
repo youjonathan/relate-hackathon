@@ -20,7 +20,7 @@ Where the drawing comes from, in order:
    It is worked out on each read, is the same tree on every laptop and is never recorded.
 
 Where the code is: `src/gatekeeper/productdrawing.py` is the shared contract (names, limits, allow-list, slip lines,
-`record_drawing`, the checks and the read). Behind the switch `product_drawn` (off on main).
+`record_drawing`, the checks and the read). The switch `product_drawn` is on as shipped.
 
 ## Records and links
 
@@ -48,11 +48,13 @@ The graph never draws these: `ProductDrawing`, `DRAWS` and `DRAWN_ON` are in `pa
 
 ## The switch
 
-`"product_drawn": false` is a key of `src/gatekeeper/app/switches.json`. Tests set it with
-`RELATE_SWITCHES_ON=product_drawn`, never by editing the file; the `product_drawn_off` fixture (`tests/conftest.py`) is for
-the off case. With the switch off the Product screen is as it was and every route below answers what an unknown address
-answers (GET 404, POST 405). `screen-product.js` hands its draw to `App.productDrawn.draw(el, ctx)` only with the switch on;
-that function returns false when it drew nothing, and Product then draws as it always does.
+`"product_drawn": true` is a key of `src/gatekeeper/app/switches.json`. Tests that need it off use the `product_drawn_off`
+fixture (`tests/conftest.py`); `RELATE_SWITCHES_ON=product_drawn` is no longer needed. With the switch off the Product screen is as it
+was and every route below answers what an unknown address answers (GET 404, POST 405). `screen-product.js` hands its draw to
+`App.productDrawn.draw(el, ctx)` with the switch on; that function returns false when it drew nothing, and Product then draws as it always does.
+The drawing, the selection, the frame menu and the tags need only this switch. "Use a picture" (and paste and drop) save the file through
+pins' routes (`POST /api/pictures`, `/api/pictures/record`), which answer only with `pins` on: with `pins` off (as shipped) the screen shows no
+"Use a picture" button and a paste or a drop does nothing (`picturesOn()` in `screen-product-drawn.js`).
 
 ## The kit and the frames
 
