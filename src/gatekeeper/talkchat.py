@@ -438,8 +438,7 @@ def _drafted(t: dict, person) -> list:
     if isinstance(draft, dict) and draft.get("id") and t.get("mine"):
         key = f"{'plan' if first else 'suggested'}/{draft['id']}"
         return [msg(f"{t['id']}:draft", "agent", f"Drafted {what}: {t['drafted']}", t.get("at"),
-                    note="Nothing changes until someone confirms it.", change=key,
-                    act=talkacts.make("drafted", f"Drafted {what}: {t['drafted']}"))]
+                    note="Nothing changes until someone confirms it.", change=key)]
     text = GIVEN.format(who=who(t.get("by")), what=what, sentence=t["drafted"])
     return [msg(f"{t['id']}:draft", "agent", text, t.get("at"), act=talkacts.make("drafted", text))]
 
