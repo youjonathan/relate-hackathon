@@ -109,9 +109,9 @@ def test_switched_off_every_pins_address_answers_like_an_unknown_one(copy, pins_
         page.stop()
 
 
-def test_the_shipped_switch_is_off(monkeypatch):
+def test_the_shipped_switch_is_on(monkeypatch):
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
-    assert pageserver.switches()["pins"] is False
+    assert pageserver.switches()["pins"] is True
 
 
 def test_switched_on_every_route_reaches_its_module_and_none_answers_501(on):
