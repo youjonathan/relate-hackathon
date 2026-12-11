@@ -6,7 +6,7 @@ Iterating has a catch: agents keep working on the old plan. When I counted my ow
 
 With All-Nighter, each change you make reaches every agent on every laptop at its next step, with what it means for that agent's own task, and you can see which ones haven't caught up. Decisions that need a person, like whether the idea is useful, come back to you. When you go to sleep, the agents keep going ([docs/overnight.md](docs/overnight.md)).
 
-A signed change reached a teammate in a median of about 5.6 seconds, and the slowest of 20 took 12.7 seconds; this was measured with both laptops' copies running on one Mac, sending through a private GitHub repo ([Speed in docs/sync.md](docs/sync.md#speed)). <!-- stand-in words (picks page) -->
+A signed change (one a person approved with their own key) reached a teammate in a median of about 5.6 seconds, and the slowest of 20 took 12.7 seconds; this was measured with both laptops' copies running on one Mac, sending through a private GitHub repo ([Speed in docs/sync.md](docs/sync.md#speed)). <!-- stand-in words (picks page) -->
 
 This is an entry in the Relate by Neo4j hackathon.
 
@@ -41,22 +41,7 @@ Stuck? Open an issue on this repo's GitHub page.
 
 The problem: when someone changes their mind, an agent keeps building the old thing, and nobody can see who has heard. The story used throughout is a small team: Jonathan, Matthew and Emma are building Clipboard, an app that keeps everything you copy on your iPhone so you can paste it again later. Their agents (Claude Code, Codex, OpenCode) each work on one task. Jonathan changes his mind, and the question is who needs to know, and what it means for each of them.
 
-The relationships that carry the answer: a signed version drops parts; a part sits under or needs another part; an agent's work serves a part; an agent took that work; and an agent heard the version (or has not).
-
-Words used below:
-
-- **Signed:** a person approved a change with their own key (a passkey), so the record shows who made it.
-- **Version:** one signed statement of the plan. A new version can replace an earlier one.
-- **Part:** one piece of the product, such as "Background saver".
-- **Copy:** one laptop's folder holding its graph, its change log and its keys.
-- **Slip:** a small signed file saying what one agent may change.
-- **Kinds:** the file (`kinds/team.toml`) that says what kinds of item exist and which links are allowed between them.
-- **Gatekeeper:** the one program that writes a laptop's graph.
-- **Switch:** an on/off setting in `src/gatekeeper/app/switches.json`.
-- **Kit:** the project folder the install puts in `~/All-Nighter`, with the commands (`start`, `join`, `try`) and the hooks that tell agents.
-- **Talk:** the app's one conversation with Claude, where you ask about the plan and make a change.
-- **Notes assistant:** drafts a change from text you paste.
-- **Research crew:** agents that read sources and save notes for the team.
+The relationships that carry the answer: a signed version (one statement of the plan) drops parts; a part (one piece of the product) sits under or needs another part; an agent's work serves a part; an agent took that work; and an agent heard the version (or has not).
 
 ## How it uses Relate
 
@@ -69,7 +54,7 @@ Every laptop keeps its own plan in a Relate graph store, a directory on disk, an
   - The gatekeeper is the only writer (`src/gatekeeper/store.py`). The app's page reads the same store live through Relate's read-only server (`relate serve --mcp stdio --read-only=live`, `src/gatekeeper/pagedata.py`) while the gatekeeper holds it.
   - A reader can open a directory store while its writer holds it. A single-file `.rl` store refuses a reader while a writer holds it: [docs/relate-notes.md](docs/relate-notes.md), "Opening a directory store" (the directory half is checked in [checks/output/a_writer_and_readers.txt](checks/output/a_writer_and_readers.txt)), and Relate's page [choose a store layout](https://relatedb.ai/docs/guides/storage/choose-a-store-layout), which says "a `--read-only` open of a directory works beside its writer, and a `.rl` file refuses it".
   - Each laptop keeps its own store, so there is nothing to host.
-- What the graph models: the links on that path (`DROPS`, `PART_OF`, `SERVES`, `TOOK`), plus `NEEDS` (a part needs another), `REPLACES` (a version replaces an earlier one), `SIGNED_BY`, `CHANGED` (a file the work changed), `HEARD` (an agent heard a version), `SAID` (what it said back), and `BASED_ON` and `SUPPORTS` (research notes). The rest (103 links, 62 kinds) are in `kinds/team.toml`.
+- What the graph models: the links on that path (`DROPS`, `PART_OF`, `SERVES`, `TOOK`), plus `NEEDS` (a part needs another), `REPLACES` (a version replaces an earlier one), `SIGNED_BY`, `CHANGED` (a file the work changed), `HEARD` (an agent heard a version), `SAID` (what it said back), and `BASED_ON` and `SUPPORTS` (research notes). The rest (103 links, 62 kinds) are in `kinds/team.toml`, the file that says what kinds of item exist and which links are allowed.
 
 ## Setup and run
 
@@ -115,7 +100,7 @@ If joining fails, the owner adds the teammate to the repository on GitHub, and t
 
 ### Talk and the Notes assistant
 
-Talk and the Notes assistant use Claude. They need Claude Code installed and signed in on that laptop (install with `curl -fsSL https://claude.ai/install.sh | bash`, then run `claude` once), or your own Anthropic key. The app reads and stores no login or key. Without either, everything else works. To run them with your own key from a terminal, see [docs/assistant.md](docs/assistant.md).
+Talk (the app's chat with Claude about your plan) and the Notes assistant (which drafts a change from pasted text) use Claude. They need Claude Code installed and signed in on that laptop (install with `curl -fsSL https://claude.ai/install.sh | bash`, then run `claude` once), or your own Anthropic key. The app reads and stores no login or key. Without either, everything else works. To run them with your own key from a terminal, see [docs/assistant.md](docs/assistant.md).
 
 ## Where the data lives
 
@@ -151,7 +136,7 @@ The research notes are in the same store. This query lists the notes a signed ch
 +----------------------------------------------------------+----------------------+--------------------+------------+
 ```
 
-The same store holds one scripted research crew run with its checks and questions, Jonathan's signed answer to one question, and twelve notes about this repository's own entry, each titled "This entry:" and kept apart from the made-up team (what is scripted, made up and real is in [docs/example.md](docs/example.md)). On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md](docs/gatekeeper.md)).
+The same store holds one scripted research crew run (agents that read sources and save notes) with its checks and questions, Jonathan's signed answer to one question, and twelve notes about this repository's own entry, each titled "This entry:" and kept apart from the made-up team (what is scripted, made up and real is in [docs/example.md](docs/example.md)). On a real laptop each copy's store (a copy is one laptop's folder with its graph, change log and keys) is `<copy folder>/graph` ([docs/gatekeeper.md](docs/gatekeeper.md)).
 
 ## The app's screens
 
@@ -202,7 +187,7 @@ The full table, with where each item is stated: [docs/evidence.md](docs/evidence
 - Signing with a real fingerprint reader: only software passkeys and Chromium's virtual authenticator are tested.
 - The owner still finishes starting a team and every invite in Terminal; the app's setup screens are not on.
 - The Mac app has no icon of its own yet.
-- OpenCode's plugin has limits of its own ([docs/limits.md](docs/limits.md)). The switch `wake` (on by default) wakes an idle Codex agent; it was tested only with a stand-in model ([docs/always-on.md](docs/always-on.md)).
+- OpenCode's plugin has limits of its own ([docs/limits.md](docs/limits.md)). The switch `wake` (an on/off setting in `src/gatekeeper/app/switches.json`, on by default) wakes an idle Codex agent; it was tested only with a stand-in model ([docs/always-on.md](docs/always-on.md)).
 - The relay (a Cloudflare Worker that could hold a key for you) is not deployed, and the app does not use it.
 
 ## Documents
