@@ -498,7 +498,7 @@ class AlwaysOn:
                 if self.stop_event.is_set():
                     return
                 again = row["test_again"]
-                test = tests.get(row["id"])
+                test = demotests.test_for(tests, row["id"])
                 if row["test"] is None or not again or test is None:
                     continue
                 # what this run is for: the newest result and the reasons since it. The same pair is never run twice,

@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from .demotests import (DEFAULT_LIMIT, FOLDER, MAX_LIMIT, SWITCH, TEMPLATE, TEMPLATE_NAME, TESTS_FILE, DemoTestsError,
-                        Test, checkout_busy, checkout_of, load_tests, record_result, run_test)
+                        Test, checkout_busy, checkout_of, load_tests, record_result, run_test, test_for)
 
 
 def _current_steps(copy_dir, idea) -> list[dict]:
@@ -68,9 +68,12 @@ def _init(checkout: Path, steps: list[dict]) -> None:
 
 def _list(steps: list[dict], tests: dict[str, Test] | None) -> None:
     for s in steps:
-        t = (tests or {}).get(s["id"])
+        t = test_for(tests or {}, s["id"])
         print(f"step {s['number']}: {s['text']}")
-        print(f"   run: {t.run} (limit {t.limit} s)" if t else "   no test")
+        if not t:
+            print("   no test")
+        else:
+            print(f"   run: {t.run} (limit {t.limit} s)" + ("" if s["id"] in (tests or {}) else "  [the test for any step]"))
 
 
 def _verdict(n: int, r: dict) -> str:
@@ -159,7 +162,7 @@ def _main(args) -> int:
     for s in steps:
         if wanted and s["id"] not in wanted:
             continue
-        test = tests.get(s["id"])
+        test = test_for(tests, s["id"])
         if test is None:
             print(f"step {s['number']}: no test")
             missing += 1
