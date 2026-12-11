@@ -3,7 +3,9 @@ driver (tests/test_screen_new.py) on made-up answers in the shape of GET /api/dr
 import json
 
 from test_screen_new import answers, click, run
-from test_screen_talk import text
+from talkscreen_util import TID, text
+from test_screen_suggested import new_spec, run_new, saved
+from test_pageserver import run_app
 
 DRAFT_ID = "version-jonathan-aaaa1111"
 ROUTE = "#/new/question/" + DRAFT_ID
@@ -55,3 +57,21 @@ def test_with_the_talk_switch_off_the_drafted_question_page_names_no_talk(tmp_pa
     assert "Drafted in Talk" not in text(off) and "Drafted question" in text(off) and 'data-nw="qd-confirm"' in off
     a["answers"]["/api/switches"] = {"talk": True}
     assert "Drafted in Talk" in text(run(a, tmp_path)["screen"])
+
+
+# ---- New change, for a suggestion Talk drafted ----
+def test_new_change_for_a_talk_suggestion_says_it_was_written_from_talk_and_goes_back_to_talk():
+    spec = new_spec(saved("ready", kind="talk", turn=TID))
+    spec["answers"]["/api/switches"] = {"talk": True}
+    right = run_app(spec, "screen-new.js")["screen"].split('<div class="np-r nw-r">')[1]
+    assert "Written from what you asked in Talk. It can be wrong: check each line." in right
+    assert 'data-go="#/talk"' in right and "Back to Talk" in right
+    assert "Edit what I pasted" not in right and "Written from what you pasted" not in right
+
+
+def test_with_the_talk_switch_off_a_talk_suggestion_names_no_talk_and_links_to_none():
+    spec = new_spec(saved("ready", kind="talk", turn=TID))
+    spec["answers"]["/api/switches"] = {"talk": False}
+    right = run_app(spec, "screen-new.js")["screen"].split('<div class="np-r nw-r">')[1]
+    assert "Back to Talk" not in right and 'data-go="#/talk"' not in right and "Written from what you asked in Talk" not in right
+    assert "Suggested change" in right

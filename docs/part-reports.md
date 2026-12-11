@@ -15,7 +15,7 @@ Every part of the team's plan that ends gets one report: `PartReport`, a record 
 
 ## Who reads it
 
-- **Talk.** "Since you last looked" lists the reports first, newest first, one line each (`partreport.line`), then the other news as before. The lines are never given to the model and never counted in the news total. The panel (`talk-next.js`) and the dock's You conversation each show the line with a button that opens the full report; the full report is `GET /api/reports/<id>`.
+- **Talk.** "Since you last looked" lists the reports first, newest first, one line each (`partreport.line`), then the other news as before. The lines are never given to the model and never counted in the news total. The dock's You conversation shows the line with a button that opens the full report; the full report is `GET /api/reports/<id>`.
 - **The morning summary** (`overnight/summary.py`, `./all-nighter summary`) has a "Reports" section between the run's lines and "Waiting for you": the same lines in the same order, the full text under each, then the branch, the last commit and the last test line. The text is the plan's, not the run's saved copy, when the plan can be read.
 
 ## What stays off

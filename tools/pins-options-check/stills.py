@@ -481,6 +481,10 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, env):
     step(pick["words"] == MIX and pick["n"] in (None, "") and bool(pick["message"]),
          "the mix \"%s\" is recorded as Jonathan's pick with its brief message %s" % (MIX, pick["message"]))
     page.goto(base + "#/talk")
+    line = '[data-tc-line="acts:design:%s:picked"]' % rid   # the picked line is an action of All-Nighter: it sits under this grey line until opened
+    S.wait_until(lambda: page.query_selector(line) is not None, "the grey line over the picked line", 30, 0.3)
+    if page.get_attribute(line, "aria-expanded") != "true":
+        page.click(line)
     S.wait_until(lambda: "as its brief" in (page.inner_text("body") or ""), "the Talk line saying the mix went to the helper", 30, 0.3)
     shot(page, out, "options-mixed.png", scroll=".cv-mixed")
     step(bool(re.search(r"mixed.*sent to .* as its brief", page.inner_text("body"), re.S | re.I)),

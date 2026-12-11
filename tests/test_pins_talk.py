@@ -25,7 +25,8 @@ def on(monkeypatch):
 
 
 def pin_lines(f, conv):
-    return [m for m in f[conv]["messages"] if m["id"].startswith(("news:pin", "pin:"))]
+    flat = [x for m in f[conv]["messages"] for x in (m["acts"] if m.get("kind") == "acts" else [m])]   # a pin line is an action: it sits in a group
+    return [m for m in flat if m["id"].startswith(("news:pin", "pin:"))]
 
 
 def made(world, **kw):
