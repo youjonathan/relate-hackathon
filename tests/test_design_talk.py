@@ -110,3 +110,17 @@ def test_a_long_step_title_is_cut_and_its_full_stop_dropped():
     assert len(designtalk.about(long)) <= len("the step “”") + 60
     short = a_round_dict(picture={**a_round_dict()["picture"], "step_title": "Paste it."})
     assert designtalk.about(short) == "the step “Paste it”"
+
+
+def test_a_hook_session_name_loses_its_id_unless_two_helpers_would_read_the_same():
+    class Data:
+        def __init__(self, names):
+            self._h = [{"id": f"a{i}", "name": n} for i, n in enumerate(names)]
+
+        def helpers(self):
+            return {"helpers": self._h}
+
+    got = design._labels(Data(["emma-claude 5a5a5a5a", "matthew-claude 1b2c3d4e", "jonathan-opencode", "relate 1a2b3c4d (Explore)"]))
+    assert got == {"a0": "emma-claude", "a1": "matthew-claude", "a2": "jonathan-opencode", "a3": "relate 1a2b3c4d (Explore)"}
+    got = design._labels(Data(["emma-claude 5a5a5a5a", "emma-claude 9f9f9f9f", "matthew-claude 1b2c3d4e"]))
+    assert got == {"a0": "emma-claude 5a5a5a5a", "a1": "emma-claude 9f9f9f9f", "a2": "matthew-claude"}

@@ -13,6 +13,7 @@
   var U = App.util;
   var esc = U.esc;
   var CARD_W = 220;   // the card's width (screen-design.css)
+  var CARD_EDGE = 8;   // the room kept between the card and the panel's edge
   var EVERY_MS = 4000;   // read again this often while something is in progress
 
   // stand-in words (picks page)
@@ -144,9 +145,17 @@
     var o = S.des && S.des.owners && part ? S.des.owners[part] : null;
     return list(o).map(function (x) { return x.name || x.id; });
   }
+  // A hook session's name is its folder and the first 8 characters of its session id ("emma-claude 5a5a5a5a"); the id is
+  // shown only when two helpers would otherwise read the same (design.py `_labels` does the same for the names it sends).
+  var SESSION_ID = /^(.*\S) [0-9a-f]{8}$/;
+  function bareName(name) { var m = SESSION_ID.exec(name); return m ? m[1] : name; }
   function helperName(id) {
     var hs = list(S.pins && S.pins.helpers);
-    for (var i = 0; i < hs.length; i++) if (hs[i].id === id) return hs[i].name || id;
+    for (var i = 0; i < hs.length; i++) if (hs[i].id === id) {
+      var name = hs[i].name || id, bare = bareName(name);
+      var same = hs.filter(function (o) { return bareName(o.name || o.id) === bare; });
+      return same.length > 1 ? name : bare;
+    }
     return '';
   }
 
@@ -211,7 +220,7 @@
   function cardHtml(prod) {
     var c = S.card, h = '';
     var left = c.side === 'left';
-    var pos = 'top:' + pct(c.y) + ';transform:translateY(-' + pct(c.y) + ')';
+    var pos = 'top:' + pct(c.y) + ';transform:' + (c.shift ? 'translate(' + c.shift + 'px,-' + pct(c.y) + ')' : 'translateY(-' + pct(c.y) + ')');
     var link = left ? 'left:-12px;width:calc(' + pct(c.x) + ' + 3px)' : 'left:calc(' + pct(c.x) + ' + 9px);width:calc(100% - ' + pct(c.x) + ' + 3px)';
     h += '<span class="dz-link" style="top:' + pct(c.y) + ';' + link + '"></span>';
     var cands = partsAt(prod, c.x, c.y);
@@ -419,13 +428,18 @@
     return a.classList.contains('dz-words') ? 'words' : a.classList.contains('dz-next-t') ? 'next' : '';
   }
 
-  function placeCard(el) {   // the card goes to the right of the product when there is room, else to its left
+  // The card goes right of the product when it fits inside the panel's box (not the window: the Talk dock may take the
+  // right side), else left, else on the side with more room, moved in by `shift` pixels so it stays inside the panel.
+  function placeCard(el) {
     if (!S || !S.card || !el.querySelector) return;
     var box = el.querySelector('.dz-box');
     if (!box || !box.getBoundingClientRect || !el.getBoundingClientRect) return;
     var b = box.getBoundingClientRect(), w = el.getBoundingClientRect();
-    var need = CARD_W + 14, side = w.right - b.right >= need ? 'right' : b.left - w.left >= need ? 'left' : S.card.side;
-    if (side !== S.card.side) { S.card.side = side; App.redraw(); }
+    var need = CARD_W + 14 + CARD_EDGE, room = w.right - b.right, roomL = b.left - w.left;
+    var side = room >= need ? 'right' : roomL >= need ? 'left' : room >= roomL ? 'right' : 'left';
+    var shift = side === 'right' ? Math.min(0, room - need) : Math.max(0, need - roomL);
+    shift = room >= need || roomL >= need ? 0 : Math.round(shift);
+    if (side !== S.card.side || shift !== (S.card.shift || 0)) { S.card.side = side; S.card.shift = shift; App.redraw(); }
   }
 
   var off = null;
@@ -464,7 +478,8 @@
     },
     // the plain functions, so tests can call them
     state: function () { return S; },
-    onPoint: onPoint
+    onPoint: onPoint,
+    placeCard: placeCard
   };
   App.screen('design', def);
 })();

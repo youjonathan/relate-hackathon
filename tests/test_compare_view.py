@@ -169,6 +169,7 @@ def test_the_stage_after_a_pick_outlines_the_used_version_and_keeps_the_others()
                    pick={"n": 2, "words": "", "by": "emma", "at": "x"})
     h = draw(spec, {"stage": True})
     assert "Use this" not in text(h) and "Kept on design/ab12cd34-v1" in text(h) and "cv-picked" in h
+    assert "cv-state-kept s12 t3\">Kept on" not in h and "cv-branch\">Kept on design/ab12cd34-v1</li>" in h and "cv-branch\">Kept on design/ab12cd34-v2" not in h   # the stage keeps the branch in the Files fold
 
 
 def test_without_the_stage_option_the_view_draws_as_before():

@@ -172,6 +172,7 @@ def test_use_this_posts_the_pick_and_the_stage_shows_the_used_version():
     assert posts(out, PICK_URL) == [{"n": 2}]
     t = text(out["screen"])
     assert "Kept on design/ab12cd34-v1" in t and "Sent to emma-claude to build" in t and "cv-picked" in out["screen"]
+    assert '<div class="cv-state cv-state-kept s12 t3">Kept</div>' in out["screen"] and "Kept on design/ab12cd34-v1</li>" in out["screen"]   # the branch is in the Files fold only
 
 
 def test_round_two_posts_a_pin_on_the_advised_versions_picture_at_the_original_spot_and_goes_back_to_working():
@@ -197,3 +198,32 @@ def test_there_is_no_list_of_comments_and_a_missing_picture_says_so():
     assert "A long comment from Emma" not in s
     none = run(pins=pins_answer(pictures=[]))["screen"]
     assert "no picture of the product yet" in text(none) and "dz-pic" not in none
+
+
+def test_a_helpers_session_id_shows_only_when_two_helpers_would_read_the_same():
+    p = pins_answer([pin("pin-a", words="Move", to=["agent-emma"])])
+    p["helpers"] = [{"id": "agent-emma", "name": "emma-claude 5a5a5a5a"}, {"id": "agent-matthew", "name": "matthew-claude 1b2c3d4e"}]
+    s = text(run(pins=p)["screen"])
+    assert "emma-claude is making the change" in s and "5a5a5a5a" not in s
+    p["helpers"].append({"id": "agent-emma2", "name": "emma-claude 9f9f9f9f"})
+    assert "emma-claude 5a5a5a5a is making the change" in text(run(pins=p)["screen"])
+
+
+def card_place(room_left, room_right, **kw):
+    """Open the card, then place it in a panel with the given room on each side of the product (box 300 wide at x=room_left)."""
+    rects = {"w": {"left": 0, "right": room_left + 300 + room_right}, "b": {"left": room_left, "right": room_left + 300}}
+    el = ("{querySelector: function (q) { return {getBoundingClientRect: function () { return %s; }}; },"
+          " getBoundingClientRect: function () { return %s; }}" % (json.dumps(rects["b"]), json.dumps(rects["w"])))
+    out = run([point(), {"eval": f"{SCREEN_DEF}.placeCard({el})"}, {"eval": f"{SCREEN_DEF}.state().card"}], **kw)
+    return out["values"][-1], out["screen"]
+
+
+def test_the_card_goes_right_when_it_fits_in_the_panel_else_left_else_stays_inside_the_panel():
+    card, s = card_place(100, 300)
+    assert card["side"] == "right" and not card.get("shift") and "dz-card-r" in s
+    card, s = card_place(300, 100)
+    assert card["side"] == "left" and not card.get("shift") and "dz-card-l" in s
+    card, s = card_place(100, 100)   # neither side holds the card: it is moved in until its edge meets the panel's
+    assert card["side"] == "right" and card["shift"] == -(220 + 14 + 8 - 100) and "translate(-142px," in s
+    card, s = card_place(100, 60)
+    assert card["side"] == "left" and card["shift"] == 220 + 14 + 8 - 100 and "translate(142px," in s

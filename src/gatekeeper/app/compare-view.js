@@ -64,11 +64,11 @@
       '<div class="cv-label s12 t3">' + esc(now.label || W.now) + '</div></div>';
   }
 
-  function filesFold(files) {
+  function filesFold(files, branch) {   // `branch`, when given, is the fold's first line
     var fs = list(files);
-    if (!fs.length) return '';
+    if (!fs.length && !branch) return '';
     return '<details class="cv-files"><summary class="s12 t2">' + esc(W.files) + ' <span class="t3">' + fs.length + '</span></summary><ul class="cv-flist s12 t2">' +
-      fs.map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('') + '</ul></details>';
+      (branch ? '<li class="cv-branch">' + esc(branch) + '</li>' : '') + fs.map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('') + '</ul></details>';
   }
 
   function itemTile(spec, it, ctx) {
@@ -79,7 +79,7 @@
     h += '<div class="cv-title">' + esc(it.title) + '</div>';
     if (ctx.advised === Number(it.n)) h += '<div class="cv-mark s12">' + esc(W.advised) + '</div>';
     if (it.state === 'picked') h += '<div class="cv-state cv-state-picked s12">' + esc(W.picked) + '</div>';
-    else if (it.state === 'kept' && spec.pick) h += '<div class="cv-state cv-state-kept s12 t3">' + esc(it.branch ? W.keptOn + it.branch : W.kept) + '</div>';
+    else if (it.state === 'kept' && spec.pick) h += '<div class="cv-state cv-state-kept s12 t3">' + esc(it.branch && !ctx.stage ? W.keptOn + it.branch : W.kept) + '</div>';
     var acts = '';
     if (spec.can_pick && !spec.pick) {
       acts += '<button type="button" class="btn sm pri cv-pick" data-cv-pick="' + esc(it.n) + '" data-cv-id="' + esc(spec.id) + '" data-cv-url="' + esc(spec.pick_url) + '"' + (ctx.busy ? ' disabled' : '') + '>' + esc(ctx.stage ? W.use : W.pick) + '</button>';
@@ -87,6 +87,7 @@
     if (it.picture && !ctx.stage) acts += '<a class="cv-note s12" href="#/pins/' + esc(encodeURIComponent(it.picture)) + '">' + esc(W.note) + '</a>';
     if (acts) h += '<div class="cv-acts">' + acts + '</div>';
     if (!ctx.stage) h += filesFold(it.files);
+    else if (it.state === 'kept' && spec.pick && it.branch) h += filesFold(it.files, W.keptOn + it.branch);   // the stage shows the branch only here
     return h + '</div>';
   }
 
