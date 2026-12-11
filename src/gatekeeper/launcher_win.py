@@ -98,6 +98,22 @@ def _attribute_lines(text: str) -> list[str]:
     return [line.strip() for line in text.splitlines()]
 
 
+def write_attribute_lines(folder) -> tuple[list[str], list[str]]:
+    """The part of `write_extras` that every system writes: the launchers' line-end lines in the project's `.gitattributes`
+    (so a Windows checkout keeps `.relate-hook` with LF ends). Returns (what was written, the files to commit)."""
+    folder = Path(folder)
+    attrs = folder / ATTRIBUTES
+    text = attrs.read_text(encoding="utf-8") if attrs.exists() else ""
+    have = _attribute_lines(text)
+    missing = [line for line in ATTRIBUTE_LINES if line not in have]
+    out = []
+    if missing:
+        text = text + ("" if not text or text.endswith("\n") else "\n") + "".join(line + "\n" for line in missing)
+        attrs.write_text(text, encoding="utf-8", newline="\n")
+        out.append(f"{folder}: added {len(missing)} line(s) to {ATTRIBUTES}")
+    return out, [str(ATTRIBUTES)]
+
+
 def write_extras(folder) -> tuple[list[str], list[str]]:
     """What `install --shared` adds on Windows: `.relate-hook.cmd` and the lines in the project's `.gitattributes`
     that keep each launcher's line ends. Returns (what was written, the files to commit)."""
@@ -108,15 +124,9 @@ def write_extras(folder) -> tuple[list[str], list[str]]:
         cmd.write_bytes(cmd_bytes())
         out.append(f"{folder}: wrote {LAUNCHER_CMD_PATH}")
     files.append(str(LAUNCHER_CMD_PATH))
-    attrs = folder / ATTRIBUTES
-    text = attrs.read_text(encoding="utf-8") if attrs.exists() else ""
-    have = _attribute_lines(text)
-    missing = [line for line in ATTRIBUTE_LINES if line not in have]
-    if missing:
-        text = text + ("" if not text or text.endswith("\n") else "\n") + "".join(line + "\n" for line in missing)
-        attrs.write_text(text, encoding="utf-8", newline="\n")
-        out.append(f"{folder}: added {len(missing)} line(s) to {ATTRIBUTES}")
-    files.append(str(ATTRIBUTES))
+    done, more = write_attribute_lines(folder)
+    out += done
+    files += more
     return out, files
 
 
@@ -132,4 +142,4 @@ def remove_extras(folder) -> list[str]:
     return [f"{folder}: left {LAUNCHER_CMD_PATH} (its text is not what install wrote)"]
 
 
-__all__ = ["ATTRIBUTE_LINES", "KIT_NAME", "LAUNCHER_CMD", "LAUNCHER_CMD_PATH", "cmd_bytes", "remove_extras", "write_extras"]
+__all__ = ["ATTRIBUTE_LINES", "KIT_NAME", "LAUNCHER_CMD", "LAUNCHER_CMD_PATH", "cmd_bytes", "remove_extras", "write_attribute_lines", "write_extras"]
