@@ -2,11 +2,10 @@
 
     /opt/miniconda3/bin/modal run tools/change-check/modal_check.py --out DIR [--size 1440x900] [--scale 1] [--only bars]
 
-The container (Debian, Python 3.12, the repo's requirements, Playwright's Chromium, ffmpeg) holds the tracked files of the
+The container (Debian, Python 3.12, the repo's requirements, Playwright's Chromium) holds the tracked files of the
 commit only (HEAD, or the one in the environment name CHANGE_CHECK_COMMIT, such as origin/main for the before pictures: the tool's own folder
 always comes from HEAD; commit first), runs `./setup` (the repo's .venv and the relate program) and runs the stills there with
-the image's Python (which holds Playwright). Every picture, `stills.log`, `stills.json` and, with `--video`, `design-flow.webm`
-come back into DIR; the PASS and FAIL lines are printed and the exit code follows the run.
+the image's Python (which holds Playwright). Every picture and `stills.log` come back into DIR; the PASS and FAIL lines are printed and the exit code follows the run.
 
 Uses only the signed-in Modal client; no token is read, printed or written here.
 """
@@ -66,8 +65,8 @@ def run_check(size: str, scale: str, only: str):
     if not shells:
         return 1, "no Chromium headless shell under /root/.cache/ms-playwright in the image", "", {}
     cmd = [sys.executable, "tools/change-check/stills.py", "/tmp/out", "--browser", shells[-1], "--size", size, "--scale", scale]
-    if video:
-        cmd.append("--video")
+    if only:
+        cmd += ["--only", only]
     r = subprocess.run(cmd, env=env, capture_output=True, text=True)
     files = {p.name: p.read_bytes() for p in Path("/tmp/out").glob("*") if p.is_file()}
     return r.returncode, r.stdout, r.stderr[-3000:], files
