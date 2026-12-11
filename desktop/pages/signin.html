@@ -7,6 +7,9 @@
   #code { font: 700 48px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.08em; text-align: center; margin: 0.6em 0; user-select: all; }
   button { margin: 0.3em 0.5em 0.3em 0; }
   #notice { color: var(--attn); }
+  /* on setup's way to Start a project the first screen already showed the name: the step number leads instead; the why is the quiet print */
+  body:has(#stepsignin:not([hidden])) .brand, body:has(#stepsignin:not([hidden])) .brandline { display: none; }
+  #why { font-size: 14px; line-height: 21px; color: var(--text3); }
   /* with the judge's block showing, its button is the page's one main button; the GitHub button takes the quiet look */
   body:has(#judge:not([hidden])) #github button.main { background: var(--raised); border-color: var(--line2); color: var(--text); }
   body:has(#judge:not([hidden])) #github button.main:hover { background: var(--overlay); border-color: #3A3D47; }

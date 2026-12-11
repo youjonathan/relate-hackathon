@@ -75,7 +75,7 @@
     </section>
     <section class="ways">
       <div id="judge" class="judge" hidden>
-        <button id="judgego" class="action"><span class="icon"><svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16.5" rx="2"/><path d="M9.5 3h5v3h-5z"/><path d="M8.5 11h7M8.5 14.5h7M8.5 18h4"/></svg></span><span class="t">Try the example</span><span class="d">Clipboard, a finished project, opens with a short tour. No sign-in.</span></button>
+        <button id="judgego" class="action"><span class="icon"><svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16.5" rx="2"/><path d="M9.5 3h5v3h-5z"/><path d="M8.5 11h7M8.5 14.5h7M8.5 18h4"/></svg></span><span class="t">Try the example</span><span class="d">A finished project with a short tour. No sign-in.</span></button>
         <p id="judgebusy" class="small" hidden>Making your Clipboard project&hellip;</p>
         <p id="judgemsg" class="warn" hidden></p>
         <ul id="judgefix" hidden></ul>
@@ -177,7 +177,7 @@
     list.hidden = problems.length === 0;
     say(msgId, problems.length ? stopped : '');
   }
-  // Step 1: Claude Code. Asks main every 3 seconds; when it is installed and signed in the page moves on by itself.
+  // The Claude Code step. Asks main every 3 seconds; when it is installed and signed in the page goes back to the first screen by itself.
   async function checkClaude() {
     if (current !== 'claude' || checking) return;
     checking = true;

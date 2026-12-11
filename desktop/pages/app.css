@@ -71,4 +71,7 @@ html:has(body.sheet){display:flex;box-sizing:border-box;padding:5vh 1.5em}
 body.sheet{min-height:0;max-width:36em;width:100%;margin:auto;padding:36px 40px 30px;background:rgba(12,18,34,.86);border:1px solid var(--line2);border-radius:16px;box-shadow:0 30px 80px rgba(3,6,14,.55),inset 0 1px 0 rgba(238,242,250,.05)}
 body.sheet h1{font-size:30px;line-height:38px}
 body.sheet>p:last-child,body.sheet>div:last-child>p:last-child{margin-bottom:0}
-body.sheet #judge,body.sheet .judge,body.sheet #found,body.sheet .card{background:rgba(7,11,21,.42)}
+body.sheet #judge,body.sheet .judge,body.sheet #found{background:rgba(7,11,21,.42)}
+/* inside the card a quiet block is no second card: it keeps only its spacing */
+body.sheet .card{background:none;border:0;padding:0;margin:1em 0}
+body.sheet>p:empty{display:none}
