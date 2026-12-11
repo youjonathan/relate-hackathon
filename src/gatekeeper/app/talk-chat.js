@@ -131,8 +131,9 @@
     var shut = !!(m.edit && m.edit.opener && !S.editing[m.id]);
     var open = !!(m.edit && m.edit.opener && S.editing[m.id]);
     var mine = m.from === 'me' || m.from === 'person';
+    var cmp = m.compare && App.compare && App.switchOn('pins_options') ? (App.compare.attach(S.el), App.compare.html(m.compare, { compact: true })) : '';   // a design round's versions side by side
     var body = (m.to ? '<span class="tc-to">' + nb(m.to) + '</span>' : '') +
-      (mine ? bubble(m, m.status === 'failed' ? 'tc-failed' : '') : say(m)) +
+      (mine ? bubble(m, m.status === 'failed' ? 'tc-failed' : '') : say(m)) + cmp +
       (m.note && !open ? '<span class="tc-note">' + nb(m.note) + '</span>' : '') + restsOn(m.rests_on) +
       (live && shut ? '<div class="tc-pills"><button type="button" class="tc-pill tc-small" data-tc-open="' + esc(m.id) + '">' + nb(m.edit.opener) + '</button></div>' : '') +
       (live && m.edit && !shut ? editBox(S, m) : '') + (live && !shut ? pills(m) : '') +

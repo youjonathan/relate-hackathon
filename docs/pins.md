@@ -226,6 +226,10 @@ are kept in the video folder's frames file, and the same frame, same place, time
 With the switch off these POSTs answer what an unknown address answers (405). The Video screen shows "Pinned frames of this
 cut" with each picture's pin count and a link to `#/pins/<picture id>`; the picks page marks the stills already pinned.
 
+## Design rounds
+
+A pin that asks for options (the pin card's "Show me options" box, or "show me options" in its words) starts a design round with the pin's helper as its owner: the helper makes three or four clearly different versions as real changes to the team's own code, each version gets a picture taken by the demo check, and Talk, `#/compare/<id>` and the Pins screen show them side by side with the helper's pick. A person picks one or mixes them in words, and the brief goes to the helper. Behind the switch `pins_options` (off in the shipped file, and only with `pins` on); `docs/pins-options.md` has the whole of it.
+
 ## Hearing
 
 A helper hears a pin the way it hears a `Message` (`docs/hooks.md`): a helper the pin is `SENT_TO` with no Heard `OF` it is
@@ -259,4 +263,4 @@ a version (`docs/hooks.md`, "Waking an idle session"). A helper never writes a P
 `tests/test_pins_hooks.py` and `tests/test_pins_hearing_e2e.py`, `tests/test_pins_talk.py`, `tests/test_pins_video.py`, and the
 screens through node: `tests/test_pin_layer.py`, `tests/test_screen_pins.py`, `tests/test_screen_demo_pins.py`,
 `tests/test_screen_video_pins.py`, `tests/test_screen_talk_pins.py`, `tests/test_screen_graph_pins.py`. `tools/pins-check/stills.py`
-takes the pictures (`tools/pins-check/README.md`).
+takes the pictures (`tools/pins-check/README.md`). Design rounds have their own tests and pictures (`docs/pins-options.md`).

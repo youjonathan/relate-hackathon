@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import handout, partreport, sorting, talkacts, talknext
+from . import designtalk, handout, partreport, sorting, talkacts, talknext
 from .name import DISPLAY_NAME
 
 STATE_DIR = ("talk", "chat")
@@ -161,8 +161,9 @@ class Inputs:
     auto: bool = False               # the switch `orchestrator_decides` (with `talk`): All-Nighter hands parts out itself, so Talk asks no "Who takes <part>?"
     pull: bool = False               # the switch `orchestrator_decides`, a project with a kit and no run going on this laptop: Team ends with the standing "Pull an all-nighter" message
     pins: list = field(default_factory=list)   # `talknext.pin_events`, filled only while the switch `pins` is on
-    design: bool = False             # the switch `tabs_seven`: a pin line's button says "Open Design" and goes to `#/design`; off, "Open the pins" and `#/pins`
+    design_tab: bool = False         # the switch `tabs_seven`: a pin line's button says "Open Design" and goes to `#/design`; off, "Open the pins" and `#/pins`
     notes: dict | None = None        # `{"edits", "seen"}` (the Notes edits and the person's notes seen mark), filled only while `tabs_seven` and `notes_writer` are on; else None (Talk is then as it was)
+    design: list = field(default_factory=list)   # `design.read`'s rounds, filled only while design options are on
 
 
 # ---- small words ---------------------------------------------------------------------------------
@@ -1015,9 +1016,9 @@ def build(inp: Inputs) -> dict:
 
     for t in turns:
         conv = conversation_of(t.get("for") or [], person)
-        if conv == "team" and t.get("status") == "ready" and t.get("shared") is False and t.get("kind", "asked") == "asked" and not _word_command(t):
+        if conv == "team" and t.get("status") == "ready" and t.get("shared") is False and t.get("kind", "asked") == "asked":
             # an answer kept on this laptop only is not the team's: it is read in You; Team keeps the question and one line that goes there
-            # (the answer to a typed command, such as the start of a night, is All-Nighter telling the person what it chose: a plain reply in Team)
+            # (the answer to a typed command, such as the start of a night, stays in Team only once the turn is shared, and a shared turn does not come here)
             made = turn_messages(t, person)
             convs["team"] += [{**m, "to": m["to"] or to_label(t.get("for") or [])} for m in made if m["id"].endswith(":asked")]
             go = msg(f"{t['id']}:routed", "agent", ANSWERED_IN_YOU, t.get("at") or "", to=to_label(t.get("for") or []))
@@ -1052,7 +1053,8 @@ def build(inp: Inputs) -> dict:
     convs["team"] = merge_by_time(convs["team"], helper_messages(inp.asks, person))   # an agent's question and its answer go by their own times
     for source in talkacts.SOURCES:   # what other builds did, by their own times
         convs["team"] = merge_by_time(convs["team"], source(inp))
-    convs["team"] = merge_by_time(convs["team"], pin_messages(inp.pins, inp.design))   # so does each pin line
+    convs["team"] = merge_by_time(convs["team"], pin_messages(inp.pins, inp.design_tab))   # so does each pin line
+    convs["team"] = merge_by_time(convs["team"], designtalk.messages(inp.design, person))   # and each design round line
     convs["you"] = merge_by_time(convs["you"], news_messages(inp.news, inp.state["later"], inp.state["news"], notes_news(inp.notes)))   # and so does each news line
     item = the_item(inp)
     if item is not None:
