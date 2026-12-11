@@ -567,8 +567,47 @@
       if (clean() || WORK >= cap) break;
     }
     if (best.hard > 0) { shrink(best); bowLines(best); segments(best); best.cross = best.list.length > 2 ? crossings(best, true) : 0; }
+    if (best.list.some(function (n) { return n.label.pinText; })) { repairPairs(best, plainPairs(graph, version, measure, size)); bowLines(best); segments(best); best.cross = best.list.length > 2 ? crossings(best, true) : 0; }
     recentre(best);
     return best;
+  }
+
+  // With pins on a part's label the label is wider, and in a plan with no room to spare the search can end with a label covering
+  // another that stood clear without the tags. Each label that still covers another label takes the place (nudge, offset, side) that
+  // covers fewer (pairs that overlap in the plan without tags are left: `allowed`), as long as its own overlap cost does not rise; one pass, a few places each. Only runs when some part has pins.
+  function plainPairs(graph, version, measure, size) {   // the label pairs that overlap in the same plan with no tags, as `a|b` ids
+    var keep = WORK, keepLimit = LIMIT, m = build(graph, version, measure, size, null), out = {}, sh = labelledOf(m);
+    WORK = keep; LIMIT = keepLimit;
+    for (var i = 0; i < sh.length; i++) for (var j = i + 1; j < sh.length; j++) if (hit(sh[i].label.box, sh[j].label.box, 0)) out[sh[i].id + '|' + sh[j].id] = 1;
+    return out;
+  }
+  function repairPairs(model, allowed) {
+    var labelled = labelledOf(model), pad = 3, s = model.scale || 1, fu = model.fur;
+    var cardBox = { x: model.card.x - 8, y: model.card.y - 8, w: model.card.w + 16, h: model.card.h + 16 };
+    var span = [0, 4, -4, 8, -8, 12, -12, 18, -18, 26, -26];
+    function pairsOf(n) {
+      var c = 0, b = labelBox(n, n.side);
+      labelled.forEach(function (m) { if (m !== n && hit(b, labelBox(m, m.side), 0) && !allowed[n.id + '|' + m.id] && !allowed[m.id + '|' + n.id]) c++; });
+      return c;
+    }
+    labelled.forEach(function (n) {
+      var had = pairsOf(n);
+      if (!had) return;
+      var oda = n.da, odf = n.df, ofl = n.flip, here = partial(model, labelled, n, pad, fu, cardBox, model.size);
+      var bestP = had, bestC = here, bda = oda, bdf = odf, bfl = ofl;
+      for (var a = 0; a < span.length; a++) {
+        var da = n.type === 'helper' ? oda + span[a] / 2 : oda + span[a];
+        for (var dk = 0; dk < DFS.length; dk++) for (var fk = 0; fk < 2; fk++) {
+          n.da = clampDa(n, da); n.df = dfAt(n, dk); n.flip = fk ? !ofl : ofl; place(model, n, s); refreshLines(model, n.id);
+          var np = pairsOf(n), c = partial(model, labelled, n, pad, fu, cardBox, model.size);
+          if ((np < bestP || (np === bestP && c < bestC - 1e-6))) { bestP = np; bestC = c; bda = n.da; bdf = n.df; bfl = n.flip; }
+        }
+      }
+      n.da = bda; n.df = bdf; n.flip = bfl; place(model, n, s); refreshLines(model, n.id);
+      n.label.box = labelBox(n, n.side); n.label.side = n.side; n.label.align = n.side === 'L' ? 'r' : 'l';
+    });
+    var placed = labelled.map(function (n) { return { node: n, box: n.label.box, side: n.label.side }; });
+    model.overlaps = countOverlaps(model, placed);
   }
 
   // the drawing is centred in the frame by what it holds (the card, marks, labels and tags), not by the area
@@ -883,7 +922,7 @@
     if (!sp) return 0;
     var obst = [];
     model.list.forEach(function (m) { obst.push(markBox(m)); if (m.label.show) obst.push(labelBox(m, m.side)); });
-    return tagSpot(model, f, geometry(model, sp).q, sp, obst, []) ? 0 : TAG_MISS;
+    return tagSpot(model, f, geometry(model, sp).q, sp, obst, [], true) ? 0 : TAG_MISS;
   }
   function cost(model, labelled, pad) {
     var t = 0, fu = furniture(model), size = model.size, list = model.list, i, j;
@@ -1359,7 +1398,7 @@
     return own;
   }
   // the clearest place on the curve q (of spec `own`) for tag f: the pill's box, or null
-  function tagSpot(model, f, q, own, obst, placed) {
+  function tagSpot(model, f, q, own, obst, placed, any) {   // `any`: the first clear place will do (only whether there is one is asked)
     var size = model.size, cd = model.card, best = null, i, g;
     var cardBox = { x: cd.x - TAG_CARD, y: cd.y - TAG_CARD, w: cd.w + 2 * TAG_CARD, h: cd.h + 2 * TAG_CARD };
     function gap(p, b) { var dx = Math.max(b.x - p.x, 0, p.x - b.x - b.w), dy = Math.max(b.y - p.y, 0, p.y - b.y - b.h); return Math.hypot(dx, dy); }
@@ -1377,11 +1416,12 @@
         if (sp === own || (sp.dim && sp.key === 'dim:' + f.key)) continue;
         var bb = sp.bb;
         if (bb.x1 < box.x - TAG_LINE || bb.x0 > box.x + box.w + TAG_LINE || bb.y1 < box.y - TAG_LINE || bb.y0 > box.y + box.h + TAG_LINE) continue;
-        for (var j = 0; j < sp.pts.length; j++) { g = gap(sp.pts[j], box); if (g < near) near = g; }
+        for (var j = 0; j < sp.pts.length; j++) { g = gap(sp.pts[j], box); if (g < near) { near = g; if (near < TAG_LINE) break; } }   // below TAG_LINE the place is out whatever the exact gap
       }
       if (near < TAG_LINE) continue;
       var sc = Math.min(near, 40) - 30 * Math.abs(t - 0.5);
       if (!best || sc > best.sc) best = { sc: sc, x: box.x, y: box.y, w: box.w, h: box.h };
+      if (any) return best;
     }
     return best;
   }

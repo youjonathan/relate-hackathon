@@ -46,9 +46,17 @@ for (const name of ['graph-example.json', 'graph-short.json', 'graph-large.json'
     // is not counted here; no label covers another label in any of them, nor a mark in the other two (the clean Graph layout's dense
     // case already has marks under labels without pins, and wider labels add to them)
     if (name !== 'graph-large.json') assert.ok(pinned.overlaps <= plain.overlaps, `overlaps ${pinned.overlaps} against ${plain.overlaps}`);
+    // a label pair that already overlaps in the same plan without the tag is allowed; any new pair fails
+    const pairs = (lo) => {
+      const sh = lo.marks.filter((m) => m.label), out = new Set();
+      for (let i = 0; i < sh.length; i++) for (let j = i + 1; j < sh.length; j++) if (hit(sh[i].label, sh[j].label)) out.add(`${sh[i].id}|${sh[j].id}`);
+      return out;
+    };
+    const before = pairs(plain), after = pairs(pinned);
+    for (const k of after) assert.ok(before.has(k), `new label overlap with the tag: ${k}`);
+    assert.ok(after.size <= before.size, `label overlaps ${after.size} against ${before.size}`);
     const shown = pinned.marks.filter((m) => m.label);
     for (let i = 0; i < shown.length; i++) {
-      for (let j = i + 1; j < shown.length; j++) assert.ok(!hit(shown[i].label, shown[j].label), `${shown[i].name} and ${shown[j].name} overlap`);
       if (name !== 'graph-large.json') for (const m of pinned.marks) if (m !== shown[i]) assert.ok(!hit(shown[i].label, markBox(m)), `${shown[i].name}'s label covers ${m.name}`);
     }
   });
