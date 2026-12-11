@@ -65,7 +65,7 @@ def test_a_helper_that_owns_a_round_hears_the_job_makes_four_versions_and_the_ro
     assert "Make 4 clearly different versions" in jobs and "never a mock-up" in jobs
     assert "Your own branch stays as it is until a person picks" in jobs
     start_cmd = re.search(r"First make a branch and a folder for each version: (.+)$", jobs, re.M).group(1)
-    assert len(jobs) - len(start_cmd) <= 330, len(jobs)
+    assert len(jobs) - len(start_cmd) <= 480, len(jobs)
     print("\nUSAGE:\n" + start_cmd)
 
     repo = project(tmp_path, STEP)

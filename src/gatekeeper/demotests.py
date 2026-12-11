@@ -35,6 +35,7 @@ SWITCH = "demo_tests"
 OUTPUT_MAX = 2000          # characters of a test's output kept in its record: the last lines
 FOLDER = "demo-tests"      # the folder in the team's project that holds the tests
 TESTS_FILE = "tests.toml"  # in FOLDER: each step's command and time limit
+ANY_STEP = "*"             # the one table that is no step id: the test of any step with no table of its own
 
 # the slip lines the laptop's helper needs to record a test result
 SLIP_LINES = (f"add {KIND} ({', '.join(FIELDS)})", f"link {KIND} OF DemoStep")
@@ -126,8 +127,18 @@ def _step_id_ok(step_id) -> bool:
             and ITEM_ID.fullmatch(step_id) is not None)
 
 
+def test_for(tests: dict[str, Test], step_id: str) -> Test | None:
+    """The test of a step: its own table, else the `[steps."*"]` table with the real step id filled in, else None."""
+    own = tests.get(step_id)
+    if own is not None:
+        return own
+    any_ = tests.get(ANY_STEP)
+    return Test(step_id, any_.run, any_.limit) if any_ is not None else None
+
+
 def load_tests(checkout) -> dict[str, Test]:
-    """The tests file of a checkout, `{step id: Test}`; `DemoTestsError` says in one line what is wrong."""
+    """The tests file of a checkout, `{step id: Test}`, plus `{"*": Test}` when it has the catch-all table (use
+    `test_for` to look a step up); `DemoTestsError` says in one line what is wrong."""
     path = tests_path(checkout)
     shown = f"{FOLDER}/{TESTS_FILE}"
     try:
@@ -148,8 +159,8 @@ def load_tests(checkout) -> dict[str, Test]:
         raise DemoTestsError(f"{shown}: steps must be a table of tables, one per step id")
     out = {}
     for step_id, table in steps.items():
-        if not _step_id_ok(step_id):
-            raise DemoTestsError(f"{shown}: {step_id!r} is not a demo step id (it starts with demostep-)")
+        if step_id != ANY_STEP and not _step_id_ok(step_id):
+            raise DemoTestsError(f"{shown}: {step_id!r} is not a demo step id (it starts with demostep- ; \"*\" is the table for any other step)")
         if not isinstance(table, dict):
             raise DemoTestsError(f"{shown}: step {step_id} must be a table with run and limit")
         for key in table:

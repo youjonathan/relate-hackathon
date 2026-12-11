@@ -1,4 +1,4 @@
-"""Design rounds, the seam (src/gatekeeper/design.py): the `pins_options` switch is the third line from the end and off, the four kinds and
+"""Design rounds, the seam (src/gatekeeper/design.py): the `pins_options` switch is the fifth line from the end and on, the four kinds and
 nine links are in the team file as an add-only change, none of them signed, the slip lines end the hooks' list, the Graph
 never draws them, and the module imports nothing heavy."""
 
@@ -16,10 +16,10 @@ KINDS = {"DesignRound", "DesignVersion", "DesignAdvice", "DesignPick"}
 LINKS = {"ROUND_ON", "ROUND_FOR", "ROUND_AFTER", "VERSION_OF", "SHOWN_AS", "MADE_VERSION", "ADVICE_OF", "ADVISED", "PICK_IN"}
 
 
-def test_the_switch_is_the_last_line_of_the_file_and_off():
+def test_the_switch_is_the_fifth_line_from_the_end_of_the_file_and_on():
     shipped = json.loads(switches.FILE.read_text(encoding="utf-8"))
     assert list(shipped)[-8:-5] == ["product_drawn", "fresh_helper", "part_reports"]
-    assert list(shipped)[-5:] == ["pins_options", "product_live", "signin_lines", "app_setup", "tabs_seven"] and shipped["pins_options"] is False
+    assert list(shipped)[-5:] == ["pins_options", "product_live", "signin_lines", "app_setup", "tabs_seven"] and shipped["pins_options"] is True
     assert len(switches.FILE.read_text(encoding="utf-8").strip().splitlines()) == 1
     assert design.SWITCH == "pins_options"
 

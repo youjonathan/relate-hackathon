@@ -72,6 +72,14 @@ def test_step_plan_holds_the_test_of_each_step_that_shows_the_part(world, tmp_pa
     assert plan.test_cmd == "pytest" and plan.copy == world.laptop
 
 
+def test_step_plan_counts_a_step_served_only_by_the_catch_all_table(world, tmp_path, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "demo_tests")
+    make_demo(world)
+    project = project_with(tmp_path, '[steps."*"]\nrun = "true"\nlimit = 30\n')
+    plan = checks.step_plan(world.laptop, project, CAL, None, "pytest")
+    assert plan.notes == [] and plan.runs and all(t.run == "true" and t.step == s["id"] for s, t in plan.runs)
+
+
 def test_step_plan_says_when_the_switch_is_off(world, tmp_path, demo_tests_off):
     make_demo(world)
     plan = checks.step_plan(world.laptop, project_with(tmp_path, None), CAL, None, None)
