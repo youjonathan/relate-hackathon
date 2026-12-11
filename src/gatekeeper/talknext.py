@@ -516,6 +516,66 @@ def pin_events(pins: list) -> list[dict]:
     return out
 
 
+# stand-in words (picks page)
+LIVE_FOUND = "Product: found the {kind} {name} ({source}). Not the right one? Name it in .all-nighter/product.toml in the project."  # stand-in words (picks page)
+LIVE_MISSING = "Product: {name} can't run on this laptop: {missing}. The Product screen shows the drawing."  # stand-in words (picks page)
+LIVE_NOW = "The Product screen now shows {name} running live ({shows}). The drawing is one tap away."  # stand-in words (picks page)
+LIVE_KIND_WORDS = {"website": "website", "cli": "command-line tool", "phone-web": "phone app's web build",  # stand-in words (picks page)
+                   "desktop-web": "desktop app's page"}  # stand-in words (picks page)
+LIVE_OPEN_PRODUCT = "Open Product"  # stand-in words (picks page)
+LIVE_ID = "productlive:"   # the ids of the lines below: `productlive:found:<time>`, `productlive:missing:<time>`, `productlive:live:<time>`
+LIVE_WORD_MAX = 120
+
+
+def _live_state(root) -> dict | None:
+    """This laptop's `<copy>/live/state.json` (written by `productlive`), or None when it is missing or cannot be read."""
+    from . import productlive
+    try:
+        found = json.loads((productlive.state_dir(root) / "state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def _live_text(value) -> str:
+    return _fit(" ".join(value.split()), LIVE_WORD_MAX) if isinstance(value, str) else ""
+
+
+def live_events(data) -> list[dict]:
+    """The news events of the live Product frame, oldest first, from this laptop's own `live/state.json` (never from a
+    record): what was found for the product at `found_at`, why it cannot run here when a tool is missing (same time), and
+    when the frame began showing it running at `live_at`. Nothing unless the switches `product_live` and `product_drawn`
+    are both on (and then nothing of `live/` is read before that); a missing or unreadable file gives none."""
+    from . import productlive, switches
+    try:
+        root = Path(data.root)
+        if not (switches.is_on(productlive.SWITCH, root) and switches.is_on("product_drawn", root)):
+            return []
+        state = _live_state(root)
+    except Exception:
+        return []
+    if not state:
+        return []
+    out = []
+    found, found_at, live_at = state.get("found"), state.get("found_at"), state.get("live_at")
+    name = ""
+    if isinstance(found, dict) and found:
+        name = _live_text(found.get("name"))
+        kind = LIVE_KIND_WORDS.get(found.get("kind"))
+        if kind and name and _live_text(found.get("source")) and isinstance(found_at, str) and found_at:
+            out.append({"id": f"{LIVE_ID}found:{found_at}", "kind": "ProductLive", "item": "", "at": found_at, "parts": [],
+                        "line": LIVE_FOUND.format(kind=kind, name=name, source=_live_text(found.get("source")))})
+        missing = _live_text(found.get("missing"))
+        if missing and name and isinstance(found_at, str) and found_at:
+            out.append({"id": f"{LIVE_ID}missing:{found_at}", "kind": "ProductLive", "item": "", "at": found_at, "parts": [],
+                        "line": LIVE_MISSING.format(name=name, missing=missing)})
+    shows = productlive.LINES.get(state.get("live_shows"))
+    if name and shows and isinstance(live_at, str) and live_at:
+        out.append({"id": f"{LIVE_ID}live:{live_at}", "kind": "ProductLive", "item": "", "at": live_at, "parts": [],
+                    "line": LIVE_NOW.format(name=name, shows=shows.split(": ", 1)[-1])})
+    return out
+
+
 def unowned_pins(pins: list, helpers: list, live: set) -> dict:
     """`{part id: {"title", "pins": [{"id", "by", "words"}]}}`: the open pins that no helper's current task serves (none of its
     parts is served, as `pins.owners_of` reads it), by each part they are about, oldest first."""
@@ -650,6 +710,8 @@ def news(data, person: str | None, looked_at: str, project=None, skip=None) -> d
         reports_on = switches.is_on("part_reports", data.root)
         reports = report_events(data) if reports_on else []
         pinned = pin_events(pins_read(data))
+        if skip is not None:   # the docked chat's own read: its fixed-word lines never go to the model that writes a summary
+            pinned += live_events(data)
     except PageDataError:
         return {"lines": [], "total": 0}
     events = build_events(changes, questions, helpers, held, messages, names) + stale + pinned
