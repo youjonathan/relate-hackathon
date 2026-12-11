@@ -3,7 +3,7 @@ helper that makes four versions of the Keyboard row as real changes to the Clipb
 the use of the advised one (switches `pins`, `pins_options` and `talk`).
 
 Run from the repo root with a Python that has Playwright (never the .venv):
-    /opt/miniconda3/bin/python tools/design-check/stills.py OUT_DIR [--film] [--browser PATH] [--size WxH] [--scale N]
+    /opt/miniconda3/bin/python tools/design-check/stills.py OUT_DIR [--film] [--video] [--browser PATH] [--size WxH] [--scale N]
 
 The setup is the one of tools/pins-options-check/stills.py (this tool imports its helpers): a scratch git project from the Clipboard
 example with a demo test that shoots its web app, the saved example played into a temporary copy, `up` and the page server
@@ -16,6 +16,10 @@ and the advised one outlined; `Use this` (`button.cv-pick[data-cv-pick="2"]`) is
 Pictures: design-point.png, design-card.png, design-working.png, design-options.png, design-used.png.
 It prints one PASS or FAIL line per step, writes stills.json and stills.log into OUT_DIR, stops every process it started by its
 process id (also on Ctrl-C), removes its folders and exits 1 on any FAIL or page console error.
+
+The page server runs with `--claude-code` against the test stand-in for `claude` (tests/claude_standin.py: `auth status` says
+signed in, a `-p` run exits 1), so the Talk dock reads as signed in as it does with a real signed-in `claude`.
+`--video` records the flow from the click on the spot to after `Use this` as design-flow.webm (see `flow`).
 
 `--film` stops after design-options.png and leaves `up` and the page server running (with their folders), so a person can film the
 live screen: it prints the URL to open, the process numbers and how to stop them.
@@ -30,6 +34,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("pins_options_stills", os.path.join(HERE, "..", "pins-options-check", "stills.py"))
@@ -39,6 +44,9 @@ spec.loader.exec_module(P)
 S = P.S
 
 ENV_ON = "pins,pins_options,talk"
+CLAUDE_STANDIN = os.path.join(P.REPO, "tests", "claude_standin.py")
+# the page server of S.play_and_serve, started with `--claude-code` (its first check runs `claude auth status`, answered by the stand-in)
+S.SERVE_AT_CLOCK = S.SERVE_AT_CLOCK.replace("pageserver.main(sys.argv[1:])", "pageserver.main(sys.argv[1:] + ['--claude-code'])")
 WORDS = "the row is ugly, show me options"
 OWNER = "emma-claude"
 results, files, errors = P.results, P.files, P.errors
@@ -55,7 +63,8 @@ def run(args):
     scratch = tempfile.mkdtemp(prefix="design-stills-project-", dir=tmp)
     S.folders.extend([iso_home, shared, scratch])
     scratch = os.path.realpath(scratch)
-    env = {"HOME": iso_home, "CFFIXED_USER_HOME": iso_home, "RELATE_NO_BROWSER": "1", "RELATE_SWITCHES_ON": ENV_ON}
+    env = {"HOME": iso_home, "CFFIXED_USER_HOME": iso_home, "RELATE_NO_BROWSER": "1", "RELATE_SWITCHES_ON": ENV_ON,
+           "RELATE_ASSISTANT_CLAUDE": "%s %s" % (os.path.join(P.REPO, ".venv/bin/python"), CLAUDE_STANDIN), "CLAUDE_STANDIN_FAIL": "exit1"}
     full_env = dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", TZ="UTC", PYTHONUNBUFFERED="1", **env)
     full_env.pop("CLAUDE_PROJECT_DIR", None)
     port = S.free_port()
@@ -142,7 +151,7 @@ def run(args):
             page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
             page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
             try:
-                flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env)
+                flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context, tmp)
             except BaseException:
                 try:
                     page.screenshot(path=os.path.join(out, "stopped.png"))
@@ -163,22 +172,42 @@ def run(args):
     return out
 
 
-def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env):
+def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context, tmp):
     base = "http://localhost:%d/" % port
     bx, by, bw, bh = rowbox
+    pause = 0.8 if args.video else 0   # the natural pauses of the film (after the click, after typing, before Use this)
+
+    def load(pg):
+        pg.goto(base + "#/design")
+        S.wait_until(lambda: pg.query_selector(".dz-pic") is not None, "the product picture on #/design", 40, 0.2)
+        S.wait_until(lambda: pg.evaluate("() => { var p = document.querySelector('.dz-pic'); var i = p && (p.matches('img') ? p : p.querySelector('img'));"
+                                         " return !i || (i.complete && i.naturalWidth > 0); }"), "the product picture to load", 40, 0.2)
 
     # ---- the product picture, clicked at the Keyboard row ----
-    page.goto(base + "#/design")
-    S.wait_until(lambda: page.query_selector(".dz-pic") is not None, "the product picture on #/design", 40, 0.2)
-    S.wait_until(lambda: page.evaluate("() => { var p = document.querySelector('.dz-pic'); var i = p && (p.matches('img') ? p : p.querySelector('img'));"
-                                       " return !i || (i.complete && i.naturalWidth > 0); }"), "the product picture to load", 40, 0.2)
+    load(page)
     S.nap(1.2)
     pic = page.locator(".dz-pic").first
     pic.scroll_into_view_if_needed()
     S.say("The product picture is at %s in a window %dx%d; the Keyboard row is at %s of it." % (pic.bounding_box(), S.WIDTH, S.HEIGHT, rowbox))
     step(page.locator(".dz-pic").count() == 1, "#/design shows the product picture")
+    S.wait_until(lambda: page.query_selector("#td-foot .td-box, #td-foot .td-cant") is not None, "the Talk dock's ask box or its reason", 20, 0.3)
+    step(page.locator("#td-foot .td-cant").count() == 0 and "Talk needs Claude Code" not in page.inner_text("body"),
+         "the Talk dock offers its ask box and does not say Talk needs Claude Code (the setup reads as signed in)")
     shot(page, out, "design-point.png")
     box = pic.bounding_box()
+    if args.video:
+        # the recording starts here: a context of its own, the page loaded again, the setup above is not on it
+        vdir = tempfile.mkdtemp(prefix="design-video-", dir=tmp)
+        S.folders.append(vdir)
+        rec = {"ctx": page.context.browser.new_context(**S.context_args(), record_video_dir=vdir,
+                                                       record_video_size={"width": S.WIDTH, "height": S.HEIGHT}), "parts": [], "trim": 0}
+        started = time.monotonic()
+        page = recorded_page(rec, load)
+        S.nap(0.5)
+        pic = page.locator(".dz-pic").first
+        pic.scroll_into_view_if_needed()
+        box = pic.bounding_box()
+        rec["trim"] = max(0.0, time.monotonic() - started - 0.3)   # the film begins just before the click
     pic.click(position={"x": box["width"] * (bx + bw * 0.5), "y": box["height"] * (by + bh * 0.5)})   # scrolls the spot into view
     S.wait_until(lambda: page.query_selector(".dz-card") is not None, "the open card", 20, 0.2)
     if OWNER not in page.inner_text(".dz-card") and page.locator(".dz-card select").count():
@@ -186,12 +215,21 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env):
         page.select_option(".dz-card select", label="Keyboard row")
         S.nap(0.5)
     step(OWNER in page.inner_text(".dz-card"), "the card opens naming %s" % OWNER)
-    page.fill("textarea.dz-words", WORDS)
+    S.nap(pause)
+    if args.video:
+        page.locator("textarea.dz-words").press_sequentially(WORDS, delay=45)
+    else:
+        page.fill("textarea.dz-words", WORDS)
+    S.nap(pause)
     shot(page, out, "design-card.png", scroll=".dz-card")
     page.locator("button.dz-options").click()
     S.wait_until(lambda: page.query_selector(".dz-marker") is not None, "the marker on the spot", 20, 0.2)
     step(page.locator(".dz-marker").count() >= 1, "the marker sits on the spot after Show me options")
+    if args.video:
+        S.nap(1.1)   # the waiting state shows for about 2 s with the shot's own 0.9 s; the making of the versions is off camera
     shot(page, out, "design-working.png")
+    if args.video:
+        close_part(rec, page)
 
     # ---- the pin and the round ----
     pins = S.wait_until(lambda: jget(port, "/api/pins")["pins"], "the pin to be recorded", 20, 0.3)
@@ -235,6 +273,8 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env):
          "the round is ready with 4 versions, each with a picture of a different hash (%s)" % [h[:8] if h else None for h in hashes])
 
     # ---- the stage ----
+    if args.video:
+        page = recorded_page(rec, load)   # the second part of the film: the screen as it stands, the versions on the stage
     S.wait_until(lambda: page.query_selector(".dz-stage") is not None, "the screen to turn into the stage", 40, 0.3)
     S.wait_until(lambda: len(page.query_selector_all(".dz-stage .cv-item")) == 4, "four versions on the stage", 30, 0.3)
     S.wait_until(lambda: page.evaluate("() => [...document.querySelectorAll('.dz-stage .cv-img')].every(i => i.complete && i.naturalWidth > 0)"),
@@ -249,11 +289,54 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env):
         return
 
     # ---- use the advised one ----
+    S.nap(pause)
     page.locator('.dz-stage button.cv-pick[data-cv-pick="%d"]' % P.PICK).click()
     S.wait_until(lambda: str((jget(port, "/api/design/" + rid)["round"]["pick"] or {}).get("n") or "") == str(P.PICK),
                  "the pick to be recorded", 30, 0.3)
     step(True, "Use this on version %d is recorded as Jonathan's pick" % P.PICK)
     shot(page, out, "design-used.png")
+    if args.video:
+        close_part(rec, page)
+        rec["ctx"].close()
+        make_video(out, rec)
+
+
+def recorded_page(rec, load):
+    """A new page of the recording context, its console watched like the first page's, the design screen loaded."""
+    pg = rec["ctx"].new_page()
+    pg.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
+    pg.on("pageerror", lambda e: errors.append("page error: " + str(e)))
+    load(pg)
+    return pg
+
+
+def close_part(rec, page):
+    """Ends one part of the film (closing its page saves its file)."""
+    video = page.video
+    page.close()
+    rec["parts"].append(video.path())
+
+
+def make_video(out, rec):
+    """The two parts, the first from the click on, joined into design-flow.webm."""
+    target = os.path.join(out, "design-flow.webm")
+    first, second = rec["parts"]
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-ss", "%.2f" % rec["trim"], "-i", first, "-i", second,
+           "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-c:v", "libvpx", "-b:v", "2M", "-an", target]
+    try:
+        made = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        ok, why = made.returncode == 0 and os.path.getsize(target) > 0, made.stderr[-300:]
+    except (OSError, subprocess.SubprocessError) as e:
+        ok, why = False, str(e)
+    seconds = ""
+    if ok:
+        files.append("design-flow.webm")
+        try:
+            seconds = ", %s s" % subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", target],
+                                                capture_output=True, text=True, timeout=60).stdout.strip()[:6]
+        except (OSError, subprocess.SubprocessError):
+            pass
+    step(ok, "design-flow.webm made from the two parts of the recording (%s%s)" % ("%d bytes" % os.path.getsize(target) if ok else why, seconds))
 
 
 def main():
@@ -261,6 +344,8 @@ def main():
     ap.add_argument("out_dir")
     ap.add_argument("--film", action="store_true",
                     help="stop after design-options.png and leave `up` and the page server running, to film the live screen")
+    ap.add_argument("--video", action="store_true",
+                    help="record the flow from the click on the spot to after Use this as design-flow.webm in OUT_DIR (needs ffmpeg)")
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
     S.add_size_args(ap)
     args = ap.parse_args()
