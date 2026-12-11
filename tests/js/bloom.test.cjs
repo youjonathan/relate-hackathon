@@ -381,6 +381,11 @@ test('render: with a helper that has not heard in focus, the lines to helpers th
     // a focus on a helper that has heard still quiets the others
     const wrap2 = run(ids[1]);
     for (const c of lines(wrap2, 'core')) if (c.attrs['data-helper'] !== ids[1]) assert.equal(String(c.attrs['stroke-opacity']), '0.4');
+    // and its glow is only for the focused helper's solid lines: none under a core line a focus dims to 0.4
+    const dimmed = wrap2.querySelector('svg[data-bloom="core"]').all().filter((n) => n.attrs.d && String(n.attrs['stroke-opacity']) === '0.4');
+    const glows2 = wrap2.querySelector('svg[data-bloom="glow"]').all().filter((n) => n.attrs.d);
+    assert.ok(dimmed.length > 0 && glows2.length > 0);
+    for (const x of glows2) assert.ok(!dimmed.some((c) => c.attrs['data-ends'] === x.attrs['data-ends'] && c.attrs.d === x.attrs.d), 'no glow under a line the focus dims');
   } finally { delete global.document; }
 });
 
@@ -799,6 +804,46 @@ test('glow: a path under every solid lit line, same d, colour and ends, none for
     const dimD = new Set(drawn('dim').map((x) => x.attrs.d));
     assert.ok(glow.every((x) => !dimD.has(x.attrs.d)), 'no glow under a dim link');
     for (const d of core.filter((x) => x.attrs['stroke-dasharray'] !== undefined)) assert.ok(!glow.some((x) => x.attrs.d === d.attrs.d && x.attrs['data-ends'] === d.attrs['data-ends'] && solid.every((c) => c.attrs.d !== d.attrs.d)), 'no glow under a dashed line');
+  });
+});
+
+test('glow: focus then clear leaves one glow per solid full-strength line and no orphans', () => {
+  withDom((dom) => {
+    const g = fixture('graph-example.json'), wrap = new dom.Node('div'), ids = g.paths.map((p) => p.helper), kinds = ['stop', 'warned', 'go', 'soon', 'late'];
+    const helpers = Object.fromEntries(ids.map((h, i) => [h, { kind: kinds[i % 5], line: 'x' }]));
+    const draw = (focus) => Bloom.render(wrap, { graph: g, version: { id: g.version, sentence: SENTENCE }, view: { helpers, focus, cardSelected: false, justSigned: false }, reducedMotion: true });
+    const drawn = (n) => wrap.querySelector(`svg[data-bloom="${n}"]`).all().filter((x) => x.attrs.d);
+    draw(ids[0]); draw(ids[3]); draw(null);   // a heard helper, then a waiting one, then nothing in focus
+    const glow = drawn('glow'), core = drawn('core');
+    const solid = core.filter((x) => x.attrs['stroke-dasharray'] === undefined && x.attrs['stroke-opacity'] === undefined);
+    assert.ok(solid.length > 5);
+    for (const c of solid) assert.equal(glow.filter((x) => x.attrs.d === c.attrs.d && x.attrs['data-ends'] === c.attrs['data-ends']).length, 1, `one glow for ${c.attrs['data-ends']}`);
+    assert.equal(glow.length, solid.length, 'no glow is left for a line that is gone, dashed or dimmed');
+    for (const x of glow) assert.equal(String(x.attrs['stroke-opacity']), '0.7', 'every glow is back at full strength');
+  });
+});
+
+test('glow: a waiting helper that turns heard fades its half line\'s glow out with the half line', () => {
+  withDom((dom) => {
+    const g = fixture('graph-example.json'), wrap = new dom.Node('div'), ids = g.paths.map((p) => p.helper);
+    const anims = new Map();   // the fake DOM's animate does nothing: record what each element was asked to do
+    dom.Node.prototype.animate = function (frames) { const a = { frames, onfinish: null, cancel() {} }; anims.set(this, a); return a; };
+    const draw = (kind) => Bloom.render(wrap, { graph: g, version: { id: g.version, sentence: SENTENCE }, view: { helpers: Object.fromEntries(ids.map((h) => [h, { kind: h === ids[0] ? kind : 'go', line: 'x' }])), focus: null, cardSelected: false, justSigned: false }, reducedMotion: false });
+    const layerOf = (n) => wrap.querySelector(`svg[data-bloom="${n}"]`);
+    draw('soon');
+    const half = layerOf('core').all().find((n) => n.attrs['data-helper'] === ids[0] && n.attrs['data-role'] === 'half');
+    assert.ok(half, 'a waiting helper has a half line');
+    const gl = layerOf('glow').all().find((n) => n.attrs.d === half.attrs.d && n.attrs['data-ends'] === half.attrs['data-ends']);
+    assert.ok(gl, 'the half line has a glow');
+    anims.clear();
+    draw('go');
+    for (const [name, el] of [['half line', half], ['its glow', gl]]) {
+      const a = anims.get(el);
+      assert.ok(a && a.frames.opacity && a.frames.opacity[1] === 0, `the ${name} fades out`);
+      assert.ok(el.parentNode, `the ${name} stays until the fade ends`);
+      a.onfinish();
+      assert.equal(el.parentNode, null, `the ${name} is removed when the fade ends`);
+    }
   });
 });
 
