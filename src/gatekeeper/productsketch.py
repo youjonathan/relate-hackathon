@@ -285,26 +285,50 @@ def _find(block, part: str):
 
 def keep_unchanged(tree, earlier_tree, kept: list[str]):
     """Put back, from the earlier tree, the block of each part in `kept` (the main parts that did not change) wherever the new
-    tree carries it, so a model that touched a part it was told to keep does not change it. Returns the tree."""
+    tree carries it, so a model that touched a part it was told to keep does not change it. A tagged part the new tree placed
+    inside the block stays tagged: its new block takes the place of the old one in the copy. Returns the tree."""
     for part in kept:
         was, now = _find(earlier_tree, part), _find(tree, part)
         if was is not None and now is not None and was != now:
+            inside = _tagged_blocks(now)
             back = _copy.deepcopy(was)
-            _strip_tagged_inside(back)
+            _swap_tagged_inside(back, inside)
             now.clear()
             now.update(back)
     return tree
 
 
-def _strip_tagged_inside(block) -> None:
-    """Remove from `block` every descendant block that carries a `part` (another top-level part sitting inside this one), so a
-    copy put back never brings a changed part's old block with it."""
+def _tagged_blocks(block) -> dict:
+    """Every tagged block under `block` (not `block` itself), by part id."""
+    out: dict = {}
     kids = block.get("children")
-    if isinstance(kids, list):
-        block["children"] = [c for c in kids if not (isinstance(c, dict) and isinstance(c.get("part"), str))]
-        for c in block["children"]:
-            if isinstance(c, dict):
-                _strip_tagged_inside(c)
+    for c in kids if isinstance(kids, list) else []:
+        if isinstance(c, dict):
+            if isinstance(c.get("part"), str):
+                out.setdefault(c["part"], c)
+            else:
+                for k, v in _tagged_blocks(c).items():
+                    out.setdefault(k, v)
+    return out
+
+
+def _swap_tagged_inside(block, inside: dict) -> None:
+    """In `block` (a copy put back), replace each descendant block that carries a `part` with the new tree's block for that part
+    when it had one inside the old block, and drop it otherwise (the new tree carries that part elsewhere), so a copy put back
+    never brings a changed part's old block with it."""
+    kids = block.get("children")
+    if not isinstance(kids, list):
+        return
+    out = []
+    for c in kids:
+        if isinstance(c, dict) and isinstance(c.get("part"), str):
+            if c["part"] in inside:
+                out.append(inside[c["part"]])
+            continue
+        if isinstance(c, dict):
+            _swap_tagged_inside(c, inside)
+        out.append(c)
+    block["children"] = out
 
 
 def _tagged(block) -> list[str]:

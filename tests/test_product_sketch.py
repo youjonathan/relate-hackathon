@@ -451,6 +451,18 @@ def test_keep_unchanged_does_not_bring_back_another_part_that_sat_inside():
     productdrawing.validate_tree(kept, ["a", "b"], "phone")
 
 
+def test_keep_unchanged_keeps_the_new_blocks_of_parts_the_new_tree_placed_inside_the_kept_one():
+    tree = json.loads((ROOT / "src/gatekeeper/app/product-examples/clipboard.json").read_text(encoding="utf-8"))
+    new = json.loads(json.dumps(tree))
+    pins = productsketch._find(new, "pins")
+    changed = next(b for b in [pins] + list(pins.get("children") or []) if isinstance(b.get("text"), str))
+    changed["text"] = "A changed text for the pins"
+    parts = sorted(set(_tagged(tree)))
+    kept = productsketch.keep_unchanged(new, tree, ["keyboard-row", "history", "laptop-link"])
+    assert sorted(_tagged(kept)) == sorted(_tagged(tree)) and "A changed text for the pins" in json.dumps(kept)
+    productdrawing.validate_tree(kept, parts, "phone")
+
+
 def test_a_claimed_run_is_not_started_by_a_second_process(copy_dir, data, key, core):
     path = productsketch._state_file(copy_dir, V2)
     path.parent.mkdir(parents=True, exist_ok=True)

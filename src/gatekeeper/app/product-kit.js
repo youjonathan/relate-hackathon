@@ -661,6 +661,7 @@
         if (!open) break;
         if (over() > over0 + 1) { dropStrips(); made = {}; noGap = true; }   // the strips pushed content out: open none
       }
+      if (h._stage.querySelectorAll && h._stage.querySelectorAll('.pk-gapstrip').length) fitChats();   // a strip opened by the last pass takes room from a chat thread
     }
 
     function build_(o) {

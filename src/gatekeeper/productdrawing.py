@@ -614,10 +614,7 @@ def _builders(data, version_id: str, rows: list[dict] | None = None) -> dict[str
 
 def _sketch_state(copy, version_id) -> dict:
     from . import productsketch
-    try:
-        got = productsketch.status(copy, version_id)
-    except NotImplementedError:
-        return {"state": "none"}
+    got = productsketch.status(copy, version_id)
     return got if isinstance(got, dict) and got.get("state") in ("none", "running", "refused", "done") else {"state": "none"}
 
 
@@ -625,8 +622,6 @@ def _plain_frame(version, rows) -> str:
     from . import productsketch
     try:
         frame = productsketch.pick_frame(version.get("product") or version.get("sentence") or "", rows)
-    except NotImplementedError:
-        return "diagram"
     except Exception:   # the assistant's pick is never worth a broken page
         return "diagram"
     return frame if frame in ALL_FRAMES else "diagram"

@@ -888,7 +888,7 @@
   function pollSlow() {
     Promise.all([
       get('/api/switches').then(function (j) { state.switches = j && typeof j === 'object' ? j : {}; },
-        function () { state.switches = {}; }),   // a failed request switches every screen off
+        function () { if (!state.switches) state.switches = {}; }),   // a failed read keeps the last good answer
       get('/api/helpers').then(function (h) { state.helpers = h; }, function () {}),
       get('/api/copies').then(function (c) { state.copies = c; state.copiesAt = performance.now(); }, function () {})
     ]).then(function () {
