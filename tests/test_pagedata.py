@@ -324,6 +324,49 @@ def test_copies_gives_replay_of_only_for_a_session_replay_copy(tmp_path):
     assert got["replay_of"] is None and got["own_records"] == 0
 
 
+def test_the_played_example_lists_three_laptops_and_never_its_replay_copy(tmp_path):
+    inside = played_example(tmp_path)   # in its play folder: the session marker is beside it
+    for d in (inside,):
+        with PageData(d) as data:
+            got = data.copies()
+            helpers = data.helpers()["helpers"]
+            laptops = [l["copy"] for l in data.change("version-jonathan-2")["laptops"]]
+        assert got["copy"] == "jonathan-replay" and got["replay_of"] == "jonathan"
+        assert [o["copy"] for o in got["others"]] == ["emma", "jonathan", "matthew"]
+        assert "records read from 3 other copies" in got["coverage"]
+        assert {h["laptop"] for h in helpers if h["laptop"]} <= {"jonathan", "emma", "matthew"}
+        assert laptops == ["jonathan", "emma", "matthew"]
+
+
+def test_a_played_copy_served_through_a_symlink_is_still_known_as_a_replay(tmp_path):
+    played = played_example(tmp_path)
+    link = tmp_path / "elsewhere" / "current"   # the film serves the copy through a link in a folder with no session marker
+    link.parent.mkdir()
+    link.symlink_to(played, target_is_directory=True)
+    with PageData(link) as data:
+        got = data.copies()
+    assert got["replay_of"] == "jonathan" and [o["copy"] for o in got["others"]] == ["emma", "jonathan", "matthew"]
+    with PageData(link) as data:   # known by the marker beside the real folder
+        assert data._replay_of() == "jonathan"
+    assert PageData(played)._replay_of() == "jonathan"
+    moved = tmp_path / "moved"
+    shutil.copytree(played, moved)
+    with PageData(moved) as data:
+        assert data._replay_of() is None   # no marker anywhere: a copy moved out of its play folder is not detected
+
+
+def test_a_record_naming_the_replay_copy_is_no_laptop_and_a_viewer_helper_stands_for_the_laptop_it_replays(tmp_path):
+    d = played_example(tmp_path)
+    with PageData(d) as data:
+        entries, bad = data._log_entries()
+        copy = dict(next(e for e in entries if e["record"]["copy"] == "emma"))
+        copy["record"] = {**copy["record"], "copy": "jonathan-replay"}   # a record of the viewer's name that arrived as a received one
+        data._log_entries = lambda: (entries + [copy], bad)
+        got = data.copies()
+        assert [o["copy"] for o in got["others"]] == ["emma", "jonathan", "matthew"]
+        assert data._viewer_laptop("jonathan-replay") == "jonathan" and data._viewer_laptop("emma") == "emma"
+
+
 def test_copies_says_the_servers_clock(data):
     import re
     from datetime import datetime, timezone
@@ -937,3 +980,9 @@ def test_a_name_is_cut_by_characters_as_the_hooks_cut_it(copy_dir):
     with PageData(copy_dir) as pd:
         line = pd.change("version-2")["opening"]["matthew-codex-1"]
     assert line.startswith(title[:39] + "\u2026 was dropped by Jonathan") and line == _hook_line(copy_dir, "matthew-codex-1")
+
+
+def test_the_replay_names_match_the_session_ones():
+    from gatekeeper import pagedata, session
+    assert pagedata._REPLAY_SUFFIX == session._REPLAY_SUFFIX
+    assert pagedata._SESSION_MARKER == session.MARKER

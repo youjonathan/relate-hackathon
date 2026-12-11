@@ -278,6 +278,14 @@ class TalkWrites:
         if not isinstance(everyone, bool):
             raise WriteError(400, "everyone is true or false")
         quote, picked = self._check_quote(body.get("quote")), self._check_picked(body.get("picked"))
+        if not quote and not picked:   # the words may answer a question waiting in this conversation: then they do what its tap does
+            try:
+                said = self._check_asked(asked)
+            except WriteError:
+                said = None   # the refusals are made below, as for any turn
+            typed = getattr(self, "typed_reply", None)   # set by `TalkChatWrites`, which reads the conversation's questions
+            if said is not None and typed is not None and (rid := typed(said, everyone)) is not None:
+                return 202, {"ok": True, "id": rid, "replied": True}
         if switches.is_on("invite", self.root) and switches.is_on("invite_talk", self.root) and invitetalk.parse(asked) is not None:
             self._check_asked(asked)   # an invite turn gets the refusals any turn gets, before the program answers it
             kept = self._invite_turn(asked)

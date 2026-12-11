@@ -844,7 +844,9 @@
       // a played session's copy (replay_of) is a viewer: the laptop it replays is listed in its place as this laptop
       var here = thisLaptop();
       laptops.push({ name: here, here: true });
-      (c.others || []).forEach(function (o) { if (o.copy !== here) laptops.push({ name: o.copy, here: false }); });
+      (c.others || []).forEach(function (o) {   // the played copy's own name is never another laptop, and each laptop is listed once
+        if (o.copy !== here && o.copy !== c.copy && !laptops.some(function (l) { return l.name === o.copy; })) laptops.push({ name: o.copy, here: false });
+      });
     }
     h += '<div class="sec">Laptops</div>';
     laptops.forEach(function (l) {

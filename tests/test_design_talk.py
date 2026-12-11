@@ -73,7 +73,7 @@ def test_the_three_lines_and_their_words():
     ready = lines[1]
     assert ready["text"] == "emma-claude made 2 versions of the step “Paste”. emma-claude's pick: 2, “calmer”."
     assert ready["at"] == "2026-12-10T10:05:00Z" and ready["compare"]["kind"] == "design" and ready["compare"]["can_pick"] is True
-    assert [(b["label"], b["kind"], b["href"]) for b in ready["buttons"]] == [("Open side by side", "open", "#/compare/designround-x-1")]
+    assert [(b["label"], b["kind"], b.get("href", "")) for b in ready["buttons"]] == [("Open side by side", "open", "#/compare/designround-x-1"), ("One", "reply", ""), ("Two", "reply", "")]   # a typed pick: one reply for each version while the round waits
     pick = {"id": "k", "n": 2, "words": "", "by": "emma", "at": "2026-12-10T10:10:00Z", "message": "m"}
     texts = {m["id"].rsplit(":", 1)[1]: m for m in designtalk.messages([a_round_dict(state="picked", pick=pick)], "emma")}
     assert texts["picked"]["text"] == "Emma picked 2 for the step “Paste”; sent to emma-claude as its brief."

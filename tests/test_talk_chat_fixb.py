@@ -89,10 +89,9 @@ def test_reading_you_moves_since_you_last_looked_on_and_keeps_the_lines_as_read_
     after = [m for m in talkacts.flat(feed(fullpage)["you"]["messages"]) if m["id"].startswith("news:")]
     assert [(m["id"], m["text"], m["buttons"]) for m in after] == [(m["id"], m["text"], m["buttons"]) for m in before]
     assert talknext.read_state(fullpage.copy, "jonathan")["looked_at"] >= max(m["at"] for m in before if m["at"])
-    # "Later" still hides one of them
-    with_button = next(m for m in after if any(b["id"] == "later" for b in m["buttons"]))
-    assert reply(fullpage, with_button["id"], "later")[0] == 200
-    assert with_button["id"] not in [m["id"] for m in talkacts.flat(feed(fullpage)["you"]["messages"])]
+    # "Later" is no longer offered: a news line has no button
+    assert all(m["buttons"] == [] for m in after)
+    assert reply(fullpage, after[0]["id"], "later")[0] == 404
     # reading Team does not look at the news
     fresh = talknext.read_state(fullpage.copy, "jonathan")
     fullpage.post("/api/talk/chat/read", {"conversation": "team"})
@@ -158,7 +157,7 @@ def test_a_part_handed_a_second_time_shows_its_hand_off_after_the_second_tap():
     assert team[-1]["kind"] == "acts" and team[-1]["summary"] == "Handed out 1 part"
     texts = [m["text"] for m in talkacts.flat(team)]            # the hand-off is an action inside the group
     assert texts[-2:] == ["matthew-codex-1", "Handed Keyboard row to matthew-codex-1 on matthew's laptop."], texts
-    assert texts.count("Handed Keyboard row to matthew-codex-1 on matthew's laptop.") == 1
+    assert sum(t.startswith("Handed Keyboard row to matthew-codex-1 on matthew's laptop.") for t in texts) == 1   # said once (with the words that change its brief after it)
     assert texts[:2] == ["emma-claude is free. Who takes Keyboard row?", "emma-claude"]
 
 

@@ -216,8 +216,9 @@ def with_drawn(extra_env):
     return env
 
 
-def play_and_serve(label, pace, port, extra_env=None, clock=DEMO_CLOCK):
-    """Plays the example at `pace` into a new folder and serves the played copy on `clock` (a datetime expression; default the example's clock); returns (play, page server, folder)."""
+def play_and_serve(label, pace, port, extra_env=None, clock=DEMO_CLOCK, via_symlink=False):
+    """Plays the example at `pace` into a new folder and serves the played copy on `clock` (a datetime expression; default the example's clock); returns (play, page server, folder).
+    `via_symlink` serves the copy through a link in another folder, as the film's Graph shot does."""
     folder = tempfile.mkdtemp(prefix="screen-stills-", dir=os.environ.get("TMPDIR") or "/tmp")
     folders.append(folder)
     play = start("%s play (pace \"%s\")" % (label, pace),
@@ -227,9 +228,15 @@ def play_and_serve(label, pace, port, extra_env=None, clock=DEMO_CLOCK):
                "the played copy's graph folder", 40)
     if play.poll() not in (None, 0):   # an instant play ends by itself, cleanly, once every record is in
         raise Failure("The %s play stopped early." % label)
+    copy = os.path.join(folder, "jonathan")
+    if via_symlink:
+        linked = tempfile.mkdtemp(prefix="screen-stills-link-", dir=os.environ.get("TMPDIR") or "/tmp")
+        folders.append(linked)
+        copy = os.path.join(linked, "current")
+        os.symlink(os.path.join(folder, "jonathan"), copy, target_is_directory=True)
     serve = ["-c", SERVE_AT_CLOCK % clock]   # by default the example's clock, so Demo and Product say the same hours left
     server = start("%s page server on port %d" % (label, port),
-                   serve + [os.path.join(folder, "jonathan"), "--port", str(port), "--person", "jonathan"],
+                   serve + [copy, "--port", str(port), "--person", "jonathan"],
                    log_path=os.path.join(folder, "pageserver.log"), extra_env=with_drawn(extra_env))
 
     def answers():
