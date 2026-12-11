@@ -111,10 +111,25 @@ def test_addresses_with_the_switch_off_are_as_before(stubs, hash_, name, section
 
 
 def test_switch_off_side_bar_is_byte_for_byte_main_apps(stubs):
-    """The fixture is the side bar main's app.js (bcf79ba4) draws for this same spec with the same stand-in screens."""
+    """The fixture is the side bar main's app.js (f5c16e7d) draws for this same spec with the same stand-in screens."""
     _, sb = shown(stubs, OFF, "#/product", person="jonathan")
     fixture = Path(__file__).parent / "fixtures" / "side_bar_main_switch_off.html"
     assert sb == fixture.read_text(encoding="utf-8")
+
+
+def test_switch_off_side_bar_with_orchestrator_decides_on_is_main_apps(stubs):
+    """Main's app.js (f5c16e7d) with `orchestrator_decides` on has no Agents and Work list rows; so does ours with `tabs_seven` off."""
+    _, sb = shown(stubs, dict(OFF, orchestrator_decides=True), "#/product", person="jonathan")
+    assert rows(sb) == ["talk", "event", "product", "demo", "pins", "notes", "research", "helpers", "rights", "graph"]
+    assert sb == (Path(__file__).parent / "fixtures" / "side_bar_main_switch_off_orchestrator_decides.html").read_text(encoding="utf-8")
+
+
+def test_addresses_with_the_switch_on_and_orchestrator_decides_on_or_off(stubs):
+    for od in (True, False):
+        for hash_, name in (("#/agents", "helpers"), ("#/work", "helpers"), ("#/agents/run1", "helpers"), ("#/agents/run1/2", "agents")):
+            got, sb = shown(stubs, dict(ON, orchestrator_decides=od), hash_)
+            assert got["shown"]["name"] == name and got["section"] is None and got["shown"]["section"] is None
+        assert rows(sb) == ["talk", "event", "product", "design", "research", "agents", "graph"]
 
 
 def test_the_off_fixture_turns_only_tabs_seven_off_and_the_app_draws_main(stubs, tabs_seven_off):
