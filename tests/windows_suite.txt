@@ -42,3 +42,4 @@ tests/test_join.py
 tests/test_join_git.py
 tests/test_join_github.py
 tests/test_always_on.py
+tests/test_win_lineendings.py
