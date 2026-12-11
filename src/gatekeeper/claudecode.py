@@ -96,10 +96,11 @@ def _reset() -> None:
 
 
 def _split(value: str) -> list[str]:
-    """`shlex.split` of the override. On Windows the backslashes of a path stay and the quotes around a part go."""
+    """`shlex.split` of the override. On Windows the backslashes of a path stay and the quotes around a part go, the
+    double ones a PowerShell user types and the single ones `shlex.quote` gives (the tests' stand-in lines)."""
     if not oscompat.IS_WINDOWS:
         return shlex.split(value)
-    return [p[1:-1] if len(p) > 1 and p[0] == p[-1] == '"' else p for p in shlex.split(value, posix=False)]
+    return [p[1:-1] if len(p) > 1 and p[0] == p[-1] and p[0] in "\"'" else p for p in shlex.split(value, posix=False)]
 
 
 def command() -> list[str] | None:
