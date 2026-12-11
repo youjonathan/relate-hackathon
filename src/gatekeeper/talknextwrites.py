@@ -32,6 +32,7 @@ from .pagedata import PageDataError
 RETRY_AFTER = 60.0        # seconds a failed call is left alone before a read asks again
 KEY_RE = re.compile(r"[0-9a-f]{32}")
 FAILED = "All-Nighter could not answer. Try again in a minute."
+NO_REPORT = "There is no such report."   # stand-in words (picks page)
 
 
 def _now() -> str:
@@ -197,9 +198,14 @@ class TalkNextWrites:
         `news_shown` lines (all of them when there are no more), the summary when there are more, how many more."""
         found = talknext.news(data or self.data, self.person, looked_at, self.project)
         lines, shown = found["lines"], talknext.SECTION["news_shown"]
+        reports = [l for l in lines if l.get("report")]   # the part reports come first and are never part of the summary or "and N more"
+        lines = [l for l in lines if not l.get("report")]
         more = max(found["total"] - shown, 0)
-        return {"lines": [{k: l[k] for k in ("id", "line", "at", "check")} for l in lines[-shown:]],
-                "summary": self.summary(lines) if more else None, "more": more, "looked_at": looked_at}
+        out = {"lines": [{k: l[k] for k in ("id", "line", "at", "check", *(("report",) if l.get("report") else ()))} for l in reports + lines[-shown:]],
+               "summary": self.summary(lines) if more else None, "more": more, "looked_at": looked_at}
+        if "reports_more" in found:
+            out["reports_more"] = found["reports_more"]
+        return out
 
     def chat_news(self, looked_at: str, data, skip) -> dict:
         """The news for the docked chat's You, a list and never a summary (no model call, no key spent): `{"lines", "more",
@@ -208,9 +214,27 @@ class TalkNextWrites:
         (where "and N more" goes), and each skipped event's line as it reads now."""
         found = talknext.news(data, self.person, looked_at, self.project, skip)
         lines = found["lines"]
-        return {"lines": [{**{k: l[k] for k in ("id", "line", "at", "check")}, "shown": bool(l.get("shown"))} for l in lines], "more": max(found["total"] - len(lines), 0),
-                "more_at": lines[-1]["at"] if lines and found["total"] > len(lines) else "", "kept_lines": found.get("again", {}),
-                "looked_at": looked_at}
+        others = [l for l in lines if not l.get("report")]   # "and N more" and its time are about the other lines only
+        out = {"lines": [{**{k: l[k] for k in ("id", "line", "at", "check")}, "shown": bool(l.get("shown")), **({"report": l["report"]} if l.get("report") else {})} for l in lines],
+               "more": max(found["total"] - len(others), 0),
+               "more_at": others[-1]["at"] if others and found["total"] > len(others) else "", "kept_lines": found.get("again", {}),
+               "looked_at": looked_at}
+        if "reports_more" in found:
+            out["reports_more"] = found["reports_more"]
+        return out
+
+    def report(self, report_id: str) -> tuple[int, dict]:
+        """`GET /api/reports/<id>` (switch `part_reports`): one part report in full, `{"ok", "id", "at", "end", "by", "title",
+        "part", "branch", "commit", "tests", "text", "note", "helper", "line"}`; 404 with one plain line when there is none."""
+        from . import partreport
+        try:
+            found = partreport.get(self.data, report_id)
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        if found is None:
+            raise WriteError(404, NO_REPORT)
+        return 200, {"ok": True, **{k: found[k] for k in ("id", "at", "end", "by", "title", "part", "branch", "commit", "tests", "text", "note")},
+                     "helper": found.get("helper") or "", "line": partreport.line(found)}
 
     # ---- the routes ---------------------------------------------------------------------------
 

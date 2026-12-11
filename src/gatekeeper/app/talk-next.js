@@ -17,9 +17,18 @@
   var NOT_NOW_FAILED = 'It could not be set aside. Try again.';
   var SEEN_FAILED = 'It could not be marked as seen. Try again.';
   var WRITING = 'All-Nighter is writing it up…';
+  var OPEN_REPORT = 'Open the report';   // stand-in words (picks page)
+  var CLOSE_REPORT = 'Close';   // stand-in words (picks page)
+  var LOADING_REPORT = 'Reading the report…';   // stand-in words (picks page)
+  var REPORT_FAILED = 'The report could not be opened. Try again.';   // stand-in words (picks page)
+  var BRANCH_LABEL = 'Branch';   // stand-in words (picks page)
+  var COMMIT_LABEL = 'Last commit';   // stand-in words (picks page)
+  var TESTS_LABEL = 'Last test result';   // stand-in words (picks page)
+  var NO_TESTS = 'none ran';   // stand-in words (picks page)
+  var MORE_REPORTS = ' more reports';   // stand-in words (picks page)
   var ISO = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z/g;
 
-  var S = null;           // { el, ans, busy, err, mine } while a block is mounted
+  var S = null;           // { el, ans, busy, err, report } while a block is mounted
   var listening = false;
 
   function enc(id) { return encodeURIComponent(id); }
@@ -58,8 +67,23 @@
   }
 
   function checkHtml(c) { return c ? '<div class="tn-chk t3">' + esc(clock(c)) + '</div>' : ''; }
+  function reportBoxHtml(r) {   // the full report: its words as plain preformatted text, then where the work is
+    if (!r) return '';
+    if (r.state === 'loading') return '<div class="tn-wait t3">' + esc(LOADING_REPORT) + '</div>';
+    if (r.state === 'failed') return '<div class="tn-fail">' + esc(r.reason || REPORT_FAILED) + '</div>';
+    var d = r.data || {};
+    return '<div class="tn-rbox"><pre class="tn-rtext">' + esc(d.text || '') + '</pre>' +
+      '<div class="tn-rwhere t2">' + esc(BRANCH_LABEL + ': ' + (d.branch || '') + '. ' + COMMIT_LABEL + ': ' + (d.commit || '') + '. ' +
+        TESTS_LABEL + ': ' + (d.tests || NO_TESTS)) + '</div>' +
+      '<div class="tn-acts"><span class="btn sm ghost" data-tn="rclose">' + esc(CLOSE_REPORT) + '</span></div></div>';
+  }
   function newsLinesHtml(lines) {
     return lines.map(function (l) {
+      if (l.report) {
+        var open = S.report && S.report.id === l.report;
+        return '<div class="tn-nl tn-rep"><div class="tn-nt">' + esc(clock(l.line)) + '</div>' + checkHtml(l.check) +
+          (open ? reportBoxHtml(S.report) : '<div class="tn-acts"><span class="btn sm ghost" data-tn="report" data-id="' + esc(l.report) + '">' + esc(OPEN_REPORT) + '</span></div>') + '</div>';
+      }
       return '<div class="tn-nl"><div class="tn-nt">' + esc(clock(l.line)) + '</div>' + checkHtml(l.check) + '</div>';
     }).join('');
   }
@@ -75,10 +99,15 @@
   function newsHtml(n) {
     if (!n || !n.lines || !n.lines.length) return '';
     var sum = n.summary, ready = sum && sum.state === 'ready' && sum.sentences && sum.sentences.length;
+    var reports = n.lines.filter(function (l) { return l.report; }), others = n.lines.filter(function (l) { return !l.report; });
     var h = '<div class="tn-news"><div class="tn-lab t3">Since you last looked</div>';
+    if (reports.length) {   // the part reports come first, newest first, whatever the rest shows
+      h += newsLinesHtml(reports);
+      if (n.reports_more) h += '<div class="tn-more t3">' + esc('and ' + n.reports_more + MORE_REPORTS) + '</div>';
+    }
     if (ready) h += newsSentencesHtml(sum.sentences);
     else {
-      h += newsLinesHtml(n.lines);
+      h += newsLinesHtml(others);
       if (n.more) h += '<div class="tn-more t3">' + esc('and ' + n.more + ' more') + '</div>';
       if (sum && sum.state === 'working') h += '<div class="tn-wait t3">' + esc(WRITING) + '</div>';
       else if (sum && sum.state === 'failed') h += '<div class="tn-fail">' + esc(sum.reason || '') + '</div>';
@@ -161,10 +190,27 @@
     });
     draw();
   }
+  function openReport(id) {   // GET /api/reports/<id>: the full report shows under its line until it is closed
+    var mine = S;
+    if (!S || !id) return;
+    var r = S.report = { id: id, state: 'loading', data: null };
+    draw();
+    App.get('/api/reports/' + enc(id)).then(function (d) {
+      if (S !== mine || mine.report !== r) return;
+      if (d && typeof d === 'object' && d.ok !== false && typeof d.text === 'string') { r.state = 'ready'; r.data = d; }
+      else { r.state = 'failed'; r.reason = (d && d.reason) || ''; }
+      draw();
+    }, function () {
+      if (S !== mine || mine.report !== r) return;
+      r.state = 'failed'; draw();
+    });
+  }
   function onClick(e) {
     var c = e && e.target && e.target.closest ? e.target.closest('[data-tn]') : null;
     if (!c || !S) return;
-    if (c.getAttribute('data-tn') === 'dismiss') dismiss(c.getAttribute('data-item'));
+    if (c.getAttribute('data-tn') === 'report') openReport(c.getAttribute('data-id'));
+    else if (c.getAttribute('data-tn') === 'rclose') { S.report = null; draw(); }
+    else if (c.getAttribute('data-tn') === 'dismiss') dismiss(c.getAttribute('data-item'));
     else if (c.getAttribute('data-tn') === 'seen') seen();
   }
 

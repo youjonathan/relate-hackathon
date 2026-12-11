@@ -116,7 +116,9 @@ def test_the_kinds_links_and_slip_lines_are_the_contract():
     assert not {"DRAWS", "DRAWN_ON"} & set(schema.SYSTEM_LINKS)
     for line in productdrawing.SLIP_LINES:
         slips.parse_grant(line, team)
-    assert hooks.SLIP_LINES[-len(productdrawing.SLIP_LINES):] == productdrawing.SLIP_LINES
+    from gatekeeper import partreport   # the part reports' lines come after the product drawing's
+    after = len(partreport.SLIP_LINES)
+    assert hooks.SLIP_LINES[-after - len(productdrawing.SLIP_LINES):-after] == productdrawing.SLIP_LINES
 
 
 def test_the_product_screen_hook_is_one_if_that_leaves_the_switch_off_page_alone():
