@@ -1,6 +1,6 @@
 /* The chat's turns (talk-chat.js): only tc- names, and look.css's own variables. No amber here: amber is the unread dot
    the dock draws. The look is the V1 drawing's: the person's own words are a bubble on the right, a teammate's a bubble on the left with their name above, All-Nighter's are plain text,
-   what it did is one grey line that opens to rows. The indigo is the person's own colour (their bubble, the reply pills). */
+   what it did is one grey line that opens to rows. The indigo is the person's own colour (their bubble, ). */
 .tc{--tc-ind:#8C9EFF;--tc-ind-line:rgba(160,175,255,.4);display:flex;flex-direction:column;gap:12px;min-width:0;font-size:13.5px;line-height:21px}
 .tc-row{display:flex;align-items:flex-start;gap:8px;min-width:0}
 .tc-row.tc-me{justify-content:flex-end}
@@ -27,20 +27,7 @@
 .tc-rests ul{list-style:none;margin:4px 0 2px;padding-left:9px;border-left:1px solid var(--line2);display:flex;flex-direction:column;gap:3px}
 .tc-lk{color:var(--text2);text-decoration:underline;text-decoration-color:var(--text3);text-underline-offset:3px}
 .tc-lk:hover{color:var(--text)}
-.tc-pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}   /* 4 above (the column's own 4) and the row's 8 below: 8 each way */
-.tc-pill{box-sizing:border-box;margin:0;display:inline-block;height:26px;padding:0 12px;border:1px solid var(--tc-ind-line);border-radius:13px;background:rgba(91,108,240,.10);color:var(--text);font:600 12px/24px var(--font-text);white-space:nowrap;cursor:pointer;text-decoration:none}   /* a block, not a flex row: a flex row drops the space before the hyphen-word span; 24 = 26 less the two border lines, so the text stays centred */
-.tc-pill:hover{background:rgba(91,108,240,.24);border-color:var(--tc-ind)}
-.tc-pill:focus-visible{outline:2px solid var(--tc-ind);outline-offset:2px}
-.tc-pill.tc-small{color:var(--text2)}
-.tc-pill.tc-open{border-color:var(--line2);background:var(--raised)}   /* a link, the same pill as a reply: shape, height and type are the pill's own */
-.tc-pill.tc-open:hover{background:var(--overlay);border-color:var(--text3)}
-.tc-edit{display:flex;flex-direction:column;gap:4px;width:100%;margin-top:4px}
-.tc-edit-l{font-size:12px;line-height:16px;font-weight:600;color:var(--text2)}
-.tc-edit-t{width:100%;min-width:260px;resize:vertical;padding:8px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--panel);color:var(--text);font:13px/19px var(--font-text)}
-.tc-edit-t:focus{outline:none;border-color:var(--tc-ind)}
-.tc-count{align-self:flex-end;font-size:11px;line-height:14px;color:var(--text3);font-variant-numeric:tabular-nums}
 .tc-decided{margin-top:0;padding:0 2px;font-size:12px;line-height:17px;color:var(--text3);text-wrap:pretty}
-.tc-edit-t.tc-edit-s{min-height:0}
 .tc-report{display:flex;flex-direction:column;gap:6px;min-width:0;margin-top:4px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
 .tc-rtext{margin:0;max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/17px var(--font-text);color:var(--text)}
 
@@ -61,7 +48,7 @@
 .tc-link{padding:0;color:var(--text2);font-size:12.5px;line-height:18px;text-decoration:underline;text-decoration-color:rgba(166,171,186,.4);text-underline-offset:3px}
 .tc-link:hover{color:var(--text)}
 .tc-sum:focus-visible,.tc-step:focus-visible,.tc-link:focus-visible,.tc-goto:focus-visible{outline:2px solid var(--tc-ind);outline-offset:2px}
-.tc-goto{padding:0;color:var(--text3);font-size:12.5px;line-height:18px}   /* a turn answered in the other conversation: one quiet line that goes there */
+.tc-goto{padding:0;text-decoration:none;color:var(--text3);font-size:12.5px;line-height:18px}   /* a turn answered in the other conversation: one quiet line that goes there */
 .tc-q{margin:0 0 6px;padding:1px 0 1px 9px;border-left:2px solid var(--tc-ind);font-style:italic;color:var(--text2)}   /* the quoted passage above the words */
 .tc-card{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--line2);border-radius:10px;background:var(--raised);color:var(--text);text-decoration:none}
 .tc-card:hover{border-color:var(--text3);background:var(--overlay)}

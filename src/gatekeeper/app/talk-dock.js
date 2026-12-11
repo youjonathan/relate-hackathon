@@ -3,8 +3,8 @@
 // unread messages and is not open) and Hide (the panel folds into a small "Talk" opener at the top right; the choice is
 // kept in localStorage). Which tab opens: Team, except You on the first open of the day (the local date is kept in
 // localStorage) and when You has unread lines as the dock first draws on a screen; a tab the person picks by hand is
-// kept for that screen and replaces only the Team default afterwards. Its body is App.talkChat(el, conversation, feed, onReply) (talk-chat.js),
-// which draws the turns; until that script is loaded a plain list of each message's text stands in. Its foot is the
+// kept for that screen and replaces only the Team default afterwards. Its body is App.talkChat(el, conversation, feed) (talk-chat.js),
+// which draws the turns (no button and no box in them: this foot box is the one place to type, and a question in the chat is answered here); until that script is loaded a plain list of each message's text stands in. Its foot is the
 // box with its round send arrow, and under it the small grey line of who sees the open conversation: in Team the post
 // carries everyone: true, in You it does not; when the feed says can_ask is false the feed's cannot_ask line takes the
 // box's place. It reads GET /api/talk/chat when the frame first draws it and every 4 s while the switch is on, and
@@ -24,7 +24,7 @@
   var KEY = 'td-open';      // localStorage: '0' when the person hid the panel
   var TAB_KEY = 'td-tab-';  // localStorage: the tab the person picked by hand on a screen (this plus the screen's name)
   var DAY_KEY = 'td-day';   // localStorage: the local date of the last day the dock opened
-  var HINT = 'Ask about the plan, or ask for a change';
+  var HINT = 'Ask, ask for a change, or answer a question';   // stand-in words (picks page)
   var HINT_RESEARCH = 'Ask the team, or ask for research…';   // the final mock's words, with the switch `research` on
   var HINT_PICKED = 'Reply, or pick more reports…';   // the final mock's words, while report chips are in the box
   var QUOTE_GONE = 'Remove the quote';   // stand-in words (picks page)
@@ -124,21 +124,6 @@
     return App.get('/api/talk/chat').then(function (f) {
       if (f && f.team && f.you) { ui.feed = fresh(f, began); ui.rev++; App.redraw(); }
     }, function () { /* the next poll will show it */ });
-  }
-
-  // A reply button (talk-chat.js calls this with the message, the button and any edited text): the server does what the
-  // button stands for and answers the whole feed again, which the dock shows; a refusal rejects with its one plain line.
-  function onReply(message, button, text) {
-    var body = { message: message, button: button };
-    if (text !== undefined && text !== null) body.text = text;
-    return App.post('/api/talk/reply', body).then(function (r) {
-      var f = r.body;
-      if (r.status === 200 && f && f.team && f.you) {
-        ui.feed = Object.assign({}, ui.feed || {}, f); ui.rev++; App.redraw();
-        return ui.feed;
-      }
-      throw new Error((f && f.reason) || REASONS[r.status] || 'The server answered ' + r.status + '.');
-    });
   }
 
   function markRead() {   // the shown conversation is read: tell the server once, and show it as read at once
@@ -328,15 +313,13 @@
     var redrawn = el._tdKey !== key;
     if (redrawn) {
       el._tdKey = key;
-      if (App.talkChat) App.talkChat(el, ui.tab, f, onReply); else plainBody(el, f[ui.tab]);
+      if (App.talkChat) App.talkChat(el, ui.tab, f); else plainBody(el, f[ui.tab]);
     }
     var fresh = freshCompare(f[ui.tab]) && !!cmpRow(el);   // a design round's versions: its top, not its end, is what the person reads first
-    var a = typeof document !== 'undefined' ? document.activeElement : null;   // not while the person types in a box of the chat
-    var inBox = !!(a && a.getAttribute && a.getAttribute('data-tc-edit') != null && el._tdTab === ui.tab);
     if (fresh) {
       markCompareSeen(f[ui.tab]);
       ui.newest[ui.tab] = newestKey(f[ui.tab]); el._tdTab = ui.tab;
-      if (wasNear && !inBox) { el._tdPin = { tab: ui.tab, top: 0 }; alignCmp(el); }
+      if (wasNear) { el._tdPin = { tab: ui.tab, top: 0 }; alignCmp(el); }
       return;
     }
     var n = newestKey(f[ui.tab]);   // a new message (or a waiting one that is ready) scrolls the chat to the newest
@@ -345,7 +328,7 @@
       el._tdTab = ui.tab;
       if (el._tdPin) {   // later lines come after the round: its top stays in view until the person scrolls
         alignCmp(el);
-      } else if (!inBox && !(el._tdLeft && !wasNear)) { el._tdLeft = false; el.scrollTop = el.scrollHeight || 0; ui.scrolled++; }   // a person who scrolled away from the round keeps their place
+      } else if (!(el._tdLeft && !wasNear)) { el._tdLeft = false; el.scrollTop = el.scrollHeight || 0; ui.scrolled++; }   // a person who scrolled away from the round keeps their place
     } else if (redrawn && el._tdPin) alignCmp(el);
   }
 
@@ -422,7 +405,7 @@
     var t = target(e);
     if (!t) return;
     var what = t.getAttribute('data-td');
-    if (what === 'tabnow') { var n = t.getAttribute('data-tab'); if (n === 'team' || n === 'you') { ui.tab = n; App.redraw(); } }   // a line that points to the other conversation: switch for now, not remembered
+    if (what === 'tabnow') { if (e.preventDefault) e.preventDefault(); var n = t.getAttribute('data-tab'); if (n === 'team' || n === 'you') { ui.tab = n; App.redraw(); } }   // a line that points to the other conversation: switch for now, not remembered
     else if (what === 'tab') { var k = t.getAttribute('data-tab'); if (k === 'team' || k === 'you') { pick(k); App.redraw(); } }
     else if (what === 'hide') { setOpen(false); App.redraw(); }
     else if (what === 'show') { setOpen(true); App.redraw(); }
