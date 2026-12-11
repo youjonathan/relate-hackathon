@@ -37,7 +37,7 @@ function linesThroughLabels(L, view) {
   }
   return out;
 }
-const SECOND_WIDEST = 'Heard it, carried on after 99 h 59 min';
+const SECOND_WIDEST = 'Heard it, carried on after 59 min';
 
 const memo = new Map();
 function laid(graph) {
@@ -865,4 +865,19 @@ test('the neighbour lighting style: g-focus on the drawing drops what is not g-n
   const css = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'gatekeeper', 'app', 'look.css'), 'utf8');
   assert.match(css, /\.gwrap\.g-focus[^{]*:not\(\.g-near\)\s*\{opacity:\.18\}/);
   assert.match(css, /transition:opacity 180ms/);
+});
+
+test('a helper second line of an hour or more (whole hours, up to "99 h") is no wider than the widest "59 min" form SECOND_LINES sizes for', () => {
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'gatekeeper', 'app', 'app.js'), 'utf8');
+  const leads = ['Heard it, stopped after ', 'Heard it, warned after ', 'Heard it, carried on after ', 'Not heard for '];   // the leads app.js worked() writes with a time
+  for (const lead of leads) assert.ok(appSrc.includes("'" + lead + "'"), `app.js no longer writes the lead "${lead}"`);
+  const small = Bloom.fonts.small;
+  const widest = Math.max(...leads.map((l) => measure(l + '59 min', small)));
+  for (const lead of leads) {
+    for (let h = 1; h <= 99; h++) {
+      const t = lead + h + ' h';
+      assert.ok(measure(t, small) <= widest + 1e-6, `"${t}" is wider than the "59 min" forms (${measure(t, small)} > ${widest})`);
+    }
+    assert.ok(measure(lead + '>99 h', small) <= widest + 1e-6, `"${lead}>99 h" is wider than the "59 min" forms`);
+  }
 });
