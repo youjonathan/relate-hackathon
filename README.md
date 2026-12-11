@@ -94,7 +94,7 @@ The app opens on "Sign in with GitHub"; "Continue without GitHub" is below it, a
 
 To use All-Nighter on your own project, the owner starts the team in Terminal: `cd` into the project folder and run `~/All-Nighter/start --github LOGIN` (your GitHub user name) within 30 minutes of signing in to the app. To invite a teammate, run `~/All-Nighter/join invite --github TEAMMATE --person NAME` in the project folder, say yes to the key id, compare the fingerprint with them by voice or video, and type your passphrase. The teammate joins with the owner's line (or the team's repo). The invite is finished in Terminal. [docs/start.md](docs/start.md) and [docs/join.md](docs/join.md) have the steps.
 
-If joining fails, the owner adds the teammate to the repository on GitHub, and the teammate signs in to git on their Mac once, with GitHub Desktop ([desktop.github.com](https://desktop.github.com)) or `gh` ([cli.github.com](https://cli.github.com)). The app's GitHub sign-in only adds a signing key, so it does not do this.
+If joining fails, the owner adds the teammate to the repository on GitHub, and the teammate signs in to git on their Mac once, with GitHub's `gh` tool ([cli.github.com](https://cli.github.com), then `gh auth login`) or with an SSH key they already have on GitHub. The app's GitHub sign-in only adds a signing key, so it does not do this.
 
 **Windows:** a one-line PowerShell install exists (`irm https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.ps1 | iex`, [docs/windows.md](docs/windows.md)). It installs the kit and, from release v1.0.0, the Windows app. <!-- pending: release-v1.0.0 --> No person has clicked through Windows yet. Linux and an Intel Mac were not run on real hardware.
 
