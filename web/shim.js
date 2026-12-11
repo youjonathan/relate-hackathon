@@ -3,13 +3,13 @@
 // database; every other address goes to the real fetch untouched. Responses are real Response
 // objects with JSON bodies, so the app's get/post work unchanged.
 //
-// The contract of web/answers/*.js (labels.js, sorting.js, pagedata.js, event.js): each is a classic
+// The contract of web/answers/*.js (labels.js, sorting.js, pagedata.js, event.js, notes.js): each is a classic
 // script that adds functions to window.RelateAnswers (creating it if absent). Each function takes
 // the context `ctx` from replay.context(queries) (its `now` is the page's clock) plus the route's
 // argument, returns the JSON object the page server returns for that route, and throws an error
 // with a numeric `status` (404 for an unknown id) when the page server would answer with that
 // status. The functions are copies(ctx), changes(ctx), change(ctx, id), helpers(ctx),
-// graph(ctx, versionId) and event(ctx, idea).
+// graph(ctx, versionId), event(ctx, idea) and notes(ctx) (answers/notes.js).
 //
 // RelateShim.route(fn) lets a mode of the page answer /api/ calls itself (web/try.js, docs/web-page.md "Try it
 // yourself"). With none set, every answer is as above. With one set, each /api/ request first calls
@@ -72,6 +72,7 @@
     if (path === '/api/changes') return ['changes', function (ctx, f) { return f(ctx); }];
     if (path === '/api/helpers') return ['helpers', function (ctx, f) { return f(ctx); }];
     if (path === '/api/graph') return ['graph', function (ctx, f) { return f(ctx, firstValue(params, 'version')); }];
+    if (path === '/api/notes') return ['notes', function (ctx, f) { return f(ctx); }];
     if (path === '/api/event') return ['event', function (ctx, f) { return f(ctx, firstValue(params, 'idea')); }];
     if (path.indexOf('/api/changes/') === 0) {   // the rest of the address is the id, as the page server reads it
       var id = path.slice('/api/changes/'.length);
@@ -112,16 +113,25 @@
       try { asked = Promise.resolve(routeFn({ path: path, method: method, params: u.searchParams, body: body })); }
       catch (e) { asked = Promise.reject(e); }
       return asked.then(function (r) {
-        return r ? reply(r.status, r.body) : plain(raw, method, u, path);
+        return r ? reply(r.status, r.body) : plain(raw, method, u, path, init);
       }).catch(function (e) {
         console.error('The page could not answer ' + method + ' ' + path + ': ' + (e && e.message ? e.message : e));
         return refuse(500, 'The page could not work out this answer.');
       });
     }
-    return plain(raw, method, u, path);
+    return plain(raw, method, u, path, init);
   }
 
-  function plain(raw, method, u, path) {
+  function plain(raw, method, u, path, init) {
+    // the Notes page's seen mark (`POST /api/notes/seen`): a visitor has no laptop to keep it on, so it answers 200 and saves nothing
+    if (path === '/api/notes/seen' && method === 'POST') {
+      var sent = {};
+      try { sent = JSON.parse(init && typeof init.body === 'string' ? init.body : '{}') || {}; } catch (e) { sent = {}; }
+      var mark = function (v) { return typeof v === 'string' && v.length <= 200 ? v : ''; };
+      return ready().then(function () {
+        return failure ? refuse(503, failure) : reply(200, { seen: { edit: mark(sent.edit), version: mark(sent.version), at: contextFn().now } });
+      });
+    }
     // the page server answers 405 to every method but GET (and the POSTs of its write routes)
     if (method !== 'GET' && method !== 'POST') {
       return Promise.resolve(new Response(JSON.stringify({ ok: false, reason: 'this address answers only GET' }),
