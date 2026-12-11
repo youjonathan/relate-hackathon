@@ -54,16 +54,16 @@ def test_the_slip_lines_are_the_contract_lines_and_a_slip_may_hold_each():
     for line in taking.SLIP_LINES:
         slips.parse_grant(line, kinds)
     assert "Taking" not in kinds.signed_kinds and not any("Taking" in l for l in kinds.signed_links)
-    from gatekeeper import giveback, notesrecords, design, productdrawing, runchange, signins   # run changes', the work list's lines come after taking's, then pins' and the product drawing's
-    tail = len(runchange.SLIP_LINES) + len(signins.SLIP_LINES) + len(giveback.SLIP_LINES) + len(notesrecords.SLIP_LINES) + len(pins.SLIP_LINES) + len(productdrawing.SLIP_LINES) + len(design.SLIP_LINES)
+    from gatekeeper import giveback, notesrecords, design, partreport, productdrawing, runchange, signins   # the work list's lines come after taking's, then pins', the product drawing's and the part reports'
+    tail = len(runchange.SLIP_LINES) + len(signins.SLIP_LINES) + len(giveback.SLIP_LINES) + len(notesrecords.SLIP_LINES) + len(pins.SLIP_LINES) + len(productdrawing.SLIP_LINES) + len(partreport.SLIP_LINES) + len(design.SLIP_LINES)
     assert hooks.SLIP_LINES[-len(taking.SLIP_LINES) - tail:-tail] == taking.SLIP_LINES
 
 
 def test_the_newer_team_file_only_adds_to_the_one_before_taking():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == {"Taking", "RunChange", "SignIn", "GiveBack", "NotesEdit", "Picture", "Pin", "PinReply", "PinState", "ProductDrawing", "DesignRound", "DesignVersion", "DesignAdvice", "DesignPick"}
-    assert set(new.links) - set(old.links) == {"TAKES", "CHANGES_RUN", "RUNS_UNDER", "TO_SIGNIN", "GIVES_BACK", "RETURNS", "GAVE_BACK", "CARRIES", "WROTE_NOTES", "NOTES_FROM", "PINNED_ON", "REPLIED", "DRAWS", "DRAWN_ON", "ROUND_ON", "ROUND_FOR", "ROUND_AFTER", "VERSION_OF", "SHOWN_AS", "MADE_VERSION", "ADVICE_OF", "ADVISED", "PICK_IN"}
+    assert set(new.fields) - set(old.fields) == {"Taking", "RunChange", "SignIn", "GiveBack", "NotesEdit", "Picture", "Pin", "PinReply", "PinState", "ProductDrawing", "PartReport", "DesignRound", "DesignVersion", "DesignAdvice", "DesignPick"}
+    assert set(new.links) - set(old.links) == {"TAKES", "CHANGES_RUN", "RUNS_UNDER", "TO_SIGNIN", "GIVES_BACK", "RETURNS", "GAVE_BACK", "CARRIES", "WROTE_NOTES", "NOTES_FROM", "PINNED_ON", "REPLIED", "DRAWS", "DRAWN_ON", "REPORTED", "REPORT_OF", "ROUND_ON", "ROUND_FOR", "ROUND_AFTER", "VERSION_OF", "SHOWN_AS", "MADE_VERSION", "ADVICE_OF", "ADVISED", "PICK_IN"}
     assert new.links["TAKES"] == {("Agent", "Taking")}
 
 
@@ -144,8 +144,8 @@ def old_world(tmp_path, monkeypatch):
     assert b"Taking" not in OLD_FILE.read_bytes()
     monkeypatch.setattr(test_changes, "TEAM_FILE", OLD_FILE)
     w = World(tmp_path)
-    from gatekeeper import giveback, notesrecords, design, productdrawing, runchange, signins   # the work list's, pins' and the product drawing's lines came after taking's
-    lines = [x for x in hooks.SLIP_LINES if x not in taking.SLIP_LINES + runchange.SLIP_LINES + signins.SLIP_LINES + giveback.SLIP_LINES + notesrecords.SLIP_LINES + pins.SLIP_LINES + productdrawing.SLIP_LINES + design.SLIP_LINES]
+    from gatekeeper import giveback, notesrecords, design, partreport, productdrawing, runchange, signins   # the work list's, pins', the product drawing's and the part reports' lines came after taking's
+    lines = [x for x in hooks.SLIP_LINES if x not in taking.SLIP_LINES + runchange.SLIP_LINES + signins.SLIP_LINES + giveback.SLIP_LINES + notesrecords.SLIP_LINES + pins.SLIP_LINES + productdrawing.SLIP_LINES + partreport.SLIP_LINES + design.SLIP_LINES]
     data = helper_slip_text(L, "laptop", w.helper_keys[L][1], lines, 2)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
     yield w

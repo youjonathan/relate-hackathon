@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 581,
-  "next_rel_id": 1089,
-  "checkpoint_lsn": 296,
-  "commit_ts": 296,
+  "next_node_id": 591,
+  "next_rel_id": 1098,
+  "checkpoint_lsn": 297,
+  "commit_ts": 297,
   "node_parts": [
     {
-      "path": "nodes/0-262144-a6f8cc999d02f812e243df4c860f6572.parquet",
+      "path": "nodes/0-262144-1f3fce06b674f810b0cb23bd524bd3ca.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 581,
-      "bytes": 34157
+      "rows": 591,
+      "bytes": 32906
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-8b78ae1d49c5adc6fde638e3a3b71c5e.parquet",
+      "path": "relationships/0-262144-aa550c4042b2c06355f930d65d17d10e.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 1089,
-      "bytes": 14254
+      "rows": 1098,
+      "bytes": 14349
     }
   ],
-  "bytes_per_node": 58.79001721170396,
-  "bytes_per_rel": 13.089072543617998,
+  "bytes_per_node": 55.67851099830795,
+  "bytes_per_rel": 13.068306010928962,
   "codec": "parquet",
   "indexes": [
     {
@@ -194,6 +194,11 @@
     {
       "name": "item_id_Overturn",
       "label": "Overturn",
+      "property": "id"
+    },
+    {
+      "name": "item_id_PartReport",
+      "label": "PartReport",
       "property": "id"
     },
     {
@@ -743,6 +748,17 @@
         ],
         "with_properties": []
       },
+      "item_id_PartReport": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "PartReport"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Person": {
         "kind": "Range",
         "relationship": false,
@@ -1120,6 +1136,7 @@
       "item_id_NotesEdit": {},
       "item_id_Option": {},
       "item_id_Overturn": {},
+      "item_id_PartReport": {},
       "item_id_Person": {},
       "item_id_Pick": {},
       "item_id_Picture": {},
