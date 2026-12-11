@@ -375,7 +375,7 @@ test('render: with a helper that has not heard in focus, the lines to helpers th
     for (const c of core) assert.equal(c.attrs['stroke-opacity'], undefined, 'a heard helper\'s line is at full strength');
     const glows = wrap.querySelector('svg[data-bloom="glow"]').all().filter((n) => n.attrs.d);
     assert.equal(glows.length, wrap.querySelector('svg[data-bloom="core"]').all().filter((n) => n.attrs.d && n.attrs['stroke-dasharray'] === undefined).length, 'each solid line keeps its glow');
-    for (const x of glows) assert.equal(String(x.attrs['stroke-opacity']), '0.7', 'at full strength');
+    for (const x of glows) assert.equal(String(x.attrs['stroke-opacity']), '0.4', 'a kept line\'s glow is a little dimmer');
     assert.equal(wrap.querySelector('svg[data-bloom="core"]').all().filter((n) => n.attrs['data-role'] === 'late').length, 1);
     assert.equal(wrap.all().filter((n) => /\bdim\b/.test(n.className || '') && /\bbh\b/.test(n.className)).length, 0);
     // a focus on a helper that has heard still quiets the others
