@@ -480,7 +480,7 @@ def pins_read(data) -> list[dict]:
         rows = data._read(lambda: data._rows(_PINS))
         parts, sent, states, steps = (data._read(lambda q=q: data._rows(q)) for q in (_PIN_PARTS, _PIN_SENT, _PIN_STATES, _PIN_STEPS))
         states = [s for s in states if s.get("at")]
-        latest = pins.newest(states, pins.tied_seqs(data._log_entries()[0], states))   # one rule with the Pins screen and the hook note
+        latest = pins.newest(states, pins.tied_seqs(data._log_entries()[0], states))   # one rule with the Design screen and the hook note
     except Exception:   # a copy whose graph has no pins gives none
         return []
     out = []

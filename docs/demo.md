@@ -4,7 +4,7 @@ A team's demo is a short ordered list of steps. A person signs the list with the
 
 The `person_statement` action carries four statements: these two, and the event and the answers list (`event` and `answers`, `docs/event.md`). `demo.parse_statement` reads all four by their `what`, and they share every check below.
 
-This page covers the record-keeping only. Reading it back (which step needs running again, which a cut breaks) and the command are in `docs/demo-check.md`; the app's Demo screen (`#/demo`) and the end-to-end check that drives it are in `docs/demo-check.md`.
+This page covers the record-keeping only. Reading it back (which step needs running again, which a cut breaks) and the command are in `docs/demo-check.md`; the app's Demo section of the Event screen (`#/demo` opens it) and the end-to-end check that drives it are in `docs/demo-check.md`.
 
 It works only on a copy whose kinds file has the demo's kinds and links and lists them as signed (`docs/kinds.md`): `Demo` (`at`, `deadline`, `order`), `DemoStep` (`title`) and `Run` (`at`), and the links `OF` (Demo to Idea, Run to DemoStep), `REPLACES` (Demo to Demo), `STEP_OF` (DemoStep to Demo), `SHOWS` (DemoStep to Choice) and `SIGNED_BY` (Demo to Person, Run to Person). No slip line grants any of them. A copy made before these kinds existed refuses both statements with one plain line, before anyone is asked for a passkey, and must be made again to take them.
 

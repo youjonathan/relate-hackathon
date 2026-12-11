@@ -82,7 +82,7 @@ WORDS = {
     "play_failed": ("The example's story could not be played into the project.",
                     "Press the button again; if it says the same, run ./try in Terminal in the {name} folder to see why."),
     # stand-in words (picks page)
-    "no_claude": ("Claude Code is not installed, so no AI helper can build on the project yet; every screen still opens.",
+    "no_claude": ("Claude Code is not installed, so no agent can build on the project yet; every screen still opens.",
                   "Open Terminal, run curl -fsSL https://claude.ai/install.sh | bash, then run claude once and sign in."),
 }
 

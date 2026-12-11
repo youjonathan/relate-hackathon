@@ -389,7 +389,7 @@ def card_lines(which: str):
 
 # what the person is asked, in order, over one person-signed run: (where, what, Touch IDs, passphrase typings, yes answers, no answers)
 ASKS = [("start, in this Terminal", "the owner key's passphrase, typed twice (it makes the key)", 0, 2, 0, 0),
-        ("start, in this Terminal", "if it names a running AI helper in the project: 'Carry on anyway?' (answer yes only if you have stopped them; none is expected)", 0, 0, 0, 0),
+        ("start, in this Terminal", "if it names a running agent in the project: 'Carry on anyway?' (answer yes only if you have stopped them; none is expected)", 0, 0, 0, 0),
         ("the page, then this Terminal", "make your passkey on the page (Touch ID); start shows a fingerprint: 'Does the page show the same fingerprint? (yes/no)' yes", 1, 0, 1, 0),
         ("start, in this Terminal", "the owner key's passphrase once more, to sign the two slips", 0, 1, 0, 0),
         ("start, in this Terminal", "after the hooks: 'Add this sentence' (or 'these sentences') 'to .../CLAUDE.md? (yes/no)': no (the helpers keep the same CLAUDE.md as run 1)", 0, 0, 0, 1),
@@ -464,7 +464,7 @@ def print_question_card(raised: dict, first_way: str):
         say(f"H5's line: {raised.get('line') or '(none)'}")
         say(f"The two ways it offers: {' | '.join(json.loads(raised['options'])) if raised.get('options') else '(none)'}")
         say("-" * 100)
-        say("1. Open the AI helpers screen, find H5's row marked \"Raised a clash\" and press \"Ask the team\". Type a title for the question and a reason, "
+        say("1. Open the Agents screen, find H5's row marked \"Raised a clash\" and press \"Ask the team\". Type a title for the question and a reason, "
             "press Confirm, and sign with Touch ID.")
         say(f"2. The new question's page opens. Press \"Pick this\" under the way \"{first_way}\", tick \"Nothing clear came back: our best call\", "
             "press Confirm, and sign with Touch ID.")

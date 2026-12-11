@@ -202,13 +202,13 @@ def test_every_refusal_is_one_plain_line_and_records_nothing(world, ups):
     assert "is not a picture" in refused(a_pin, world, "picture-laptop-nothere")
     assert "is not a picture" in refused(a_pin, world, LAPTOP_AGENT)
     assert "not a part in the plan" in refused(a_pin, world, pic, parts=[LAPTOP_AGENT])
-    assert "not an AI helper in the plan" in refused(a_pin, world, pic, to=[CHOICE_MATCH])
+    assert "not an agent in the plan" in refused(a_pin, world, pic, to=[CHOICE_MATCH])
     assert "parts are not a list" in refused(a_pin, world, pic, parts=CHOICE_MATCH)
     assert count() == 0
     pin = a_pin(world, pic)
     # the rest
     assert "is not a pin" in refused(pins.record_reply, world.laptop, pin=pic, words="hi", by=JONATHAN)
-    assert "not an AI helper in the plan" in refused(pins.record_reply, world.laptop, pin=pin, words="hi", by="x", agent=pic)
+    assert "not an agent in the plan" in refused(pins.record_reply, world.laptop, pin=pin, words="hi", by="x", agent=pic)
     assert "words is empty" in refused(pins.record_reply, world.laptop, pin=pin, words="", by=JONATHAN)
     assert "longer than the 500" in refused(pins.record_reply, world.laptop, pin=pin, words="w" * 501, by=JONATHAN)
     assert "state is not one of open, done, wont" in refused(pins.record_state, world.laptop, pin=pin, state="shipped", by=JONATHAN)
@@ -216,7 +216,7 @@ def test_every_refusal_is_one_plain_line_and_records_nothing(world, ups):
     assert "not a valid id" in refused(pins.record_state, world.laptop, pin="No Good", state="done", by=JONATHAN)
     assert "name of who changed it is empty" in refused(pins.record_state, world.laptop, pin=pin, state="done", by="")
     assert "is not a pin" in refused(pins.record_heard, world.laptop, agent=LAPTOP_AGENT, pin=pic)
-    assert "not an AI helper in the plan" in refused(pins.record_heard, world.laptop, agent=pin, pin=pin)
+    assert "not an agent in the plan" in refused(pins.record_heard, world.laptop, agent=pin, pin=pin)
     assert "is not a copy folder" in refused(pins.record_state, world.laptop / "graph", pin=pin, state="done", by=JONATHAN)
     assert count() == 1
     assert query(world.laptop, "MATCH (r:PinReply) RETURN count(r) AS n") == [{"n": 0}]

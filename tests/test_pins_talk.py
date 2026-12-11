@@ -1,5 +1,5 @@
 """Pins in Talk (src/gatekeeper/talknext.py, talkchat.py, talkchatwrites.py, docs/pins.md): a pin made and a pin marked done
-or won't do are a line in "Since you last looked" and in Team, with a link to the Pins screen; a pin no helper serves brings
+or won't do are a line in "Since you last looked" and in Team, with a link to the Design screen; a pin no helper serves brings
 its part into "Who takes <part>?" with a note; with the switch off none of it. Real `up`, real records, page servers in this
 process on a port the system gives (never 8770). Clipboard's people are Jonathan, Matthew and Emma."""
 
@@ -45,7 +45,7 @@ def test_a_pin_made_is_a_news_line_and_a_team_line_with_a_link(world, ups, on):
         assert line["id"] == f"news:pin:{pin}" and line["text"] == f"Emma pinned a note on a picture: {WORDS}"
         [team] = pin_lines(f, "team")
         assert team["id"] == f"pin:pin:{pin}" and team["text"] == line["text"] and team["at"] == line["at"]
-        assert [(b["id"], b["label"], b["kind"], b["href"]) for b in team["buttons"]] == [("pins", "Open the pins", "open", "#/pins")]
+        assert [(b["id"], b["label"], b["kind"], b["href"]) for b in team["buttons"]] == [("pins", "Open Design", "open", "#/pins")]
         assert team["from"] == "agent"
     finally:
         page.stop()
@@ -86,7 +86,7 @@ def test_with_the_switch_off_there_are_no_pin_lines(world, ups, monkeypatch, pin
     try:
         f = feed(page)
         assert pin_lines(f, "team") == [] and pin_lines(f, "you") == []
-        assert not [m for m in f["team"]["messages"] if "Open the pins" in str(m["buttons"])]
+        assert not [m for m in f["team"]["messages"] if "Open Design" in str(m["buttons"])]
     finally:
         page.stop()
 

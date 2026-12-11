@@ -94,7 +94,7 @@ TAKE_QUESTION = "Who takes {part}?"
 # stand-in words (picks page)
 TAKE_PIN_WAITS = "{who}'s pin waits on it: {words}"
 TAKE_PINS_WAIT = "{who}'s pins wait on it: {words}"   # one person's several pins: said once, the pins' words listed
-OPEN_PINS = "Open the pins"
+OPEN_PINS = "Open Design"
 PIN_NOTES_MAX = 3                                  # the pins a "Who takes" note names
 PINS_TEAM_MAX = 40                                 # the newest pin lines in Team
 TAKE_BRIEF = "Build “{part}”. You are the only one on it."   # the brief's first words
@@ -802,7 +802,7 @@ def merge_by_time(base: list, extra: list) -> list:
 
 def pin_messages(pins: list) -> list:
     """The pins made and the pins marked done or won't do, by their own times, as lines from the program with a link that opens
-    the Pins screen; the newest `PINS_TEAM_MAX`."""
+    the Design screen; the newest `PINS_TEAM_MAX`."""
     return [msg(f"pin:{e['id']}", "agent", plain_times(e["line"]), e["at"], buttons=[button("pins", OPEN_PINS, "open", "#/pins")])
             for e in sorted(pins, key=lambda e: (e["at"], e["id"]))[-PINS_TEAM_MAX:]]
 

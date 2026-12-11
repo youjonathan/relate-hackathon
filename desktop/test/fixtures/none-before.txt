@@ -2,7 +2,7 @@
 title: No team copy yet
 No team copy yet
 No team copy on this Mac yet
-This app shows your team’s page, but it finds no team copy on this Mac. In Terminal, stand in your team’s project folder (the folder your AI helpers work in; type cd and drag the folder onto the window) and paste one of these:
+This app shows your team’s page, but it finds no team copy on this Mac. In Terminal, stand in your team’s project folder (the folder your agents work in; type cd and drag the folder onto the window) and paste one of these:
 if you are the one who started the project:
 ~/All-Nighter/start
 if you use your own Mac:
@@ -15,7 +15,7 @@ title: No team copy yet
 No team copy yet
 No team copy on this Mac yet
 Signed in as @jonathan-gh · your key aaaa bbbb cccc dddd
-This app shows your team’s page, but it finds no team copy on this Mac. In Terminal, stand in your team’s project folder (the folder your AI helpers work in; type cd and drag the folder onto the window) and paste one of these:
+This app shows your team’s page, but it finds no team copy on this Mac. In Terminal, stand in your team’s project folder (the folder your agents work in; type cd and drag the folder onto the window) and paste one of these:
 if you are the one who started the project:
 ~/All-Nighter/start --github jonathan-gh
 if you use your own Mac:

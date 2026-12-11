@@ -1,4 +1,4 @@
-"""The talk box answers an AI helper's question to the team from the plan (docs/talk.md, "An AI helper's question to
+"""The talk box answers an agent's question to the team from the plan (docs/talk.md, "An agent's question to
 the team"), with no person's click, only when the question is not the team's to decide.
 
 What reaches a helper without a person's click is put together by the program from the record: a quoted plan line, and
@@ -373,7 +373,7 @@ def _record_plan(copy, name: str, ask: dict, text: str, used: list[dict], log) -
 
 def run_once(copy_dir, data, ask=None, tries: dict | None = None, log=print, person: str = "", draft=None,
              raws: dict | None = None) -> list[str]:
-    """Look at each AI helper's question that this laptop's agent asked, has no answer and was not looked at, once
+    """Look at each agent's question that this laptop's agent asked, has no answer and was not looked at, once
     (see the top of this file). `ask(question, plan, team)` is the model's answer (default: the assistant). Returns one
     plain line for each question looked at. A call or a write that fails is tried again at the next check (`tries`
     counts them), then the question waits. Never raises for one question's failure. Path "team" also records the team's

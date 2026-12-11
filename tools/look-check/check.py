@@ -4,7 +4,7 @@ Run from the repo root:
     /opt/miniconda3/bin/python tools/look-check/check.py [--hours 30,8,6,1,0] [--browser PATH] [--out DIR]
 
 It plays the saved example (every record, like tools/screen-stills) into a new folder under $TMPDIR, serves the played
-copy with the page server (--person jonathan, ports from 8800 up) and opens Product, AI helpers, the Graph, Event, Research, the
+copy with the page server (--person jonathan, ports from 8800 up) and opens Product, agents, the Graph, Event, Research, the
 Demo screen, New change, Notes and a change's page (the folds opened where a screen has them), and the judges' page
 (web/index.html over python's http.server, ports from 8841 up: its Graph and Product, control bar included), in headless
 Chromium at 1440 x 900. The hours left are set by answering GET /api/event with that many

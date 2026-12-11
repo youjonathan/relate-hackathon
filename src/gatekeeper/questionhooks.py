@@ -175,7 +175,7 @@ def _carry_replaced(conn, agent_id: str, ids: list[str], mine_rows: list[dict], 
     overall when none of them is current), unless the Agent has heard a version of that chain that is
     no longer current (the rule `questionstate` reads "heard the pick" by). When the Agent has heard
     a current version of the chain the entry stays on it: the hooks tell no heard version again, and
-    the AI helpers screen shows what the Agent was told."""
+    the Agents screen shows what the Agent was told."""
     gone = {q: p for q, p in ((q, _newest(ps)) for q, ps in by_question.items()) if p and p["version"] not in versions}
     if not (ids and gone and any(r["question"] in gone for r in mine_rows)):
         return
