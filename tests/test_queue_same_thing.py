@@ -65,7 +65,7 @@ def test_with_the_switch_on_one_card_has_the_designs_words(team, monkeypatch):
         "id": key_id(pair["key"]), "kind": "same-thing",
         "title": f'Is this the same thing? {JONATHAN.capitalize()}\'s helper added "sqlalchemy" and created "src/db.py" for Laptop link, '
                  f'and A helper added "peewee" for History. Both are about the database.',
-        "why": "Whether two helpers' work is the same thing is the team's call", "at": pair["at"], "opens": "#/talk/change",
+        "why": "Whether two helpers' work is the same thing is the team's call", "at": pair["at"], "opens": "#/new",
         "parts": sorted([P1, P2]), "helper_waiting": False}
 
 
@@ -147,7 +147,7 @@ def test_over_http_the_card_comes_with_the_switch_and_dismiss_removes_it(team, m
     try:
         code, a = page.get("/api/queue")
         [card] = same_things(a)
-        assert code == 200 and card["opens"] == "#/talk/change" and a["count"] == 1
+        assert code == 200 and card["opens"] == "#/new" and a["count"] == 1
         code, b = page.post("/api/queue/seen", {"dismiss": card["id"]})
         assert code == 200 and same_things(b) == [] and b["counts"]["dismissed"] == 1
         assert page.post("/api/queue/seen", {"dismiss": card["id"]})[0] == 404
