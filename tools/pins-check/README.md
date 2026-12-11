@@ -15,7 +15,7 @@ What it does, all in temporary folders, with no real model and no key:
 - in `#/pins/<picture id>` clicks the Paste button and types "move this above the keyboard row", chooses emma-claude on the card (`pins-drop.png`), saves, then drags a box over the right part of the clips list and saves a second pin (it goes to no helper: none works on that part). A press on Save pin that does nothing is a FAIL line; the pin is then saved with Cmd+Enter so the run goes on. The page server allows one person, so both pins are Jonathan's;
 - fetches the first pin's `drawn_url` and saves it as `pins-drawn-copy.png`; when a pin has no drawn copy the step fails and says so;
 - records that helper hearing the pin and replying (`pins.record_heard`, `pins.record_reply(..., agent=<a helper the pin went to>)`) against the running `up`;
-- takes `pins-screen.png` (the Pins screen), `pins-reply.png` (the pin's row with the reply thread), `pins-picture.png` (the big picture with its marks), `pins-graph.png` (the Graph with the count on the part) and `pins-talk.png` (Talk);
+- takes `pins-screen.png` (the Design screen), `pins-reply.png` (the pin's row with the reply thread), `pins-picture.png` (the big picture with its marks), `pins-graph.png` (the Graph with the count on the part) and `pins-talk.png` (Talk);
 - prints one `PASS` or `FAIL` line per step, writes `stills.json` (commit, switches, files, steps, page console errors) and `stills.log` into OUT_DIR, stops everything it started by process id (also on Ctrl-C), removes its folders and exits 1 on any FAIL or page console error.
 
 It reuses `tools/screen-stills/stills.py` (the play, the page server, the waits, the browser choice and the stop).

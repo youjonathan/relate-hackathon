@@ -1,4 +1,4 @@
-"""`start`: from a finished `./setup` to the kit running for one person and their AI helpers
+"""`start`: from a finished `./setup` to the kit running for one person and their agents
 (docs/start.md).
 
 One command, run from the project's folder: it makes (or finds) the owner's key, the laptop's
@@ -2196,7 +2196,7 @@ def run(args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="start",
-        description="From a finished ./setup to the kit running for you and your AI helpers. Run it in your "
+        description="From a finished ./setup to the kit running for you and your agents. Run it in your "
                     "project's folder. Safe to run again.")
     p.add_argument("--person", metavar="NAME", help="your name (asked once, then kept)")
     p.add_argument("--key", metavar="PATH", help=f"the owner key (default {default_key_path()})")

@@ -203,7 +203,7 @@ def _kinds_of(copy: Path, wanted: list[tuple[str, str]]) -> None:
         raise PinsError(str(e)) from None
     for item, kind in wanted:
         if found.get(item, ("",))[0] != kind:
-            what = {"Agent": "an AI helper in the plan", "Choice": "a part in the plan", "DemoStep": "a step of the demo",
+            what = {"Agent": "an agent in the plan", "Choice": "a part in the plan", "DemoStep": "a step of the demo",
                     PICTURE: "a picture", PIN: "a pin"}.get(kind, f"a {kind}")
             raise PinsError(f"{item} is not {what}, so nothing was recorded")
 
@@ -343,7 +343,7 @@ def _key(record, seqs) -> tuple:
 
 def newest(records, seqs=None) -> dict:
     """{pin id: its newest record} from PinState rows (`pin`, `id`, `at`): the newest `at`, then the record's place in the
-    change log (`seqs`: {record id: seq}, see `tied_seqs`) when two share a second, then the id. The Pins screen, the
+    change log (`seqs`: {record id: seq}, see `tied_seqs`) when two share a second, then the id. The Design screen, the
     helper's hook note and the talk box all read a pin's state through this one rule."""
     out: dict = {}
     for r in records:
