@@ -990,11 +990,12 @@ def check_repo_sign_in(url: str, config=(), prefix: str = LEGACY_PREFIX) -> None
     if said and not any(x in said for x in NOT_SIGNED_IN) and any(x in said for x in NOT_ADDED):
         # stand-in words (picks page)
         raise JoinError(f"git on this laptop is signed in, but {url} was not found or was refused for that sign-in: "
-                        "you may not have been added to the repo yet. Ask the owner to add you to the repo, then run the "
+                        "you may not have been added to the repo yet. Ask the owner to add you to the repo on GitHub, then run the "
                         "same join line again. Nothing was made")
     # stand-in words (picks page)
     raise JoinError(f"git on this laptop has no sign-in that reaches {url}. Sign in to GitHub on this laptop once with "
-                    "`gh auth login`, then run the same join line again. Nothing was made")
+                    "`gh auth login` (the `gh` program is at https://cli.github.com), then run the same join line again. "
+                    "If you are already signed in, ask the owner to add you to the repo on GitHub. Nothing was made")
 
 
 def release_gate(code: dict) -> int | None:
@@ -1355,7 +1356,7 @@ def join_parser() -> argparse.ArgumentParser:
         prog="join",
         description="On a second machine, in the project's folder: join the team's record with the code the "
                     "owner's `join invite` printed (`join invite --help` is the owner's side). Safe to run again.")
-    p.add_argument("code", nargs="?", help="the code from the owner (rj1.…)")
+    p.add_argument("code", nargs="?", help="the code from the owner (rj1.… or, for a team that shares through git, rj2.…)")
     p.add_argument("--home", metavar="DIR", help="where this machine's copy, shared folder and logs live "
                    "(default under ~/.local/share/%s)" % start.PRODUCT_NAME)
     p.add_argument("--person", metavar="NAME", help="your name for the hooks (default: the name before -m in the copy name); "
@@ -1368,9 +1369,8 @@ def join_parser() -> argparse.ArgumentParser:
     p.add_argument("--stop", action="store_true", help="stop this machine's up, and nothing else")
     p.add_argument("--no-project", action="store_true", help="this machine has no project folder: join with a home of "
                    "its own, install no hooks and start up with no --project (also what happens outside any git repo)")
-    p.add_argument("--app-permission", action="store_true", help="with a git code (rj2) for a repo on GitHub: use the GitHub "
-                   f"permission the desktop app keeps in {key_store_words()}, with no git sign-in of this laptop's own "
-                   "(kept for every later run of this home; the desktop app passes it)")
+    p.add_argument("--app-permission", action="store_true", help="no longer used: changes nothing but one plain line, because the join "
+                   "always uses this laptop's own git sign-in (the desktop app does not pass it)")
     p.add_argument("--request-only", action="store_true", help="make the request and show the key id, then stop; run "
                    "again without this to wait for the owner's slips and finish")
     p.add_argument("--answer", action="append", metavar="KEY=yes|no", help="answer a question join would ask, in advance "
