@@ -29,6 +29,7 @@
     invite: 'Invite ',
     inviting: 'Inviting ',
     invited: 'Invited ',
+    sendLine: 'Send this line to ',
     notInvited: 'Could not invite '
   };
   var KINDS = { website: 'A website', cli: 'A command-line tool', phone: 'A phone app' };   // stand-in words (picks page)
@@ -102,16 +103,27 @@
     if (st.busy || st.done) return;
     st.busy = true; st.err = '';
     App.redraw();
+    // What the desktop app answers (desktop/inviterun.js `make`): { ok: true, state } once the invite is made (state.line is the join
+    // line to send, state.installLine the install line or null), or { ok: false, reason } and nothing was made. Anything else is a failure.
     var done = function (r) {
       if (S !== mine) return;
       st.busy = false;
-      if (r && r.ok === false) st.err = line(r.reason || r.error || r.message || W.notInvited + p.person + '.');
-      else st.done = true;
+      if (r && r.ok === true) { st.done = true; st.line = r.state && typeof r.state.line === 'string' ? r.state.line : ''; }
+      else st.err = line(r && typeof r.reason === 'string' && r.reason ? r.reason : W.notInvited + p.person + '.');
       App.redraw();
     };
     try {
-      Promise.resolve(d.invite({ github: p.github, person: p.person })).then(done, function () { done({ ok: false }); });
-    } catch (e) { done({ ok: false }); }
+      Promise.resolve(d.invite({ github: p.github, person: personName(p.person) })).then(done, function () { done(null); });
+    } catch (e) { done(null); }
+  }
+
+  // The team page's names are as the person typed them ("Emma Example"); an invite takes the team name start.py takes: lowercase
+  // letters, digits and hyphens, a letter first, at most 23 characters, never "owner".
+  function personName(text) {
+    var p = line(text).toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-');
+    if (!/^[a-z]/.test(p)) p = 'p-' + p;
+    p = p.slice(0, 23).replace(/-+$/, '');
+    return p === 'owner' || p === '' ? 'owner-1' : p;
   }
 
   function teamHtml() {
@@ -125,6 +137,7 @@
       var btn = can && !st.done ? '<button type="button" class="btn sm' + (st.busy ? ' off' : '') + '"' + (st.busy ? ' aria-disabled="true"' : '') +
         ' data-fp="invite" data-github="' + esc(m.github) + '">' + esc((st.busy ? W.inviting : W.invite) + m.person) + '</button>' : '';
       h += '<div class="fp-row"><span class="fp-who">' + esc(m.person) + '</span><span class="t3">' + esc(m.github) + '</span><span class="grow"></span>' + state + btn + '</div>';
+      if (st.done && st.line) h += '<div class="fp-row"><span class="note t3">' + esc(W.sendLine + m.person + ':') + '</span></div><div class="fp-row"><code>' + esc(st.line) + '</code></div>';
     });
     return h + '</div>';
   }

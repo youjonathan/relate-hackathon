@@ -49,7 +49,7 @@ async function go(ctx, step) {
   if (step === 'signin') {
     if (ctx.getIdentity()) return go(ctx, 'choose');   // already signed in: nothing to do here
     flow.step = 'choose';                              // the sign-in page hands back to show(), which comes back to 'choose'
-    await ctx.show();
+    await (ctx.showSignIn || ctx.show)();              // the sign-in page (its "Continue without GitHub" button also comes back to 'choose')
     return { ok: true, step: 'signin' };
   }
   if (step === 'join') {

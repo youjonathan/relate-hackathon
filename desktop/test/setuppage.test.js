@@ -162,38 +162,56 @@ test('Start a project opens its second choice, with the judge button again; Back
   assert.deepEqual(page.called('setupGo'), [['setupGo', 'start-empty']]);
 });
 
-test('a folder that already has a project: pick it, start it, and plain lines tick over while it runs', async () => {
-  let finish;
-  let lines = ['Reading your folder'];
+test('a folder that already has a project: pick it, start it, and plain lines tick over until it ends', async () => {
+  let state = { phase: 'working', lines: ['Reading your folder'], error: null };
   const page = makePage('setup.html', { ...BASE,
-    startPick: async () => '/Users/emma/clip',
-    startProject: () => new Promise((r) => { finish = r; }),
-    startState: async () => ({ lines }) }, { search: '?step=start-folder' });
+    startPick: async () => ({ folder: '/Users/emma/clip' }),
+    startProject: async () => ({ ok: true }),
+    startState: async () => state }, { search: '?step=start-folder' });
   await page.settle();
   assert.deepEqual(shown(page), ['startway']);
-  const press = page.els.startfolder.onclick();
+  await page.els.startfolder.onclick();
   await page.settle();
   assert.deepEqual(page.called('startPick'), [['startPick', 'project']]);
   assert.equal(JSON.stringify(page.called('startProject')), JSON.stringify([['startProject', { way: 'folder', folder: '/Users/emma/clip' }]]));   // the page runs in its own realm
   assert.equal(page.els.startbusy.hidden, false);
+  assert.equal(page.els.startfolder.disabled, true);
   assert.equal(page.els.startlines.children[0].textContent, 'Reading your folder');
-  lines = ['Reading your folder', 'Making the team copy'];
+  state = { phase: 'working', lines: ['Reading your folder', 'Making the team copy'], error: null };
   await page.advance(1100);
   assert.equal(page.els.startlines.children.length, 2);
-  finish({ ok: false, problems: [{ line: 'That folder is not a project.', fix: 'Pick the project folder.' }] });
-  await press;
+  // the run goes on in the background: its failure comes in the state, not in the answer to startProject
+  state = { phase: 'failed', lines: ['Reading your folder'], error: 'The project did not start (that folder is not a project).' };
+  await page.advance(1100);
   assert.equal(page.els.startbusy.hidden, true);
   assert.equal(page.els.startmsg.textContent, 'Your project was not started:');
-  assert.equal(page.els.startfix.children[0].textContent, 'That folder is not a project. To fix it: Pick the project folder.');
+  assert.equal(page.els.startfix.children[0].textContent, 'The project did not start (that folder is not a project). To fix it: Try again.');
   assert.equal(page.els.startfolder.disabled, false);
-  await page.advance(1500);   // the one look already waiting may still happen
   const polls = page.called('startState').length;
   await page.advance(5000);
   assert.equal(page.called('startState').length, polls, 'polling stops when the start has ended');
 });
 
+test('a folder start the app refuses at once says its reason; a finished one just stops polling', async () => {
+  const refused = makePage('setup.html', { ...BASE, startPick: async () => ({ folder: '/Users/emma/clip' }),
+    startProject: async () => ({ ok: false, reason: 'Sign in with GitHub first; then you can start a project.' }) }, { search: '?step=start-folder' });
+  await refused.settle();
+  await refused.els.startfolder.onclick();
+  assert.equal(refused.els.startbusy.hidden, true);
+  assert.equal(refused.els.startfix.children[0].textContent, 'Sign in with GitHub first; then you can start a project. To fix it: Try again.');
+  assert.equal(refused.called('startState').length, 0);
+  const done = makePage('setup.html', { ...BASE, startPick: async () => ({ folder: '/Users/emma/clip' }), startProject: async () => ({ ok: true }),
+    startState: async () => ({ phase: 'done', lines: [], error: null }) }, { search: '?step=start-folder' });
+  await done.settle();
+  await done.els.startfolder.onclick();
+  await done.settle();
+  assert.equal(done.els.startbusy.hidden, true);
+  assert.equal(done.els.startmsg.hidden, true);
+  assert.equal(done.els.startfolder.disabled, false);
+});
+
 test('a picker that is closed starts nothing', async () => {
-  const page = makePage('setup.html', { ...BASE, startPick: async () => null }, { search: '?step=start-folder' });
+  const page = makePage('setup.html', { ...BASE, startPick: async () => ({ cancelled: true }) }, { search: '?step=start-folder' });
   await page.settle();
   await page.els.startfolder.onclick();
   assert.equal(page.called('startProject').length, 0);

@@ -14,8 +14,14 @@
 //   selfTestPath()      the self-test's picture path, or null (a self-test never opens a picker or a real program)
 //   readJson(file), writeJson(file, data)
 //   show()              queue the app's normal "which screen" decision; showSetup(step) loads pages/setup.html for a step
-//   showTeamHome(copyDir)   make that team copy the chosen one and show it
-//   getIdentity()       the GitHub identity the app is signed in as ({login, fingerprint, ...}), or null
+//   showTeamHome(copyDir, hash)   make that team copy the chosen one and show it; `hash` is '#/first-plan' or '#/product' (the
+//                       page to open it on; anything else is ignored)
+//   showSignIn()        show the GitHub sign-in page now (setup's 'signin' step); with app_setup on and no team copy, show()
+//                       alone shows setup first, so this is the way to the sign-in page. Done or "Continue without GitHub"
+//                       returns to setup's 'choose'.
+//   githubClientId, githubAddresses ({base, api}), fetch   what desktop/repocreate.js needs to make a team repository
+//   getIdentity()       the GitHub identity the app is signed in as ({login, fingerprint, ...}), or null (also null
+//                       after "Continue without GitHub")
 //
 // Channel names: the sign-in screens already own `relate:setup-state` and `relate:setup-start`, so the contract's
 // setupState() is `relate:setup-flow-state` and startProject() is `relate:setup-start-project`.

@@ -31,6 +31,25 @@ test('judgemain: makeArgs adds the owner key flag and the login only when asked'
   assert.deepEqual(jm.makeArgs('/f', { github: 'emma-gh' }), base);   // no owner key flag, no login
 });
 
+test('judgemain: the app\'s own key fingerprint goes with the login, never without it, never an odd one', () => {
+  const base = ['-m', 'gatekeeper.judgepath', 'make', '/f', '--owner-key-stdin'];
+  const fp = '0123 4567 89ab cdef';
+  assert.deepEqual(jm.makeArgs('/f', { ownerKey: true, github: 'emma-gh', fingerprint: fp }), [...base, '--github', 'emma-gh', '--key-fingerprint', fp]);
+  assert.deepEqual(jm.makeArgs('/f', { ownerKey: true, fingerprint: fp }), base);                          // judgepath refuses a fingerprint with no login
+  assert.deepEqual(jm.makeArgs('/f', { ownerKey: true, github: 'emma-gh' }), [...base, '--github', 'emma-gh']);
+  for (const bad of ['', 'x', '0123456789abcdef', '0123 4567 89ab cdef; rm', 'ZZZZ 4567 89ab cdef', null, 5]) {
+    assert.deepEqual(jm.makeArgs('/f', { ownerKey: true, github: 'emma-gh', fingerprint: bad }), [...base, '--github', 'emma-gh'], String(bad));
+  }
+  assert.deepEqual(jm.makeArgs('/f', { github: 'emma-gh', fingerprint: fp }), ['-m', 'gatekeeper.judgepath', 'make', '/f']);   // no owner key: no flags
+});
+
+test('judgemain: runMake passes the signed-in app\'s fingerprint to make', async () => {
+  const f = fakes({ has: true }); f.deps.github = 'emma-gh'; f.deps.fingerprint = '0123 4567 89ab cdef';
+  assert.equal((await jm.runMake(f.deps)).ok, true);
+  assert.deepEqual(f.log.python[0].args, ['-m', 'gatekeeper.judgepath', 'make', f.deps.folder, '--owner-key-stdin', '--github', 'emma-gh', '--key-fingerprint', '0123 4567 89ab cdef']);
+  assert.ok(!JSON.stringify(f.log.python[0].args).includes('SECRET'));
+});
+
 test('judgemain: with app_setup off the old command runs, with no key and no stdin', async () => {
   const f = fakes(); f.deps.setup = false;
   const v = await jm.runMake(f.deps);

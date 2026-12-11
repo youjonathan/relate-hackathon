@@ -124,7 +124,7 @@
     let r = null;
     try { r = await api.startPick('parent'); } catch { r = null; }
     if (!r) return say('q3msg', WORDS.noPick);
-    if (r.folder) { answers.parent = r.folder; $('parentshown').textContent = r.folder; say('q3msg', ''); }
+    if (typeof r.folder === 'string') { answers.parent = r.folder; $('parentshown').textContent = r.folder; say('q3msg', ''); }
   };
   $('q3back').onclick = () => show('q2');
   $('q3next').onclick = () => {

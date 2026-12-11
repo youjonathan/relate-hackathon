@@ -155,7 +155,7 @@ const JOIN_WORDS = {
 
 const JOIN_LINE_MAX = 4096;
 const JOIN_WAIT_SECONDS = 1200;
-const JOIN_STATE_KEYS = ['way', 'code', 'github', 'person', 'project', 'home', 'copy', 'file', 'confirmed', 'finished', 'answers', 'wrote', 'refused'];
+const JOIN_STATE_KEYS = ['way', 'code', 'github', 'person', 'owner', 'project', 'home', 'copy', 'file', 'confirmed', 'finished', 'answers', 'wrote', 'refused'];
 const REFUSED_MAX = 200;
 const WROTE_MAX = 10;        // the `wrote` lines kept for one join, each at most WROTE_CHARS characters (as joinrun.js keeps them)
 const WROTE_CHARS = 500;
@@ -174,7 +174,7 @@ const str = (v, max) => (typeof v === 'string' && v.length > 0 && v.length <= ma
 
 // The shape of join-state.json (no secret is ever in it): a missing or damaged file is the empty state.
 function emptyJoinState(refused = []) {
-  return { way: null, code: null, github: null, person: null, project: null, home: null, copy: null, file: null, confirmed: false, finished: true, answers: null, wrote: [], refused };
+  return { way: null, code: null, github: null, person: null, owner: null, project: null, home: null, copy: null, file: null, confirmed: false, finished: true, answers: null, wrote: [], refused };
 }
 function normalizeJoinState(raw) {
   const out = emptyJoinState();
@@ -185,7 +185,7 @@ function normalizeJoinState(raw) {
   const code = str(raw.code, JOIN_LINE_MAX);
   if (!code) return out;
   out.way = raw.way; out.code = code;
-  for (const k of ['github', 'person', 'copy']) out[k] = str(raw[k], 200);
+  for (const k of ['github', 'person', 'owner', 'copy']) out[k] = str(raw[k], 200);
   for (const k of ['project', 'home', 'file']) out[k] = str(raw[k], 4096);
   out.confirmed = raw.confirmed === true;
   out.finished = raw.finished === true;
@@ -251,7 +251,7 @@ function joinLineVerdict(parsed, identity) {
   if (!code || !github || !person) return { ok: false, reason: JOIN_WORDS.needGithub };
   if (!identity || typeof identity.login !== 'string' || !identity.login) return { ok: false, signIn: true, reason: JOIN_WORDS.notSignedIn(github) };
   if (identity.login.toLowerCase() !== github.toLowerCase()) return { ok: false, reason: JOIN_WORDS.otherLogin(github, identity.login) };
-  return { ok: true, code, github: identity.login, person, copy: str(parsed.copy, 200) };
+  return { ok: true, code, github: identity.login, person, copy: str(parsed.copy, 200), owner: str(parsed.owner, 200) };
 }
 
 // The invite the page shows: the newest one whose file the person has not answered "It does not match" for.
@@ -364,14 +364,24 @@ function judgeVerdict(answer) {
   return { ok: false, problems: problems.length ? problems : [{ line: JUDGE_WORDS.failed, fix: JUDGE_WORDS.failedFix }], notes: items(answer.notes) };
 }
 
-// A judge's home (kind "judge") is a played copy whose person (`judge`) has no slip: the app asks for no sign-in match for it.
+// A judge's home (kind "judge") that is only viewed is a played copy whose person (`judge`) has no slip: the app asks for no
+// sign-in match for it. An OWNED judge home (`owned: true`, switch app_setup) holds the judge's own GitHub person slip
+// (`person`, reported by `gatekeeper.desktop homes`), so it gets the usual check, like any team copy.
+function ownedJudgeWithPerson(home) {
+  return Boolean(home && home.kind === 'judge' && home.owned === true && typeof home.person === 'string' && home.person && home.person !== 'judge');
+}
 function needsPersonCheck(home, identity, skipped) {
-  return Boolean(identity && !skipped && !(home && home.kind === 'judge'));
+  return Boolean(identity && !skipped && (!(home && home.kind === 'judge') || ownedJudgeWithPerson(home)));
 }
 
-// Where the app opens a home: a judge's home opens on Product.
-function homeUrl(port, home) {
-  return `http://localhost:${port}/` + (home && home.kind === 'judge' ? '#/product' : '');
+// The only addresses the team page is opened on besides its first page (`showTeamHome(copyDir, hash)`): the first plan after an
+// empty-project walk, and Product.
+const HOME_HASHES = ['#/first-plan', '#/product'];
+const homeHash = (hash) => (HOME_HASHES.includes(hash) ? hash : null);
+
+// Where the app opens a home: a judge's home opens on Product; `hash` (one of HOME_HASHES, else ignored) names the page to open.
+function homeUrl(port, home, hash) {
+  return `http://localhost:${port}/` + (homeHash(hash) || (home && home.kind === 'judge' ? '#/product' : ''));
 }
 
 // A judge's home that its page server already serves, with the window on that page: a second show() (the no-copy page's
@@ -381,5 +391,5 @@ function judgeServerServes(server, home, windowUrl, alive) {
     && String(windowUrl).startsWith(`http://localhost:${server.port}/`));
 }
 
-module.exports = { isRelease, updaterMode, judgeServerServes, JUDGE_WORDS, judgeTerminalVerdict, judgeLoginOk, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
+module.exports = { isRelease, updaterMode, judgeServerServes, JUDGE_WORDS, judgeTerminalVerdict, judgeLoginOk, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, ownedJudgeWithPerson, HOME_HASHES, homeHash, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, productNameFrom, displayNameFrom };

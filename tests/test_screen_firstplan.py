@@ -104,14 +104,15 @@ def test_the_team_has_an_invite_button_only_where_the_app_can_invite():
     t = text(plain["screen"])
     assert "Your team" in t and "Emma" in t and "Matthew" in t and "emma-example" in t
     assert 'data-fp="invite"' not in plain["screen"]
-    steps = [{"eval": "window.invites = []; window.relateDesktop = { invite: function (a) { window.invites.push(a); return Promise.resolve({ ok: true }); } }; App.redraw(); 1"},
+    steps = [{"eval": "window.invites = []; window.relateDesktop = { invite: function (a) { window.invites.push(a); return Promise.resolve({ ok: true, state: { phase: 'invite', line: 'join CODE-1 --github emma-example --person emma', installLine: null } }); } }; App.redraw(); 1"},
              {"click": {"attrs": {"data-fp": "invite", "data-github": "emma-example"}}}]
     out = run(info={**INFO, "assistant": False}, steps=steps)
     assert "Invite Emma" in text(out["steps"][0]["screen"]) and "Invite Matthew" in text(out["steps"][0]["screen"])
     assert "Invited Emma." in text(out["steps"][1]["screen"])
     assert "Invite Emma" not in text(out["steps"][1]["screen"]) and "Invite Matthew" in text(out["steps"][1]["screen"])
     got = run_app(spec(info={**INFO, "assistant": False}, steps=steps + [{"eval": "window.invites"}]), SCREEN)["values"][-1]
-    assert got == [{"github": "emma-example", "person": "Emma"}]
+    assert got == [{"github": "emma-example", "person": "emma"}]   # the team name an invite takes: lowercase, hyphens
+    assert "Send this line to Emma:" in text(out["steps"][1]["screen"]) and "join CODE-1 --github emma-example --person emma" in text(out["steps"][1]["screen"])
 
 
 def test_a_refused_invite_says_so_and_the_button_stays():
@@ -120,6 +121,22 @@ def test_a_refused_invite_says_so_and_the_button_stays():
     out = run(info={**INFO, "assistant": False}, steps=steps)
     t = text(out["steps"][1]["screen"])
     assert "The person is not on GitHub." in t and "Invite Emma" in t
+
+
+def test_an_invite_answer_without_ok_true_is_a_failure():
+    # the app answers { ok: true, state } or { ok: false, reason } (desktop/inviterun.js); anything else is not "Invited"
+    steps = [{"eval": "window.relateDesktop = { invite: function () { return Promise.resolve({}); } }; App.redraw(); 1"},
+             {"click": {"attrs": {"data-fp": "invite", "data-github": "emma-example"}}}]
+    t = text(run(info={**INFO, "assistant": False}, steps=steps)["steps"][1]["screen"])
+    assert "Could not invite Emma." in t and "Invited Emma." not in t and "Invite Emma" in t
+
+
+def test_a_person_name_with_spaces_is_sent_as_a_team_name():
+    info = {**INFO, "assistant": False, "team": [{"github": "emma-example", "person": "Emma Example"}]}
+    steps = [{"eval": "window.invites = []; window.relateDesktop = { invite: function (a) { window.invites.push(a); return Promise.resolve({ ok: true, state: { line: 'L' } }); } }; App.redraw(); 1"},
+             {"click": {"attrs": {"data-fp": "invite", "data-github": "emma-example"}}}, {"eval": "window.invites"}]
+    got = run_app(spec(info=info, steps=steps), SCREEN)["values"][-1]
+    assert got == [{"github": "emma-example", "person": "emma-example"}]
 
 
 def test_words_from_the_server_are_set_as_text_not_markup():

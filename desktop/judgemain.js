@@ -8,12 +8,18 @@ const lib = require('./lib.js');
 const ownerkeyReal = require('./ownerkey.js');
 
 // ---- the owner key for a judge's copy (switch app_setup) -----------------------------------------------------
-// With app_setup on the copy a judge makes is the judge's OWN: `make FOLDER --owner-key-stdin [--github LOGIN]`, the owner key
-// coming from the login Keychain (ownerkey.js) as one JSON line on the child's stdin, never an argument.
+// With app_setup on the copy a judge makes is the judge's OWN: `make FOLDER --owner-key-stdin [--github LOGIN --key-fingerprint FP]`,
+// the owner key coming from the login Keychain (ownerkey.js) as one JSON line on the child's stdin, never an argument.
+// The fingerprint is the app's own GitHub key (four groups of four): without it judgepath takes the newest key on the account
+// under 30 minutes old, which fails for an older sign-in. It goes only together with a login.
+const FINGERPRINT = /^[0-9a-f]{4}(?: [0-9a-f]{4}){3}$/;
 function makeArgs(folder, opts) {
   const args = ['-m', 'gatekeeper.judgepath', 'make', folder];
   if (opts && opts.ownerKey) args.push('--owner-key-stdin');
-  if (opts && opts.ownerKey && lib.judgeLoginOk(opts.github)) args.push('--github', opts.github);
+  if (opts && opts.ownerKey && lib.judgeLoginOk(opts.github)) {
+    args.push('--github', opts.github);
+    if (typeof opts.fingerprint === 'string' && FINGERPRINT.test(opts.fingerprint)) args.push('--key-fingerprint', opts.fingerprint);
+  }
   return args;
 }
 
@@ -22,7 +28,7 @@ function lockedKeyFile(homedir, product, read = (f) => fs.readFileSync(f)) {
   try { return read(path.join(homedir, '.config', product, 'owner.key')).toString('utf8', 0, 64).trimStart().startsWith('{'); } catch { return false; }
 }
 
-// Runs `make` and answers the verdict (never throws). `d`: { python(args, input, timeout), folder, github, setup, ownerkey,
+// Runs `make` and answers the verdict (never throws). `d`: { python(args, input, timeout), folder, github, fingerprint, setup, ownerkey,
 // homedir, product, read }. With setup off: exactly the old command, nothing about keys.
 async function runMake(d) {
   const run = async (args, input) => lib.judgeVerdict(JSON.parse(await d.python(args, input, 300000)));
@@ -41,7 +47,7 @@ async function runMake(d) {
   try {
     await ok.use(lib.JUDGE_WORDS.unlockReason, async (pem) => {
       ranPython = true;
-      try { made = await run(makeArgs(d.folder, { ownerKey: true, github: login }), JSON.stringify({ owner_key_pem: Buffer.from(pem).toString('utf8') }) + '\n'); } catch { made = lib.judgeVerdict(null); }
+      try { made = await run(makeArgs(d.folder, { ownerKey: true, github: login, fingerprint: d.fingerprint }), JSON.stringify({ owner_key_pem: Buffer.from(pem).toString('utf8') }) + '\n'); } catch { made = lib.judgeVerdict(null); }
     });
   } catch { if (!ranPython) return { ok: false, problems: [{ line: lib.JUDGE_WORDS.notUnlocked, fix: lib.JUDGE_WORDS.notUnlockedFix }], notes: [] }; }
   return made || lib.judgeVerdict(null);
@@ -77,7 +83,7 @@ ipcMain.handle('relate:judge-start', async (e) => {
   // with app_setup on the copy is the judge's own (owner key from the Keychain); off: the old command, unchanged
   const setup = await switchesNow().then((sw) => sw.app_setup === true, () => false);
   const id = setup && ctx.getIdentity ? ctx.getIdentity() : null;
-  const verdict = await runMake({ python, folder, setup, github: id && id.login, ownerkey: ownerkeyReal, homedir: os.homedir(), product: ctx.product });
+  const verdict = await runMake({ python, folder, setup, github: id && id.login, fingerprint: id && id.fingerprint, ownerkey: ownerkeyReal, homedir: os.homedir(), product: ctx.product });
   judgeBusy = false;
   if (verdict.ok) { writeJson(CHOICE_FILE, { copy_dir: verdict.copy_dir }); show(); }
   return verdict;

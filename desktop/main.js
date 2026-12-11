@@ -276,8 +276,10 @@ async function doShow() {
   if (!skipped) {
     identity = store.identity();
     await keptRead;
-    if (keep.needsSignIn({ identity, keepOn: Boolean(kept), kept: keptHas })) return showSignIn();
+    // with app_setup on and no team copy yet, setup comes first (Claude Code check, then its 'signin' step asks for the sign-in page)
+    if (keep.needsSignIn({ identity, keepOn: Boolean(kept), kept: keptHas }) && (signInWanted || !(await setupComesFirst()))) return showSignIn();
   }
+  signInWanted = false;
   try {
     const t0 = Date.now();
     homes = JSON.parse(await python(['-m', 'gatekeeper.desktop', 'homes']));
@@ -296,6 +298,9 @@ async function doShow() {
     return win.loadFile(path.join(__dirname, 'pages', 'pick.html'), { query: { homes: JSON.stringify(homes) } });
   }
   let home = choice.home;
+  const wanted = homeWanted;   // showTeamHome's page for this copy (one use)
+  homeWanted = null;
+  const hash = wanted && wanted.copy === home.copy_dir ? wanted.hash : null;
   appPerson = null;
   if (lib.needsPersonCheck(home, identity, skipped)) {   // a judge's home is a played copy whose person has no slip
     try {
@@ -313,7 +318,7 @@ async function doShow() {
   try {
     const s = await startServer(home);
     win.setTitle(lib.windowTitle(DISPLAY, home.project));
-    await win.loadURL(lib.homeUrl(s.port, home));
+    await win.loadURL(lib.homeUrl(s.port, home, hash));
     follower.check();   // once when a team shows; then every 5 minutes
   } catch (e) { fail(e.message); }
 }
@@ -327,6 +332,16 @@ async function selfTest() {
   process.stdout.write(`selftest port=${server ? server.port : 'none'} pid=${server ? server.pid : 'none'}\n`);
   app.quit();
 }
+
+// Whether setup (switch app_setup) is the first screen: it is on and this Mac has no team copy yet. Setup's own 'signin' step
+// then asks for the sign-in page (`showSignInFromSetup`), and the sign-in page hands back to show(), which returns to setup's 'choose'.
+async function setupComesFirst() {
+  if ((await switchesNow()).app_setup !== true) return false;
+  try { return !lib.copyAppeared(JSON.parse(await python(['-m', 'gatekeeper.desktop', 'homes']))); } catch { return false; }
+}
+let signInWanted = false;   // setup's 'signin' step asked for the sign-in page: show it even though setup comes first
+let homeWanted = null;      // {copy, hash}: the page showTeamHome asked for on that copy (one of lib.HOME_HASHES), used once by doShow
+function showSignInFromSetup() { skipped = false; signInWanted = true; return show(); }
 
 // ---- GitHub sign-in (once per Mac) ---------------------------------------------------------------------
 async function showSignIn() {
@@ -497,7 +512,7 @@ async function showJoin() {
 function joinView() {
   const s = runner.state();
   const step = lib.joinReadyStep(s, joinState);
-  return { way: joinState.way, confirmed: joinState.confirmed, github: joinState.github, person: joinState.person, project: joinState.project,
+  return { way: joinState.way, confirmed: joinState.confirmed, github: joinState.github, person: joinState.person, owner: joinState.owner, project: joinState.project,
     phase: s.phase, keyId: s.keyId, grouped: s.grouped, shared: s.shared, admitted: s.admitted, lines: s.lines.slice(-5), error: s.error,
     stoppedWaiting: s.stoppedWaiting, offers: step === 'offers' ? s.offers : [], wrote: step === 'wrote' ? lib.keptWrote(joinState, s.wrote) : [], ownFingerprint: identity ? identity.fingerprint : null, notice: joinNotice, release: s.release };
 }
@@ -524,7 +539,7 @@ ipcMain.handle('relate:join-line', async (e, line, project) => {
   if (!verdict.ok) return verdict;
   if (project && !isFolder(project)) return refuseJoin(lib.JOIN_WORDS.badFolder);
   joinNotice = null;
-  joinState = lib.newJoinState(1, { code: verdict.code, github: verdict.github, person: verdict.person, project: project || null, copy: verdict.copy }, joinState.refused);
+  joinState = lib.newJoinState(1, { code: verdict.code, github: verdict.github, person: verdict.person, owner: verdict.owner, project: project || null, copy: verdict.copy }, joinState.refused);
   saveJoin();
   try { await runJoin(); } catch { return refuseJoin(); }
   show();
@@ -566,7 +581,7 @@ ipcMain.handle('relate:join-found', async (e, file) => {
   joinNotice = null;
   // an invite found through a project folder joins with that folder; one found in the shared folder or a repo address joins with no project
   const project = lastInvite.folder && isFolder(lastInvite.folder) ? lastInvite.folder : null;
-  joinState = lib.newJoinState(2, { code: lastInvite.code, github: who.login, person: lastInvite.person, project, copy: lastInvite.copy, file: lastInvite.name }, joinState.refused);
+  joinState = lib.newJoinState(2, { code: lastInvite.code, github: who.login, person: lastInvite.person, owner: typeof lastInvite.owner === 'string' ? lastInvite.owner : null, project, copy: lastInvite.copy, file: lastInvite.name }, joinState.refused);
   saveJoin();
   try { await runJoin(); } catch { return refuseJoin(); }
   show();
@@ -739,7 +754,10 @@ require('./setupmain.js').register({
   getWin: () => win, fromBundledPage, fromTeamPage, switchesNow, python,
   pythonPath: path.join(REPO, '.venv', 'bin', 'python'), repoRoot: REPO, dataDir: DATA, product: PRODUCT, DISPLAY, CHOICE_FILE,
   selfTestPath: () => selfTestPath, readJson, writeJson, show, showSetup,
-  showTeamHome: (copyDir) => { writeJson(CHOICE_FILE, { copy_dir: copyDir }); return show(); },
+  showTeamHome: (copyDir, hash) => { writeJson(CHOICE_FILE, { copy_dir: copyDir }); homeWanted = { copy: copyDir, hash: lib.homeHash(hash) }; return show(); },
+  showSignIn: showSignInFromSetup,
+  // making a private team repository (desktop/repocreate.js): the app's own GitHub client id and addresses
+  githubClientId: selfTestPath && app.isPackaged ? '' : oauth, githubAddresses: GH, fetch,
   getIdentity: signedInIdentity,
 });
 

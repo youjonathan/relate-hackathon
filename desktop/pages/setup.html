@@ -78,6 +78,8 @@
     startStopped: 'Your project was not started:',
     // stand-in words (picks page)
     startCouldNot: [{ line: 'The app could not start the project.', fix: 'Try again.' }],
+    // stand-in words (picks page)
+    startTryAgain: 'Try again.',
   };
   const say = (id, text) => { $(id).textContent = text || ''; $(id).hidden = !text; };
   const SCREENS = ['claude', 'choose', 'startway'];
@@ -136,37 +138,41 @@
       problemsList(ids.fix, ids.msg, WORDS.judgeStopped, problems);
     };
   }
-  // A project in a folder that already has one: pick it, start it, show the lines `startState()` gives while it runs.
+  // A project in a folder that already has one: pick it, start it, show the lines `startState()` gives while it runs. The shapes are
+  // the ones documented at the top of desktop/startrun.js: startPick -> {folder} | {cancelled}; startProject -> {ok: true} |
+  // {ok: false, reason}, the run then goes on in the background; startState -> {phase, lines, error, ...}.
   let starting = false;
+  function startEnded() {
+    starting = false;
+    $('startfolder').disabled = false; $('startempty').disabled = false; $('startbusy').hidden = true;
+  }
   async function watchStart() {
     let s = null;
     try { s = await api.startState(); } catch (e) { s = null; }
-    const lines = s && Array.isArray(s.lines) ? s.lines : (s && typeof s.line === 'string' && s.line ? [s.line] : []);
+    const lines = s && Array.isArray(s.lines) ? s.lines : [];
     const list = $('startlines');
     list.replaceChildren();
     for (const t of lines.slice(-6)) { const li = document.createElement('li'); li.textContent = String(t); list.append(li); }
     list.hidden = lines.length === 0;
-    if (starting) setTimeout(watchStart, PROGRESS_EVERY_MS);
+    if (s && s.phase === 'failed') {
+      startEnded();
+      problemsList('startfix', 'startmsg', WORDS.startStopped, [{ line: s.error || WORDS.startCouldNot[0].line, fix: WORDS.startTryAgain }]);
+    } else if (s && s.phase === 'done') startEnded();   // main opens the team page
+    else if (starting) setTimeout(watchStart, PROGRESS_EVERY_MS);
   }
   async function startFromFolder() {
     if (starting) return;
     let picked = null;
     try { picked = await api.startPick('project'); } catch (e) { picked = null; }
-    const folder = typeof picked === 'string' ? picked : (picked && typeof picked.folder === 'string' ? picked.folder : null);
-    if (!folder) return;                            // the picker was closed: nothing to say
+    if (!picked || typeof picked.folder !== 'string') return;   // {cancelled: true}: the picker was closed, nothing to say
     starting = true;
     $('startfolder').disabled = true; $('startempty').disabled = true; $('startbusy').hidden = false;
     problemsList('startfix', 'startmsg', WORDS.startStopped, []);
-    watchStart();
     let r = null;
-    try { r = await api.startProject({ way: 'folder', folder }); } catch (e) { r = null; }
-    starting = false;
-    $('startfolder').disabled = false; $('startempty').disabled = false; $('startbusy').hidden = true;
-    if (r && r.ok === true) return;                 // main opens the team page
-    if (r && r.cancelled === true) return;
-    const problems = r && Array.isArray(r.problems) && r.problems.length ? r.problems
-      : r && typeof r.reason === 'string' && r.reason ? [{ line: r.reason, fix: 'Try again.' }] : WORDS.startCouldNot;   // stand-in words (picks page)
-    problemsList('startfix', 'startmsg', WORDS.startStopped, problems);
+    try { r = await api.startProject({ way: 'folder', folder: picked.folder }); } catch (e) { r = null; }
+    if (r && r.ok === true) { watchStart(); return; }
+    startEnded();
+    problemsList('startfix', 'startmsg', WORDS.startStopped, [r && typeof r.reason === 'string' && r.reason ? { line: r.reason, fix: WORDS.startTryAgain } : WORDS.startCouldNot[0]]);
   }
   async function startChoose() {
     let on = null;

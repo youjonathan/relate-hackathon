@@ -110,9 +110,9 @@ test('join-state.json: the shape, and a missing or damaged file is the empty, fi
   assert.deepEqual(Object.keys(empty).sort(), [...lib.JOIN_STATE_KEYS].sort());
   assert.equal(empty.finished, true);
   for (const bad of [null, undefined, 'x', [], 7, {}, { way: 3, code: 'c' }, { way: 1 }, { way: 1, code: '' }]) assert.deepEqual(lib.normalizeJoinState(bad), empty, JSON.stringify(bad));
-  const kept = lib.normalizeJoinState({ way: 2, code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', project: null, home: '/h/no-project', copy: 'clipboard',
+  const kept = lib.normalizeJoinState({ way: 2, code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', owner: 'matthew', project: null, home: '/h/no-project', copy: 'clipboard',
     file: 'jonathan-gh.x.json', confirmed: true, finished: false, refused: ['a.json', 7, 'a.json', '', 'b.json'], extra: 'dropped', token: 'dropped' });
-  assert.deepEqual(kept, { way: 2, code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', project: null, home: '/h/no-project', copy: 'clipboard',
+  assert.deepEqual(kept, { way: 2, code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', owner: 'matthew', project: null, home: '/h/no-project', copy: 'clipboard',
     file: 'jonathan-gh.x.json', confirmed: true, finished: false, answers: null, wrote: [], refused: ['a.json', 'b.json'] });
   assert.equal(lib.normalizeJoinState({ way: 1, code: 'c', confirmed: 'yes', finished: 1 }).confirmed, false);   // only a real true counts
   assert.equal(lib.normalizeJoinState({ refused: ['k.json'] }).refused[0], 'k.json');                           // refused survives a cleared join
@@ -169,7 +169,8 @@ test('a pasted line: a refusal keeps its line; GitHub login and person are requi
   assert.match(lib.joinLineVerdict({ ...ok, github: null, person: null }, me).reason, /Ask the owner for an invite made with your GitHub login, or run the line in Terminal/);
   assert.equal(lib.joinLineVerdict({ ...ok, person: null }, me).ok, false);
   const out = lib.joinLineVerdict(ok, me);
-  assert.deepEqual(out, { ok: true, code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', copy: 'clipboard' });
+  assert.deepEqual(out, { ok: true, code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', copy: 'clipboard', owner: null });
+  assert.equal(lib.joinLineVerdict({ ...ok, owner: 'matthew' }, me).owner, 'matthew');   // the owner's person name, when the line's parse knows it
   const signedOut = lib.joinLineVerdict(ok, null);
   assert.equal(signedOut.ok, false); assert.equal(signedOut.signIn, true);
   const other = lib.joinLineVerdict({ ...ok, github: 'emma-gh' }, me);
@@ -282,4 +283,29 @@ test('join-state.json: `wrote` is kept as text only, at most 10 lines, each cut 
   const many = lib.keptWrote({ wrote: lines.filter((l) => typeof l === 'string' && l) }, Array.from({ length: 12 }, (_, i) => `more ${i}`));
   assert.equal(many.length, 10);
   assert.ok(many.every((l) => l.length <= 500));
+});
+
+// ---- the integration fixes: the page a team copy opens on, and the judge's own copy ----
+test('homeUrl: only the two known pages are opened by hash; a judge copy opens on Product', () => {
+  assert.equal(lib.homeUrl(8800, { kind: 'start' }), 'http://localhost:8800/');
+  assert.equal(lib.homeUrl(8800, { kind: 'start' }, '#/first-plan'), 'http://localhost:8800/#/first-plan');
+  assert.equal(lib.homeUrl(8800, { kind: 'start' }, '#/product'), 'http://localhost:8800/#/product');
+  for (const bad of ['#/talk', 'first-plan', '#/first-plan/../x', '#/product?x=1', 'http://evil.example/', '', null, undefined, 7, {}]) assert.equal(lib.homeUrl(8800, { kind: 'start' }, bad), 'http://localhost:8800/', String(bad));
+  assert.equal(lib.homeUrl(8800, { kind: 'judge' }), 'http://localhost:8800/#/product');
+  assert.equal(lib.homeUrl(8800, { kind: 'judge' }, '#/first-plan'), 'http://localhost:8800/#/first-plan');
+  assert.deepEqual(lib.HOME_HASHES, ['#/first-plan', '#/product']);
+});
+
+test('needsPersonCheck: a viewed judge copy has none; an owned judge copy with a GitHub person has the usual one', () => {
+  const me = { login: 'emma-gh' };
+  assert.equal(lib.needsPersonCheck({ kind: 'start' }, me, false), true);
+  assert.equal(lib.needsPersonCheck({ kind: 'start' }, null, false), false);
+  assert.equal(lib.needsPersonCheck({ kind: 'start' }, me, true), false);
+  assert.equal(lib.needsPersonCheck({ kind: 'judge', person: 'judge' }, me, false), false);                                  // the viewer
+  assert.equal(lib.needsPersonCheck({ kind: 'judge', owned: false, person: 'emma-gh' }, me, false), false);
+  assert.equal(lib.needsPersonCheck({ kind: 'judge', owned: true, person: 'emma-gh' }, me, false), true);                  // the judge's own
+  assert.equal(lib.needsPersonCheck({ kind: 'judge', owned: true, person: 'emma-gh' }, me, true), false);                  // not signed in this run
+  assert.equal(lib.needsPersonCheck({ kind: 'judge', owned: true, person: null }, me, false), false);                      // owned, no GitHub person
+  assert.equal(lib.needsPersonCheck({ kind: 'judge', owned: true, person: 'judge' }, me, false), false);
+  assert.equal(lib.needsPersonCheck({ kind: 'judge', owned: true, person: 'emma-gh' }, null, false), false);
 });

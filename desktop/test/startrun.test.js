@@ -342,3 +342,59 @@ test('a self-test never opens a picker', async () => {
   register({ ipcMain, dialog, fromBundledPage: () => true, getWin: () => null, selfTestPath: () => '/tmp/pic.png', getIdentity: () => null, pythonPath: '/p', repoRoot: '/r', product: 'x', showTeamHome() {}, ownerkey: fakeKey() });
   assert.deepEqual(await ipcMain.handlers['relate:setup-start-pick']({}, 'project'), { cancelled: true });
 });
+
+// ---- the team-repo box through register(): main.js hands in the GitHub client id and addresses, never a ready function ----
+test('register wires the team-repo box to repocreate.js from githubClientId, githubAddresses and fetch (stand-in GitHub, no real one)', async () => {
+  const net = require('node:net');
+  const { spawn: realSpawn } = require('node:child_process');
+  const isFree = (port) => new Promise((resolve) => { const sv = net.createServer(); sv.once('error', () => resolve(false)); sv.listen(port, '127.0.0.1', () => sv.close(() => resolve(true))); });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let gh = null; let port = 0; let exited = false;
+  for (port = 9200; port < 9300 && !gh; port++) {
+    if (!(await isFree(port))) continue;
+    const child = realSpawn(process.execPath, [path.join(__dirname, 'standin', 'github.js'), String(port)], { stdio: ['ignore', 'ignore', 'ignore'], env: { PATH: '/usr/bin:/bin', STANDIN_GITHUB_LOGIN: 'jonathan-gh' } });
+    child.on('exit', () => { exited = true; });
+    let mine = false;
+    for (let i = 0; i < 100 && !exited && !mine; i++) { try { mine = (await (await fetch(`http://127.0.0.1:${port}/_pid`)).json()).pid === child.pid; } catch { mine = false; } if (!mine) await sleep(50); }
+    if (mine) gh = child; else if (!exited) child.kill();
+    if (mine) break;
+  }
+  assert.ok(gh, 'a stand-in GitHub started');
+  const base = `http://127.0.0.1:${port}`;
+  const saved = { ...process.env };
+  const w = world({});
+  // a push must never leave this Mac: the repository's https address is rewritten to a folder that does not exist
+  Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'url.file:///nonexistent/.insteadOf', GIT_CONFIG_VALUE_0: 'https://github.com/', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: path.join(w.root, 'fakehome') });
+  try {
+    const ipcMain = fakeIpc();
+    const shown = [];
+    register({ ipcMain, dialog: {}, fromBundledPage: () => true, getWin: () => null, selfTestPath: () => null, getIdentity: () => IDENTITY, pythonPath: '/fake/python', repoRoot: '/fake/repo',
+      product: 'relate-hackathon', showTeamHome: async (copy, hash) => { shown.push([copy, hash]); }, ownerkey: fakeKey(),
+      spawn: fakeSpawn((child, call) => happy(w.home, path.join(w.home, 'copy'), call.opts.cwd)(child)),
+      githubClientId: 'cid', githubAddresses: { base, api: base }, fetch });
+    const answer = ipcMain.handlers['relate:setup-start-project']({}, EMPTY(w, { makeRepo: true }));
+    assert.deepEqual(answer, { ok: true });
+    let st = null;
+    for (let i = 0; i < 600; i++) { st = ipcMain.handlers['relate:setup-start-state']({}); if (st.phase === 'done' || st.phase === 'failed') break; await sleep(20); }
+    assert.equal(st.phase, 'done', JSON.stringify(st));
+    assert.ok(st.steps.find((x) => x.key === 'repo').done);
+    assert.deepEqual(shown, [[path.join(w.home, 'copy'), '#/first-plan']]);
+    const repos = await (await fetch(`${base}/_repos`)).json();
+    assert.deepEqual(repos.map((r) => [r.name, r.private]), [['Bird-Tracker', true]]);
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+    if (!exited) { gh.kill(); }
+  }
+});
+
+test('without a client id or a ready function the team-repo box fails in one plain line', async () => {
+  const w = world({});
+  const ipcMain = fakeIpc();
+  register({ ipcMain, dialog: {}, fromBundledPage: () => true, getWin: () => null, selfTestPath: () => null, getIdentity: () => IDENTITY, pythonPath: '/p', repoRoot: '/r',
+    product: 'relate-hackathon', showTeamHome() {}, ownerkey: fakeKey(), spawn: fakeSpawn(() => {}) });
+  assert.deepEqual(ipcMain.handlers['relate:setup-start-project']({}, EMPTY(w, { makeRepo: true })), { ok: true });
+  let st = null;
+  for (let i = 0; i < 300; i++) { st = ipcMain.handlers['relate:setup-start-state']({}); if (st.phase === 'failed') break; await new Promise((r) => setTimeout(r, 10)); }
+  assert.match(st.error, /Making a repository is not available in this build/);
+});

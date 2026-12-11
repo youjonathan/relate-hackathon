@@ -4,18 +4,29 @@
 //
 // Channels (every call is refused unless it comes from one of the app's own pages, `ctx.fromBundledPage(e)`):
 //   relate:setup-start-pick     (kind)  'project' -> the folder picker on the folder the person's AI helpers work in; 'parent' -> a folder
-//                                       in which a new project folder is made. Answers { folder } or { cancelled: true }; null for another kind.
+//                                       in which a new project folder is made.
 //   relate:setup-start-project  (opts)  opts is { way: 'folder', folder } or
 //                                       { way: 'empty', name, sentence, parent, kind: 'website'|'cli'|'phone', team: [{github, person}], makeRepo }.
-//                                       Checks every argument, then runs in the background. Answers { ok: true } or { ok: false, reason }.
-//   relate:setup-start-state    ()      the run so far, see `freshState`.
+//                                       Checks every argument, then runs in the background.
+//   relate:setup-start-state    ()      the run so far.
+//
+// The answers (ONE shape each; setup.html and start-empty.html read exactly these and nothing else):
+//   startPick(kind)     { folder: '/absolute/path' }  |  { cancelled: true }  (the picker was closed; a self-test never opens it)
+//                       null for another kind or a call from outside the app's own pages.
+//   startProject(opts)  { ok: true }  (the run goes on in the background: its progress and its end are in startState())
+//                       |  { ok: false, reason: 'one plain line' }  (nothing was made).  null from outside the app's own pages.
+//   startState()        { phase: 'idle'|'preparing'|'working'|'done'|'failed', way: 'folder'|'empty'|null,
+//                         steps: [{ key, text, done }], lines: [at most 30 lines of text, oldest first],
+//                         error: 'one plain line' | null (set when phase is 'failed'), repoCode: { userCode, address } | null
+//                         (the code to type on GitHub while the team repository is made), terminalLine: 'a Terminal line' | null }
+//                       A run that ended 'done' has already asked the app to open the team page. null from outside the app's own pages.
 //
 // What a run does: checks the owner key (Keychain through desktop/ownerkey.js; an existing owner.key file is used only when it has no
 // passphrase, an encrypted one gets one Terminal line and nothing is made), makes the folder for the empty way (git init, a first commit,
 // optionally a private team repository), runs `python -m gatekeeper.start --events --owner-key-stdin --github LOGIN --key-fingerprint FP
 // --person NAME --no-open` in the project folder with the owner key as ONE line of JSON on its stdin (given inside ownerkey.use), reads
 // its events, and when it says done: writes `<home>/setup.json` (empty way only) and opens the team copy (`#/first-plan` for the empty way,
-// `#/product` for a folder). The key never reaches a page, file, argument, environment or log.
+// `#/product` for a folder; `ctx.showTeamHome(copy, hash)`). The key never reaches a page, file, argument, environment or log.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

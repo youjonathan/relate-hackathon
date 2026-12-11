@@ -8,7 +8,7 @@ const flow = require('../setupflow.js');
 
 function makeCtx({ bundled = true, switches = { app_setup: true }, identity = null, python = async () => '', win = true } = {}) {
   const handlers = {};
-  const log = { python: [], loaded: [], showSetup: [], show: 0, clip: [] };
+  const log = { python: [], loaded: [], showSetup: [], show: 0, signIn: 0, clip: [] };
   const w = { loadFile: async (file, opts) => { log.loaded.push([path.basename(file), opts || null]); } };
   const ctx = {
     ipcMain: { handle: (name, fn) => { handlers[name] = fn; } },
@@ -19,6 +19,7 @@ function makeCtx({ bundled = true, switches = { app_setup: true }, identity = nu
     getWin: () => (win ? w : null),
     getIdentity: () => identity,
     show: async () => { log.show += 1; },
+    showSignIn: async () => { log.signIn += 1; },
     showSetup: async (step) => { log.showSetup.push(step); },
   };
   return { ctx, handlers, log };
@@ -118,11 +119,11 @@ test('go: join loads none.html in its join-only mode; start-empty loads start-em
 test('go: signin with a person already signed in goes to choose; without one it hands to the sign-in page and will come back to choose', async () => {
   const signed = makeCtx({ identity: { login: 'emma-gh' } });
   assert.deepEqual(await flow.go(signed.ctx, 'signin'), { ok: true, step: 'choose' });
-  assert.deepEqual([signed.log.showSetup, signed.log.show], [['choose'], 0]);
+  assert.deepEqual([signed.log.showSetup, signed.log.show, signed.log.signIn], [['choose'], 0, 0]);
   const unsigned = makeCtx({ identity: null });
   flow.flow.step = 'claude';
   assert.deepEqual(await flow.go(unsigned.ctx, 'signin'), { ok: true, step: 'signin' });
-  assert.deepEqual([unsigned.log.showSetup, unsigned.log.show], [[], 1]);
+  assert.deepEqual([unsigned.log.showSetup, unsigned.log.show, unsigned.log.signIn], [[], 0, 1]);   // the sign-in page itself: show() alone would show setup first
   assert.equal(flow.flow.step, 'choose');   // the page that loads after sign-in starts on choose
   assert.equal((await flow.flowState(unsigned.ctx)).step, 'choose');
 });

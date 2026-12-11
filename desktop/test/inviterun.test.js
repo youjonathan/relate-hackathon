@@ -195,8 +195,8 @@ test('the three channels answer the app\'s own team page only', async () => {
   assert.equal((await handlers['relate:invite-cancel']({ good: true })).phase, 'cancelled');
 });
 
-test('the unbuilt owner key stub never signs: has() rejecting is the same as no key', async () => {
-  const s = await started({ ownerkey: require('../ownerkey.js'), answer: false });
+test('an owner key store whose has() rejects never signs: it is the same as no key', async () => {
+  const s = await started({ ownerkey: { available: () => true, has: () => Promise.reject(new Error('no')), use: () => Promise.reject(new Error('never')) }, answer: false });
   await s.child.event(REQUEST);
   await flush(); await flush();
   assert.equal(s.runner.state().phase, 'needs-terminal');

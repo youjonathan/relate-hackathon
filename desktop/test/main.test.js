@@ -345,7 +345,8 @@ test('main: the judge path runs only `gatekeeper.judgepath make`, answers only t
   assert.ok(!/execFile|execSync|spawn/.test(JUDGE_BLOCK));
   const doShow = MAIN.slice(MAIN.indexOf('async function doShow()'), MAIN.indexOf('async function selfTest()'));
   assert.match(doShow, /if \(lib\.needsPersonCheck\(home, identity, skipped\)\)/);
-  assert.match(doShow, /await win\.loadURL\(lib\.homeUrl\(s\.port, home\)\);/);
+  assert.match(doShow, /const hash = wanted && wanted\.copy === home\.copy_dir \? wanted\.hash : null;/);   // showTeamHome's page, for that copy only
+  assert.match(doShow, /await win\.loadURL\(lib\.homeUrl\(s\.port, home, hash\)\);/);
   assert.match(doShow, /if \(lib\.judgeServerServes\(server, home, win\.webContents\.getURL\(\), .*\)\) return;\n  try \{\n    const s = await startServer\(home\);/);
 });
 
@@ -379,4 +380,39 @@ test('lib: the judge path’s pure parts', () => {
     assert.equal(v.ok, false);
     assert.deepEqual(v.problems, [{ line: lib.JUDGE_WORDS.failed, fix: lib.JUDGE_WORDS.failedFix }]);
   }
+});
+
+// ---- the integration fixes (row app-onboarding): order of the screens, the page a team copy opens on, what main hands to setup ----
+test('main: with app_setup on and no team copy, setup comes before the GitHub sign-in; setup\'s own sign-in step still reaches it', () => {
+  const doShow = MAIN.slice(MAIN.indexOf('async function doShow()'), MAIN.indexOf('async function selfTest()'));
+  assert.match(doShow, /needsSignIn\(\{ identity, keepOn: Boolean\(kept\), kept: keptHas \}\) && \(signInWanted \|\| !\(await setupComesFirst\(\)\)\)\) return showSignIn\(\);/);
+  assert.match(doShow, /\n  signInWanted = false;\n/);   // asked for once: the next show() goes back to the usual order
+  const first = MAIN.slice(MAIN.indexOf('async function setupComesFirst()'), MAIN.indexOf('let signInWanted'));
+  assert.match(first, /\(await switchesNow\(\)\)\.app_setup !== true\) return false;/);   // switch off: the order is as before
+  assert.match(first, /return !lib\.copyAppeared\(JSON\.parse\(await python\(\['-m', 'gatekeeper\.desktop', 'homes'\]\)\)\);/);
+  assert.match(first, /\} catch \{ return false; \}/);   // a failed look falls back to the old order
+  assert.match(MAIN, /function showSignInFromSetup\(\) \{ skipped = false; signInWanted = true; return show\(\); \}/);
+});
+
+test('main: showTeamHome takes the page to open on; only the two known ones, and only for that copy, once', () => {
+  assert.match(MAIN, /showTeamHome: \(copyDir, hash\) => \{ writeJson\(CHOICE_FILE, \{ copy_dir: copyDir \}\); homeWanted = \{ copy: copyDir, hash: lib\.homeHash\(hash\) \}; return show\(\); \},/);
+  assert.match(MAIN, /showSignIn: showSignInFromSetup,/);
+  const doShow = MAIN.slice(MAIN.indexOf('async function doShow()'), MAIN.indexOf('async function selfTest()'));
+  assert.match(doShow, /const wanted = homeWanted;[^\n]*\n  homeWanted = null;\n  const hash = wanted && wanted\.copy === home\.copy_dir \? wanted\.hash : null;/);
+  assert.match(MAIN, /githubClientId: selfTestPath && app\.isPackaged \? '' : oauth, githubAddresses: GH, fetch,/);   // what startrun needs for the team-repo box
+});
+
+test('main: the join page learns the owner\'s person name from the found invite or the parsed line', () => {
+  assert.match(MAIN, /person: joinState\.person, owner: joinState\.owner, project: joinState\.project,/);
+  assert.match(MAIN, /person: verdict\.person, owner: verdict\.owner, project:/);
+  assert.match(MAIN, /person: lastInvite\.person, owner: typeof lastInvite\.owner === 'string' \? lastInvite\.owner : null, project, copy:/);
+});
+
+test('setupmain.js: the header lists every ctx field main hands to setup', () => {
+  const head = fs.readFileSync(path.join(DESKTOP, 'setupmain.js'), 'utf8').split('function register')[0];
+  const reg = MAIN.slice(MAIN.indexOf("require('./setupmain.js').register({"));
+  const wanted = ['ipcMain', 'dialog', 'app', 'clipboard', 'BrowserWindow', 'getWin', 'fromBundledPage', 'fromTeamPage', 'switchesNow', 'python', 'pythonPath', 'repoRoot', 'dataDir',
+    'product', 'DISPLAY', 'CHOICE_FILE', 'selfTestPath', 'readJson', 'writeJson', 'show', 'showSetup', 'showTeamHome', 'showSignIn', 'githubClientId', 'githubAddresses', 'fetch', 'getIdentity'];
+  for (const f of wanted) { assert.ok(reg.includes(f), `main hands ${f}`); assert.ok(head.includes(f), `the header names ${f}`); }
+  assert.ok(head.includes('shell'));
 });
