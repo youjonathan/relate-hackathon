@@ -42,7 +42,6 @@ def port_from_8900() -> int:
 @pytest.fixture
 def world(_world):  # noqa: F811
     _world.port = port_from_8900()
-    _world.args = list(_world.args) + ["--share", "folder"]   # the project has an origin (the GitHub repo name); this test is about signing, not git sharing
     return _world
 
 
