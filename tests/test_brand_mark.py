@@ -78,10 +78,14 @@ def test_the_mac_icon_is_made_from_the_real_mark_and_given_to_the_packager():
 
 
 def test_brand_files_are_stored_byte_exact():
-    """No checkout (Windows with core.autocrlf included) changes a byte of the mark or the icon."""
-    import subprocess
+    """No checkout (Windows with core.autocrlf included) changes a byte of the mark or the icon: .gitattributes keeps
+    svg, png and icns out of line-ending conversion (read from the file, so it holds where the tests run without .git)."""
     root = __import__("pathlib").Path(__file__).resolve().parent.parent
-    for f in ["src/gatekeeper/app/brand/all-nighter-mark.svg", "desktop/pages/brand/all-nighter-mark.svg",
-              "desktop/build/icon-1024.png", "desktop/build/icon.icns"]:
-        out = subprocess.run(["git", "check-attr", "text", "--", f], cwd=root, capture_output=True, text=True).stdout
-        assert out.strip().endswith("text: unset"), out
+    lines = [l.split() for l in (root / ".gitattributes").read_text().splitlines() if l.strip() and not l.startswith("#")]
+    rules = {l[0]: l[1:] for l in lines}
+    assert rules.get("*.svg") == ["-text"]
+    assert rules.get("*.png") == ["binary"]
+    assert rules.get("*.icns") == ["binary"]
+    # these rules come after `desktop/** text eol=lf`, so they win for the desktop copies too
+    order = [l[0] for l in lines]
+    assert order.index("desktop/**") < min(order.index("*.svg"), order.index("*.png"), order.index("*.icns"))
