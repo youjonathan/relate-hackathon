@@ -12,6 +12,7 @@ everything in place asks nothing and changes nothing.
 """
 
 import argparse
+import base64
 import contextlib
 import errno
 import hashlib
@@ -23,6 +24,7 @@ import re
 import secrets
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -32,7 +34,9 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import copy as copy_mod, githubadmit, githubkeys, hooks, invitecodes, keys, kindsupgrade, launcher, launcher_win, oscompat, passkeys, secretstore, setupkit, slips, teamrelease
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+from . import copy as copy_mod, githubadmit, githubkeys, hooks, invitecodes, keys, kindsupgrade, launcher, launcher_win, oscompat, ownerkeyio, passkeys, secretstore, setupkit, slips, teamrelease
 from .cli import (CliError, _ask_passphrase, _make_owner_key,
                   _new_passphrase, cd_then, default_key_path, new_key_example, script_command, shell_quote)
 from .copy import Copy, CopyError
@@ -61,6 +65,95 @@ ADMISSION_FILE = re.compile(r"\A(?P<name>.+)-(?P<fingerprint>[0-9a-f]{16})\.json
 
 def say(text: str = "") -> None:
     print(text, flush=True)
+
+
+# ---- the words and the events (the desktop app reads `--events`) ----------------------------------------
+
+WORDS = {
+    # stand-in words (picks page)
+    "step_copy": "Your team copy is ready.",
+    # stand-in words (picks page)
+    "step_page": "The team page is running.",
+    # stand-in words (picks page)
+    "step_slips": "Your permission slips are in place.",
+    # stand-in words (picks page)
+    "step_up": "Your AI helper's listener is running.",
+    # stand-in words (picks page)
+    "step_hooks": "Your AI helpers are wired in.",
+    # stand-in words (picks page)
+    "step_done": "Everything is running.",
+    # stand-in words (picks page)
+    "events_need_person": "Give --person NAME, the name the team will know you by; this run cannot ask. Nothing was made",
+    # stand-in words (picks page)
+    "events_need_github": "The app starts a project with --github LOGIN (you are signed in with GitHub); nothing was made",
+    # stand-in words (picks page)
+    "app_cannot_ask": "The app cannot ask this ({why}); nothing more was done. Run the same command in Terminal to answer it",
+    # stand-in words (picks page)
+    "app_fingerprint": "The app's own key fingerprint was given, so there is no question to answer.",
+    # stand-in words (picks page)
+    "stop_helpers": "Stop the AI helpers listed above, then start again. Nothing was admitted",
+    # stand-in words (picks page)
+    "pub_other_key": "The public key at {pub} belongs to another owner key than the one the app holds; nothing was changed",
+    # stand-in words (picks page)
+    "copy_other_key": "The copy at {copy} was made for a different owner key than the one the app holds; nothing was changed. "
+                      "Start a new copy with a new --home",
+    # stand-in words (picks page)
+    "made_pub": "Saved the owner's public key at {pub} (key id {key_id}). The private key stays in the app.",
+    # stand-in words (picks page)
+    "stopped": "Stopped. Nothing is half done that the next run cannot carry on from.",
+}
+
+
+class Events:
+    """`--events`: stdout carries one JSON object per line and nothing else. The real stdout is kept for the
+    events; file descriptor 1 now leads to stderr (so a child process that writes to it cannot break the stream)
+    and `sys.stdout` turns every line other code prints into a `say` event."""
+
+    def __init__(self):
+        self.out = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
+        sys.stdout.flush()
+        os.dup2(2, 1)
+        self.pending = ""
+        self.real_stdout = sys.stdout
+        sys.stdout = self
+
+    def send(self, event: str, **fields) -> None:
+        self.out.write(json.dumps({"event": event, **fields}) + "\n")
+        self.out.flush()
+
+    def write(self, text: str) -> int:
+        self.pending += text
+        while "\n" in self.pending:
+            line, self.pending = self.pending.split("\n", 1)
+            if line.strip():
+                self.send("say", text=line)
+        return len(text)
+
+    def flush(self) -> None:
+        pass
+
+    def isatty(self) -> bool:
+        return False
+
+    def close(self) -> None:
+        if self.pending.strip():
+            self.send("say", text=self.pending)
+        self.pending = ""
+        sys.stdout = self.real_stdout
+
+
+EVENTS: Events | None = None
+GIVEN_OWNER_KEY = None   # the private key `--owner-key-stdin` read: it signs, nothing on disk is read or asked
+
+
+def event(name: str, **fields) -> None:
+    if EVENTS is not None:
+        EVENTS.send(name, **fields)
+
+
+def step(key: str, words: str, **fields) -> None:
+    """The progress callback: a `step` event for the app's ticking lines; the plain command line prints nothing here."""
+    event("step", key=key, text=WORDS[words], **fields)
 
 
 # ---- where things live -------------------------------------------------------------------
@@ -225,6 +318,8 @@ def first_free_port() -> int:
 # ---- the terminal ---------------------------------------------------------------------------
 
 def need_terminal(why: str) -> None:
+    if EVENTS is not None:
+        raise StartError(WORDS["app_cannot_ask"].format(why=why))
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise StartError(f"this needs a terminal to {why}; run it in a terminal window")
 
@@ -265,7 +360,7 @@ def check_owner_key(key_path: Path, person: str | None = None) -> bool:
     return False
 
 
-def check_copy(home: Home, copy_name: str, pub_path: Path | None) -> bool:
+def check_copy(home: Home, copy_name: str, pub_path: Path | None, owner_public=None) -> bool:
     """True when the copy is already made and fits; False when it still has to be made.
     A copy made with another kinds file, another name or another owner is never touched. A copy
     whose kinds in force are not the repo's `kinds/team.toml` fits when the repo's file only adds
@@ -281,6 +376,14 @@ def check_copy(home: Home, copy_name: str, pub_path: Path | None) -> bool:
     if data.get("name") != copy_name:
         raise StartError(f"the copy at {home.copy} is named {data.get('name')!r}, not {copy_name!r}; "
                          "nothing was changed")
+    if owner_public is not None:   # `--owner-key-stdin`: the key the app holds, not a file
+        try:
+            same = (home.copy / "owner.pub").read_text().strip() == base64.b64encode(
+                owner_public.public_bytes(Encoding.Raw, PublicFormat.Raw)).decode("ascii")
+        except OSError:
+            same = False
+        if not same:
+            raise StartError(WORDS["copy_other_key"].format(copy=home.copy))
     if pub_path is not None:
         try:
             same = (home.copy / "owner.pub").read_text().strip() == pub_path.read_text().strip()
@@ -297,7 +400,10 @@ def check_copy(home: Home, copy_name: str, pub_path: Path | None) -> bool:
 
 def with_owner_key(key_path: Path, prompt: str, use):
     """Ask the passphrase on the terminal, call `use(private key)` and let the key go; the result
-    of `use` is returned. The passphrase and the loaded key live only inside this function."""
+    of `use` is returned. The passphrase and the loaded key live only inside this function. With
+    `--owner-key-stdin` the key was given: nothing is asked and no file is read."""
+    if GIVEN_OWNER_KEY is not None:
+        return use(GIVEN_OWNER_KEY)
     need_terminal("ask the owner key's passphrase")
     for attempt in range(PASSPHRASE_TRIES):
         try:
@@ -634,6 +740,8 @@ def check_helpers(project: Path, skip: set[int]) -> None:
         cut = cmd if len(cmd) <= HELPER_COMMAND_SHOWN else cmd[:HELPER_COMMAND_SHOWN - 3] + "..."
         say(f"  process id {pid}:  {cut}  ({why})")
     say("(This command does not stop them; you do.)")
+    if EVENTS is not None:
+        raise StartError(WORDS["stop_helpers"])
     need_terminal("answer whether to carry on")
     if ask("Stop them first. Carry on anyway? (yes/no) ").lower() != "yes":
         raise StartError("Stopped at your word, before the passkey. Nothing was admitted. What is already made "
@@ -1231,7 +1339,7 @@ def admit_collaborator(login: str, url: str) -> None:
 
 
 def github_slip_job(copy: Copy, project: Path, person: str, login: str, current,
-                    fingerprint: str | None = None, git_url: str | None = None) -> bytes | None:
+                    fingerprint: str | None = None, git_url: str | None = None, confirmed: bool = False) -> bytes | None:
     """The GitHub-form slip to sign for `person`, or None when nothing is to change. `current` is
     the person's installed slip: none (a new person, version 1), a passkey slip (an offer to
     switch: the next version with the same key and copy; yes only) or a GitHub slip (the same
@@ -1242,7 +1350,8 @@ def github_slip_job(copy: Copy, project: Path, person: str, login: str, current,
             return None
         raise StartError(f"{person} is already admitted with the GitHub account {current.github}, so "
                          f"{login} cannot be used; nothing was changed")
-    need_terminal("check the key's fingerprint")
+    if current is not None or not confirmed:   # `confirmed`: the app gave its own fingerprint, so nothing is asked
+        need_terminal("check the key's fingerprint")
     if current is not None:
         say(f"{person} has a passkey in this copy. Switching makes the next version of {person}'s slip "
             "the GitHub form, with the same key and copy; the passkey stops signing.")
@@ -1262,7 +1371,9 @@ def github_slip_job(copy: Copy, project: Path, person: str, login: str, current,
         raise StartError(f"{e}. Nothing was changed") from None
     say(f"{user.login}'s key for {person}: {chosen.title}")
     say(f"The key's fingerprint:  {chosen.fingerprint}")
-    if ask(GITHUB_FINGERPRINT_QUESTION).lower() not in ("yes", "y"):
+    if confirmed:
+        say(WORDS["app_fingerprint"])
+    elif ask(GITHUB_FINGERPRINT_QUESTION).lower() not in ("yes", "y"):
         raise StartError("Not confirmed. Nothing was admitted.")
     if git_url is None:
         warn_repo_access(user.login, project)
@@ -2016,11 +2127,45 @@ def folder_default_line(project) -> str:
     return FOLDER_DEFAULT_LINE
 
 
+def check_given_key(pub_path: Path, given) -> bool:
+    """`--owner-key-stdin`: True when `pub_path` (where the owner's public key is kept) is there and is the given key's;
+    False when it is not there yet. Another key's file is never overwritten. Nothing reads or writes owner.key."""
+    if not pub_path.exists():
+        return False
+    try:
+        same = pub_path.read_text().strip() == base64.b64encode(
+            given.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)).decode("ascii")
+    except OSError:
+        same = False
+    if not same:
+        raise StartError(WORDS["pub_other_key"].format(pub=pub_path))
+    return True
+
+
+def save_given_public(pub_path: Path, given) -> None:
+    folder = pub_path.parent
+    if not folder.exists():
+        folder.mkdir(mode=0o700, parents=True)
+        os.chmod(folder, 0o700)
+    keys.save_public_key(given.public_key(), pub_path)
+    say(WORDS["made_pub"].format(pub=pub_path, key_id=keys.key_id(given.public_key())))
+
+
 def run(args) -> int:
+    global GIVEN_OWNER_KEY
     project = project_of(Path.cwd())
     home = Home(Path(args.home).expanduser().resolve() if args.home else default_home(project))
     if args.stop:
         return stop_everything(home)
+    if args.events and args.person is None and not (read_json(home.state) or {}).get("person"):
+        raise StartError(WORDS["events_need_person"])
+    if args.events and args.github is None:
+        raise StartError(WORDS["events_need_github"])
+    if args.owner_key_stdin:
+        try:
+            GIVEN_OWNER_KEY = ownerkeyio.read_owner_key(sys.stdin)
+        except ownerkeyio.OwnerKeyError as e:
+            raise StartError(str(e)) from None
     if args.port is not None:
         check_port(args.port)
     check_wait_seconds(args.wait_seconds)
@@ -2028,11 +2173,13 @@ def run(args) -> int:
     saved = read_json(home.state)
 
     # -- what this run is about, from the saved state first --
+    if args.events and saved and args.person and saved.get("person"):   # the app always passes its own name; the kept one wins
+        args.person = saved["person"]
     person = args.person or (saved or {}).get("person")
     if saved and args.person and args.person != saved["person"]:
         raise StartError(f"this project's kit is set up for {saved['person']!r}, so {args.person!r} cannot be "
                          "used with it (the person's slip is bound to the name); nothing was changed")
-    if saved and key_path and str(key_path) != saved["key"]:
+    if saved and key_path and saved.get("key") and str(key_path) != saved["key"]:   # a judge-owned home keeps its key in the Keychain: no "key"
         raise StartError(f"this project's kit uses the owner key at {saved['key']}, not {key_path}; "
                          "nothing was changed")
     if saved and args.port and args.port != saved["port"]:
@@ -2063,7 +2210,7 @@ def run(args) -> int:
                          f"so --share {args.share} cannot be used with it; nothing was changed. To change, "
                          "start a new kit with a new --home")
     git = share == "git"
-    key_path = key_path or Path(saved["key"] if saved else default_key_path())
+    key_path = key_path or Path((saved or {}).get("key") or default_key_path())
     mode = args.mode or (saved or {}).get("mode") or DEFAULT_MODE
     copy_name = f"{person}{COPY_SUFFIX}"
     helper = f"{copy_name}{HELPER_SUFFIX}"
@@ -2071,7 +2218,7 @@ def run(args) -> int:
         raise StartError(f"{home.state} names a different copy; nothing was changed")
 
     # -- every check before anything is made --
-    if (home.copy / "copy.toml").exists() and not key_path.exists():
+    if (home.copy / "copy.toml").exists() and GIVEN_OWNER_KEY is None and not key_path.exists():
         try:
             made_with = keys.key_id(keys.load_public_key(home.copy / "owner.pub"))
             made_with = f" (key id {made_with})"
@@ -2082,9 +2229,13 @@ def run(args) -> int:
             f"the owner key whose public key file is {home.copy / 'owner.pub'}{made_with}, "
             "and this command will not make a new key for an existing copy, so nothing was changed. Put the key file "
             "back at the saved path above, or start a new copy with a new --home.")
-    key_present = check_owner_key(key_path, person)
     pub_path = key_path.parent / "owner.pub"
-    copy_exists = check_copy(home, copy_name, pub_path if key_present else None)
+    if GIVEN_OWNER_KEY is not None:
+        key_present = check_given_key(pub_path, GIVEN_OWNER_KEY)
+        copy_exists = check_copy(home, copy_name, None, GIVEN_OWNER_KEY.public_key())
+    else:
+        key_present = check_owner_key(key_path, person)
+        copy_exists = check_copy(home, copy_name, pub_path if key_present else None)
     upgrade = pending_upgrade(home) if copy_exists else None
     git_url = home_id = None
     prefix = LEGACY_PREFIX
@@ -2125,7 +2276,10 @@ def run(args) -> int:
     home.shared.mkdir(exist_ok=True)
     home.logs.mkdir(exist_ok=True)
     if not key_present:
-        make_owner_key(key_path)
+        if GIVEN_OWNER_KEY is not None:
+            save_given_public(pub_path, GIVEN_OWNER_KEY)
+        else:
+            make_owner_key(key_path)
     state = {"version": 1, "project": str(project), "person": person, "copy": copy_name, "helper": helper,
              "port": port, "key": str(key_path), "mode": mode, "home": str(home.root), "copy_dir": str(home.copy),
              "shared": str(home.shared)}
@@ -2149,6 +2303,7 @@ def run(args) -> int:
         page_running = page_pid(home)   # stopped for the upgrade: started again below
     copy = Copy.open(home.copy)
     make_graph_once(copy)
+    step("copy", "step_copy")
     teamrelease.write_marker(copy, helper, home.shared)   # this laptop's release, for the team to read
     origin = f"http://localhost:{port}"
     person_slip = person_slip_of(copy, person, origin)   # before anything starts or is saved: one for another address stops here
@@ -2160,6 +2315,7 @@ def run(args) -> int:
         page_running = start_page_server(home, port, person, project)
         started_page = True
         say(f"Started the page server at {origin}/ (process id {page_running}).")
+    step("page", "step_page")
 
     # -- the passkey and the two slips --
     book, _errors = copy_mod.load_slipbook(copy)
@@ -2169,7 +2325,7 @@ def run(args) -> int:
         if person_slip is None or person_slip.form == "passkey":
             check_helpers(project, {p for p in (page_running, up_pid(home.copy)) if p})
         text = github_slip_job(copy, project, person, args.github, person_slip, args.key_fingerprint,
-                              git_url)   # None: same login, nothing to do
+                              git_url, confirmed=bool(args.events and args.key_fingerprint is not None))   # None: same login, nothing to do
         if text is not None:
             jobs.append((person, text))
     elif person_slip is None:
@@ -2204,6 +2360,7 @@ def run(args) -> int:
             except slips.SlipError as e:
                 raise StartError(f"the slip for {name} was not installed: {e}") from None
             say(f"Signed and installed the slip for {name}.")
+    step("slips", "step_slips")
 
     # -- up, after both slips are in --
     up = up_pid(home.copy)
@@ -2214,6 +2371,7 @@ def run(args) -> int:
     if up is None:
         up = start_up(home, copy, helper, project, push_marker_path(home) if git else None)
         say(f"Started up for {helper} (process id {up}).")
+    step("up", "step_up")
 
     # -- the bridge (git mode), after up --
     bridge = None
@@ -2231,11 +2389,13 @@ def run(args) -> int:
         changed = offer_sentences(project, state, SENTENCES, "AGENTS.md", "_agents") or changed
     if changed:
         write_json(home.state, state)
+    step("hooks", "step_hooks")
 
     now = copy_mod.load_slipbook(copy)[0].current(person)
     for line in closing_words(home, state, up, page_running, rows, now.github if now is not None and now.form == "github" else None,
                               bridge):
         say(line)
+    step("done", "step_done", home=str(home.root), copy=str(home.copy), port=port, project=str(project))
     return 0
 
 
@@ -2263,19 +2423,45 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--wait-seconds", type=float, default=WAIT_PASSKEY_SECONDS, metavar="N",
                    help=f"how long to wait for your passkey (default {WAIT_PASSKEY_SECONDS})")
     p.add_argument("--stop", action="store_true", help="stop this project's page server and up, and nothing else")
+    p.add_argument("--events", action="store_true", help="for the desktop app: one JSON object per line on stdout, "
+                   "nothing else, and never a question (needs --person and --github)")
+    p.add_argument("--owner-key-stdin", action="store_true", help="the owner key comes as one line of JSON on stdin "
+                   '({"owner_key_pem": ...}); owner.key is never read or written, no passphrase is asked, and the '
+                   "public key is saved as owner.pub where it is saved otherwise")
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
+    global EVENTS, GIVEN_OWNER_KEY
     args = build_parser().parse_args(argv)
     try:
+        if args.events:
+            signal.signal(signal.SIGINT, signal.default_int_handler)   # a background start may have it ignored
+            EVENTS = Events()
         return run(args)
     except StartError as e:
-        print(str(e), file=sys.stderr, flush=True)
+        if EVENTS is None:
+            print(str(e), file=sys.stderr, flush=True)
+        else:
+            event("error", text=str(e))
         return 1
     except KeyboardInterrupt:
-        print("Stopped. Nothing is half done that the next run cannot carry on from.", file=sys.stderr, flush=True)
+        if EVENTS is None:
+            print("Stopped. Nothing is half done that the next run cannot carry on from.", file=sys.stderr, flush=True)
+        else:
+            say(WORDS["stopped"])
+            event("error", text=WORDS["stopped"])
         return 1
+    except Exception as e:   # `--events` keeps its promise that stdout is only events
+        if EVENTS is None:
+            raise
+        event("error", text=f"{type(e).__name__}: {e}")
+        return 1
+    finally:
+        GIVEN_OWNER_KEY = None
+        if EVENTS is not None:
+            EVENTS.close()
+            EVENTS = None
 
 
 if __name__ == "__main__":

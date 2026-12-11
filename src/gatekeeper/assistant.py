@@ -105,9 +105,19 @@ def connected() -> bool:
 
 
 def info() -> dict:
-    """The answer of GET /api/assistant."""
-    host = urlsplit(relay_url()).hostname if source() == "relay" else None
-    return {"source": source(), "model": CONTRACT["model"], "relay_host": host}
+    """The answer of GET /api/assistant. With source "none" it also carries `step`: "install" when Claude Code is not on
+    this laptop, "signin" when it is there but not signed in (the same split `claudecheck.not_connected_words` makes). With step "install" it also carries `install_line`, the
+    line to paste in Terminal (`claudecheck.INSTALL_LINE`), so the app never spells it itself."""
+    src = source()
+    host = urlsplit(relay_url()).hostname if src == "relay" else None
+    out = {"source": src, "model": CONTRACT["model"], "relay_host": host}
+    if src == "none":
+        from . import claudecheck, claudecode
+        cmd = claudecode.command()
+        out["step"] = "install" if cmd is None or claudecheck._found(cmd) is None else "signin"
+        if out["step"] == "install":
+            out["install_line"] = claudecheck.INSTALL_LINE
+    return out
 
 
 # ---- the product as the assistant sees it -----------------------------------------------------

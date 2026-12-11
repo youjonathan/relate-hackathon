@@ -145,3 +145,71 @@ def test_a_made_line_is_drawn_once_when_the_list_shows_the_invite():
     out = go(listing(inv()), steps=[OPEN, stub_post(201, made), typed("name", "sam"), MAKE])
     sb = out["steps"][-1]["sb"]
     assert sb.count(LINE) == 1 and 'data-iv-key="made"' not in sb and 'data-iv-key="line:sam-laptop"' in sb
+
+
+# ---- in the desktop app (switch app_setup, window.relateDesktop.invite): the app makes the invite and confirms the joiner ----
+
+APP_LINE = "~/All-Nighter/join rj1.abc --github sam-codes --person sam"
+APP_STATE = {"phase": "waiting", "code": "rj1.abc", "line": APP_LINE, "installLine": "curl -fsSL https://example.test/i.sh | bash -s -- --join rj1.abc",
+             "copy": "sam-m2", "github": "sam-codes", "person": "sam", "reason": None, "terminalLine": None}
+
+
+def desktop(state=None, ok=True, reason=""):
+    """A stand-in `window.relateDesktop` whose invite() answers `state` (or a refusal) and whose inviteState() answers
+    what `window.__state` holds (a step can change it); every call is kept in `window.__calls`."""
+    answer = {"ok": True, "state": state} if ok else {"ok": False, "reason": reason}
+    return {"eval": "window.__calls = []; window.__state = %s; window.relateDesktop = { invite: function (o) { window.__calls.push(['invite', o]);"
+                    " return Promise.resolve(%s); }, inviteState: function () { return Promise.resolve(window.__state); },"
+                    " inviteCancel: function () { window.__calls.push(['cancel']); window.__state = { phase: 'cancelled', person: 'sam' };"
+                    " return Promise.resolve(window.__state); } }; 0" % (json.dumps(state), json.dumps(answer))}
+
+
+def go_app(steps, switches=None):
+    return go(listing(), steps=steps, extra={"/api/switches": switches or {"invite": True, "app_setup": True}})
+
+
+def test_in_the_app_the_panel_makes_the_invite_through_the_app_and_posts_nothing():
+    out = go_app([desktop(APP_STATE), OPEN, typed("name", " sam "), typed("github", "@sam-codes"), MAKE, {"eval": "window.__calls"}])
+    assert out["posted"] == []
+    assert out["steps"][-1]["value"] == [["invite", {"github": "sam-codes", "person": "sam"}]]
+    sb = out["steps"][-2]["sb"]
+    assert "Send this line to your teammate" in sb and APP_LINE in sb and 'data-iv-key="app-line"' in sb
+    assert "install.sh" not in sb and "i.sh" in sb and 'data-iv-key="app-install"' in sb
+    assert "Waiting for sam to join…" in sb and "Stop waiting" in sb
+    assert "Terminal" not in sb and "passphrase" not in sb.lower()
+
+
+def test_in_the_app_it_goes_on_to_joined_by_asking_the_app():
+    out = go_app([desktop(APP_STATE), OPEN, typed("name", "sam"), typed("github", "sam-codes"), MAKE,
+                  {"eval": "window.__state = { phase: 'asking', person: 'sam' }; 0"}, {"fire": 1500},
+                  {"eval": "window.__state = { phase: 'joined', person: 'sam' }; 0"}, {"fire": 1500}])
+    asking, joined = out["steps"][-3]["sb"], out["steps"][-1]["sb"]
+    assert "sam is asking to join. Check the window that opened." in asking
+    assert "sam joined" in joined and "Waiting for" not in joined and "Stop waiting" not in joined
+
+
+def test_in_the_app_a_refusal_a_stop_and_the_terminal_line_are_shown():
+    refused = go_app([desktop(None, ok=False, reason="No team is open in this app."), OPEN, typed("name", "sam"), typed("github", "sam-codes"), MAKE])
+    assert "No team is open in this app." in refused["steps"][-1]["sb"]
+    stopped = go_app([desktop(APP_STATE), OPEN, typed("name", "sam"), typed("github", "sam-codes"), MAKE,
+                      {"click": {"attrs": {"data-iv": "stop"}}}, {"eval": "window.__calls.map(function (c) { return c[0]; })"}])
+    assert stopped["steps"][-1]["value"] == ["invite", "cancel"] and "Stopped." in stopped["steps"][-2]["sb"]
+    term = dict(APP_STATE, phase="needs-terminal", terminalLine="~/All-Nighter/join invite --name sam-m2")
+    shown = go_app([desktop(term), OPEN, typed("name", "sam"), typed("github", "sam-codes"), MAKE])["steps"][-1]["sb"]
+    assert "Finish in Terminal:" in shown and "join invite --name sam-m2" in shown
+
+
+def test_in_the_app_both_boxes_are_needed_and_text_from_the_app_is_not_markup():
+    needs = go_app([desktop(APP_STATE), OPEN, typed("name", "sam"), MAKE, {"eval": "window.__calls.length"}])
+    assert "Give their name and their GitHub login." in needs["steps"][-2]["sb"] and needs["steps"][-1]["value"] == 0
+    evil = dict(APP_STATE, person="<img src=x onerror=alert(1)>", line="<b>x</b>")
+    sb = go_app([desktop(evil), OPEN, typed("name", "sam"), typed("github", "sam-codes"), MAKE])["steps"][-1]["sb"]
+    assert "<img" not in sb and "<b>x</b>" not in sb and "&lt;img" in sb
+
+
+def test_without_the_switch_or_without_the_app_the_panel_is_as_before():
+    off = go_app([desktop(APP_STATE), OPEN, typed("name", "sam"), typed("github", "sam-codes"), MAKE, {"eval": "window.__calls.length"}],
+                 switches={"invite": True})
+    assert off["posted"] and posts(off)[0] == ("/api/invite", {"name": "sam", "github": "sam-codes"}) and off["steps"][-1]["value"] == 0
+    plain = go_app([OPEN, typed("name", "sam"), typed("github", "sam-codes"), MAKE])
+    assert posts(plain)[0] == ("/api/invite", {"name": "sam", "github": "sam-codes"})

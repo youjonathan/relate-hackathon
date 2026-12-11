@@ -319,7 +319,7 @@
   var screens = {};
   var current = { name: null, watches: [] };
   var cameFrom = null;   // the screen shown before the current one (the review of a part names the screen it was opened from)
-  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, agents: 1, review: 1, rights: 1, work: 1, research: 1, talk: 1, question: 1, video: 1, pins: 1, compare: 1, design: 1 };
+  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, agents: 1, review: 1, rights: 1, work: 1, research: 1, talk: 1, question: 1, video: 1, pins: 1, compare: 1, design: 1, 'first-plan': 1 };
 
   function screen(name, def) { screens[name] = def || {}; }
   function screenDef(name) {   // the registered definition, so a screen's plain functions can hang on it and tests reach them
@@ -973,6 +973,16 @@
       }
     };
   }
+
+  // The first plan (#/first-plan, switch `app_setup`): drawn by screen-firstplan.js's window.FirstPlan when it exists. With the
+  // switch off, or no FirstPlan, its address opens what an unknown address opens. No side bar row.
+  var firstPlan = {
+    nav: '',
+    unknownWhenOff: true,
+    draw: function (el, ctx) { if (window.FirstPlan && window.FirstPlan.draw) window.FirstPlan.draw(el, ctx); }
+  };
+  Object.defineProperty(firstPlan, 'built', { get: function () { return switchOn('app_setup') && Boolean(window.FirstPlan); }, enumerable: true });
+  screen('first-plan', firstPlan);
 
   window.App = {
     overturns: overturns,

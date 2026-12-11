@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import agentroutes, assistant, claudecode, design, designroutes, drawingroutes, judgepath, liveroutes, liveterm, pinroutes, pins, productsketch, queuestate, slips
+from . import agentroutes, assistant, claudecode, design, designroutes, drawingroutes, firstplan, judgepath, liveroutes, liveterm, pinroutes, pins, productsketch, queuestate, slips
 from . import switches as switch_file
 from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
@@ -45,7 +45,7 @@ MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
              "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/questions", "/api/listings",
-             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/reports/<id>", "/api/notes", "/api/invite", "/api/room", "/api/rights", "/api/connection", "/api/work", "/api/judge",
+             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/reports/<id>", "/api/notes", "/api/invite", "/api/room", "/api/rights", "/api/connection", "/api/work", "/api/judge", "/api/first-plan",
              "/api/agents", "/api/agents/weekly/<id>", "/api/agents/<run>/<n>/diff"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
@@ -78,6 +78,7 @@ FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-scre
     "fonts/doto/Doto-var.woff2": "font/woff2", "fonts/doto/OFL.txt": "text/plain"}
 APP_FILES = {"index.html": "text/html", "look.css": "text/css", "invite.js": "text/javascript", "invite.css": "text/css",
              "tour.js": "text/javascript",   # the judge's path: the example's mark and the tour (docs/judge-path.md)
+             "screen-firstplan.js": "text/javascript", "screen-firstplan.css": "text/css",   # the first plan after setup (switch app_setup)
              "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES, **CONNECTION_FILES, **SKY_FILES, **FONT_FILES,
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
              **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}  # the only names under /app/
@@ -143,6 +144,12 @@ def rights_on(copy_dir=None) -> bool:
     """Whether the Rights screen is switched on (`team_calls`), read at each request as `talk_on` reads its switch: while it
     is off `/api/rights` and `/api/rights/drafts` answer exactly as an address the server does not know."""
     return switches(copy_dir).get("team_calls") is True
+
+
+def setup_on(copy_dir=None) -> bool:
+    """Whether setup in the app is switched on (`app_setup`), read at each request as `talk_on` reads its switch: while it is
+    off `/api/first-plan` answers exactly as an address the server does not know."""
+    return switches(copy_dir).get("app_setup") is True
 
 
 def room_on(copy_dir=None) -> bool:
@@ -658,6 +665,20 @@ class Handler(BaseHTTPRequestHandler):
             self.server.talk.note_version(turn, out["id"])
         return code, out
 
+    def _first_plan(self, data) -> None:
+        """`GET /api/first-plan` (the switch `app_setup`): the empty-project walk's `setup.json`, the event's lines and
+        whether an assistant is connected (`firstplan.page_state`); 404 as an unknown address when the home holds no
+        `setup.json`."""
+        try:
+            event = data.event(None, self.server.person, self.server.writes.project)
+        except (EventStateError, PageDataError):   # no event, or several ideas: the plan is drafted without its lines
+            event = None
+        answer = firstplan.page_state(data.root.parent, event, assistant.connected())
+        if answer is None:
+            self._json(404, {"ok": False, "reason": "not found"})
+        else:
+            self._json(200, answer)
+
     def do_GET(self):
         if not self._gate():
             return
@@ -670,7 +691,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path.startswith("/app/"):
                 self._static(path[len("/app/"):])
             elif path == "/api/copies":
-                own = {"laptop": judgepath.PERSON} if judgepath.is_judge_copy(data.root) else {}   # the judge's own laptop, not the played copy's name
+                own = ({"laptop": judgepath.COPY_NAME if judgepath.is_owned_copy(data.root) else judgepath.PERSON}   # the judge's own laptop (an owned copy's real laptop copy), not the played copy's name
+                       if judgepath.is_judge_copy(data.root) else {})
                 self._json(200, {**data.copies(), "person": self.server.person, **own})
             elif path == "/api/changes":
                 self._json(200, data.changes())
@@ -718,6 +740,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(self.server.invite.get)
             elif path == "/api/judge" and judge_on(self.server.data.root):
                 self._json(200, judgepath.page_state(data.root))
+            elif path == "/api/first-plan" and setup_on(data.root):
+                self._first_plan(data)
             elif path == "/api/rights" and rights_on(self.server.data.root):
                 self._answer(self.server.writes.get_rights)
             elif (path == "/api/video" or path.startswith("/api/video/")) and video_on(self.server.data.root):

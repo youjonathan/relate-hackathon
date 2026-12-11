@@ -219,6 +219,7 @@ STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/jav
           "compare-view.js": "text/javascript", "compare-view.css": "text/css",
           "screen-product-drawn.js": "text/javascript", "screen-product-drawn.css": "text/css",
           "product-kit.js": "text/javascript", "product-kit.css": "text/css",
+          "screen-firstplan.js": "text/javascript", "screen-firstplan.css": "text/css",   # the first plan (switch app_setup)
           "people.js": "text/javascript", "people.css": "text/css", "judge-cards.css": "text/css",
           **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
           **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}

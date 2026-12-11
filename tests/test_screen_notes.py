@@ -333,6 +333,23 @@ def test_the_panel_when_not_connected_has_the_existing_lines_and_the_new_change_
     assert re.search(r'<span class="btn sm" data-go="#/new">.*New change<kbd>C</kbd></span>', p)
 
 
+def test_with_app_setup_on_the_panel_shows_the_servers_step_the_install_line_or_the_sign_in_words():
+    def on(step):
+        a = with_notes(notes(source=None, log=[]))
+        a["/api/switches"] = {"app_setup": True}
+        a["/api/assistant"] = {"source": "none", "model": "m", "relay_host": None, "step": step, **({"install_line": "paste-this-line --now <b>"} if step == "install" else {})}
+        return panel(run(a, steps=[{"eval": "0"}]))
+    p = on("install")
+    assert "it is not installed" in p and '<code style="font-size:11px"><span style="white-space:nowrap">paste-this-line</span> <span style="white-space:nowrap">--now</span> <span style="white-space:nowrap">&lt;b&gt;</span></code>' in p   # shown as text, never markup
+    p = on("signin")
+    assert "The assistant needs Claude Code on this laptop. Open Terminal, run claude once and sign in." in p and "curl" not in p
+    a = with_notes(notes(source=None, log=[]))   # app_setup off: the same words as before, whatever the server says
+    a["/api/switches"] = {"app_setup": False}
+    a["/api/assistant"] = {"source": "none", "model": "m", "relay_host": None, "step": "install"}
+    p = panel(run(a, steps=[{"eval": "0"}]))
+    assert "The assistant needs Claude Code on this laptop. Open Terminal, run claude once and sign in." in p and "curl" not in p
+
+
 def test_the_panel_for_no_kinds_shows_the_reason_and_the_document_has_no_assistant_sections():
     out = run(with_notes(notes(no_kinds=True, reason="This copy cannot keep Notes yet: update it.")))
     assert '<div class="note nt-warn">This copy cannot keep Notes yet: update it.</div>' in panel(out)

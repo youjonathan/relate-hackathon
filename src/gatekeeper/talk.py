@@ -14,7 +14,7 @@ The caps, the system prompt and the user-message template live in the `talk` sec
 import re
 import unicodedata
 
-from . import assistant, decided, handout, sorting, switches, talkrecords
+from . import assistant, claudecheck, decided, handout, sorting, switches, talkrecords
 from .assistant import SuggestionError, _strip
 from .eventstate import EventStateError
 from .pagedata import PageDataError, cannot_hear
@@ -632,7 +632,7 @@ def ask_looking_back(asked: str, facts_: list[dict], state, first, offers, lookb
 
 def _call(make):
     if not assistant.connected():
-        raise TalkError(NO_KEY)
+        raise TalkError(claudecheck.not_connected_words(NO_KEY))
     key = assistant._key()   # "" on the Claude Code path
     try:
         return make()

@@ -246,7 +246,7 @@ test('main.js: relate:setup-state adds only keep; the sign-out handler answers o
   assert.match(out, /else keptHas = await kept\.has\(\);/);
   const preload = fs.readFileSync(path.join(DESKTOP, 'preload.js'), 'utf8');
   assert.match(preload, /signOut: \(\) => ipcRenderer\.invoke\('relate:setup-signout'\),/);
-  assert.equal([...preload.matchAll(/^    (\w+): \(\) =>/gm)].map((m) => m[1]).join(), 'state,start,openGitHub,continueWithout,recheck,signOut,commands,hasCopy,joinSwitches,joinChooseFolder,joinSignIn,joinInvites,joinState,joinMatch,joinNoMatch,joinOpen,joinWaitAgain,joinBack,updateState,updateRetry,updateBack,joinTestLine,judgeStart');   // the join methods are the join_paths switch's; judgeStart is judge_path's
+  assert.equal([...preload.matchAll(/^    (\w+): \(\) =>/gm)].map((m) => m[1]).join(), 'state,start,openGitHub,continueWithout,recheck,signOut,commands,hasCopy,joinSwitches,joinChooseFolder,joinSignIn,joinInvites,joinState,joinMatch,joinNoMatch,joinOpen,joinWaitAgain,joinBack,updateState,updateRetry,updateBack,joinTestLine,judgeStart,setupState,claudeCheck,startState');   // the join methods are the join_paths switch's; judgeStart is judge_path's
 });
 
 test('main.js: the Sign out menu entry exists only when the permission is kept, and the token goes nowhere', () => {
@@ -330,11 +330,11 @@ test('the app is called by its display name in every new line, never Relate', ()
 
 // The judge's path (switch judge_path): its own section of main.js, one handler, one program, the person check skipped
 // only for a judge's home, and Product opened for it.
-const JUDGE_BLOCK = MAIN.slice(MAIN.indexOf("// ---- the judge's path"), MAIN.indexOf('// ---- start and quit'));
+const JUDGE_BLOCK = fs.readFileSync(path.join(DESKTOP, 'judgemain.js'), 'utf8');   // moved out of main.js by the app_setup seam
 test('main: the judge path runs only `gatekeeper.judgepath make`, answers only the bundled pages, and only with its switch on', () => {
   assert.ok(JUDGE_BLOCK.length > 100);
-  const calls = [...JUDGE_BLOCK.matchAll(/python\(\[([^\]]*)\]/g)].map((m) => m[1].replace(/\s/g, ''));
-  assert.deepEqual(calls, ["'-m','gatekeeper.judgepath','make',folder"]);
+  const calls = [...JUDGE_BLOCK.matchAll(/\[('-m', 'gatekeeper\.[^\]]*)\]/g)].map((m) => m[1].replace(/\s/g, ''));
+  assert.deepEqual(calls, ["'-m','gatekeeper.judgepath','make',folder"]);   // the one program; its optional flags are makeArgs's
   assert.deepEqual([...JUDGE_BLOCK.matchAll(/ipcMain\.(handle|on)\('([^']+)'/g)].map((m) => m[2]), ['relate:judge-start']);
   assert.match(JUDGE_BLOCK, /if \(!fromBundledPage\(e\) \|\| judgeBusy\) return null;/);
   assert.match(JUDGE_BLOCK, /if \(\(await switchesNow\(\)\)\.judge_path !== true\) return null;/);
@@ -345,7 +345,8 @@ test('main: the judge path runs only `gatekeeper.judgepath make`, answers only t
   assert.ok(!/execFile|execSync|spawn/.test(JUDGE_BLOCK));
   const doShow = MAIN.slice(MAIN.indexOf('async function doShow()'), MAIN.indexOf('async function selfTest()'));
   assert.match(doShow, /if \(lib\.needsPersonCheck\(home, identity, skipped\)\)/);
-  assert.match(doShow, /await win\.loadURL\(lib\.homeUrl\(s\.port, home\)\);/);
+  assert.match(doShow, /const hash = wanted && wanted\.copy === home\.copy_dir \? wanted\.hash : null;/);   // showTeamHome's page, for that copy only
+  assert.match(doShow, /await win\.loadURL\(lib\.homeUrl\(s\.port, home, hash\)\);/);
   assert.match(doShow, /if \(lib\.judgeServerServes\(server, home, win\.webContents\.getURL\(\), .*\)\) return;\n  try \{\n    const s = await startServer\(home\);/);
 });
 
@@ -379,4 +380,44 @@ test('lib: the judge path’s pure parts', () => {
     assert.equal(v.ok, false);
     assert.deepEqual(v.problems, [{ line: lib.JUDGE_WORDS.failed, fix: lib.JUDGE_WORDS.failedFix }]);
   }
+});
+
+// ---- the integration fixes (row app-onboarding): order of the screens, the page a team copy opens on, what main hands to setup ----
+test('main: with app_setup on and no team copy, setup comes before the GitHub sign-in; setup\'s own sign-in step still reaches it', () => {
+  const doShow = MAIN.slice(MAIN.indexOf('async function doShow()'), MAIN.indexOf('async function selfTest()'));
+  assert.match(doShow, /needsSignIn\(\{ identity, keepOn: Boolean\(kept\), kept: keptHas \}\) && \(signInWanted \|\| !\(await setupComesFirst\(\)\)\)\) return showSignIn\(\);/);
+  assert.match(doShow, /\n  signInWanted = false;\n/);   // asked for once: the next show() goes back to the usual order
+  const first = MAIN.slice(MAIN.indexOf('async function setupComesFirst()'), MAIN.indexOf('let signInWanted'));
+  assert.match(first, /\(await switchesNow\(\)\)\.app_setup !== true\) return false;/);   // switch off: the order is as before
+  assert.match(first, /return !lib\.copyAppeared\(JSON\.parse\(await python\(\['-m', 'gatekeeper\.desktop', 'homes'\]\)\)\);/);
+  assert.match(first, /\} catch \{ return false; \}/);   // a failed look falls back to the old order
+  assert.match(MAIN, /function showSignInFromSetup\(\) \{ skipped = false; signInWanted = true; return show\(\); \}/);
+});
+
+test('main: showTeamHome takes the page to open on; only the two known ones, and only for that copy, once', () => {
+  assert.match(MAIN, /showTeamHome: \(copyDir, hash\) => \{ writeJson\(CHOICE_FILE, \{ copy_dir: copyDir \}\); homeWanted = \{ copy: copyDir, hash: lib\.homeHash\(hash\) \}; return show\(\); \},/);
+  assert.match(MAIN, /showSignIn: showSignInFromSetup,/);
+  const doShow = MAIN.slice(MAIN.indexOf('async function doShow()'), MAIN.indexOf('async function selfTest()'));
+  assert.match(doShow, /const wanted = homeWanted;[^\n]*\n  homeWanted = null;\n  const hash = wanted && wanted\.copy === home\.copy_dir \? wanted\.hash : null;/);
+  assert.match(MAIN, /githubClientId: selfTestPath && app\.isPackaged \? '' : oauth, githubAddresses: GH, fetch,/);   // what startrun needs for the team-repo box
+});
+
+test('main: the join page learns the owner\'s person name from the found invite or the parsed line', () => {
+  assert.match(MAIN, /person: joinState\.person, owner: joinState\.owner, project: joinState\.project,/);
+  assert.match(MAIN, /person: verdict\.person, owner: verdict\.owner, project:/);
+  assert.match(MAIN, /person: lastInvite\.person, owner: typeof lastInvite\.owner === 'string' \? lastInvite\.owner : null, project, copy:/);
+});
+
+test('setupmain.js: the header lists every ctx field main hands to setup', () => {
+  const head = fs.readFileSync(path.join(DESKTOP, 'setupmain.js'), 'utf8').split('function register')[0];
+  const reg = MAIN.slice(MAIN.indexOf("require('./setupmain.js').register({"));
+  const wanted = ['ipcMain', 'dialog', 'app', 'clipboard', 'BrowserWindow', 'getWin', 'fromBundledPage', 'fromTeamPage', 'switchesNow', 'python', 'pythonPath', 'repoRoot', 'dataDir',
+    'product', 'DISPLAY', 'CHOICE_FILE', 'selfTestPath', 'readJson', 'writeJson', 'show', 'showSetup', 'showTeamHome', 'showSignIn', 'githubClientId', 'githubAddresses', 'fetch', 'getIdentity'];
+  for (const f of wanted) { assert.ok(reg.includes(f), `main hands ${f}`); assert.ok(head.includes(f), `the header names ${f}`); }
+  assert.ok(head.includes('shell'));
+});
+
+test('main: the join page is told the switch app_setup (read when the page loads), and the old heading stays with it off', () => {
+  assert.match(MAIN, /joinSetupOn = \(await switchesNow\(\)\)\.app_setup === true;/);
+  assert.match(MAIN, /release: s\.release, appSetup: joinSetupOn \};/);
 });
