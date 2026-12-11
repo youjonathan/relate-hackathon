@@ -309,9 +309,10 @@ def test_a_round_with_no_owner_is_unowned_until_advice_arrives_and_read_round_fi
         assert [r["id"] for r in design.read(world.laptop, data, JONATHAN)["rounds"]] == sorted(rounds, key=lambda i: (rounds[i]["at"], i), reverse=True)
 
 
-def test_read_says_when_the_switch_is_off_and_the_copy_cannot_record(world, ups, monkeypatch):  # noqa: F811
+def test_read_says_when_the_switch_is_off_but_still_gives_the_records(world, running, monkeypatch):
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
+    rnd = a_round(world)
     answer = read(world)
-    assert answer["switched_on"] is False and answer["rounds"] == []
-    assert answer["can_record"] is False and answer["why"] == "All-Nighter is not running, so nothing was recorded."
+    assert answer["switched_on"] is False and answer["can_record"] is True and answer["why"] == ""
+    assert [r["id"] for r in answer["rounds"]] == [rnd]   # records arrive and are read whatever the switch says
     assert pageserver.switches(world.laptop).get("pins_options") is False

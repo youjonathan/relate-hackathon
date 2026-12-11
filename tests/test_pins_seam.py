@@ -84,7 +84,7 @@ def test_ids_and_limits():
     assert re.fullmatch(r"pin-laptop-[0-9a-f]{16}", pins.pin_id("laptop"))
     assert re.fullmatch(r"pinreply-laptop-[0-9a-f]{16}", pins.reply_id("laptop"))
     assert re.fullmatch(r"pinstate-laptop-[0-9a-f]{16}", pins.state_id("laptop"))
-    assert pins.STATES == ("open", "done", "wont") and pins.SOURCES == ("demo-step", "pasted", "video-frame", "capture")
+    assert pins.STATES == ("open", "done", "wont") and pins.SOURCES == ("demo-step", "pasted", "video-frame", "capture", "design-version")
     assert pins.MAX_PICTURE_BYTES == 5 * 1024 * 1024 and pins.WORDS_MAX == 500 and pins.BY_MAX == 100
     assert pins.PICTURE_EXTS == {"png": "image/png", "jpg": "image/jpeg"}
 
