@@ -42,10 +42,9 @@ from pathlib import Path
 
 import importlib.util
 import secrets
-import tempfile
 from unittest import mock
 
-from . import githubadmit, githubkeys, hooks, keys, ownerkeyio, session, slips, switches, teamrelease
+from . import githubadmit, githubkeys, keys, ownerkeyio, session, slips, switches, teamrelease
 from . import copy as copy_mod
 from .invitecodes import COPY_SUFFIX, HELPER_SUFFIX, Home, StartError
 from .name import DISPLAY_NAME
@@ -61,7 +60,6 @@ MAKE_EXAMPLE = REPO / "demo" / "sessions" / "make_example.py"
 COPY_NAME = PERSON + COPY_SUFFIX    # the judge's own laptop in an owned copy
 HELPER = COPY_NAME + HELPER_SUFFIX  # the one helper identity of the judge's laptop: their own Claude Code helpers write through it
 MODE = "tell"                       # what the hooks do (start.DEFAULT_MODE)
-UP_SECONDS = 180
 JUDGE_FILE = "judge.json"           # in the home, beside `start.json`
 HOME_PREFIX = "judge-"
 SKIP = shutil.ignore_patterns("node_modules", "__pycache__", ".pytest_cache", ".expo", ".venv", "*.pyc", ".DS_Store")
