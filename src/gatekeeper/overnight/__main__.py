@@ -6,7 +6,12 @@ import re
 import sys
 from pathlib import Path
 
+from .. import oscompat
 from .layout import DISPLAY, OvernightError
+
+# Every helper's test command runs inside the Mac's `sandbox-exec`, which the runner's safety rests on; Windows has
+# no such guard tonight, so the runner does not run there rather than run helpers unsandboxed.
+WINDOWS_REFUSAL = "The overnight runner runs on the Mac laptops for now; on Windows, All-Nighter works by day and in Talk."  # stand-in words (picks page)
 
 
 class Parser(argparse.ArgumentParser):
@@ -136,6 +141,9 @@ def refuse_when_off(args) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if oscompat.IS_WINDOWS:
+        print(f"error: {WINDOWS_REFUSAL}", file=sys.stderr)
+        return 1
     parser = build_parser()
     args = parser.parse_args(argv)
     try:

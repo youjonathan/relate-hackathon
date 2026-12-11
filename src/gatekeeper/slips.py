@@ -382,7 +382,7 @@ def sign_slip(toml_path: str | Path, owner_private_key, kinds: Kinds = SHOP) -> 
     parse_slip(source, kinds=kinds)  # never sign a slip that no copy could use
     sig = keys.sign(owner_private_key, source)
     out = _sig_path(toml_path)
-    out.write_text(sig + "\n")
+    out.write_text(sig + "\n", newline="\n")  # LF on every system: the same name is the same bytes
     return out
 
 

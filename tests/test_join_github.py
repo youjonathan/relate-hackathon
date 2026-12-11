@@ -8,18 +8,17 @@ stopped by its process id."""
 import contextlib
 import json
 import os
-import pty
 import signal
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from gatekeeper import client, invitecodes, copy as copy_mod, githubkeys, hooks, join, keys, launcher, passkeys, start
+from gatekeeper import cli, client, invitecodes, copy as copy_mod, githubkeys, hooks, join, keys, launcher, passkeys, start
 from gatekeeper.changes import build_statement
 from gatekeeper.copy import Copy
 from test_githubkeys import StandIn, fake_gh, new_ssh_key
-from test_join import (CODE_RE, JOIN, KINDS_SHA, NEW_COPY, OWNER_COPY, PASSPHRASE, TEST_FOLDERS, ENV, Run,  # noqa: F401
+from test_join import (CODE_RE, NEEDS_PTY, JOIN, KINDS_SHA, NEW_COPY, OWNER_COPY, PASSPHRASE, TEST_FOLDERS, ENV, Run,  # noqa: F401
                        World, answer_question, home_is_a_temporary_folder, processes_naming, received_from,  # noqa: F401
                        tree, wait_for)
 
@@ -41,6 +40,9 @@ class GRun(Run):
 
     def __init__(self, argv, cwd, home_dir, env_extra):
         env = {**ENV, "HOME": str(home_dir), **env_extra}
+        if os.name == "nt":
+            pytest.skip(NEEDS_PTY)
+        import pty   # POSIX only: the pseudo-terminal that carries the passphrase prompt
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             try:
@@ -104,6 +106,8 @@ def github():
 
 @pytest.fixture
 def world_of(github):
+    if os.name == "nt":
+        pytest.skip(NEEDS_PTY)
     made = []
 
     def make(access="204"):
@@ -501,9 +505,11 @@ def test_a_machine_that_joined_without_github_adds_its_person_later(world_of, gi
 
 def test_the_invite_line_is_spelled_from_the_owners_home_and_help_says_person_is_required():
     home = join.JOIN_SCRIPT.parent
-    if " " not in str(home):
+    if os.name == "nt":   # PowerShell hands `~` on as it is: the whole path, to the `.cmd` twin
+        assert join.script_line(home.parent) == cli.script_command(join.JOIN_SCRIPT)
+    elif " " not in str(home):
         assert join.script_line(home.parent) == "~/" + home.name + "/join"
-    assert join.script_line(Path("/nonexistent-home")) == join.shlex.quote(str(join.JOIN_SCRIPT))
+    assert join.script_line(Path("/nonexistent-home")) == cli.script_command(join.JOIN_SCRIPT)
     assert "required with --github" in " ".join(join.join_parser().format_help().split())
 
 
@@ -514,12 +520,13 @@ def test_an_owner_on_a_linked_old_install_gets_the_all_nighter_path_in_the_invit
     repo = (home / "Relate").resolve()
     monkeypatch.setattr(invitecodes, "REPO", repo)
     monkeypatch.setattr(invitecodes, "JOIN_SCRIPT", repo / "join")
-    assert invitecodes.script_line(home) == "~/All-Nighter/join"
+    windows_line = cli.script_command(invitecodes.JOIN_SCRIPT)   # Windows: the whole path, as above
+    assert invitecodes.script_line(home) == (windows_line if os.name == "nt" else "~/All-Nighter/join")
     plain = tmp_path.resolve() / "plain"          # no link: the repo's own place under the home, as before
     (plain / "Relate").mkdir(parents=True)
     monkeypatch.setattr(invitecodes, "REPO", (plain / "Relate").resolve())
     monkeypatch.setattr(invitecodes, "JOIN_SCRIPT", (plain / "Relate").resolve() / "join")
-    assert invitecodes.script_line(plain) == "~/Relate/join"
+    assert invitecodes.script_line(plain) == (cli.script_command(invitecodes.JOIN_SCRIPT) if os.name == "nt" else "~/Relate/join")
 
 
 # ---- an invite made in the app (docs/join.md, "Made in the app") -------------------------------------------

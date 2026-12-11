@@ -15,6 +15,7 @@ import tempfile
 from pathlib import Path
 
 from . import keys, pictures, productdrawing, slips
+from . import oscompat
 from .copy import COPY_NAME, install_slip
 from .gatekeeper import ArrivalOutcome, Gatekeeper
 from . import records
@@ -45,7 +46,7 @@ def export_records(gatekeeper: Gatekeeper, shared_dir) -> int:
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp, 0o644)
-        os.replace(tmp, target)
+        oscompat.replace(tmp, target)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -73,7 +74,8 @@ def _read_file(path: Path, cap: int) -> bytes:
     """The bytes of a regular file of at most `cap` bytes, else _Refused. Never follows a link,
     never blocks on a pipe; the type and size are checked on the open file."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        oscompat.refuse_link(path)
+        fd = os.open(path, os.O_RDONLY | oscompat.O_NONBLOCK | oscompat.O_NOFOLLOW | getattr(os, "O_BINARY", 0))
     except OSError:
         raise _Refused("not a regular file") from None
     try:
@@ -144,7 +146,7 @@ def _write_new(path: Path, data: bytes) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp, 0o644)
-        os.replace(tmp, path)
+        oscompat.replace(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -442,7 +444,7 @@ def _open_regular(path: Path):
     """Open a record file for reading, or None if it is not a regular file. The open is
     non-blocking, so a named pipe cannot hang it; the type is checked on the open file, so
     a link to a pipe or a device is refused too."""
-    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    fd = os.open(path, os.O_RDONLY | oscompat.O_NONBLOCK | getattr(os, "O_BINARY", 0))
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             os.close(fd)

@@ -20,6 +20,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from . import actions, client, eventtext, hooks, saidback, switches
+from . import oscompat
 from .schema import ITEM_ID
 from .name import DISPLAY_NAME
 
@@ -188,7 +189,7 @@ def _read_text_file(path) -> tuple[str, str]:
     too_long = (f"the text file {path} is longer than the {eventtext.PASTE_MAX} characters a pasted page "
                 "may hold, so no note was recorded")
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)  # never waits on a pipe
+        fd = os.open(path, os.O_RDONLY | oscompat.O_NONBLOCK | getattr(os, "O_BINARY", 0))  # never waits on a pipe
         with os.fdopen(fd, "rb") as f:
             st = os.fstat(f.fileno())
             if not stat.S_ISREG(st.st_mode):
@@ -221,7 +222,7 @@ def _save_text(copy: Path, sha: str, text: str) -> None:
     try:
         folder.mkdir(exist_ok=True)
         tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, final)
+        oscompat.replace(tmp, final)
     except OSError:
         with contextlib.suppress(OSError):
             tmp.unlink()
@@ -440,7 +441,7 @@ def _keep_local(ctx: _Context, note_id: str, *, title, summary, address, text, s
     try:
         folder.mkdir(exist_ok=True)
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, folder / f"{note_id}.json")
+        oscompat.replace(tmp, folder / f"{note_id}.json")
     except OSError:
         with contextlib.suppress(OSError):
             tmp.unlink()
