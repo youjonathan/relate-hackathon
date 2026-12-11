@@ -102,6 +102,9 @@
         var href = safeHref(b.href);
         return '<a class="tc-pill tc-open" href="' + esc(href) + '">' + nb(b.label) + '</a>';
       }
+      if (b.kind === 'fill') {   // the words go into Talk's box on this screen; nothing is sent
+        return '<button type="button" class="tc-pill" data-tc-fill="' + esc(b.id) + '" data-tc-msg="' + esc(m.id) + '">' + nb(b.label) + '</button>';
+      }
       if (b.kind === 'report') return '<button type="button" class="tc-pill" data-tc-report="' + esc(String(m.id).slice(REPORT_ID.length)) + '">' + nb(b.label) + '</button>';
       return '<button type="button" class="tc-pill" data-tc-reply="' + esc(b.id) + '" data-tc-msg="' + esc(m.id) + '">' + nb(b.label) + '</button>';
     }).join('') + '</div>';
@@ -330,6 +333,18 @@
     try { box.setSelectionRange(words.length, words.length); } catch (x) { /* not a text field */ }
   }
 
+  function fill(S, msgId, btnId) {   // "Talk about it": the question goes into the Talk box for the person to answer; no model call until they send
+    var m = findMessage(S, msgId);
+    var b = m && (m.buttons || []).filter(function (x) { return x.id === btnId && x.kind === 'fill'; })[0];
+    if (!b || typeof b.text !== 'string') return;
+    var box = typeof document !== 'undefined' && document.getElementById ? document.getElementById('td-in') : null;
+    if (!box) { if (typeof App !== 'undefined' && App.talkDock && App.talkDock.open) App.talkDock.open(b.text); return; }
+    box.value = b.text;
+    try { box.dispatchEvent(new Event('input', { bubbles: true })); } catch (x) { /* the dock reads the box when it is asked */ }
+    try { box.focus(); } catch (x) { /* not a field */ }
+    try { box.setSelectionRange(b.text.length, b.text.length); } catch (x) { /* not a text field */ }
+  }
+
   // "Stop" on a running research run: the run is asked to stop (POST /api/research/crew/stop) and the feed is read again
   function stopRun(S, id) {
     if (!findMessage(S, id)) return;
@@ -380,6 +395,8 @@
         if (st) { stopRun(S, st.getAttribute('data-tc-stop')); return; }
         var g = c('[data-tc-reassign]');
         if (g) { reassign(S, g.getAttribute('data-tc-reassign')); return; }
+        var f = c('[data-tc-fill]');
+        if (f) { fill(S, f.getAttribute('data-tc-msg'), f.getAttribute('data-tc-fill')); return; }
         var o = c('[data-tc-open]');
         if (o) { S.editing[o.getAttribute('data-tc-open')] = true; draw(S); return; }
         var rp = e.target && e.target.closest && e.target.closest('[data-tc-report]');

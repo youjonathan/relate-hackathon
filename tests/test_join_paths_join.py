@@ -176,7 +176,7 @@ def test_a1_no_project_joins_end_to_end_and_ignores_the_folder_it_stands_in(jwor
     jn.expect("Ready.")
     code_, out = jn.finish()
     flat = " ".join(out.split())
-    assert code_ == 0 and "no project folder" in flat and "No AI helper on this laptop is told" in flat, out
+    assert code_ == 0 and "no project folder" in flat and "No agent on this laptop is told" in flat, out
     assert "Hooks:" not in out and "CLAUDE.md" not in out
     saved = json.loads((w.jh.root / "join.json").read_text())
     assert saved["project"] is None and saved["role"] == "joiner" and saved["person"] == TEAMMATE

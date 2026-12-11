@@ -97,7 +97,7 @@ class Test:
 
 def _git(folder, *args, timeout=30):
     """One git command in a folder, or None when it cannot run. `GIT_OPTIONAL_LOCKS=0`: it never takes
-    `.git/index.lock`, which the person's own git (or their AI helper's) may need at that moment."""
+    `.git/index.lock`, which the person's own git (or their agent's) may need at that moment."""
     env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}
     try:
         return subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True,

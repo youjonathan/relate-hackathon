@@ -47,7 +47,7 @@ def feed(team_unread=0, you_unread=0, can_ask=True, team=None, you=None, **over)
                   "messages": team if team is not None else [msg(1, "Keyboard row answers 3 of the 5 scoring lines."), msg(2, "Who takes Keyboard row?")]},
          "you": {"who": "Only you see this", "unread": you_unread,
                  "messages": you if you is not None else [msg(3, "Demo step 3 is yours.")]},
-         "decided": {"count": 2, "line": "AI helpers decided 2 things without a person.", "link": "#/product"}}
+         "decided": {"count": 2, "line": "Agents decided 2 things without a person.", "link": "#/product"}}
     f.update(over)
     return f
 

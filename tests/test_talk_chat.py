@@ -94,10 +94,10 @@ def test_the_feed_for_the_example_has_the_item_in_team_and_the_news_in_you(fullp
     assert "would pick" not in json.dumps(f) and "pick" not in q["text"].lower()   # the agent names no pick
     news = f["you"]["messages"]
     assert [m["from"] for m in news] == ["agent"] * len(news) and news[0]["id"].startswith("news:")
-    with_check = [m for m in news if m["buttons"]]
+    with_check = [m for m in news if m["buttons"] and not m["id"].startswith(talkchat.NOTES_NEWS)]   # the notes' lines carry only "Later"
     assert with_check and all([b["label"] for b in m["buttons"]] == ["Open the demo", "Later"] for m in with_check)
     assert all(b["href"] == "#/demo" for m in with_check for b in m["buttons"] if b["kind"] == "open")
-    assert f["decided"] == {"count": 4, "line": "AI helpers decided 4 things without a person.", "link": "#/product"}
+    assert f["decided"] == {"count": 4, "line": "Agents decided 4 things without a person.", "link": "#/product"}
     assert not any("T11:" in m["text"] + m["note"] for m in news)   # the times in the words read as this laptop's own
 
 
@@ -178,7 +178,7 @@ def test_the_notes_for_a_changed_line_and_a_held_back_answer_are_the_screens_own
     assert [m["id"] for m in got] == [f"{TURN}:asked", f"{TURN}:s0"]      # a held-back answer offers nothing
     assert got[1]["note"] == ("Out of date: this rested on “Part Laptop link is in the plan.”, which now reads “Part Laptop link is gone.”. "
                               "Out of date: this rested on “Old line.”, which is no longer in the plan. This answer looked back through old chat, "
-                              "so it offers nothing to an AI helper. Type what you want sent in your own words.")
+                              "so it offers nothing to an agent. Type what you want sent in your own words.")
 
 
 def test_hand_it_over_sends_the_edited_brief_through_the_hand_off_and_keeps_every_guard(page, monkeypatch):
@@ -466,7 +466,7 @@ def test_a_waiting_answer_is_not_unread_and_another_persons_message_in_team_is()
     assert w["text"] == "Reading the plan…" and f["you"]["unread"] == 0
     assert [(m["from"], m["by"], m["text"]) for m in f["team"]["messages"]][0] == ("person", "emma", "Is it ready?")
     assert f["team"]["unread"] == 2 and f["team"]["who"] == "Jonathan and Emma see this"   # emma's question and the plan's not-said line
-    assert f["decided"] == {"count": 2, "line": "AI helpers decided 2 things without a person.", "link": "#/product"}
+    assert f["decided"] == {"count": 2, "line": "Agents decided 2 things without a person.", "link": "#/product"}
 
 
 # ---- the switch off ---------------------------------------------------------------------------------------------------
@@ -727,7 +727,7 @@ def test_the_next_step_subject_gets_a_full_stop_only_when_it_has_no_end_mark():
 
 def test_decided_block_link_is_empty_or_the_product_route():
     assert talkchat.decided_block({"count": 0}) == {"count": 0, "line": "", "link": ""}
-    assert talkchat.decided_block({"count": 1})["line"] == "AI helpers decided 1 thing without a person."
+    assert talkchat.decided_block({"count": 1})["line"] == "Agents decided 1 thing without a person."
     assert talkchat.decided_block({"count": 3})["link"] == "#/product"
 
 

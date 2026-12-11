@@ -24,3 +24,5 @@
 .rt-class:last-child{border-bottom:1px solid var(--line)}
 .rt-ckey{font-weight:600}
 @media (max-width:640px){.rt-row{flex-direction:column}.rt-ctl{width:auto;align-items:flex-start}.rt-note,.rt-foot{text-align:left}}
+.rt-in{display:flex;flex-direction:column;gap:12px}
+.rt-in>*{flex:none}

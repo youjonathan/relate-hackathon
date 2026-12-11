@@ -138,7 +138,7 @@ def test_an_empty_question_and_an_unknown_session_are_one_line_each_and_write_no
     empty = ask(world, "   ")
     assert empty.returncode == 1 and empty.stderr == "error: the question is empty, so the question was not recorded\n"
     stranger = ask(world, session="no-such-session")
-    assert stranger.returncode == 1 and stranger.stderr == f"error: {hooks.agent_item_id('laptop', 'no-such-session')} is not an AI helper in the plan, so the question was not recorded\n"
+    assert stranger.returncode == 1 and stranger.stderr == f"error: {hooks.agent_item_id('laptop', 'no-such-session')} is not an agent in the plan, so the question was not recorded\n"
     assert all_turns(world) == []
 
 
