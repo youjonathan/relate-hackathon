@@ -121,12 +121,12 @@ body.td-open .ev-side{width:auto;flex:none;border-left:0;border-top:1px solid va
 .ev-ck,.ev-pa{overflow-wrap:anywhere;text-wrap:pretty;color:var(--text2)}
 .ev-pc{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:baseline}
 .ev-pw{font-weight:700}
-/* the countdown on the band (docs/event-screen.md): over the band's left side, in the read view only; tabular figures so it does not jiggle as it ticks */
+/* the countdown on the band (docs/event-screen.md): over the band's right side, in the read view only; tabular figures so it does not jiggle as it ticks */
 .ev-col{position:relative;container-type:inline-size}
-.ev-cd{margin-bottom:8px;font:600 15px/22px var(--font-text);font-variant-numeric:tabular-nums;color:var(--text);white-space:nowrap}
-.sky-on .ev-col:not(:has(.ev-empty))>.ev-cd{position:absolute;top:0;left:22%;height:40px;margin:0;font-size:16px;line-height:40px;pointer-events:none;
+.ev-cd{margin-bottom:8px;text-align:right;font:600 15px/22px var(--font-text);font-variant-numeric:tabular-nums;color:var(--text);white-space:nowrap}
+.sky-on .ev-col:not(:has(.ev-empty))>.ev-cd{position:absolute;top:0;right:3.3%;height:40px;margin:0;font-size:16px;line-height:40px;pointer-events:none;
   text-shadow:0 1px 3px rgba(10,18,46,.9),0 0 10px rgba(10,18,46,.7)}
 /* the longest line ("Deadline passed 123 hr 59 min 59 sec ago", 40 characters, about 22 em at 0.55 em each) must stay on the band: under a 451 px
-   column it starts at the band's left padding (12 px), 16 px type then fits from 376 px; under 376 px the type is 13 px (286 px, fits from 298 px) */
-@container (max-width: 450px){ .sky-on .ev-col:not(:has(.ev-empty))>.ev-cd{left:12px} }
+   column it ends at the band's right padding (12 px) and grows leftward, 16 px type then fits from 376 px; under 376 px the type is 13 px (286 px, fits from 298 px) */
+@container (max-width: 450px){ .sky-on .ev-col:not(:has(.ev-empty))>.ev-cd{right:12px} }
 @container (max-width: 375px){ .sky-on .ev-col:not(:has(.ev-empty))>.ev-cd{font-size:13px} }

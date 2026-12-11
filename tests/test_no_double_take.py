@@ -250,7 +250,7 @@ def test_the_claim_check_asks_up_and_reads_the_same_without_it(world, ups, on):
         direct = claimcheck.facts(conn, CHOICE_MATCH)
     finally:
         conn.close()
-    assert {k: answer[k] for k in ("held", "handout", "title")} == direct
+    assert {k: answer[k] for k in direct} == direct   # `carried` is part of the answer with fresh_helper on
     down = hooks.Gate(world.laptop)
     down.down = True
     assert claimcheck._read(world.laptop, CHOICE_MATCH, down) == direct
@@ -365,6 +365,16 @@ def cloud_claim(world, part, title, session):
                            "--session", session, title], capture_output=True, text=True, cwd=folder, env=ENV, timeout=120)
 
 
+def _shared_took(path) -> bool:
+    """True once the file holds a TOOK link: a claim is three records (the Work, its SERVES link, its TOOK link) and
+    `up` shares what it has at each round, so a file with the Work alone is a claim cut short."""
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return False
+    return any((json.loads(l).get("action") or {}).get("link") == "TOOK" for l in lines if l.strip())
+
+
 def carry(src_shared, copy_name, dst_shared):
     shutil.copyfile(src_shared / f"{copy_name}.jsonl", dst_shared / f"{copy_name}.jsonl")
 
@@ -386,8 +396,7 @@ def test_two_copies_apart_are_shown_as_held_by_two(world, ups, on):
     assert cloud_hook(world, "SessionStart", S2, {"source": "startup"}).returncode == 0
     done = cloud_claim(world, CHOICE_MATCH, "history on the cloud", S2)
     assert done.returncode == 0, done.stderr  # apart: the cloud copy cannot see the laptop's claim
-    wait_for(lambda: "Work" in (apart / "cloud.jsonl").read_text() if (apart / "cloud.jsonl").exists() else False,
-             "the cloud to share its claim")
+    wait_for(lambda: _shared_took(apart / "cloud.jsonl"), "the cloud to share its whole claim")
     carry(apart, "cloud", world.shared)
     wait_for(lambda: len(holders.read(world.laptop).get(CHOICE_MATCH, [])) == 2, "the laptop to see both holders")
     out = subprocess.run([sys.executable, "-m", "gatekeeper.holders", str(world.laptop), "--json"], capture_output=True,
