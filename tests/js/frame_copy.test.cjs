@@ -1,4 +1,4 @@
-// The frame's shared copy button and its "c" key (copyButtonHtml, copyPress, onKeyC in src/gatekeeper/app/app.js).
+// The frame's shared copy button, its "c" key and the old New change address (copyButtonHtml, copyPress, onKeyC, newRoute in src/gatekeeper/app/app.js).
 // Their source is cut out of app.js and run against a small made-up page and a stand-in clipboard.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -19,14 +19,14 @@ function frame(opts) {
   const label = { textContent: 'Copy a message for Matthew', getAttribute: (k) => (k === 'data-label' ? 'Copy a message for Matthew' : null) };
   const button = { _t: null, getAttribute: (k) => (k === 'data-copy' ? opts.text || 'Matthew, please stop.' : null), querySelector: (s) => (s === '.cp-l' ? label : null) };
   const ta = { style: {}, setAttribute() {}, select() {} };
-  const document = { querySelector: opts.hidden ? () => ({}) : undefined, createElement: () => ta, body: { appendChild() {}, removeChild() {} }, execCommand: (c) => { fallbackCopies.push([c, ta.value]); return true; } };
+  const document = { querySelector: opts.hidden ? (q) => (q === '#rp-bar' ? {} : null) : undefined, createElement: () => ta, body: { appendChild() {}, removeChild() {} }, execCommand: (c) => { fallbackCopies.push([c, ta.value]); return true; } };
   document.execCommand = document.execCommand.bind(document);
   const navigator = opts.noClipboard ? {} : { clipboard: { writeText: (t) => (opts.refuse ? Promise.reject(new Error('no')) : (copied.push(t), Promise.resolve())) } };
   const location = { hash: opts.hash || '#/product' };
   const setTimeout = (f, ms) => { timers.push({ f, ms }); return timers.length; };
-  const mk = new Function('esc', 'ico', 'ICON', 'go', 'document', 'navigator', 'location', 'setTimeout', 'clearTimeout', 'getComputedStyle',
-    src.slice(a, b) + '; return { topRight: topRight, copyButtonHtml: copyButtonHtml, copyPress: copyPress, onKeyC: onKeyC };');
-  const f = mk(esc, ico, ICON, (h) => went.push(h), document, navigator, location, setTimeout, () => {}, opts.hidden ? () => ({ display: 'none' }) : undefined);
+  const mk = new Function('esc', 'ico', 'ICON', 'go', 'switchOn', 'document', 'navigator', 'location', 'setTimeout', 'clearTimeout', 'getComputedStyle', 'screens',
+    src.slice(a, b) + '; return { topRight: topRight, copyButtonHtml: copyButtonHtml, copyPress: copyPress, onKeyC: onKeyC, newRoute: newRoute };');
+  const f = mk(esc, ico, ICON, (h) => went.push(h), (n) => n === 'talk' && !!opts.talk, document, navigator, location, setTimeout, () => {}, undefined, { talk: {} });
   return Object.assign(f, { went, timers, copied, fallbackCopies, label, button, location });
 }
 const press = (f) => f.copyPress({ target: { closest: (s) => (s === '[data-copy]' ? f.button : null) } });
@@ -68,30 +68,41 @@ test('a press on anything else is not a copy', () => {
   assert.strictEqual(f.copyPress({ target: { closest: () => null } }), false);
 });
 
-test('the key c opens New change, but not in a field, with a modifier, or on New change', () => {
+test('the key c opens a change in Talk (New change while Talk is off), but not in a field, with a modifier, or on an open change', () => {
   const ev = (o) => Object.assign({ key: 'c', target: { tagName: 'DIV' }, preventDefault() {} }, o);
-  const f = frame();
-  f.onKeyC(ev());
-  assert.deepStrictEqual(f.went, ['#/new']);
-  for (const t of ['INPUT', 'TEXTAREA', 'SELECT']) f.onKeyC(ev({ target: { tagName: t } }));
-  f.onKeyC(ev({ target: { tagName: 'DIV', isContentEditable: true } }));
-  f.onKeyC(ev({ target: { tagName: 'DIV', getAttribute: () => 'true' } }));
-  f.onKeyC(ev({ metaKey: true })); f.onKeyC(ev({ ctrlKey: true })); f.onKeyC(ev({ altKey: true }));
-  f.onKeyC(ev({ key: 'x' }));
-  assert.deepStrictEqual(f.went, ['#/new']);
-  for (const h of ['#/new', '#/new/suggested/s1']) { f.location.hash = h; f.onKeyC(ev()); }
-  assert.deepStrictEqual(f.went, ['#/new']);
+  for (const [talk, want] of [[true, '#/talk/change'], [false, '#/new']]) {
+    const f = frame({ talk });
+    f.onKeyC(ev());
+    assert.deepStrictEqual(f.went, [want]);
+    for (const t of ['INPUT', 'TEXTAREA', 'SELECT']) f.onKeyC(ev({ target: { tagName: t } }));
+    f.onKeyC(ev({ target: { tagName: 'DIV', isContentEditable: true } }));
+    f.onKeyC(ev({ target: { tagName: 'DIV', getAttribute: () => 'true' } }));
+    f.onKeyC(ev({ metaKey: true })); f.onKeyC(ev({ ctrlKey: true })); f.onKeyC(ev({ altKey: true }));
+    f.onKeyC(ev({ key: 'x' }));
+    assert.deepStrictEqual(f.went, [want]);
+    for (const h of ['#/new', '#/new/suggested/s1', '#/talk/change', '#/talk/change/suggested/s1']) { f.location.hash = h; f.onKeyC(ev()); }
+    assert.deepStrictEqual(f.went, [want]);
+    f.location.hash = '#/talk'; f.onKeyC(ev());   // Talk without a change open: the key opens one
+    assert.deepStrictEqual(f.went, [want, want]);
+  }
 });
 
-test('the key c does nothing where the page hides New change (the judges\' page)', () => {
-  const f = frame({ hidden: true });
+test('the key c does nothing on the judges\' page (it has its own control bar)', () => {
+  const f = frame({ hidden: true, talk: true });
   f.onKeyC({ key: 'c', target: { tagName: 'DIV' }, preventDefault() { throw new Error('must not take the key'); } });
   assert.deepStrictEqual(f.went, []);
 });
 
-test('the top bar draws New change and nothing that does nothing', () => {
-  const h = frame().topRight();
-  assert.match(h, /data-go="#\/new"/);
-  assert.ok(h.includes('New change<kbd>C</kbd>'));
-  assert.ok(!/inert|searchbox|<kbd>\/<\/kbd>/.test(h));
+test('no top bar draws a New change button', () => {
+  assert.strictEqual(frame().topRight('Search'), '');
+});
+
+test('an old New change address goes to Talk while Talk is on, with the rest of it, and stays while Talk is off', () => {
+  const on = frame({ talk: true }), off = frame({ talk: false });
+  for (const [from, to] of [['#/new', '#/talk/change'], ['#/new/suggested/x', '#/talk/change/suggested/x'], ['#/new/plan/p', '#/talk/change/plan/p'],
+    ['#/new/crew/r%201/0', '#/talk/change/crew/r%201/0'], ['#/new/question/d1', '#/talk/change/question/d1']]) {
+    assert.strictEqual(on.newRoute(from), to);
+    assert.strictEqual(off.newRoute(from), null);
+  }
+  for (const h of ['#/talk/change', '#/newer', '#/notes', '', '#/product/new']) assert.strictEqual(on.newRoute(h), null, h);
 });

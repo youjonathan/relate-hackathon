@@ -2,7 +2,7 @@
 
 The page server asks Claude (directly with the key in its environment, else through a relay) to
 read the pasted words with the current signed product and suggest a change. The suggestion only
-fills the New change form: a person checks it and signs it with their passkey. Nothing here signs,
+fills the change form in Talk: a person checks it and signs it with their passkey. Nothing here signs,
 writes to the store or talks to the gatekeeper.
 
 The model, the limits, the system prompt and the user-message template live in

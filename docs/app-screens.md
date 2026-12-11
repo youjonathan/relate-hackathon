@@ -50,8 +50,8 @@ The screen comes from the hash, written with `encodeURIComponent` for each id:
 | `#/product`, `#/product/<part id>` | `product` | Product |
 | `#/change/<version id>` | `change` | none |
 | `#/helpers`, `#/helpers/<helper id>` | `helpers` | Agents |
-| `#/new` | `new` | Notes |
-| `#/new/suggested/<suggestion id>` | `new`, in suggested mode | Notes |
+| `#/talk/change`, `#/talk/change/<key>` | `talk`, with a change block after the last message | Talk (drawn while `talk` is on; the key is `suggested/<id>`, `plan/<id>`, `judgment/<id>`, `crew/<report id>/<n>` or `question/<draft id>`) |
+| `#/new`, `#/new/<key>` | with `talk` on, goes to `#/talk/change` and `#/talk/change/<key>` in place of the history entry; with `talk` off, `new` (`suggested/<id>` opens its suggested mode) | Notes |
 | `#/notes` | `notes` | Notes |
 | `#/research`, `#/research/<note id>` | `research` | Research |
 | `#/graph` | `graph` | Graph |
@@ -128,7 +128,7 @@ Behind the `product_lead` switch (`switches.json`, false; `RELATE_SWITCHES_ON=pr
 - Below the two columns, unchanged in content: the open questions (`questions` on), the decided feed (`decided` on), "Dropped", "Right now" (which still says "Every agent has heard" when every helper has) and "How it got here". There is no "Your turn" list, no right column and no event block.
 
 States:
-- No version: the event's quiet line (as above, from its first answer) over a "No changes yet" box with "New change" (nothing before `/api/changes` has answered).
+- No version: the event's quiet line (as above, from its first answer) over a "No changes yet" box with the line "Write a change in Talk" (nothing before `/api/changes` has answered).
 - First version: "In it now" with its parts, no pills and no "last change" column, no "Dropped" list, and no "See how it came to this version".
 - After a change: both lists, a pill for each helper on each part, and "See how it came to this version" (a button to the change's page).
 - A helper late (30 seconds or more after the signing, not heard): its pill is amber "Not heard yet", and "Right now" names it and the dropped parts it has not heard about.
@@ -163,6 +163,10 @@ The side column. `<aside class="hp-side">` sits inside `.hp-table` after `.hp-co
 Said back: a helper's line for the drawn version shows beside its hearing: in the table in full under the line it heard, and in the panel's timeline after "It heard." as `Said back: “<line>”` with the time it was recorded. A helper that heard and wrote nothing shows as heard only. The line is the helper's own words, shown to people only; it is never an answer the page checks, and there is no confirm button. A person who sees a wrong line corrects it by signing a change. The line is untrusted text: it goes into the page only as text, never as markup, in every place it appears.
 
 How the laptops connect: `connection.js` (a classic script; `screen-helpers.js` asks it for its html when it draws the table, and starts and stops its reading in `mount` and `unmount`) draws a small block at the top of the table, above the change being told. It reads `GET /api/connection` when the screen shows and again every 30 seconds while it is shown. The block's first line is the answer's `words`: "Through your repo on GitHub (OWNER/REPO)" when the copies travel through the project's own git remote, "Through a shared folder" when they travel through a folder. Under it, one line for each laptop in `laptops`: the copy's name (with "(this laptop)" beside the copy the page is served from, `App.util.thisLaptop`), then "last swapped N minutes ago" (hours and days after that; "last swapped just now" under a minute), or "not swapped yet" when `last_swap` is null. A read that fails keeps the last answer on the screen and shows nothing new; with no answer yet the block is not drawn. Every value is set as text. No other part of the screen changes.
+
+### A change, made in Talk
+
+A change is made in Talk (`#/talk/change`, key C). A change Talk drafted shows in the conversation as its sentence and, under the person's newest drafted message, one change block (`App.changeBlock.attach(host, key, ctx)`, built by `screen-new.js`) with one Confirm; earlier drafted messages keep only their sentence. `#/talk/change[/<key>]` opens Talk wide with a block for that key after the last message of the open conversation (an empty block, filled by hand, when there is no key). The block's quiet "Close" link goes back to `#/talk` and drops the block. `talk-chat.js` hosts the blocks: a message with a `change` field (the key) draws a `tc-change` element and calls `attach` after the list is drawn. With `talk` on, `#/new` and `#/new/<key>` go to the same address with `#/talk/change` in front; every link in the interface goes to `#/talk/change` directly, through `App.changeHref`. With `talk` off, those links and `#/new` open the New change screen below.
 
 ### New change: writing and signing
 
@@ -293,7 +297,7 @@ States: no version: a "No changes yet" box and the panel (blank before `/api/cha
 
 ### Talk
 
-With the switch `talk` on, a chat is docked down the right side of every screen (`talk-dock.js`, `talk-chat.js`): two tabs, Team and You, an amber dot for unread, Hide, and a box to ask about the plan or ask for a change. `App.talkDock.open(text)` opens the dock on Team with its box focused and, when `text` is not empty, that text in the box (Notes' "Open Talk" gives none). `#/talk` draws the same chat wide in the main area (`talk-dock.js`), and a change's page shows "From Talk" for a change made from what Talk drafted. A drafted change waits in New change (`#/new/suggested/<id>`, `#/new/plan/<id>`, `#/new/question/<draft id>`) until a person confirms it. With the switch off none of it is drawn. `docs/talk.md` says all of it.
+With the switch `talk` on, a chat is docked down the right side of every screen (`talk-dock.js`, `talk-chat.js`): two tabs, Team and You, an amber dot for unread, Hide, and a box to ask about the plan or ask for a change. `App.talkDock.open(text)` opens the dock on Team with its box focused and, when `text` is not empty, that text in the box (Notes' "Open Talk" gives none). `#/talk` draws the same chat wide in the main area (`talk-dock.js`), and a change's page shows "From Talk" for a change made from what Talk drafted. A drafted change waits in Talk, as one block under its message (`#/talk/change/suggested/<id>`, `#/talk/change/plan/<id>`, `#/talk/change/question/<draft id>`), until a person confirms it. With the switch off none of it is drawn. `docs/talk.md` says all of it.
 
 ### Video
 
@@ -365,13 +369,13 @@ Behind the whole app is a deep-blue night sky; every panel is frosted glass over
 
 ## Keys, and controls that do nothing
 
-Nothing the screens draw does nothing when pressed. The change page draws no "G" key label beside "See it in the Graph", the empty Notes screen has no "Show me around", and the judges' page (`web/`), where New change is hidden, gives the C key nothing to do.
+Nothing the screens draw does nothing when pressed. The change page draws no "G" key label beside "See it in the Graph", the empty Notes screen has no "Show me around", and the judges' page (`web/`), which has its own control bar, gives the C key nothing to do.
 
-The keys that work: `c` (no modifier, no field focused) opens New change on every screen of the app; Enter on a focused link made of a span opens it; Esc on New change (discards at step 1, goes back at step 2), on Demo (leaves an edit, or goes back from its review) and on Event (leaves an edit or marks, or goes back from its review); ⌘↵ (or Ctrl-↵) on New change (Review at step 1, with ⇧ it signs at step 2) and on Talk (asks); Enter alone asks in the Talk dock; Enter or Space presses Demo's own controls and the "Sky behind the app" switch. No other key does anything.
+The keys that work: `c` (no modifier, no field focused) opens an empty change in Talk (`#/talk/change`) on every screen of the app, unless one is already open (with `talk` off it opens `#/new`); Enter on a focused link made of a span opens it; Esc on New change (discards at step 1, goes back at step 2), on Demo (leaves an edit, or goes back from its review) and on Event (leaves an edit or marks, or goes back from its review); ⌘↵ (or Ctrl-↵) on New change (Review at step 1, with ⇧ it signs at step 2) and on Talk (asks); Enter alone asks in the Talk dock; Enter or Space presses Demo's own controls and the "Sky behind the app" switch. No other key does anything.
 
 Every other control the screens draw works: the top bar and side bar carry no search, braces, pencil, tour or command menu, and every "Copy a message for <owner>" is the shared copy button (see "The frame").
 
-The four side bar rows change the screen, and the top bar's "New change" goes to `#/new`.
+The side bar rows change the screen. No top bar has a New change button: a change is made in Talk, which has one quiet line, "Write a change yourself", in its empty conversation and where it cannot answer.
 
 **Folds** (`App.util.foldHtml` in `app.js`, styled in `screen-research.css`): one closed line that opens its details under it. The Research screen folds a card's "Evidence", a note's "Source", a scoring line's "How we know" and a long report's "Whole report"; a change's "Based on" folds each note's "Source". A fold is a `<details>` whose open state is kept by key across the page's redrawing; pressing its line flips the state and focus returns to it. Proof stays behind its own "Show proof" button inside a fold.
 
