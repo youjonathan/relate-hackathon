@@ -178,7 +178,7 @@ button.btn.pri{color:var(--on-fill,#fff)}
 .glegend i.dim{border-top-color:var(--text3)} .glegend i.dash{border-top:2px dashed var(--attn)}
 .toast{position:absolute;left:16px;right:16px;top:8px;width:max-content;max-width:calc(100% - 32px);margin:0 auto;display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border-radius:12px;background:var(--overlay);border:1px solid rgba(255,255,255,.08);box-shadow:0 1px 2px rgba(0,0,0,.4),0 8px 28px rgba(0,0,0,.5);white-space:nowrap}
 .toast .t2{flex:0 1000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.toast>b{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.toast>b{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis}
 .toast>.bar{flex:none}
 .bar{width:64px;height:4px;border-radius:2px;background:var(--line2);overflow:hidden;display:block}
 .bar i{display:block;height:4px;background:var(--accent);border-radius:2px}
