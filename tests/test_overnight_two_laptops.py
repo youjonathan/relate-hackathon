@@ -84,7 +84,8 @@ def sync_wait(a, b, what="the copies to carry each other's records"):
     def same():
         return ([(r["id"], r["part"], r["laptop"], r["by"]) for r in items_of(a)]
                 == [(r["id"], r["part"], r["laptop"], r["by"]) for r in items_of(b)]
-                and taking_rows(a) == taking_rows(b))
+                and taking_rows(a) == taking_rows(b)
+                and newest_taking(a) == newest_taking(b))   # a Taking's TAKES link can come one swap after it, and `newest` reads through it
     wait_for(same, what, 60)
 
 
