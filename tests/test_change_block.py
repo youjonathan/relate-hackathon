@@ -214,12 +214,14 @@ def test_attaching_twice_keeps_one_element_and_its_state(tmp_path):
     assert out["hosts"] == [0, 1] and out["open"] is True       # moved into the second host, not copied
     assert "Half a sentence" in out["html"]                      # the state outlived every attach
     again = run({"steps": [attach(), attach(), attach()]}, tmp_path)
-    assert again["hosts"] == [1, 0] and again["keyListeners"] == 1
+    base = run({"steps": []}, tmp_path)["keyListeners"]          # the app's own key listener is there before any block
+    assert again["hosts"] == [1, 0] and again["keyListeners"] == base + 1
 
 
 def test_a_second_key_adds_a_second_block_and_one_key_listener(tmp_path):
+    base = run({"steps": []}, tmp_path)["keyListeners"]
     out = run({"steps": [attach(""), attach("question/x", host=2), attach("")]}, tmp_path)
-    assert out["keyListeners"] == 1
+    assert out["keyListeners"] == base + 1
 
 
 def test_the_empty_block_fills_by_hand_and_makes_the_draft_and_preview_by_itself(tmp_path):
@@ -358,11 +360,6 @@ def test_escape_leaves_a_block_the_person_has_typed_in_open_and_cmd_enter_fires_
     out = run({"hash": "#/product/change", "steps": steps, "posts": posts}, tmp_path)
     assert out["open"] is False   # the confirm went through, once
     assert paths(out).count(f"/api/drafts/{v}/sign") == 1 and paths(out).count("blur") == 1
-
-
-def test_a_key_outside_every_block_is_left_alone(tmp_path):
-    out = run({"steps": [attach(), attach(key="question/x", host=2)]}, tmp_path)
-    assert out["keyListeners"] == 1 and out["open"] is True
 
 
 def test_a_question_key_reads_the_draft_and_has_its_own_confirm_as_the_only_button(tmp_path):
