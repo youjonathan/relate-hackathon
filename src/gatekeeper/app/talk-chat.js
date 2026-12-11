@@ -7,6 +7,8 @@
 // box of rows, one per act (its `line` with each of `names` brighter); a row opens in place to its detail, "Brief: ...",
 // and the quiet links "Edit brief" (opens the brief box inside the row), "Reassign" (puts the act's reassign words in the
 // Talk box and focuses it) and the act's open buttons. Which lines and rows are open is kept per id while the page lives.
+// A message of kind "news" (a run of the news lines in You) is drawn the same way: one summary line, folded, opening into its
+// `lines`, each an ordinary message with its own buttons.
 // A line with `goto` (a turn answered in the other conversation) is one quiet button that switches to it.
 // A reply button is a pill under its text: a tap calls onReply(messageId, buttonId, editedText), the pills go away and
 // the tapped label shows at once as the person's own bubble; when the call fails (it rejects, or answers
@@ -134,14 +136,6 @@
     return 'tc-count-' + S.conversation + '-' + S.boxes[id];
   }
 
-  // A scoring line that needs this person's view (a message with `judge`, docs/talk.md "Waiting things"): the line, the crew's
-  // check with its proof behind "Show proof" when there is one, then App.judgeCards' own card (Yes / No / Unsure, their own words,
-  // Confirm), which drafts the judgment and signs it by the person's own signing path, so it is the same Judgment record as ever.
-  function jcards(S) {
-    if (!S.jc) S.jc = App.judgeCards({ lines: function () { return messagesOf(S).filter(function (m) { return m.judge; }).map(function (m) { return m.judge; }); },
-                                       redraw: function () { draw(S); }, refresh: function () { return refreshFeed(S); }, fold: true });
-    return S.jc;
-  }
   function refreshFeed(S) {   // a confirmed answer: the feed is read at once, so the answered item leaves without waiting for the next poll
     return App.get('/api/talk/chat').then(function (f) {
       if (!(f && f.team && f.you)) return;
@@ -149,22 +143,6 @@
       if (ui) { ui.feed = f; ui.rev = (ui.rev || 0) + 1; App.redraw(); } else { S.feed = f; draw(S); }
     }, function () { /* the next poll shows it */ });
   }
-  function checkHtml(l) {
-    var c = l.check, f = l.facts, h = '';
-    if (c) {
-      h += '<div class="tc-ck"><b>The crew checked it.</b> ' + (c.unreadable ? 'The check could not be read.' : esc(c.given) + ' of ' + esc(l.points) + ' points. ') +
-        (c.found ? 'Found: ' + esc(c.found) : '') + '</div>';
-      if (c.proof) h += App.util.proofHtml('tck:' + l.id, [['Proof', esc(c.proof)]]);
-    } else if (f) {
-      h += '<div class="tc-ck"><b>The crew listed the facts.</b> ' + esc(f.summary || f.title || '') + '</div>';
-    }
-    return h;
-  }
-  function judgeHtml(S, m) {
-    var l = m.judge;
-    return '<div class="tc-judge" data-judge-line="' + esc(l.id) + '">' + checkHtml(l) + jcards(S).card(l) + '</div>';
-  }
-
   function isLive(S, m) { return !S.pending[m.id] && m.status !== 'waiting' && !!(m.buttons && m.buttons.length); }
 
   // one message that is not a group and not a sentence of an answer
@@ -179,7 +157,6 @@
       (mine ? bubble(m, m.status === 'failed' ? 'tc-failed' : '') : say(m)) + cmp +
       (m.note && !open ? '<span class="tc-note">' + nb(m.note) + '</span>' : '') + restsOn(m.rests_on) +
       (live && shut ? '<div class="tc-pills"><button type="button" class="tc-pill tc-small" data-tc-open="' + esc(m.id) + '">' + nb(m.edit.opener) + '</button></div>' : '') +
-      (live && m.judge ? judgeHtml(S, m) : '') +
       (live && m.edit && !shut ? editBox(S, m) : '') + (live && !shut ? pills(m) : '') +
       reportBox(S, m) + (S.errors[m.id] && !pend ? '<span class="tc-err">' + nb(S.errors[m.id]) + '</span>' : '');
     var out;
@@ -239,6 +216,16 @@
     return h + '</div></div>';
   }
 
+  // the news lines of You, folded: one quiet summary line like the acts' (same OPEN map), opened into the lines, each drawn as
+  // an ordinary message so its buttons work
+  function news(S, m) {
+    var on = !!OPEN['line:' + m.id];
+    var h = '<div class="tc-row tc-agent"><div class="tc-col"><button type="button" class="tc-sum" aria-expanded="' + (on ? 'true' : 'false') +
+      '" data-tc-line="' + esc(m.id) + '"><span>' + nb(m.summary || m.text) + '</span>' + (on ? CHEVRON.down : CHEVRON.right) + '</button></div></div>';
+    if (on) h += (m.lines || []).map(function (l) { return message(S, l); }).join('');
+    return h;
+  }
+
   // a turn answered in the other conversation: one quiet line that goes there
   function goto(m) {
     var to = m.goto === 'you' ? 'you' : 'team';
@@ -262,6 +249,7 @@
     while (i < msgs.length) {
       var m = msgs[i];
       if (m.kind === 'acts') { html += acts(S, m); i++; }
+      else if (m.kind === 'news') { html += news(S, m); i++; }
       else if (m.goto) { html += goto(m); i++; }
       else if (sentenceOf(m)) {
         var run = [m], prefix = String(m.id).replace(/:s\d+$/, '');
@@ -278,14 +266,7 @@
     if (typing != null) { s0 = act.selectionStart; s1 = act.selectionEnd; }
     var all = '<div class="tc" data-tc-conv="' + esc(S.conversation) + '">' + html +
       (S.conversation === 'team' ? decided(S.feed && S.feed.decided) : '') + '</div>';
-    function put() { if (App.keepJudgeFocus) App.keepJudgeFocus(el, function () { el.innerHTML = all; }); else el.innerHTML = all; }   // typing in an answer box keeps its focus
-    if (App.compare && App.compare.keepPics) App.compare.keepPics(el, put); else put();   // the versions' pictures already drawn stay, so a redraw never blanks them
-    var ask = /^#\/talk\/ask\/([^\/?]+)$/.exec(typeof location !== 'undefined' ? location.hash || '' : '');   // Event's "Answer it": the card scrolls into view once
-    if (ask && S.asked !== ask[1] && el.querySelector) {
-      var target = null;
-      try { target = el.querySelector('[data-judge-line="' + decodeURIComponent(ask[1]).replace(/["\\]/g, '') + '"]'); } catch (x) { target = null; }
-      if (target) { S.asked = ask[1]; if (target.scrollIntoView) target.scrollIntoView({ block: 'center' }); return; }
-    }
+    if (App.compare && App.compare.keepPics) App.compare.keepPics(el, function () { el.innerHTML = all; }); else el.innerHTML = all;   // the versions' pictures already drawn stay, so a redraw never blanks them
     if (typing != null && el.querySelectorAll) {
       var boxes = el.querySelectorAll('[data-tc-edit]');
       for (var k = 0; k < boxes.length; k++) {
@@ -304,6 +285,7 @@
     for (var i = 0; i < ms.length; i++) {
       if (ms[i].id === id) return ms[i];
       if (ms[i].kind === 'acts') for (var j = 0; j < (ms[i].acts || []).length; j++) if (ms[i].acts[j].id === id) return ms[i].acts[j];
+      if (ms[i].kind === 'news') for (var k = 0; k < (ms[i].lines || []).length; k++) if (ms[i].lines[k].id === id) return ms[i].lines[k];
     }
     return null;
   }
@@ -387,7 +369,6 @@
       S = el.__talkChat = { el: el, pending: {}, edits: {}, errors: {}, editing: {}, boxes: {}, reports: {} };
       el.addEventListener('click', function (e) {
         var c = e.target && e.target.closest ? function (sel) { return e.target.closest(sel); } : function () { return null; };
-        if (S.jc && S.jc.click(e)) return;   // the answer card's own controls
         var l = c('[data-tc-line]');
         if (l) { var lid = 'line:' + l.getAttribute('data-tc-line'); OPEN[lid] = !OPEN[lid]; draw(S); return; }
         var r = c('[data-tc-row]');
@@ -408,7 +389,6 @@
         if (t) tap(S, t.getAttribute('data-tc-msg'), t.getAttribute('data-tc-reply'));
       });
       el.addEventListener('input', function (e) {
-        if (S.jc && S.jc.input(e)) return;
         var t = e.target && e.target.closest && e.target.closest('[data-tc-edit]');
         if (!t) return;
         var m = findMessage(S, t.getAttribute('data-tc-edit'));

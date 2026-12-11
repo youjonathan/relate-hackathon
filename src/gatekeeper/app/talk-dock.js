@@ -149,7 +149,12 @@
     ui.feed = Object.assign({}, ui.feed); ui.feed[tab] = Object.assign({}, c, { unread: 0 });
     var done = function () { ui.reading[tab] = false; ui.readDone[tab] = ++ui.seq; };
     var body = { conversation: tab };
-    if (tab === 'you') body.news = (c.messages || []).filter(function (m) { return m && typeof m.id === 'string' && m.id.indexOf('news:') === 0; }).map(function (m) { return m.id; });   // the news lines it drew: the server keeps and counts read only those
+    if (tab === 'you') {   // the news lines it drew, those folded into a news group too: the server keeps and counts read only those
+      body.news = [];
+      (c.messages || []).forEach(function (m) {
+        (m && m.kind === 'news' && Array.isArray(m.lines) ? m.lines : [m]).forEach(function (l) { if (l && typeof l.id === 'string' && l.id.indexOf('news:') === 0) body.news.push(l.id); });
+      });
+    }
     App.post('/api/talk/chat/read', body).then(done, done);
   }
 
@@ -284,7 +289,9 @@
 
   function newestKey(c) {
     var m = c && c.messages && c.messages.length ? c.messages[c.messages.length - 1] : null;
-    return m ? m.id + ':' + m.status : '';
+    if (!m) return '';
+    var inside = m.lines || m.acts;   // a group's key also holds its line count and end lines, so a line joining it counts as new
+    return m.id + ':' + m.status + (inside && inside.length ? ':' + inside.length + ':' + inside[0].id + ':' + inside[inside.length - 1].id : '');
   }
 
   function freshCompare(c) {   // a design round's message whose id the dock has not shown before, wherever it sits in the list

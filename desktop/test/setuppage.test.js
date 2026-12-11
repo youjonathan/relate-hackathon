@@ -59,7 +59,8 @@ test('every line of the setup page is marked stand-in and the page holds the sam
   const html = fs.readFileSync(path.join(PAGES, 'setup.html'), 'utf8');
   assert.match(html, /stand-in words \(picks page\)/);
   assert.ok(html.includes(`const INSTALL_LINE = '${flow.INSTALL_LINE}'`));
-  assert.match(html, /Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"/);
+  assert.match(html, /Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'unsafe-inline'"/);
+  assert.match(html, /<link rel="stylesheet" href="app.css">/);
 });
 
 test('first launch: the Claude Code screen alone; not installed shows the install line and a Copy button', async () => {

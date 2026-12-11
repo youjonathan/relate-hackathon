@@ -1,9 +1,9 @@
 <!doctype html>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'">
 <title>Starting</title>
+<link rel="stylesheet" href="app.css">
 <style>
-  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; display: grid; place-items: center; height: 100vh; margin: 0; color: #222; }
-  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } }
+  body { display: grid; place-items: center; height: 100vh; margin: 0; max-width: none; padding: 0; }
 </style>
 <p>Starting&hellip;</p>

@@ -5,7 +5,7 @@ process on a port the system gives (never 8770). Clipboard's people are Jonathan
 
 import pytest
 
-from gatekeeper import pins, talkchat, talknext
+from gatekeeper import pins, talkacts, talkchat, talknext
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
 from test_changes import JONATHAN
 from test_hooks import CHOICE_DRAG, CHOICE_MATCH
@@ -25,7 +25,7 @@ def on(monkeypatch):
 
 
 def pin_lines(f, conv):
-    flat = [x for m in f[conv]["messages"] for x in (m["acts"] if m.get("kind") == "acts" else [m])]   # a pin line is an action: it sits in a group
+    flat = talkacts.flat(f[conv]["messages"])   # a pin line is an action (or a news line): it sits in a group
     return [m for m in flat if m["id"].startswith(("news:pin", "pin:"))]
 
 
