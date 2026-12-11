@@ -1,0 +1,216 @@
+"""A fresh helper for the next part (switch `fresh_helper`).
+
+A helper (one Agent: one Claude Code, Codex or OpenCode session) that has carried too many parts, or whose conversation
+is too full, gets no new part; the next part goes to a fresh helper on the same sign-in, which starts with the last
+part's note. This module is the contract: the two settings (how many parts, how full), the count of parts an Agent has
+carried, the reading of how full its conversation is, `tired` (the one question the hand-off hearing asks) and
+`last_report` (the note the fresh helper starts from).
+
+The settings live in `<kit home>/fresh-helper.json` (the folder `signins.json` lives in; never synced, never committed).
+The fullness reading is `<copy>/context/<agent id>.json`, written by the Claude Code status line command (`room.statusline`)
+with the switch on; the copy folder is never synced, so neither file leaves the laptop.
+
+This module imports nothing heavy at load: a hook run and the status line command both import it. Everything else is
+imported inside the functions that need it."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+PARTS = 3          # a helper that has carried this many parts gets no new one
+PERCENT = 60       # a helper whose conversation is fuller than this gets no new part
+SETTINGS_FILE = "fresh-helper.json"
+PARTS_RANGE = (1, 20)
+PERCENT_RANGE = (10, 95)
+CONTEXT_DIR = "context"
+STALE = timedelta(hours=12)   # a reading older than this is not used
+
+# the Agent's own Work that serves a part: the same shape as `overnight.takenext.ACTED`
+CARRIED = "MATCH (a:Agent {id: $a})-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) RETURN DISTINCT c.id AS part"
+CARRIED_ALL = "MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) RETURN DISTINCT a.id AS agent, c.id AS part"
+
+# stand-in words (picks page): the plain lines a bad setting is refused with
+BAD_PARTS = f"The number of parts must be a whole number from {PARTS_RANGE[0]} to {PARTS_RANGE[1]}; nothing was changed."   # stand-in words (picks page)
+BAD_PERCENT = f"The percent must be a whole number from {PERCENT_RANGE[0]} to {PERCENT_RANGE[1]}; nothing was changed."   # stand-in words (picks page)
+NOT_WRITTEN = "The settings could not be written; nothing was changed."   # stand-in words (picks page)
+
+
+class FreshHelperError(Exception):
+    """A plain reason a setting cannot be changed."""
+
+
+def _whole(value, low: int, high: int):
+    """`value` as a whole number in `low`..`high`, else None (a bool, a fraction or text is not a whole number)."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if low <= value <= high else None
+
+
+def settings(home) -> dict:
+    """`{"parts", "percent"}` from `<home>/fresh-helper.json`; a missing file, a bad file or a bad value gives that
+    value's default. Never raises."""
+    data = {}
+    try:
+        got = json.loads((Path(home) / SETTINGS_FILE).read_text(encoding="utf-8"))
+        if isinstance(got, dict):
+            data = got
+    except (OSError, ValueError):
+        pass
+    parts = _whole(data.get("parts"), *PARTS_RANGE)
+    percent = _whole(data.get("percent"), *PERCENT_RANGE)
+    return {"parts": PARTS if parts is None else parts, "percent": PERCENT if percent is None else percent}
+
+
+def set_settings(home, parts=None, percent=None) -> dict:
+    """Change `parts` and/or `percent` (None leaves one as it is), write the file atomically (mode 600) and return the
+    two settings. Raises `FreshHelperError` with one plain line for a value out of range; nothing is written then."""
+    if parts is not None and _whole(parts, *PARTS_RANGE) is None:
+        raise FreshHelperError(BAD_PARTS)
+    if percent is not None and _whole(percent, *PERCENT_RANGE) is None:
+        raise FreshHelperError(BAD_PERCENT)
+    now = settings(home)
+    if parts is not None:
+        now["parts"] = parts
+    if percent is not None:
+        now["percent"] = percent
+    _write_json(Path(home) / SETTINGS_FILE, now, NOT_WRITTEN)
+    return now
+
+
+def _write_json(path: Path, data: dict, plain: str | None = None, folder_mode: int | None = None) -> None:
+    """Write `data` as JSON atomically with mode 600. With `plain` an OS error is a `FreshHelperError` saying it."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if folder_mode is not None:
+            os.chmod(path.parent, folder_mode)
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+    except OSError:
+        if plain is None:
+            raise
+        raise FreshHelperError(plain) from None
+
+
+def carried(data_or_conn, agent_id: str) -> int:
+    """How many distinct parts (Choice ids) this Agent has Work on. `data_or_conn` is a store connection or a
+    function(statement, params) -> rows (what `sorting.run` takes), or a `PageData`. 0 when it cannot be read."""
+    from . import sorting
+    try:
+        if hasattr(data_or_conn, "_read") and hasattr(data_or_conn, "_rows"):
+            return len({r["part"] for r in data_or_conn._read(lambda: data_or_conn._rows(CARRIED, {"a": agent_id}))})
+        return len({r["part"] for r in sorting.run(data_or_conn, CARRIED, {"a": agent_id})})
+    except Exception:
+        return 0
+
+
+def carried_all(data) -> dict:
+    """`{agent id: how many distinct parts it has Work on}` through a `PageData`'s read."""
+    out: dict[str, set] = {}
+    for r in data._read(lambda: data._rows(CARRIED_ALL)):
+        out.setdefault(r["agent"], set()).add(r["part"])
+    return {k: len(v) for k, v in out.items()}
+
+
+def context_file(copy_dir, agent_id: str) -> Path:
+    """`<copy>/context/<agent id>.json`: how full this Agent's conversation was when its status line last ran."""
+    return Path(copy_dir) / CONTEXT_DIR / f"{agent_id}.json"
+
+
+def write_fullness(copy_dir, agent_id: str, used_percent: int, now: datetime | None = None) -> None:
+    """Write the reading (`at` and `used_percent`, nothing else): folder mode 700, file mode 600, atomically."""
+    at = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _write_json(context_file(copy_dir, agent_id), {"at": at, "used_percent": int(used_percent)}, folder_mode=0o700)
+
+
+def fullness(copy_dir, agent_id: str, now: datetime | None = None):
+    """The percent of the conversation window used (0..100), from the Agent's context file; None when there is no file,
+    it cannot be read, or it is older than 12 hours."""
+    try:
+        got = json.loads(context_file(copy_dir, agent_id).read_text(encoding="utf-8"))
+        used = got["used_percent"]
+        at = datetime.strptime(got["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if isinstance(used, bool) or not isinstance(used, (int, float)):
+        return None
+    if (now or datetime.now(timezone.utc)) - at > STALE:
+        return None
+    return max(0, min(100, int(used)))
+
+
+def tired(conn, copy_dir, agent_id: str, home=None):
+    """None when the switch `fresh_helper` is off or the helper is not tired. Otherwise
+    `{"why": "parts" | "full", "parts": n, "percent": p or None, "count_only": bool}`: tired when it has carried at
+    least `settings.parts` parts (the fourth goes to a fresh helper) or its conversation is fuller than
+    `settings.percent`; "parts" wins when both hold; `count_only` is True when there is no fullness reading.
+    `home` is the kit home, the copy folder's parent by default."""
+    from . import switches
+    if not switches.is_on("fresh_helper", copy_dir):
+        return None
+    mine = settings(home if home is not None else Path(copy_dir).parent)
+    n = carried(conn, agent_id)
+    p = fullness(copy_dir, agent_id)
+    if n >= mine["parts"]:
+        why = "parts"
+    elif p is not None and p > mine["percent"]:
+        why = "full"
+    else:
+        return None
+    return {"why": why, "parts": n, "percent": p, "count_only": p is None}
+
+
+def last_report(conn, agent_id: str):
+    """The note a fresh helper starts from, `{"part", "path", "branch"}`, or None. Today this is the newest `GiveBack`
+    this Agent `GAVE_BACK` (its `note` and `branch`). This is the one place the per-part report record of the sibling
+    build `part-reports` feeds later: the newest of that record and the give-back note."""
+    from . import sorting
+    try:
+        rows = sorting.run(conn, "MATCH (a:Agent {id: $a})-[:GAVE_BACK]->(g:GiveBack)-[:GIVES_BACK]->(c:Choice) "
+                                 "RETURN c.id AS part, g.note AS path, g.branch AS branch, g.at AS at, g.id AS id",
+                           {"a": agent_id})
+    except Exception:
+        return None
+    rows = [r for r in rows if isinstance(r.get("path"), str) and r["path"]]
+    if not rows:
+        return None
+    r = max(rows, key=lambda r: (r["at"] if isinstance(r["at"], str) else "", r["id"]))
+    return {"part": r["part"], "path": r["path"], "branch": r["branch"] if isinstance(r["branch"], str) else ""}
+
+
+def main(argv=None) -> int:
+    import argparse
+    p = argparse.ArgumentParser(prog="python -m gatekeeper.freshhelper")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("set")
+    s.add_argument("--home", required=True)
+    s.add_argument("--parts", type=int)
+    s.add_argument("--percent", type=int)
+    sh = sub.add_parser("show")
+    sh.add_argument("--home", required=True)
+    args = p.parse_args(argv)
+    try:
+        got = set_settings(args.home, args.parts, args.percent) if args.cmd == "set" else settings(args.home)
+    except FreshHelperError as e:
+        print(e, file=sys.stderr)
+        return 1
+    print(f"parts {got['parts']}\npercent {got['percent']}")   # stand-in words (picks page)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

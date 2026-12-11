@@ -381,6 +381,45 @@ def status_file(copy_dir):
     return Path(copy_dir) / STATUS_FILE_NAME
 
 
+def _used_percent(data):
+    """How much of the conversation window is used, a whole number 0..100, from the status line input: its
+    `context_window.used_percentage`, else the input tokens now held (`current_usage`: input, cache creation and cache
+    read) over `context_window_size`; None when neither is there."""
+    window = data.get("context_window")
+    if not isinstance(window, dict):
+        return None
+    used = _number(window.get("used_percentage"))
+    if used is None:
+        usage, size = window.get("current_usage"), _number(window.get("context_window_size"))
+        if not isinstance(usage, dict) or not size or size <= 0:
+            return None
+        parts = [_number(usage.get(k)) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")]
+        if all(p is None for p in parts):
+            return None
+        used = 100 * sum(p for p in parts if p is not None) / size
+    return int(max(0, min(100, used)))
+
+
+def _record_context(data, copy_dir) -> None:
+    """With the switch `fresh_helper` on, write how full this session's conversation is where `freshhelper.fullness`
+    reads it (`<copy>/context/<agent id>.json`: the time and the percent, nothing else). Never raises."""
+    try:
+        from . import freshhelper, switches
+        if not isinstance(data, dict) or not switches.is_on("fresh_helper", copy_dir):
+            return
+        used = _used_percent(data)
+        session = data.get("session_id")
+        if used is None or not isinstance(session, str) or not session:
+            return
+        from . import client, hooks
+        name = client.copy_name(copy_dir)
+        if not name:
+            return
+        freshhelper.write_fullness(copy_dir, hooks.agent_item_id(name, session), used)
+    except Exception:
+        pass
+
+
 def statusline(stdin_json, copy_dir) -> str:
     """The status line command: `stdin_json` is the text Claude Code gives a status line command. Writes
     `rate_limits` (`five_hour` and `seven_day`, each `used_percentage` and `resets_at`) and the time to
@@ -391,6 +430,7 @@ def statusline(stdin_json, copy_dir) -> str:
     from .name import DISPLAY_NAME
     try:
         data = json.loads(stdin_json)
+        _record_context(data, copy_dir)
         limits = data["rate_limits"]
         now = datetime.now(timezone.utc)
         keep, windows = {}, []
