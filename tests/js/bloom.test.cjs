@@ -624,8 +624,9 @@ test('adding a helper keeps the order of the other marks on each ring', () => {
 test('adding a helper with its own path keeps the order of the existing marks on every ring (the example and two small trees)', () => {
   const tiny = (n) => { const g = SHAPES[n]; return { ...g, sentence: SENTENCE }; };
   const graphs = [['example', fixture('graph-example.json')], ['one part with 6 helpers', tiny('one part with 6 helpers')], ['a sub-part under a dropped part', tiny('a sub-part under a dropped part')]];
-  // the crossing sweep swaps these two siblings when the added helper's lines change which order crosses less; this list may only shrink
-  const KNOWN_SWAPS = [{ name: 'example', w: 1280, h: 840, seed: 1, ring: '0.420', marks: ['choice-jonathan-keyboardrow', 'choice-jonathan-groundwork'] }];
+  // the crossing sweep swaps two siblings when the added helper's lines change which order crosses less; this list may only shrink
+  // (its one entry, the example at 1280 x 840 seed 1, no longer happens)
+  const KNOWN_SWAPS = [];
   const bad = [], swapped = new Set();
   for (const [name, g] of graphs) {
     for (const size of [SIZE, { w: 700, h: 840 }, { w: 1280, h: 840 }]) {
