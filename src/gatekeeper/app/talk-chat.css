@@ -36,8 +36,7 @@
 .tc-pill.tc-open:hover{background:var(--overlay);border-color:var(--text3)}
 .tc-edit{display:flex;flex-direction:column;gap:4px;width:100%;margin-top:4px}
 .tc-edit-l{font-size:12px;line-height:16px;font-weight:600;color:var(--text2)}
-.tc-edit-t{width:100%;min-width:260px;resize:vertical;padding:8px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--panel);color:var(--text);font:13px/19px var(--font-text)}
-.tc-edit-t:focus{outline:none;border-color:var(--tc-ind)}
+.tc-edit-t{width:100%;min-width:260px;resize:vertical}
 .tc-count{align-self:flex-end;font-size:11px;line-height:14px;color:var(--text3);font-variant-numeric:tabular-nums}
 .tc-decided{margin-top:0;padding:0 2px;font-size:12px;line-height:17px;color:var(--text3);text-wrap:pretty}
 .tc-edit-t.tc-edit-s{min-height:0}

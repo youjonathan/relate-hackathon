@@ -20,8 +20,7 @@
 .vd-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
 .vd-ask{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;color:var(--text)}
 .vd-appr{margin-top:8px}
-.vd-in{box-sizing:border-box;font:inherit;font-size:13px;line-height:18px;color:var(--text);background:var(--bg);border:1px solid var(--line2);border-radius:4px;padding:6px 8px;min-width:0}
-.vd-in::placeholder{color:var(--text3)}
+.vd-in{min-width:0}
 textarea.vd-in{flex:1;resize:vertical}
 .vd-one{flex:1}
 .vd-time{width:150px;flex:none}
