@@ -6,7 +6,7 @@ Headless Chromium (Playwright) opens `templates/clipboard/dist/` served as stati
 phone frame's size (default 393x852 CSS px, device scale 3), and saves four PNGs into DIR:
     open.png          the opening screen
     chip-tapped.png   a chip in the keyboard row tapped: its text is in the message field
-    laptop-copy.png   "Copy on laptop" pressed: a copy from the pretend laptop has arrived
+    laptop-copy.png   "Copy on laptop" pressed: a copy from the laptop has arrived
     pinned.png        a copy pinned: it moves to the top and into the row
 
 Uses only the signed-in Modal client; no token is read, printed or written here.
