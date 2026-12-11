@@ -1,0 +1,8 @@
+/* the compare screen's own lines (class names start with cm-) */
+.cm-wrap{flex:1;min-width:0;min-height:0;overflow-y:auto}
+.cm-main{max-width:1200px;margin:0 auto;padding:28px 24px 56px;display:flex;flex-direction:column;gap:14px}
+.cm-main>*{flex:none}
+.cm-h1{color:var(--text);margin:0;font-size:26px;line-height:32px;letter-spacing:-.01em}   /* the heading face is set inline (look.css lists that form) */
+.cm-back{display:inline-flex;align-items:center;gap:4px;color:var(--text2);cursor:pointer;width:fit-content}
+.cm-back:hover{color:var(--text)}
+.cm-line{padding:10px 12px;border:1px solid var(--line);border-radius:6px;text-wrap:pretty}

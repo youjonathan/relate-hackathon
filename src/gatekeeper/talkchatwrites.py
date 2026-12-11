@@ -16,7 +16,7 @@ import types
 import time
 from datetime import datetime, timezone
 
-from . import assistant, client, decided, handout, handoutauto, invites, invitetalk, questiondraft, queuestate, switches, talknext, talkchat, talkrecords
+from . import assistant, client, decided, design, handout, handoutauto, invites, invitetalk, questiondraft, queuestate, switches, talkacts, talknext, talkchat, talkrecords
 from .appwrites import WriteError
 from .pagedata import PageDataError
 
@@ -145,11 +145,17 @@ class TalkChatWrites:
                 rooms = data.rooms()
             except Exception:   # a reading that cannot be read leaves the order as it was, with every reading unknown
                 rooms = []
+        rounds = []
+        if design.switched_on(self.root):
+            try:
+                rounds = design.read(self.root, data, self.person)["rounds"]
+            except Exception:   # a design read that fails leaves the design lines out, not the whole feed
+                rounds = []
         pins = talknext.pins_read(data)   # empty unless the switch `pins` is on
         live = {p["id"] for p in (event or {}).get("parts") or []}
         unowned = {"pinned": u} if (u := talknext.unowned_pins(pins, helpers, live)) else {}   # the open pins no helper serves
         return talkchat.Inputs(
-            pins=talknext.pin_events(pins), rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
+            pins=talknext.pin_events(pins), design=rounds, rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
             auto=handoutauto.enabled(self.root), pull=self._pull_offered(),
             person=self.person, turns=turns, state=cstate, found=found, news=news,
             take=talkchat.take_part(helpers, event, held, versions, cstate["held"], **unowned), handed=talkchat.handed_of(held, titles),
@@ -251,7 +257,7 @@ class TalkChatWrites:
             raise WriteError(400, "conversation is team or you")
         with self._lock:
             feed, inp, _, _, nstate = self._feed()
-            seen = feed[conv]["messages"]   # what the person had in front of them
+            seen = talkacts.flat(feed[conv]["messages"])   # what the person had in front of them, each group's actions one by one
             if conv == "you":   # the news lines the page drew stay in You as the person's own kept messages, then `looked_at` moves to the newest
                 waiting = [m for m in seen if m["id"].startswith("news:") and m["id"] not in ("news:more", talkchat.MORE_REPORTS_ID) and m["id"] not in {k["id"] for k in inp.state["news"]}]
                 ids, upto = talkchat.read_news(waiting, sent)
@@ -302,7 +308,7 @@ class TalkChatWrites:
             raise WriteError(400, "give message and button as text, and text as text")
         with self._lock:
             feed, inp, helpers, held, nstate = self._feed()
-            conv, found = next(((c, m) for c in talkchat.CONVERSATIONS for m in feed[c]["messages"] if m["id"] == mid), (None, None))
+            conv, found = next(((c, m) for c in talkchat.CONVERSATIONS for m in talkacts.flat(feed[c]["messages"]) if m["id"] == mid), (None, None))
             if found is None:
                 raise WriteError(409, GONE)
             btn = next((b for b in found["buttons"] if b["id"] == bid and b["kind"] == "reply"), None)

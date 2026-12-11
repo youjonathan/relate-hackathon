@@ -209,14 +209,14 @@ def test_the_talk_box_own_routes_are_unchanged_by_the_new_ones(page):
     assert page.get("/api/talk/next")[0] == 200
 
 
-def test_the_blocks_files_are_served_under_app_and_listed(page):
+def test_the_removed_blocks_files_are_not_served_and_the_route_is_listed(page):
     import http.client
     c = http.client.HTTPConnection("127.0.0.1", page.port, timeout=30)
-    for name, kind in (("talk-next.js", "text/javascript"), ("talk-next.css", "text/css")):
+    for name in ("talk-next.js", "talk-next.css"):
         c.request("GET", f"/app/{name}", headers={"Host": f"localhost:{page.port}"})
         r = c.getresponse()
-        body = r.read()
-        assert r.status == 200 and r.getheader("Content-Type") == f"{kind}; charset=utf-8" and len(body) > 200, name
+        r.read()
+        assert r.status == 404, name
     c.close()
     assert "/api/talk/next" in pageserver.ADDRESSES and "/api/talk/next/dismiss" in pageserver.WRITE_ADDRESSES
 

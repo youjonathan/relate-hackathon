@@ -27,6 +27,7 @@ TOO_BIG = f"The picture is larger than the {pins.MAX_PICTURE_BYTES // (1024 * 10
 BROKEN = "The picture file is damaged or cut short."
 BAD_SIDES = f"The picture must be between {MIN_SIDE} and {MAX_SIDE} pixels each way."
 NOT_HERE = "That picture is not stored on this laptop."
+PAGE_SOURCES = tuple(s for s in pins.SOURCES if s != "design-version")   # what a page may send
 BAD_BODY = "The picture's details are not in the form expected."
 
 
@@ -216,6 +217,8 @@ def record_route(copy_dir, person: str, body: dict) -> dict:
     if not isinstance(body, dict):
         raise WriteError(422, BAD_BODY)
     hash, ext = body.get("hash"), body.get("ext")
+    if body.get("source") not in PAGE_SOURCES:   # a version's picture is recorded only by `designshot`
+        raise WriteError(422, f"the picture's source is not one of {', '.join(PAGE_SOURCES)}, so nothing was recorded")
     path = path_of(copy_dir, hash, ext)
     if path is None:
         raise WriteError(422, NOT_HERE)
