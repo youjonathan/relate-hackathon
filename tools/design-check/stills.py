@@ -1,0 +1,284 @@
+"""Takes the Design screen stills on the Clipboard example: a pin on the product picture that asks for options, a stand-in owner
+helper that makes four versions of the Keyboard row as real changes to the Clipboard web app, the four versions on the stage and
+the use of the advised one (switches `pins`, `pins_options` and `talk`).
+
+Run from the repo root with a Python that has Playwright (never the .venv):
+    /opt/miniconda3/bin/python tools/design-check/stills.py OUT_DIR [--film] [--browser PATH] [--size WxH] [--scale N]
+
+The setup is the one of tools/pins-options-check/stills.py (this tool imports its helpers): a scratch git project from the Clipboard
+example with a demo test that shoots its web app, the saved example played into a temporary copy, `up` and the page server
+(`--person jonathan`, a free port) and a stand-in for `claude -p` (tools/real-session/standin_claude.py) as the helper emma-claude.
+No real model, no real `claude`, no key. Then, on `#/design`: the product picture (`.dz-pic`, the base Clipboard shot) is clicked at
+the Keyboard row, the card (`.dz-card`) opens naming emma-claude, "the row is ugly, show me options" is typed and `Show me options`
+(`button.dz-options`) pressed, the marker (`.dz-marker`) sits on the spot, the owner hears the pin note, runs design-start, makes the
+four versions, commits and runs design-done with pick 2; the screen turns into the stage (`.dz-stage`) with four `.cv-item` tiles
+and the advised one outlined; `Use this` (`button.cv-pick[data-cv-pick="2"]`) is pressed.
+Pictures: design-point.png, design-card.png, design-working.png, design-options.png, design-used.png.
+It prints one PASS or FAIL line per step, writes stills.json and stills.log into OUT_DIR, stops every process it started by its
+process id (also on Ctrl-C), removes its folders and exits 1 on any FAIL or page console error.
+
+`--film` stops after design-options.png and leaves `up` and the page server running (with their folders), so a person can film the
+live screen: it prints the URL to open, the process numbers and how to stop them.
+"""
+import argparse
+import importlib.util
+import json
+import os
+import re
+import shlex
+import signal
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location("pins_options_stills", os.path.join(HERE, "..", "pins-options-check", "stills.py"))
+P = importlib.util.module_from_spec(spec)
+sys.modules["pins_options_stills"] = P
+spec.loader.exec_module(P)
+S = P.S
+
+ENV_ON = "pins,pins_options,talk"
+WORDS = "the row is ugly, show me options"
+OWNER = "emma-claude"
+results, files, errors = P.results, P.files, P.errors
+step, shot, jget = P.step, P.shot, P.jget
+film = {}   # set with --film: the URL, the processes left running and their folders
+
+
+def run(args):
+    out = os.path.abspath(args.out_dir)
+    os.makedirs(out, exist_ok=True)
+    tmp = os.environ.get("TMPDIR") or "/tmp"
+    iso_home = tempfile.mkdtemp(prefix="design-stills-home-", dir=tmp)
+    shared = tempfile.mkdtemp(prefix="design-stills-shared-", dir=tmp)
+    scratch = tempfile.mkdtemp(prefix="design-stills-project-", dir=tmp)
+    S.folders.extend([iso_home, shared, scratch])
+    scratch = os.path.realpath(scratch)
+    env = {"HOME": iso_home, "CFFIXED_USER_HOME": iso_home, "RELATE_NO_BROWSER": "1", "RELATE_SWITCHES_ON": ENV_ON}
+    full_env = dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", TZ="UTC", PYTHONUNBUFFERED="1", **env)
+    full_env.pop("CLAUDE_PROJECT_DIR", None)
+    port = S.free_port()
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        exe, why = P.browser_path(pw, args.browser)
+        S.say(why)
+        proj = P.make_project(scratch, exe)
+        S.say("Made the scratch project %s from the Clipboard example's built web app." % proj)
+
+        play, server, folder = S.play_and_serve("design", S.PACE_ALL, port, extra_env=env)
+        copy = os.path.join(folder, "jonathan")
+        S.wait_until(lambda: play.poll() is not None, "the play to end", 60, 0.2)
+        helper = subprocess.run([os.path.join(P.REPO, ".venv/bin/python"), os.path.join(P.REPO, "tools/talk-check/make_helper.py"), copy,
+                                 "design-check-helper"], cwd=P.REPO, env=full_env, capture_output=True, text=True)
+        if helper.returncode:
+            raise S.Failure("make_helper.py failed: " + helper.stderr[-300:])
+        up = S.start("gatekeeper (up) on the played copy",
+                     ["-m", "gatekeeper", "up", copy, "--shared", shared, "--helper", "design-check-helper", "--every", "1"],
+                     log_path=os.path.join(folder, "up.log"), extra_env=env)
+        S.wait_until(lambda: up.poll() is not None or os.path.exists(os.path.join(copy, "gatekeeper.sock")), "the gatekeeper's socket", 30, 0.2)
+        if up.poll() is not None:
+            raise S.Failure("The gatekeeper (up) stopped early: " + open(os.path.join(folder, "up.log")).read()[-300:])
+        S.wait_until(lambda: jget(port, "/api/pins").get("can_record"), "the pins record route to be ready", 30, 0.3)
+        first = jget(port, "/api/pins")
+        step(first.get("switched_on") is True and first.get("can_record") is True,
+             "GET /api/pins: switched_on and can_record (%s)" % (first.get("why") or "no reason given"))
+        sw = jget(port, "/api/switches")
+        step(sw.get("pins") is True and sw.get("pins_options") is True, "the page server answers pins and pins_options on (/api/switches)")
+
+        # the base picture: the step's own demo test, run by the demo check's own path, saved as the step's picture
+        base = P.py("import sys; from pathlib import Path; from gatekeeper import demotests; t = demotests.load_tests(sys.argv[2])[sys.argv[3]];"
+                    " r = demotests.run_test(t, sys.argv[2]); print(r['result'], bool(r.get('still'))); "
+                    "print(demotests.record_still(sys.argv[1], sys.argv[3], r) or 'none')", copy, proj, P.STEP, env=full_env)
+        S.say("The demo check on the base: %s" % (base.stdout + base.stderr).strip().replace("\n", " | ")[-300:])
+        lines = base.stdout.strip().splitlines()
+        pid = lines[-1] if base.returncode == 0 and lines and lines[-1].startswith("picture-") else None
+        step(pid is not None, "the demo check shot the base commit and recorded it as the step's picture (%s)" % pid)
+        if not pid:
+            raise S.Failure("no base picture, so nothing to pin")
+
+        # the stand-in owner takes the Keyboard row part
+        work = os.path.join(scratch, OWNER)
+        os.makedirs(work)
+        inst = P.py("import sys; from pathlib import Path; from gatekeeper import hooks; print(hooks.install_one(Path(sys.argv[1]), sys.argv[2], 'jonathan', 'tell'))",
+                    work, copy, env=full_env)
+        if inst.returncode:
+            raise S.Failure("the hooks were not installed: " + inst.stderr[-300:])
+        claim = P.py("from gatekeeper import hooks; import sys; print(hooks.claim_command(sys.argv[1]).replace('PART_ID', sys.argv[2]).replace('task title', 'the keyboard row'))",
+                     copy, P.PART, env=full_env).stdout.strip()
+        P.hear(work, full_env, "You are %s, the helper for the keyboard row. Record your task by running exactly this command: %s" % (OWNER, claim),
+               new=True)
+        S.say("Helpers now: %s" % ", ".join(h["name"] for h in jget(port, "/api/pins")["helpers"]))
+
+        context = None
+        try:
+            browser = pw.chromium.launch(headless=True, executable_path=args.browser or exe)
+            S.say("Started headless Chromium at %dx%d, scale %s, time zone UTC." % (S.WIDTH, S.HEIGHT, S.SCALE))
+            rowbox = P.row_box(proj, browser)
+            context = browser.new_context(**S.context_args())
+            page = context.new_page()
+            page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
+            page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
+            try:
+                flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env)
+            except BaseException:
+                try:
+                    page.screenshot(path=os.path.join(out, "stopped.png"))
+                    files.append("stopped.png")
+                except Exception:
+                    pass
+                raise
+        finally:
+            if context is not None:
+                context.close()
+            try:
+                browser.close()
+            except Exception:
+                pass
+    if args.film:
+        film.update({"url": "http://localhost:%d/#/design" % port, "folders": [iso_home, shared, scratch, folder],
+                     "processes": {n: p.pid for n, p in S.children if p.poll() is None}})
+    return out
+
+
+def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env):
+    base = "http://localhost:%d/" % port
+    bx, by, bw, bh = rowbox
+
+    # ---- the product picture, clicked at the Keyboard row ----
+    page.goto(base + "#/design")
+    S.wait_until(lambda: page.query_selector(".dz-pic") is not None, "the product picture on #/design", 40, 0.2)
+    S.wait_until(lambda: page.evaluate("() => { var p = document.querySelector('.dz-pic'); var i = p && (p.matches('img') ? p : p.querySelector('img'));"
+                                       " return !i || (i.complete && i.naturalWidth > 0); }"), "the product picture to load", 40, 0.2)
+    S.nap(1.2)
+    pic = page.locator(".dz-pic").first
+    pic.scroll_into_view_if_needed()
+    S.say("The product picture is at %s in a window %dx%d; the Keyboard row is at %s of it." % (pic.bounding_box(), S.WIDTH, S.HEIGHT, rowbox))
+    step(page.locator(".dz-pic").count() == 1, "#/design shows the product picture")
+    shot(page, out, "design-point.png")
+    box = pic.bounding_box()
+    pic.click(position={"x": box["width"] * (bx + bw * 0.5), "y": box["height"] * (by + bh * 0.5)})   # scrolls the spot into view
+    S.wait_until(lambda: page.query_selector(".dz-card") is not None, "the open card", 20, 0.2)
+    step(OWNER in page.inner_text(".dz-card"), "the card opens naming %s" % OWNER)
+    page.fill("textarea.dz-words", WORDS)
+    shot(page, out, "design-card.png", scroll=".dz-card")
+    page.locator("button.dz-options").click()
+    S.wait_until(lambda: page.query_selector(".dz-marker") is not None, "the marker on the spot", 20, 0.2)
+    step(page.locator(".dz-marker").count() >= 1, "the marker sits on the spot after Show me options")
+    shot(page, out, "design-working.png")
+
+    # ---- the pin and the round ----
+    pins = S.wait_until(lambda: jget(port, "/api/pins")["pins"], "the pin to be recorded", 20, 0.3)
+    pin = pins[0]
+    S.say("The pin: %s, sent to %s, about %s." % (pin["id"], [t["name"] for t in pin["to"]], pin.get("parts")))
+    rounds = S.wait_until(lambda: jget(port, "/api/design")["rounds"], "the design round", 20, 0.3)
+    rid = rounds[0]["id"]
+    step(rounds[0]["state"] == "waiting" and rounds[0]["owner"] is not None,
+         "the pin started a design round owned by %s (%s)" % ((rounds[0]["owner"] or {}).get("name"), rid))
+
+    # ---- the owner hears the job, makes four versions, runs design-done ----
+    notes = P.hear(work, full_env, "Look at the team's notes now.")
+    heard = [t for t in notes if "asked for options" in t]
+    for t in heard:
+        for line in t.splitlines():
+            S.say("JOB LINE: " + line)
+    step(len(heard) == 1, "the stand-in owner heard the pin note with the design job (%d notes)" % len(heard))
+    if not heard:
+        raise S.Failure("the owner heard no design job; notes were: %s" % notes)
+    jobs = heard[0][heard[0].index("asked for options") - 40:]
+    start_cmd = re.search(r"First make a branch and a folder for each version: (.+)$", jobs, re.M).group(1)
+    started = subprocess.run(start_cmd, shell=True, capture_output=True, text=True, cwd=proj, env=full_env, timeout=300)
+    S.say("design-start printed: " + started.stdout.strip().replace("\n", " | ") + started.stderr.strip())
+    done_cmd = re.search(r"with a short title for each version: (.+)$", started.stdout, re.M).group(1)
+    step(started.returncode == 0 and started.stdout.count("branch design/") == 4, "design-start made four branches and folders")
+    hexed = rid.rsplit("-", 1)[1][:8]
+    for n in range(1, 5):
+        folder = os.path.join(os.path.dirname(proj), os.path.basename(proj) + "-design", hexed, "v%d" % n)
+        P.add_style(folder, P.CSS[n], "v%d" % n)
+        P.git(folder, "commit", "-q", "-am", "version %d: %s" % (n, P.TITLES[n - 1]))
+    finish = done_cmd.replace("--pick N", "--pick %d" % P.PICK).replace('"one line of why"', shlex.quote(P.WHY))
+    for n in range(1, 5):
+        finish = finish.replace('--title %d "title"' % n, "--title %d %s" % (n, shlex.quote(P.TITLES[n - 1])))
+    done = subprocess.run(finish, shell=True, capture_output=True, text=True, cwd=proj, env=full_env, timeout=600)
+    S.say("design-done printed: " + done.stdout.strip().replace("\n", " | ") + done.stderr.strip())
+    step(done.returncode == 0, "design-done recorded the versions and the pick")
+    S.wait_until(lambda: jget(port, "/api/design/" + rid)["round"]["state"] == "ready", "the round to read ready", 30, 0.3)
+    rd = jget(port, "/api/design/" + rid)
+    hashes = [(v.get("picture") or {}).get("hash") for v in rd["round"]["versions"]]
+    step(len(hashes) == 4 and all(hashes) and len(set(hashes)) == 4,
+         "the round is ready with 4 versions, each with a picture of a different hash (%s)" % [h[:8] if h else None for h in hashes])
+
+    # ---- the stage ----
+    S.wait_until(lambda: page.query_selector(".dz-stage") is not None, "the screen to turn into the stage", 40, 0.3)
+    S.wait_until(lambda: len(page.query_selector_all(".dz-stage .cv-item")) == 4, "four versions on the stage", 30, 0.3)
+    S.wait_until(lambda: page.evaluate("() => [...document.querySelectorAll('.dz-stage .cv-img')].every(i => i.complete && i.naturalWidth > 0)"),
+                 "the version pictures to load", 30, 0.3)
+    stage = page.locator(".dz-stage")
+    step(stage.locator(".cv-item").count() == 4, "the stage shows four versions")
+    step(stage.locator('.cv-item[data-cv-n="%d"] .cv-mark' % P.PICK).count() == 1 and stage.locator(".cv-mark").count() == 1,
+         "the advised version %d is the only one outlined" % P.PICK)
+    step(stage.locator("button.cv-pick").count() >= 1, "the stage offers Use this")
+    shot(page, out, "design-options.png")
+    if args.film:
+        return
+
+    # ---- use the advised one ----
+    page.locator('button.cv-pick[data-cv-pick="%d"]' % P.PICK).click()
+    S.wait_until(lambda: str((jget(port, "/api/design/" + rid)["round"]["pick"] or {}).get("n") or "") == str(P.PICK),
+                 "the pick to be recorded", 30, 0.3)
+    step(True, "Use this on version %d is recorded as Jonathan's pick" % P.PICK)
+    shot(page, out, "design-used.png")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Take the Design screen stills on the saved example.")
+    ap.add_argument("out_dir")
+    ap.add_argument("--film", action="store_true",
+                    help="stop after design-options.png and leave `up` and the page server running, to film the live screen")
+    ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
+    S.add_size_args(ap)
+    args = ap.parse_args()
+    S.apply_size(args)
+    signal.signal(signal.SIGTERM, lambda *_: S.interrupted.append("TERM"))
+    signal.signal(signal.SIGINT, lambda *_: S.interrupted.append("INT"))
+    out = os.path.abspath(args.out_dir)
+    try:
+        run(args)
+    except S.Failure as e:
+        step(False, "stopped: %s" % e)
+    except KeyboardInterrupt:
+        S.say("Interrupted.")
+        results.append({"step": "interrupted", "ok": False})
+    except Exception as e:
+        step(False, "stopped: %s: %s" % (type(e).__name__, e))
+    finally:
+        failed = any(not r["ok"] for r in results) or bool(errors)
+        if film and not failed:
+            # the person films the live screen: `up` and the page server keep running, with their folders
+            pass
+        else:
+            if not S.stop_children():
+                results.append({"step": "a child is still running", "ok": False})
+            for d in S.folders:
+                S.shutil.rmtree(d, ignore_errors=True)
+        step(not errors, "page console errors: %s" % ("none" if not errors else "; ".join(errors)))
+        commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=P.REPO, capture_output=True, text=True).stdout.strip()
+        os.makedirs(out, exist_ok=True)
+        with open(os.path.join(out, "stills.json"), "w", encoding="utf-8") as fh:
+            json.dump({"commit": commit, "switches": ENV_ON.split(","), "files": files, "steps": results, "page_errors": errors,
+                       "film": film or None}, fh, indent=2)
+        with open(os.path.join(out, "stills.log"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(S.log_lines) + "\n")
+    bad = bool(errors) or any(not r["ok"] for r in results)
+    if film and not bad:
+        pids = " ".join(str(p) for p in film["processes"].values())
+        print("\nThe live screen is running. Open: %s" % film["url"])
+        for n, p in film["processes"].items():
+            print("  process %d: %s" % (p, n))
+        print("Stop it with: kill %s" % pids)
+        print("Then remove its folders: rm -rf %s" % " ".join(shlex.quote(d) for d in film["folders"]))
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()
