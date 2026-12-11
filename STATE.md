@@ -20,7 +20,7 @@ Left: Modal gates, stills (after in scratchpad change-in-talk/stills/after, befo
 ## after piece C (13:00)
 Also fixed from the stills and gates: act_of (talkacts.py) leaves a message with `change` out of groups and _drafted drops its act; talk-chat.js `.tc-change{width:100%}` (the block collapsed in a flex column); App.talkChat.changes + talk-dock re-attach on every draw (a block's own redraw never reached it); app.js newRoute redirects only when the talk screen is loaded (+ talk stub in test_pageserver STUBS); talkchatwrites said.get("change"); product fixture product_off_1e74243a.json edited by string (empty-state link); tests updated.
 Review findings 1-9 from the reviewer (message 12:5x): NONE done (out of steps). Start with 1 to 4 (screen-new.js/talk-chat.js), then 5 to 9.
-Gates: Modal sets A/B/C in scratchpad change-in-talk (mA.log mB.log mC.log). Windows run 48873071106 on the push of 72d34905 (later commits are Python and test only).
+Gates: all Modal sets green on the final files (mA1, mA2 after one fix, mB after fixes in mC, mD); Windows run 48873071106 green on 72d34905.
 
 ## review fixes 1-6 (13:10)
 Done in screen-new.js/.css, talk-chat.js and the two test files: 1 (hashchange forgets the '' block when the person leaves #/talk/change or it is settled), 2 (handOpen exact: #/talk/change or #/talk/change/<own key>),
