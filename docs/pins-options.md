@@ -108,7 +108,7 @@ opens it. Both the dock and `#/talk` draw the COMPARE through `App.compare`.
 `#/design` is the Design screen (`screen-design.js`, `screen-design.css`, prefix `dz-`), known only while `pins` and `pins_options`
 are both on. It is the product's picture, big, and a click on a spot opens a card with the part there, the agent that owns it and
 the two buttons "Change it" (a pin with `options: false`) and "Show me options" (`options: true`). While a round is making its
-versions a numbered marker stays on the spot. When the round's versions are ready the picture is replaced by the versions side
+versions a numbered marker stays on the spot, and the line above the picture says the round is being made (for round 2, the picture is the version it was pinned on). When the round's versions are ready the picture is replaced by the versions side
 by side (the compare view with its `stage` option, below), the agent's pick outlined: "Use this" posts the pick, and a box under
 the row starts round 2 as a new options pin on the version's picture. "Back to the product" shows the product again. The screen
 lists no comments. Its full description is `docs/app-screens.md`, "Design".
@@ -133,7 +133,8 @@ aspect ratio. Each item has its number, title, "Pick this" (while `can_pick` and
 "All-Nighter's pick" and the why shows under the row. Under the row a box "Mix them in words" and a Send button. After a pick
 the picked item is marked and the others dimmed "Kept on <branch>"; after a mix every item is kept and the words are shown.
 `opts.compact` draws the same layout smaller for Talk's dock. `attach` puts one delegated click listener on the root, which posts
-`{"n"}` or `{"words"}` to `pick_url`, shows the server's plain reason on failure and redraws on success. Every server text is
+`{"n"}` or `{"words"}` to `pick_url`, shows the server's plain reason on failure and redraws on success. `App.compare.keepPics(root, redraw)` runs a redraw that rewrites `root`'s markup and puts the pictures already drawn (by address) back in
+place of the fresh ones, so Talk's dock never blanks the versions' pictures; Talk's list redraws through it. Every server text is
 set as text.
 
 `opts.stage` draws the stage of the Design screen: no heading, the versions in one row as large as fits, the advised version outlined

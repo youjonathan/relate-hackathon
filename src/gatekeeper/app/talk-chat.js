@@ -278,7 +278,8 @@
     if (typing != null) { s0 = act.selectionStart; s1 = act.selectionEnd; }
     var all = '<div class="tc" data-tc-conv="' + esc(S.conversation) + '">' + html +
       (S.conversation === 'team' ? decided(S.feed && S.feed.decided) : '') + '</div>';
-    if (App.keepJudgeFocus) App.keepJudgeFocus(el, function () { el.innerHTML = all; }); else el.innerHTML = all;   // typing in an answer box keeps its focus
+    function put() { if (App.keepJudgeFocus) App.keepJudgeFocus(el, function () { el.innerHTML = all; }); else el.innerHTML = all; }   // typing in an answer box keeps its focus
+    if (App.compare && App.compare.keepPics) App.compare.keepPics(el, put); else put();   // the versions' pictures already drawn stay, so a redraw never blanks them
     var ask = /^#\/talk\/ask\/([^\/?]+)$/.exec(typeof location !== 'undefined' ? location.hash || '' : '');   // Event's "Answer it": the card scrolls into view once
     if (ask && S.asked !== ask[1] && el.querySelector) {
       var target = null;
