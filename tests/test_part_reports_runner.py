@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-from gatekeeper import giveback, holders, partreport
+from gatekeeper import giveback, holdernote, holders, partreport
 from gatekeeper.overnight import runner as runner_mod
 from gatekeeper.pagedata import PageData
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
@@ -222,6 +222,9 @@ def letgo_often(monkeypatch):
 
 def test_a_part_finished_while_its_merge_tests_outlast_the_let_go_sweep_has_one_done_report_and_none_given_back(letgo_often, kitchen):
     part = leaves(kitchen.world.laptop)[0]
+    # `holdernote` and `holders.overnight_gone` look for a run's records in <copy folder's parent>/overnight, where `start` puts them
+    # by default (home = the copy's parent); the kitchen's own home is another folder, so the run is made in the real place here
+    kitchen.home = kitchen.world.laptop.resolve().parent
     kitchen.test_cmd = f'{sys.executable} -c "import time; time.sleep(6)"'   # the merge tests take far longer than a sweep
     wrap = kitchen.world.tmp / "standin_claude_wrap.py"
     wrap.write_text(HOOKS_PREFIX + REPORT_PREFIX + PREFIX + wrap.read_text())
@@ -231,7 +234,8 @@ def test_a_part_finished_while_its_merge_tests_outlast_the_let_go_sweep_has_one_
     record = first_record(kitchen, part)
     assert record["merge"] and record["end_reason"] == "finished"
     mine = [r for r in reports(kitchen.world.laptop) if r["part"] == part]
-    assert [(r["end"], r["by"]) for r in mine] == [("done", "program")], mine
+    seen = {"record session": record.get("session"), "run folders": [str(p) for p in holdernote._overnight_dirs(kitchen.world.laptop)]}
+    assert [(r["end"], r["by"]) for r in mine] == [("done", "program")], (mine, seen)
     assert record["report"]["id"] == mine[0]["id"]
 
 

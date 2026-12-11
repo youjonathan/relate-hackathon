@@ -199,16 +199,19 @@ def facts_for(copy_dir, holder: dict, part: str, gone: str, conn=None) -> dict:
             "commit": commit, "files": files, "tests": tests, "folder": folder}
 
 
+def _overnight_dirs(copy_dir) -> list:
+    """The helper records of the All-Nighter runs beside this copy (<the copy's parent>/overnight, where `start` puts a run by default)."""
+    try:
+        return sorted((Path(copy_dir).resolve().parent / "overnight").glob("*/helpers/*/record.json"))
+    except OSError:
+        return []
+
+
 def _overnight_records(copy_dir, session):
     """The records of an All-Nighter run's helpers that ran this session, newest folder first (none for no session)."""
     if not session:
         return
-    home = Path(copy_dir).resolve().parent / "overnight"
-    try:
-        found = sorted(home.glob("*/helpers/*/record.json"))
-    except OSError:
-        return
-    for path in reversed(found):
+    for path in reversed(_overnight_dirs(copy_dir)):
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
