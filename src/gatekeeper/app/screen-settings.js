@@ -40,6 +40,7 @@
       if (rightsOn() && !S.rights) { App.rightsSection.mount(); S.rights = true; }   // the switches were read after the screen was shown
       U.setHtml(el, html());
       if (S.rights) App.rightsSection.after(el);
+      if (!(ctx && ctx.section === 'rights')) S.scrolled = false;   // leaving the Rights address lets the next arrival scroll again
       if (!S.scrolled && ctx && ctx.section === 'rights' && rightsOn()) {
         var n = el.querySelector ? el.querySelector('#st-rights') : null;
         S.scrolled = true;

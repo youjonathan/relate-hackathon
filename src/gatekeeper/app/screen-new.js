@@ -1215,12 +1215,16 @@
   }
 
   // ---- the screen ----
-  var CRUMB = '<div class="crumb"><span class="nw-link" data-go="#/notes">Notes</span><span class="sep">›</span><span>New change</span></div><span class="grow"></span>';
+  function crumb() {   // with tabs_seven on, the Notes row is gone and #/notes opens Product
+    var on = !!(App.switchOn && App.switchOn('tabs_seven'));
+    return '<div class="crumb"><span class="nw-link" data-go="#/' + (on ? 'product' : 'notes') + '">' + (on ? 'Product' : 'Notes') + '</span><span class="sep">›</span><span>New change</span></div><span class="grow"></span>';   // stand-in words (picks page)
+  }
 
   App.screen('new', {
-    built: true, nav: 'notes',
+    built: true,
+    get nav() { return App.switchOn && App.switchOn('tabs_seven') ? 'product' : 'notes'; },
     topbar: function () {
-      return CRUMB + (!S || S.step === 1 ? '<span class="btn ghost" data-nw="discard">Discard<kbd>Esc</kbd></span>' : '');
+      return crumb() + (!S || S.step === 1 ? '<span class="btn ghost" data-nw="discard">Discard<kbd>Esc</kbd></span>' : '');
     },
     mount: function (el, ctx) {
       S = fresh();

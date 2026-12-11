@@ -304,6 +304,16 @@ def test_a_first_version_step_has_no_keep_or_drop_list_and_asks_for_a_name(tmp_p
     assert "What it is" in s and 'placeholder="Say the change in one sentence"' in s
 
 
+def test_the_crumb_and_side_bar_follow_tabs_seven(tmp_path):
+    off = run({"steps": []}, tmp_path)
+    assert 'data-go="#/notes">Notes</span>' in off["tb"] and re.search(r'class="ni act" data-go="#/notes"', off["sb"])
+    a = answers()
+    a["/api/switches"] = {"tabs_seven": True}
+    on = run({"steps": [], "answers": a}, tmp_path)
+    assert 'data-go="#/product">Product</span>' in on["tb"] and "Notes" not in on["tb"] and "New change" in on["tb"]
+    assert re.search(r'class="ni act" data-go="#/product"', on["sb"])
+
+
 def test_step_one_is_drawn_from_the_data(tmp_path):
     out = run({"steps": [click("drop", id="choice-bgs"), click("add"), type_("at:1", "Keyboard row"), {"nw": "keep", "id": "none", "snap": True}]}, tmp_path)
     s = out["steps"][-1]["screen"]

@@ -97,6 +97,16 @@ test('section rights scrolls Rights into view once; no section does not', async 
   assert.equal(q.scr.scrolled, 0);
 });
 
+test('#/rights, then #/settings, then #/rights scrolls Rights into view the second time too', async () => {
+  const p = page({ team_calls: true });
+  show(p, 'settings', 'rights'); await tick(); p.App.redraw();
+  assert.equal(p.scr.scrolled, 1);
+  p.App.ctx = { section: null }; p.App.redraw();   // the route changes with the screen still mounted
+  assert.equal(p.scr.scrolled, 1);
+  p.App.ctx = { section: 'rights' }; p.App.redraw(); p.App.redraw();
+  assert.equal(p.scr.scrolled, 2);
+});
+
 test('leaving Settings stops the Rights reading; the Rights screen alone still draws its heading and lines', async () => {
   const p = page({ team_calls: true });
   show(p, 'settings'); await tick();

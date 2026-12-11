@@ -830,7 +830,7 @@
     if (switchOn('invite') && window.Invite) h += Invite.sidebar(state);
     h += '<span class="grow"></span>';
     var gear = seven ? '<button type="button" class="gear' + (nav === 'settings' ? ' act' : '') + '" data-go="#/settings" aria-label="Settings" title="Settings">' +
-      ico(ICON.gear) + '</button>' : '';
+      ico(ICON.gear) + '</button>' : '';   // stand-in words (picks page): the gear's name is Settings
     if (ctx.person) {
       h += '<div class="me">' + avatar(first(personName(ctx.person))) + esc(personName(ctx.person)) +
         '<span class="st">you</span>' + gear + '</div>';

@@ -437,7 +437,7 @@
   }
 
   function T7() { return !!(App.switchOn && App.switchOn('tabs_seven')); }
-  function AIH(n) { return T7() ? (n === 1 ? 'Agent' : 'Agents') : (n === 1 ? 'AI helper' : 'AI helpers'); }
+  function AIH(n) { return T7() ? (n === 1 ? 'agent' : 'agents') : (n === 1 ? 'AI helper' : 'AI helpers'); }
 
   function topbar() {
     var h = '<div class="crumb"><span>' + (T7() ? 'Agents' : 'AI helpers') + '</span></div><span style="width:8px"></span>';

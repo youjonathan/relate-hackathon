@@ -544,11 +544,12 @@
     });
   }
 
+  function t7() { return !!(App.switchOn && App.switchOn('tabs_seven')); }
   var def = {
-    nav: 'demo',
+    get nav() { return t7() ? 'event' : 'demo'; },   // with tabs_seven on, Demo's content is a section of Event
     unknownWhenOff: true,   // with the switch off, its address opens what an unknown address opens
     topbar: function () {
-      return '<div class="crumb"><span class="vd-crumb vd-c" role="link" tabindex="0" data-go="#/demo">' + esc(W.crumbDemo) + '</span><span class="sep">›</span><span>' + esc(W.title) + '</span></div><span class="grow"></span>' + U.topRight(W.search);
+      return '<div class="crumb"><span class="vd-crumb vd-c" role="link" tabindex="0" data-go="#/demo">' + esc(t7() ? 'Event' : W.crumbDemo) + '</span><span class="sep">›</span><span>' + esc(W.title) + '</span></div><span class="grow"></span>' + U.topRight(W.search);
     },
     mount: function (el) {
       S = fresh();

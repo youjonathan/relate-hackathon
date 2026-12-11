@@ -5,7 +5,7 @@ Run from the repo root:
 
 It plays demo/sessions/example into a new folder under $TMPDIR, serves the played copy with the
 page server (--person jonathan) and takes 1440 x 900 pictures in headless Chromium (time zone UTC) of
-Product, Product with a part pressed, a change's page, agents, Graph and Notes, 48 seconds after
+Product, Product with a part pressed, a change's page, the Agents screen, Graph and Notes, 48 seconds after
 Jonathan signed version 2 (matthew-codex-1 not yet heard). A second play that holds only version 1 gives
 Product before the change. A third play holds every record (the event, signed at 10:58, the research from 11:01,
 the demo story, 11:20 to 11:26, the marks, 11:28, and Jonathan's judgment, 11:29) and gives the Demo screen (demo.png), the Event screen's read view (event.png),
@@ -673,7 +673,7 @@ def main():
     ap.add_argument("out_dir")
     ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--helper", default=LATE_HELPER,
-                    help="the helper selected on the agents picture (default %s)" % LATE_HELPER)
+                    help="the helper selected on the Agents picture (default %s)" % LATE_HELPER)
     ap.add_argument("--assistant", action="store_true",
                     help="take only the two Talk assistant pictures (talk-paste-standin, new-suggested-standin), against a stand-in for Anthropic")
     ap.add_argument("--switch", choices=("decided",),

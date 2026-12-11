@@ -127,3 +127,56 @@ def test_switch_off_event_and_demo_as_today():
     assert o["screen"] == plain["screen"]
     d = run_app(dict(dm.spec(), answers=dict(dm.spec()["answers"], **{"/api/switches": {"tabs_seven": False}})), "screen-demo.js")
     assert "Can we demo right now?" in d["screen"]
+
+
+NO_ONE = "No one is set to confirm changes on this laptop"
+
+
+def no_signer(on=True, event_=ev.EVENT, **kw):
+    s = ev.spec(ev.answer(event_=event_, person=None, **kw), person=None)
+    s["answers"]["/api/switches"] = {"tabs_seven": on}
+    s["answers"]["/api/demo"] = dm.answer(person=None)
+    return s
+
+
+def test_with_no_signer_the_note_stands_once_on_event_with_the_demo_section():
+    o = run_app(no_signer(), *SCREENS)
+    assert 'id="ev-demo-slot"' in o["screen"] and "Can we demo right now?" in dm.text(slot(o))
+    assert dm.text(o["screen"]).count(NO_ONE) == 1
+    assert NO_ONE not in dm.text(slot(o))
+
+
+def test_with_no_signer_the_section_keeps_its_note_when_event_shows_none():
+    o = run_app(no_signer(event_=None), *SCREENS)   # no event yet: Event's empty page has no such note
+    assert dm.text(o["screen"]).count(NO_ONE) == 1
+    assert NO_ONE in dm.text(slot(o))
+
+
+def test_with_no_signer_and_the_switch_off_each_screen_keeps_its_note():
+    o = run_app(no_signer(on=False), *SCREENS)
+    assert dm.text(o["screen"]).count(NO_ONE) == 1 and "ev-demo-slot" not in o["screen"]
+    d = run_app(dict(dm.spec(person=None), answers={"/api/demo": dm.answer(person=None), "/api/switches": {"tabs_seven": False}}), "screen-demo.js")
+    assert dm.text(d["screen"]).count(NO_ONE) == 1
+
+
+def marks_spec(on, tmp_path):
+    s = ev.spec(ev.answer(steps=[]))
+    s["answers"]["/api/switches"] = {"tabs_seven": on}
+    s["answers"]["/api/demo"] = dm.answer()
+    s["steps"] = [ev.click("marks"), ev.click("mk-demo"), {"interval": True}, {"eval": "window.scrolls"}]
+    return run_app(s, *SCREENS, stub_file(tmp_path, section=False))
+
+
+def test_open_demo_link_in_the_marks_editor_scrolls_to_the_demo_section(tmp_path):
+    o = marks_spec(True, tmp_path)
+    editor = o["steps"][0]["screen"]
+    assert "What answers what" in editor and 'data-ev="mk-demo">Demo steps</span>' in editor and 'data-go="#/demo"' not in editor
+    assert "What answers what" not in o["screen"] and "Can we demo right now?" in dm.text(slot(o))   # the editor is closed, the section shows
+    assert o["values"][-1] == 1 and o["hash"] == "#/event"
+
+
+def test_open_demo_link_with_the_switch_off_is_as_before(tmp_path):
+    o = marks_spec(False, tmp_path)
+    editor = o["steps"][0]["screen"]
+    assert 'data-go="#/demo">Open Demo</span>' in editor and "mk-demo" not in editor
+    assert "What answers what" in o["screen"] and o["values"][-1] == 0

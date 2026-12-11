@@ -115,3 +115,15 @@ def test_switch_off_side_bar_is_byte_for_byte_main_apps(stubs):
     _, sb = shown(stubs, OFF, "#/product", person="jonathan")
     fixture = Path(__file__).parent / "fixtures" / "side_bar_main_switch_off.html"
     assert sb == fixture.read_text(encoding="utf-8")
+
+
+def test_the_off_fixture_turns_only_tabs_seven_off_and_the_app_draws_main(stubs, tabs_seven_off):
+    from gatekeeper import pageserver
+    sw = pageserver.switches()
+    assert sw["tabs_seven"] is False
+    assert all(v is True for k, v in sw.items() if k in ON and k != "tabs_seven")   # every other switch the side bar reads is as shipped
+    _, sb = shown(stubs, {k: sw[k] for k in OFF}, "#/product", person="jonathan")
+    assert sb == (Path(__file__).parent / "fixtures" / "side_bar_main_switch_off.html").read_text(encoding="utf-8")
+    for hash_, name in (("#/settings", "product"), ("#/design", "product"), ("#/comments", "product")):
+        got, _ = shown(stubs, sw, hash_)
+        assert got["shown"]["name"] == name and got["section"] is None   # unknown: the default route

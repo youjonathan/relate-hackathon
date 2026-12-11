@@ -182,12 +182,12 @@
     if (!sec) { if (S.sec) { App.demoSection.unmount(); S.sec = false; } return; }
     var slot = el.querySelector ? el.querySelector('#ev-demo-slot') : null;
     if (!S.sec) { sec.mount(slot, ctx); S.sec = true; }
-    sec.draw(slot, ctx);
+    sec.draw(slot, ctx, { noSignerShown: S.mode === 'read' && !!ev() && !signer() });   // Event's own "No one is set" note stands in for the section's
   }
   function revealSection(el, ctx) {   // opened from #/demo: the section scrolls into view once
     var sec = demoSec(), slot = sec && el.querySelector ? el.querySelector('#ev-demo-slot') : null;
-    if (!slot || ctx.section !== 'demo') { S.revealed = false; return; }
-    if (!S.revealed && sec.ready() && slot.scrollIntoView) { slot.scrollIntoView({ block: 'start' }); S.revealed = true; }
+    if (!slot || (ctx.section !== 'demo' && !S.wantDemo)) { S.revealed = false; return; }
+    if (!S.revealed && sec.ready() && slot.scrollIntoView) { slot.scrollIntoView({ block: 'start' }); S.revealed = true; S.wantDemo = false; }
   }
 
   // ---- the event editor ----
@@ -591,7 +591,7 @@
         '<div class="ev-ticks">' + (a.parts || []).map(function (p) { return tick(p.id, l.id, p.title); }).join('') + '</div></div></div>';
     });
     h += '<div class="ev-sec">Required submission items</div>';
-    if (!(a.steps || []).length) h += '<div class="s12 t2 ev-note">The demo has no steps yet, so there is nothing to tick. <span class="lk ev-link" data-go="#/demo">Open Demo</span></div>';
+    if (!(a.steps || []).length) h += '<div class="s12 t2 ev-note">The demo has no steps yet, so there is nothing to tick. ' + (demoSec() ? '<span class="lk ev-link" data-ev="mk-demo">Demo steps</span>' : '<span class="lk ev-link" data-go="#/demo">Open Demo</span>') + '</div>';   // stand-in words (picks page): with tabs_seven on the link closes the editor and scrolls to the Demo section
     (a.items || []).forEach(function (it) {
       h += '<div class="ev-row"><div class="ev-b"><div class="ev-words">' + esc(it.words) + '</div>' +
         '<div class="ev-ticks">' + (a.steps || []).map(function (s) { return tick(s.id, it.id, s.title); }).join('') + '</div></div></div>';
@@ -882,6 +882,7 @@
     else if (a === 'marks') openMarks();
     else if (a === 'see-toggle') { S.seeOpen = !S.seeOpen; render(); }
     else if (a === 'ed-cancel' || a === 'mk-cancel') leave();
+    else if (a === 'mk-demo') { if (S.mk && !S.mk.busy) { S.wantDemo = true; S.revealed = false; leave(); } }
     else if (a === 'ed-review') review();
     else if (a === 'ed-sign') signEvent();
     else if (a === 'mk-review') reviewMarks();

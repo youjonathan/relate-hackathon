@@ -73,7 +73,7 @@
       if (rec && rec.laptop) laptops[rec.laptop] = true;
     });
     var nLaptops = Object.keys(laptops).length;
-    var reaches = (T7() ? plural(rows.length, 'Agent', 'Agents') : plural(rows.length, 'AI helper', 'AI helpers')) +
+    var reaches = (T7() ? plural(rows.length, 'agent', 'agents') : plural(rows.length, 'AI helper', 'AI helpers')) +
       (nLaptops ? ', ' + plural(nLaptops, 'laptop', 'laptops') : '');
     var seg = '';
     rows.forEach(function (r) {
@@ -271,7 +271,7 @@
       '<span><i class="dash"></i>not heard yet</span>' +
       '<span style="display:flex;align-items:center;gap:6px;margin-left:8px"><span class="mk stays"><i></i></span>part</span>' +
       '<span style="display:flex;align-items:center;gap:6px"><span class="tk"><i></i></span>task</span>' +
-      '<span style="display:flex;align-items:center;gap:6px"><span class="av" style="width:14px;height:14px;line-height:14px;font-size:9px">T</span>' + (T7() ? 'Agent' : 'AI helper') + '</span></div>' +
+      '<span style="display:flex;align-items:center;gap:6px"><span class="av" style="width:14px;height:14px;line-height:14px;font-size:9px">T</span>' + (T7() ? 'agent' : 'AI helper') + '</span></div>' +
       '</div><aside class="props" id="props" style="width:288px"></aside></div>';
     ['canvas', 'gwrap', 'toastbox', 'props'].forEach(function (id) { els[id] = el.querySelector('#' + id); });
     els.canvas.addEventListener('click', onCanvasClick);

@@ -13,7 +13,7 @@
   var TITLE_MAX = 200, OPTIONS_MAX = 12;
   var STATE_WORD = { 'open': 'Open', 'picked': 'Picked', 'set aside': 'Set aside, kept' };
   function T7() { return !!(App.switchOn && App.switchOn('tabs_seven')); }   // with the switch on, AI helpers are called Agents
-  function aih(one, many) { return T7() ? (one ? 'Agent' : 'Agents') : (one ? 'AI helper' : 'AI helpers'); }
+  function aih(one, many) { return T7() ? (one ? 'agent' : 'agents') : (one ? 'AI helper' : 'AI helpers'); }
   function confirmed() { return 'Confirmed. Every ' + aih(true) + ' hears it at its next step.'; }
   var BEST_REASON = 'Our best call: nothing clear came back';
 
@@ -220,7 +220,7 @@
         }).join('') + '</div>';
       }
     } else {
-      h += '<div class="qu-plain t2">Start ' + (T7() ? 'an Agent' : 'an AI helper') + ' for each option in its own folder on its own branch, and give each the line that records its task.</div>';
+      h += '<div class="qu-plain t2">Start ' + (T7() ? 'an agent' : 'an AI helper') + ' for each option in its own folder on its own branch, and give each the line that records its task.</div>';
       (q.options || []).forEach(function (o) {
         if (o.state !== 'open') return;
         var line = claimLine(o);

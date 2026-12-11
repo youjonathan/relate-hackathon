@@ -92,6 +92,14 @@ def test_with_the_switch_off_the_demo_screen_is_what_it_was_and_nothing_is_asked
         assert "vd-" not in out["screen"] and not [p for p in out["fetched"] if p.startswith("/api/video")]
 
 
+def test_the_crumb_and_side_bar_follow_tabs_seven():
+    off = video_screen(a_video())
+    assert 'data-go="#/demo">Demo</span>' in off["tb"] and re.search(r'class="ni act" data-go="#/demo"', off["sb"])
+    on = video_screen(a_video(), extra={"/api/switches": {"video": True, "tabs_seven": True}})
+    assert 'data-go="#/demo">Event</span>' in on["tb"] and "Demo</span>" not in on["tb"] and "Demo video" in on["tb"]
+    assert re.search(r'class="ni act" data-go="#/event"', on["sb"])
+
+
 def test_with_the_switch_off_the_video_address_is_unknown_and_nothing_is_asked():
     out = video_screen(a_video(), on=False)
     assert "vd-wrap" not in out["screen"] and not [p for p in out["fetched"] if p.startswith("/api/video")]

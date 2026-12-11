@@ -29,7 +29,7 @@
   var watched = null;   // { loaded, sortId, sort, older: {id: watch}, event: {json, failed} } of the shown screen
 
   function T7() { return !!(App.switchOn && App.switchOn('tabs_seven')); }   // with the switch on, AI helpers are called Agents
-  function AIH(n) { return T7() ? (n === 1 ? 'Agent' : 'Agents') : (n === 1 ? 'AI helper' : 'AI helpers'); }
+  function AIH(n) { return T7() ? (n === 1 ? 'agent' : 'agents') : (n === 1 ? 'AI helper' : 'AI helpers'); }
   function enc(id) { return encodeURIComponent(id); }
   function ms(iso) { var t = Date.parse(iso); return isNaN(t) ? null : t; }
 

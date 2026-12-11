@@ -55,7 +55,8 @@ The ids are `picture-<copy>-<16 hex>`, `pin-<copy>-<16 hex>`, `pinreply-<copy>-<
 `"pins": true` is the last key of `src/gatekeeper/app/switches.json`. A test of the off case uses the `pins_off` fixture
 (`tests/conftest.py`) and never edits the file. With the switch off nothing a person sees
 or a helper hears changes, and every pins route answers what an unknown address answers (GET 404, POST 405). The page's
-side bar row and addresses `#/design`, `#/pins` and `#/comments` exist only with it on (`App` reads `/api/switches`).
+side bar row and the addresses `#/pins` exist only with it on (`App` reads `/api/switches`). With the switch `tabs_seven` on too, the row is
+"Design" and `#/design` and `#/comments` open the screen; with `tabs_seven` off the row is "Pins" and `#/design` and `#/comments` are unknown.
 
 ## `src/gatekeeper/pins.py`
 
@@ -149,8 +150,8 @@ pins (`open` and `heard`) per part; `done` and `wont` are not counted.
 
 ## The app
 
-`src/gatekeeper/app/app.js` has `pins` in `ROUTE_NAMES`; `#/pins` and `#/pins/<picture id>` and the side bar row "Design" (address `#/design`; `#/comments` opens it too)
-exist only while `/api/switches` says `pins` is on. `index.html` loads `pin-layer.css` and
+`src/gatekeeper/app/app.js` has `pins` in `ROUTE_NAMES`; `#/pins` and `#/pins/<picture id>` and the side bar row exist only while `/api/switches` says `pins` is on. With `tabs_seven` on the row is "Design" (address `#/design`; `#/comments` opens it too);
+with `tabs_seven` off the row is "Pins" and `#/design` and `#/comments` are unknown. `index.html` loads `pin-layer.css` and
 `screen-pins.css`, then `pin-layer.js` before `screen-demo.js` (so before every screen that uses it: demo, video, talk-dock,
 pins), then `screen-pins.js`. `pageserver.SCREENS` has `pins` and `FRAME_FILES` has the two `pin-layer` files.
 

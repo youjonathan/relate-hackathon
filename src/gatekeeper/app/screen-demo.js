@@ -406,7 +406,7 @@
     h += '<div class="dm-answer">' + answerHtml(steps) + '</div>';
     if (dl) h += '<div class="dm-dl">' + dl + '</div>';
     if (S.section) h += '<div class="acts dm-acts dm-secbar"><span class="btn sm" data-dm="edit" role="button" tabindex="0">' + ico(ICON.pencil) + 'Edit the steps</span></div>';   // on Event the top bar is Event's own
-    if (!signer()) h += '<div class="note dm-warn dm-nosigner">No one is set to confirm changes on this laptop, so nothing here can be confirmed. <span class="lk dm-link" data-go="#/new">Open New change</span></div>';
+    if (!signer() && !(S.section && S.hostNote)) h += '<div class="note dm-warn dm-nosigner">No one is set to confirm changes on this laptop, so nothing here can be confirmed. <span class="lk dm-link" data-go="#/new">Open New change</span></div>';
     h += '<div class="dm-list' + (testsOn() ? ' dm-tx' : '') + '">' + steps.map(stepHtml).join('') + '</div>' + videoRow() + '</div></div>';
     // the check's own small print, in the right column
     h += '<aside class="dm-side"><div class="dm-sh">About this check</div>';
@@ -798,9 +798,10 @@
   }
   App.demoSection = {
     mount: function (host, ctx) { if (!S) start(ctx, true); },
-    draw: function (host, ctx) {   // `host` is the slot on Event's page; none while Event shows an editor (the state stays)
+    draw: function (host, ctx, opts) {   // `host` is the slot on Event's page; none while Event shows an editor (the state stays); opts.noSignerShown: Event already shows the no-signer note
       if (!S || !S.section) return;
       S.ctx = ctx;
+      S.hostNote = !!(opts && opts.noSignerShown);
       if (!host) return;
       var el = rootFor(host);
       if (el !== host && el.parentNode !== host) host.appendChild(el);
