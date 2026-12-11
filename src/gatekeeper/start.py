@@ -1968,11 +1968,11 @@ def has_version(copy_root: Path) -> bool | None:
 
 def next_step_line(has: bool | None) -> str:
     if has is None:
-        return ("Next, in the app: sign your next change in New change (the idea's first version, if none is "
+        return ("Next, in the app: sign your next change in Talk (the idea's first version, if none is "
                 "signed yet). Nothing has been signed for you.")
     if has:
-        return "The app is ready for the next change: write and sign it in New change. Nothing has been signed for you."
-    return "Next, in the app: write and sign the idea's first version in New change. Nothing has been signed for you."
+        return "The app is ready for the next change: write and sign it in Talk. Nothing has been signed for you."
+    return "Next, in the app: write and sign the idea's first version in Talk. Nothing has been signed for you."
 
 
 def uncovered_lines(rows) -> list[str]:
@@ -2003,7 +2003,7 @@ def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str
     if github is not None:
         app = ["  The app:         open the desktop app, sign in with GitHub as " + github + ", and confirm changes there"]
     else:
-        app = [f"  The app:         http://localhost:{state['port']}/   (the New change screen: http://localhost:{state['port']}/#/new)"]
+        app = [f"  The app:         http://localhost:{state['port']}/   (a change is made in Talk: http://localhost:{state['port']}/#/talk/change)"]
     return [
         "",
         f"Ready. The kit is running for {state['person']} on this laptop.",
@@ -2330,7 +2330,7 @@ def run(args) -> int:
             jobs.append((person, text))
     elif person_slip is None:
         check_helpers(project, {p for p in (page_running, up_pid(home.copy)) if p})
-        url = f"{origin}/#/new"
+        url = f"{origin}/#/talk/change"
         say(f"Next: make your passkey. Open {url} in your browser and choose \"Make a passkey for this laptop\".")
         if args.no_open:
             say("(--no-open: nothing was opened for you.)")
@@ -2346,7 +2346,7 @@ def run(args) -> int:
     elif person_slip.form == "github":
         say(f"{person} confirms changes in the desktop app: open it, sign in with GitHub as {person_slip.github}.")
     elif started_page and not args.no_open:
-        open_in_browser(f"{origin}/#/new")
+        open_in_browser(f"{origin}/#/talk/change")
     if (text := helper_slip_job(copy, helper, helper_slip)) is not None:
         if helper_slip is not None:
             say(f"The helper's slip in this copy (version {helper_slip.version}) lists other lines than this "

@@ -3,7 +3,7 @@
 The empty-project walk leaves `<home>/setup.json` (the copy folder's parent is the home): `{"v": 1, "name", "sentence",
 "kind": "website" | "cli" | "phone", "team": [{"github", "person"}], "made_at"}`, mode 0600, nothing secret. This file reads it
 and puts the words Talk is asked with together; it holds no drafter of its own. The screen asks Talk (`POST /api/talk`, so
-`talk.ask` and `TalkWrites` draft it, check it and save it as Talk's drafted first plan) and opens it at `#/new/plan/<id>`.
+`talk.ask` and `TalkWrites` draft it, check it and save it as Talk's drafted first plan) and opens it at `#/talk/change/plan/<id>`.
 """
 
 import json

@@ -105,8 +105,8 @@
     }
     return n;
   }
-  function topRight() {   // the right side of the top bar: the New change button (its key label C works: see onKeyC)
-    return '<span class="btn" data-go="#/new" role="link" tabindex="0">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span>';
+  function topRight() {   // the right side of the top bar: nothing; a change is made in Talk (key C, onKeyC)
+    return '';
   }
   // A real button that copies `text`; one click handler on the page does the copying (copyPress) and shows "Copied" for 2 s
   function copyButtonHtml(text, label) {
@@ -157,19 +157,21 @@
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!t.isContentEditable ||
       (t.getAttribute && /^(|true|plaintext-only)$/.test(t.getAttribute('contenteditable') == null ? 'no' : t.getAttribute('contenteditable')));
   }
-  function newChangeShown() {   // false where the page hides New change (the judges' page): its key does nothing there
-    var b = document.querySelector && document.querySelector('[data-go="#/new"]');
-    if (!b || typeof getComputedStyle !== 'function') return true;
-    return getComputedStyle(b).display !== 'none';
+  function newChangeShown() {   // false on the judges' page (it has its own control bar): its key does nothing there
+    return !(document.getElementById && document.getElementById('rp-bar'));
   }
-  function onKeyC(e) {   // "c" with no modifier opens New change, unless a field has the focus or New change is open
+  function onKeyC(e) {   // "c" with no modifier opens a change in Talk (New change while Talk is off), unless a field has the focus or a change is open
     if (e.key !== 'c' && e.key !== 'C') return;
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented) return;
     if (typingTarget(e.target)) return;
-    if (/^#\/new(\/|$)/.test(location.hash)) return;
+    if (/^#\/(new|talk\/change)(\/|$)/.test(location.hash)) return;
     if (!newChangeShown()) return;
     e.preventDefault();
-    go('#/new');
+    go(switchOn('talk') ? '#/talk/change' : '#/new');
+  }
+  function newRoute(hash) {   // the address an old New change link goes to while Talk is on; null when the hash is not one
+    var m = /^#\/new((?:\/.*)?)$/.exec(hash || '');
+    return m && switchOn('talk') ? '#/talk/change' + m[1] : null;
   }
 
   // ---- state: the last good answer of each address ----
@@ -659,7 +661,7 @@
         (by ? 'By ' + esc(by) : '') + (at ? (by ? ' at ' : 'At ') + esc(at) : '') + '.') + '</div><div class="acts jc-act">' +
         '<span class="btn sm ghost" data-jc="reopen" data-line="' + esc(l.id) + '">Change my answer</span>';
       if (!pending && j.answer === 'no' && j.id) {
-        h += '<span class="btn sm" data-go="#/new/judgment/' + esc(encodeURIComponent(j.id)) + '">Open in New change</span>';
+        h += '<span class="btn sm" data-go="#/talk/change/judgment/' + esc(encodeURIComponent(j.id)) + '">Open in Talk</span>';
       }
       return h + '</div></div>';
     }
@@ -911,6 +913,8 @@
   // Draw the frame and the shown screen from the last good answers.
   function draw() {
     if (!els.sb) return;
+    var to = newRoute(location.hash);
+    if (to) { location.replace(to); return; }   // an old New change address is Talk's change, in place of the history entry
     var r = resolveRoute();
     var def = screens[r.name];
     var ctx = makeCtx(r);
@@ -1058,7 +1062,7 @@
     build();
     window.addEventListener('hashchange', draw);
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && e.target && e.target.closest) {   // a focused link made of a span (New change) opens like a press
+      if (e.key === 'Enter' && e.target && e.target.closest) {   // a focused link made of a span opens like a press
         var n = e.target.closest('[role="link"][data-go]');
         if (n) { e.preventDefault(); go(n.getAttribute('data-go')); return; }
       }
