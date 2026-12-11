@@ -62,6 +62,8 @@ def run(args):
                 ss.wait_until(lambda: page.evaluate("() => document.fonts && document.fonts.status === 'loaded' && !!document.querySelector('.st-h1')"), "Settings to draw", 60, 0.2)
                 if args.expect_section:   # the "before" run of origin/main has no Claude section to wait for
                     ss.wait_until(lambda: page.evaluate("() => !!document.querySelector('.st-now') && !/Checking/.test(document.querySelector('.st-now').innerText)"), "the Claude section to answer", 30, 0.2)
+                # the Claude section sits below the Rights lines: scroll the page's own scroller to it (to its end, where the section is not there)
+                page.evaluate("() => { var c = document.querySelector('#st-claude'), w = document.querySelector('.st-wrap'); if (c) c.scrollIntoView({block: 'end'}); else if (w) w.scrollTop = w.scrollHeight; }")
                 ss.nap(1.0)
                 text = page.evaluate("() => document.querySelector('.main').innerText")
                 path = os.path.join(out, "settings-%s.png" % name)
