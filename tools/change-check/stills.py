@@ -10,7 +10,8 @@ helper that may record, `up`, the stand-in for Anthropic and the page server wit
   change-talk-bar.png      #/talk's top bar
   change-empty.png         key C on #/talk: the empty block, opened by hand
   change-dock.png          "Drop Pins" asked in the narrow dock on #/product: the drafted change block under its message
-  change-talk.png          the same, on #/talk wide (the block under its message, after the last one)
+  change-dock-end.png      the same, scrolled to the block's end
+  change-talk.png          the same, on #/talk wide (the block under its message), and change-talk-end.png its end
 `--only bars` takes the two bars only (what `origin/main` can show: the before pictures).
 The Confirm step is not shot: signing needs a passkey made on the page and the owner's commands (tools/app-check/sign_check.py).
 It prints one PASS or FAIL line per check and exits 1 on any FAIL or page console error; it stops every process it started by its
@@ -89,6 +90,8 @@ def run(args):
             page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
             page.on("response", lambda r: errors.append("agents poll 409") if r.status == 409 and r.url.split("?")[0].endswith("/api/agents") else None)
             base = "http://localhost:%d/" % port
+            # the played copy has no passkey made for this address, so the block would show its "Make a passkey" panel where Confirm sits; the pictures show Confirm
+            page.route("**/api/passkey", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"person": "jonathan", "state": "admitted"})))
 
             def stopped():   # what the page showed when a step failed
                 try:
@@ -110,6 +113,13 @@ def run(args):
         finally:
             browser.close()
     return errors
+
+
+def show(page, where):
+    """Scrolls the chat so the newest drafted message (its row, with the block under it) starts at the top, or the block's end shows."""
+    js(page, "(w) => { const c = [...document.querySelectorAll('.tc-change')].pop(); if (!c) return;"
+             " (w === 'start' ? c.closest('.tc-row') : c.querySelector('.cb')).scrollIntoView({block: w}); }", where)
+    S.nap(0.6)
 
 
 def flow(page, base, out, port, args, at, errors, context):
@@ -148,23 +158,25 @@ def flow(page, base, out, port, args, at, errors, context):
     page.fill("#td-in", "Drop Pins")
     page.click('[data-td="ask"]')
     S.wait_until(lambda: js(page, "() => document.querySelectorAll('.td .cb .cb-s, .td .cb .cb-parts').length") > 0, "the drafted change block in the dock", 90, 0.3)
-    S.nap(2.0)
-    blk = page.locator(".td .cb").last
-    blk.scroll_into_view_if_needed()
-    S.nap(0.5)
-    check(js(page, "() => !!document.querySelector('.td .cb [data-nw=cb-confirm]')") and
-          js(page, "() => document.querySelectorAll('.td .cb [data-nw=cb-confirm]').length") == 1, "the dock's block has one Confirm")
-    shoot(page, out, "change-dock", "#/product, the narrow dock with the drafted change block")
+    S.wait_until(lambda: js(page, "() => document.querySelectorAll('.td .cb .cb-cut').length") > 0, "the block's Before the cut", 90, 0.3)
+    S.nap(1.0)
+    show(page, "start")
+    check(js(page, "() => document.querySelectorAll('.td .cb [data-nw=cb-confirm]').length") == 1, "the dock's block has one Confirm")
+    shoot(page, out, "change-dock", "#/product, the narrow dock: the drafted message and the top of its change block")
+    show(page, "end")
+    shoot(page, out, "change-dock-end", "#/product, the narrow dock: the end of the block, Before the cut and Confirm")
 
     # (b) the same on Talk wide
     at("#/talk", ".td-wide-wrap, .td-wide")
     page.click('.td-tab[data-tab="team"]')
     S.wait_until(lambda: js(page, "() => document.querySelectorAll('.cb .cb-parts').length") > 0, "the drafted change block on Talk", 60, 0.3)
-    S.nap(2.0)
-    page.locator(".cb").last.scroll_into_view_if_needed()
-    S.nap(0.5)
+    S.wait_until(lambda: js(page, "() => document.querySelectorAll('.cb .cb-cut').length") > 0, "the block's Before the cut", 90, 0.3)
+    S.nap(1.0)
+    show(page, "start")
     check(js(page, "() => document.querySelectorAll('.cb [data-nw=cb-confirm]').length") == 1, "Talk's block has one Confirm")
-    shoot(page, out, "change-talk", "#/talk wide with the drafted change block")
+    shoot(page, out, "change-talk", "#/talk wide: the drafted message and the top of its change block")
+    show(page, "end")
+    shoot(page, out, "change-talk-end", "#/talk wide: the end of the block, Before the cut and Confirm")
     after = len(S.get_json(port, "/api/changes")["changes"])
     check(after == before, "nothing was confirmed (versions %d, then %d)" % (before, after))
     context.close()

@@ -16,6 +16,7 @@ Pictures (1440x900), as Jonathan:
 - `change-product-bar.png` and `change-talk-bar.png`: the top bars, with no New change button (`--only bars` stops here);
 - `change-empty.png`: key C on `#/talk` opens the empty block (`#/talk/change`);
 - `change-dock.png`: "Drop Pins" asked in the narrow dock on `#/product`, the drafted change block under its message;
-- `change-talk.png`: the same block on `#/talk` wide.
+- `change-dock-end.png`: the same, scrolled to the block's end (Before the cut, Confirm);
+- `change-talk.png` and `change-talk-end.png`: the same block on `#/talk` wide, top and end.
 
 Confirm is not shot: signing needs a passkey made on the page and the owner's three commands (`tools/app-check/sign_check.py` does that). It prints one `PASS` or `FAIL` line per check, writes `stills.log`, stops everything it started by process id, removes its folders and exits 1 on any FAIL or page console error.
