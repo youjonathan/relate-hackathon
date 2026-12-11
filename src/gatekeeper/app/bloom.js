@@ -187,9 +187,9 @@
       var p = parent[n.id];
       if (p == null) roots.push(n.id); else (kids[p] = kids[p] || []).push(n.id);
     });
-    function byItem(a, b) { return ((D.index[a] || 0) - (D.index[b] || 0)) || (a < b ? -1 : a > b ? 1 : 0); }
-    roots.sort(byItem);
-    Object.keys(kids).forEach(function (k) { kids[k].sort(byItem); });
+    function byAppearance(a, b) { return (seen[a] - seen[b]) || (a < b ? -1 : a > b ? 1 : 0); }
+    roots.sort(byAppearance);
+    Object.keys(kids).forEach(function (k) { kids[k].sort(byAppearance); });
     model.tree = { parent: parent, kids: kids, roots: roots, seen: seen, end: end };
   }
 
@@ -404,21 +404,17 @@
     // depend on a mark that appears after it, so a helper added at the end of the paths never moves the marks before it. The work
     // is counted (SWEEP_WORK) and a mark found after it runs out stands last.
     if (!fixed && model.list.length > 2) {
-      var index = model.D.index;
       var from = WORK, byRank = model.list.slice().sort(function (a, b) { return rank[a.id] - rank[b.id]; });
       byRank.forEach(function (n) {
-        if (WORK - from >= SWEEP_WORK) return;
+        if (WORK - from >= SWEEP_WORK || rank[n.id] >= ORPHAN) return;   // a mark on no path stands last among its siblings
         var p = tree.parent[n.id], g = p == null ? roots : tree.kids[p], r = rank[n.id];
         upto = tree.end[n.id];
         var placed = g.filter(function (c) { return rank[c] < r; }), later = g.filter(function (c) { return rank[c] > r; });
         if (!placed.length) return;
-        var home = placed.filter(function (c) { return (index[c] || 0) < (index[n.id] || 0) || ((index[c] || 0) === (index[n.id] || 0) && c < n.id); }).length;   // its place by item order among those placed
-        var first = placed.slice(); first.splice(home, 0, n.id);
-        setOrder(g, first.concat(later)); spend(upto);
-        var best = tangle(model, upto), bestAt = home;
+        setOrder(g, placed.concat([n.id], later)); spend(upto);
+        var best = tangle(model, upto), bestAt = placed.length;
         if (model.crossCount > 0) {
-          for (var j = placed.length; j >= 0 && WORK - from < SWEEP_WORK; j--) {
-            if (j === home) continue;
+          for (var j = placed.length - 1; j >= 0 && WORK - from < SWEEP_WORK; j--) {
             var order = placed.slice(); order.splice(j, 0, n.id);
             setOrder(g, order.concat(later)); spend(upto);
             var c = tangle(model, upto);
