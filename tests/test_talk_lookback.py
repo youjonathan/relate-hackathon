@@ -270,7 +270,7 @@ def what_the_real_model_said(plan_sentence):
             {"text": SAID_LINE, "facts": [turn_id]},
             {"text": plan_sentence, "facts": ["f1"]},
             {"text": "A change is drafted that adds Emma's note about the sync service to the plan. "
-                     "Nothing changes until a person confirms it in New change.", "facts": [turn_id, "f1"]}],
+                     "Nothing changes until a person confirms it in Talk.", "facts": [turn_id, "f1"]}],
             "wants_change": True,
             "change": {"fits": True, "why_not": "", "sentence": "Add the sync limit.",
                        "reason": SAID_LINE,

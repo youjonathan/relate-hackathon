@@ -135,7 +135,7 @@ def test_with_an_event_and_no_version_the_event_shows_above_no_changes_yet():
     t = text(html)
     assert t.startswith("13 days left. 1 of 3 scoring lines answered. See the event.")
     assert '<span class="lk" data-go="#/event">See the event.</span>' in html
-    assert t.index("See the event") < t.index("No changes yet") and "New change" in t
+    assert t.index("See the event") < t.index("No changes yet") and "Write a change yourself" in t
     assert out["errors"] == []
 
 

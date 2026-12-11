@@ -113,7 +113,7 @@ def test_start_github_admits_the_owner_by_login_without_a_passkey_and_a_second_r
     assert set(world.pids()) == {"page", "up"}
     assert world.get("/api/passkey")[1]["state"] == "github"
     flat = " ".join(out.split())
-    assert f"sign in with GitHub as {LOGIN}" in flat and "#/new" not in out   # the app, not the browser's New change
+    assert f"sign in with GitHub as {LOGIN}" in flat and "#/talk/change" not in out   # the app, not the browser's New change
 
     before_requests = list(github.requests)
     before = tree(world.copy_dir / "slips")
@@ -124,7 +124,7 @@ def test_start_github_admits_the_owner_by_login_without_a_passkey_and_a_second_r
     code, plain = world.run(env_extra=env).finish(timeout=90)   # without --github: nothing changes, and it points at the app
     assert code == 0 and tree(world.copy_dir / "slips") == before
     assert "confirms changes in the desktop app" in plain and f"sign in with GitHub as {LOGIN}" in " ".join(plain.split())
-    assert "#/new" not in plain
+    assert "#/talk/change" not in plain
 
 
 def test_start_github_no_to_the_fingerprint_admits_nothing(world, github):

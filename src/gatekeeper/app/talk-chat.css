@@ -27,6 +27,7 @@
 .tc-rests ul{list-style:none;margin:4px 0 2px;padding-left:9px;border-left:1px solid var(--line2);display:flex;flex-direction:column;gap:3px}
 .tc-lk{color:var(--text2);text-decoration:underline;text-decoration-color:var(--text3);text-underline-offset:3px}
 .tc-lk:hover{color:var(--text)}
+.tc-change{margin-top:8px;width:100%;min-width:0}   /* the change block (screen-new.js) sits under its message or after the last one */
 .tc-pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}   /* 4 above (the column's own 4) and the row's 8 below: 8 each way */
 .tc-pill{box-sizing:border-box;margin:0;display:inline-block;height:26px;padding:0 12px;border:1px solid var(--tc-ind-line);border-radius:13px;background:rgba(91,108,240,.10);color:var(--text);font:600 12px/24px var(--font-text);white-space:nowrap;cursor:pointer;text-decoration:none}   /* a block, not a flex row: a flex row drops the space before the hyphen-word span; 24 = 26 less the two border lines, so the text stays centred */
 .tc-pill:hover{background:rgba(91,108,240,.24);border-color:var(--tc-ind)}

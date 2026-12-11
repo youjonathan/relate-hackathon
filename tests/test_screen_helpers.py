@@ -349,7 +349,7 @@ def test_every_link_is_a_data_go_and_leads_where_the_design_says():
     out = run()
     gos = set(re.findall(r'data-go="([^"]*)"', out["screen"]))
     assert gos == {"#/helpers", "#/change/" + VER} | {"#/helpers/" + h["id"] for h in HELPERS}
-    assert 'data-go="#/new"' in out["tb"]
+    assert 'data-go="#/new"' not in out["tb"]
 
 
 def test_the_screen_asks_for_the_sorting_of_the_drawn_version():

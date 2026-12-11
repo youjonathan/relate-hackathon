@@ -133,7 +133,7 @@ def leave_out(res: dict, out: frozenset[str]) -> dict:
 
 def leave_out_ended(conn, res: dict, changes_path, signed: bool = True) -> dict:
     """The sorting `res` without the helpers whose listing ended before this change was signed; a draft (`signed`
-    false) is after every ending. The one rule `./try`, the New change preview and `change-draft` all use. A copy whose
+    false) is after every ending. The one rule `./try`, the change preview and `change-draft` all use. A copy whose
     kinds lack `ENDED_BY`, or a log that cannot be read, leaves the listings in. A finished sub-helper that has not
     heard the change is left out too (`finished_out`), whatever the log says."""
     res = leave_out(res, finished_out(res, finished_in(conn), signed))

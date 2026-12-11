@@ -162,7 +162,7 @@ def test_after_a_signed_no_the_card_offers_open_in_new_change_once_the_server_re
     no = dict(YES, id="judgment-laptop-abc", answer="no", words="Nobody would.", evidence=[{"id": "n1", "title": "Nobody asked"}])
     before = research([USE])
     pending = go(before, [pick("l-use", "no"), words("l-use", "Nobody would."), confirm("l-use")], extra=drafted(answer="no", w="Nobody would."), files=[stub])
-    assert "Open in New change" not in pending["steps"][-1]["screen"] and "Confirmed. This page reads it back" in text(pending["steps"][-1]["screen"])
+    assert "Open in Talk" not in pending["steps"][-1]["screen"] and "Confirmed. This page reads it back" in text(pending["steps"][-1]["screen"])
 
 
 def old_answer(answer="yes", words_="People would use it.", **kw):
