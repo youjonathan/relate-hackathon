@@ -483,7 +483,7 @@
 
   // the layout: the first arrangement of the tree that comes out clear (no crossing, nothing overlapping); when the first cannot be
   // made clear the next of a fixed list is tried, and the arrangement with the fewest crossings, then overlaps, is kept
-  // lines that cross within KNOT_NEAR px of the card, when neither of them ends at the card (a knot of lines beside the card), counted
+  // lines that cross within KNOT_NEAR px of the card, when neither of them ends at the card (a knot of lines beside the card) or a step curving back toward the centre, counted
   // from the curves as the page draws them (a point every 2 px)
   var KNOT_NEAR = 40;
   function crossAt(p, p2, q, q2) {   // the point where two segments properly cross, or null
@@ -514,6 +514,14 @@
       }
       if (found) n++;
     }
+    // and every step's curve that comes nearer the centre than its inner end by more than 4 px (a path doubling back)
+    var C = model.C, rx = C.rx * (model.scale || 1), ry = C.ry * (model.scale || 1), mean = (rx + ry) / 2;
+    function away(p) { return Math.hypot((p.x - C.x) / rx, (p.y - C.y) / ry) * mean; }
+    Object.keys(model.segs).forEach(function (k) {
+      var q = model.segs[k].q, inner = Math.min(away(q.a), away(q.b)), low = 1e9;
+      for (var u = 0; u <= 60; u++) low = Math.min(low, away(curveAt(q, u / 60)));
+      if (low < inner - 4) n++;
+    });
     return (model.knots = n);
   }
 
