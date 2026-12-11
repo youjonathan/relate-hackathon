@@ -9,6 +9,8 @@
   /* with the judge's block showing, its button is the page's one main button; the join buttons take the quiet look */
   body:has(#judge:not([hidden])) #joinpaths button.main { background: var(--raised); border-color: var(--line2); color: var(--text); }
   body:has(#judge:not([hidden])) #joinpaths button.main:hover { background: var(--overlay); border-color: #3A3D47; }
+  /* one main button: an invite found beats the look-up, which beats the code */
+  #found:not([hidden]) ~ #lookblock #look, #found:not([hidden]) ~ .card #join, #lookblock:not([hidden]) ~ .card #join { background: var(--raised); border-color: var(--line2); color: var(--text); }
 </style>
 <!-- Join-only mode (switch app_setup, ?mode=join): the screen "Join with a code" of the setup. stand-in words (picks page) -->
 <p id="backhome" hidden><button id="back">Back to setup</button></p>

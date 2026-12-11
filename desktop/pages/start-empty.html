@@ -12,18 +12,21 @@
 </style>
 <!-- Every line of this page is stand-in words (picks page). One question on each screen; Back is on every screen. -->
 <div id="q1">
+  <p class="stepno">Question 1 of 5</p>
   <h1>What is your project called?</h1>
   <p><input id="name" type="text" autocomplete="off" spellcheck="false" maxlength="60" aria-label="Project name"></p>
   <p id="q1msg" class="warn" hidden></p>
   <p><button id="q1back">Back</button> <button id="q1next" class="main">Next</button></p>
 </div>
 <div id="q2" hidden>
+  <p class="stepno">Question 2 of 5</p>
   <h1>What is it, in one sentence?</h1>
   <p><input id="sentence" type="text" autocomplete="off" maxlength="300" aria-label="One sentence about the project"></p>
   <p id="q2msg" class="warn" hidden></p>
   <p><button id="q2back">Back</button> <button id="q2next" class="main">Next</button></p>
 </div>
 <div id="q3" hidden>
+  <p class="stepno">Question 3 of 5</p>
   <h1>Where should it live?</h1>
   <p>All-Nighter makes a new folder for it. Choose the folder it goes in.</p>
   <p><button id="parentpick">Choose a folder</button> <span id="parentshown" class="small"></span></p>
@@ -33,6 +36,7 @@
   <p><button id="q3back">Back</button> <button id="q3next" class="main">Next</button></p>
 </div>
 <div id="q4" hidden>
+  <p class="stepno">Question 4 of 5</p>
   <h1>What kind of product is it?</h1>
   <div class="kinds">
     <button id="kindwebsite">A website</button>
@@ -42,6 +46,7 @@
   <p><button id="q4back">Back</button></p>
 </div>
 <div id="q5" hidden>
+  <p class="stepno">Question 5 of 5</p>
   <h1>Who is on the team?</h1>
   <p>Add each teammate&rsquo;s GitHub login and the name you call them. You can also add people later.</p>
   <ul id="teamlist"></ul>

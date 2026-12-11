@@ -5,9 +5,17 @@
 <link rel="stylesheet" href="app.css">
 <style>
   #installline { display: block; padding: 0.6em 0.8em; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  /* each screen has one main button: the judge's when it shows, else the next move */
+  #claude:has(#installbox[hidden]) #skipclaude, #choose:has(#judge[hidden]):has(#signinbox[hidden]) #startproject,
+  #choose:has(#judge[hidden]) #signinbtn, #startway:has(#judge2[hidden]) #startfolder { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
+  #choose:has(#judge:not([hidden])) #signinbtn, #startway:has(#judge2:not([hidden])) #startfolder { background: var(--raised); border-color: var(--line2); color: var(--text); }
 </style>
 <!-- Every line a person reads on this page is a stand-in words (picks page) line. -->
 <div id="claude" hidden>
+  <!-- stand-in words (picks page) -->
+  <p class="brand">All-Nighter</p>
+  <p class="brandline">Keeps every AI helper on your team working from the latest plan.</p>
+  <p class="stepno" id="stepclaude"></p>
   <h1>First, Claude Code</h1>
   <p>All-Nighter&rsquo;s agents run on Claude Code, the program that lives on your Mac.</p>
   <p id="claudeline">Checking Claude Code&hellip;</p>
@@ -19,6 +27,7 @@
   <p><button id="skipclaude">Skip for now</button></p>
 </div>
 <div id="choose" hidden>
+  <p class="stepno" id="stepchoose"></p>
   <h1>Start or join</h1>
   <div id="judge" class="judge" hidden>
     <p><button id="judgego" class="main">Try this out if you&rsquo;re a Relate judge</button></p>
@@ -35,6 +44,7 @@
   <button id="joincode" class="wide">Join with a code</button>
 </div>
 <div id="startway" hidden>
+  <p class="stepno" id="stepstartway"></p>
   <h1>Start a project</h1>
   <button id="startfolder" class="wide">A folder that already has a project</button>
   <button id="startempty" class="wide">An empty project, walked through</button>
@@ -83,9 +93,13 @@
   const SCREENS = ['claude', 'choose', 'startway'];
   let current = null;
   let checking = false;
+  // "Step N of M": Claude Code, then GitHub sign-in (counted only while nobody is signed in), then Start or join.
+  // The way's own pages (start-empty's questions, the join page) count themselves.
+  let total = 3;
   function showScreen(name) {
     current = name;
     for (const s of SCREENS) $(s).hidden = s !== name;
+    $('step' + name).textContent = 'Step ' + (name === 'claude' ? 1 : total) + ' of ' + total;
   }
   function problemsList(listId, msgId, stopped, problems) {
     const list = $(listId);
@@ -203,6 +217,7 @@
     try { s = await api.setupState(); } catch (e) { s = null; }
     const asked = /(^|[?&])step=([a-z-]+)/.exec(String((window.location && window.location.search) || ''));
     const step = asked ? asked[2] : (s && typeof s.step === 'string' ? s.step : 'claude');
+    total = s && s.signedIn === true ? 2 : 3;
     await startChoose(Boolean(s && s.signedIn === true));
     if (step === 'join' || step === 'start-empty' || step === 'signin') { api.setupGo(step); return; }
     if (step === 'choose') showScreen('choose');

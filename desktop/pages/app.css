@@ -24,16 +24,22 @@ html{min-height:100%;background-color:var(--bg);background-attachment:fixed;back
     radial-gradient(circle at 95% 86%,rgba(238,242,250,.3) 0,rgba(238,242,250,.3) 1px,transparent 2.5px),
     radial-gradient(circle at 5% 91%,rgba(206,219,252,.35) 0,rgba(206,219,252,.35) 1px,transparent 2.5px),
     linear-gradient(in oklab 180deg,oklch(0.13 0.035 268) 0%,oklch(0.17 0.045 265) 40%,oklch(0.21 0.05 260) 70%,oklch(0.24 0.05 257) 90%,oklch(0.27 0.05 255) 100%)}
-body{font:15px/22px var(--font-text);max-width:36em;margin:9vh auto;padding:0 1.5em;color:var(--text);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+/* the page is one column, centred across and down the window; a tall page grows and scrolls as usual */
+body{box-sizing:border-box;min-height:100vh;max-width:38em;margin:0 auto;padding:6vh 1.5em;display:flex;flex-direction:column;justify-content:center;font:17px/26px var(--font-text);color:var(--text);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 h1,h2{font-family:var(--font-heading);font-weight:400;font-synthesis-weight:none;letter-spacing:-.012em;color:var(--text);text-wrap:balance}
-h1{font-size:28px;line-height:34px;margin:0 0 .5em}
-h2{font-size:20px;line-height:26px;margin:1em 0 .3em}
-p{margin:.7em 0}
+h1{font-size:32px;line-height:40px;margin:0 0 .5em}
+h2{font-size:22px;line-height:28px;margin:1em 0 .3em}
+p{margin:.8em 0}
+/* the mark and one line about the app, on the first screen a newcomer sees */
+.brand{font:600 13px/16px var(--font-text);letter-spacing:.14em;text-transform:uppercase;color:var(--light);margin:0 0 .4em}
+.brandline{color:var(--text2);margin:0 0 1.6em}
+/* "Step 2 of 3" above a heading */
+.stepno{font:600 13px/16px var(--font-text);letter-spacing:.06em;text-transform:uppercase;color:var(--text3);margin:0 0 .6em}
 strong,b{font-weight:600}
-code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--raised);border:1px solid var(--line);padding:.1em .4em;border-radius:4px;color:var(--text)}
+code{font:14px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--raised);border:1px solid var(--line);padding:.1em .4em;border-radius:4px;color:var(--text)}
 a{color:var(--text2)}
 [hidden]{display:none !important}
-.small{font-size:13px;line-height:18px;color:var(--text3);overflow-wrap:anywhere}
+.small{font-size:14px;line-height:20px;color:var(--text3);overflow-wrap:anywhere}
 .warn{color:var(--attn)}
 /* buttons: the app's .btn (a quiet raised button) and .btn.pri (the pale main button, dark words) */
 button{font:600 13px/16px var(--font-text);min-height:32px;padding:7px 12px;border-radius:6px;border:1px solid var(--line2);background:var(--raised);color:var(--text);cursor:pointer}
@@ -46,12 +52,15 @@ button.main:active{background:#B6C0D6;border-color:#B6C0D6}
 button.wide{display:block;width:100%;text-align:left;margin:.6em 0}
 button:disabled{opacity:.4;cursor:default}
 /* cards: the judge block (ice-blue edge, as a lit card) and the join block (the quiet line) */
-#judge,.judge,#found,.card{background:rgba(19,26,45,.72);border:1px solid var(--line2);border-radius:10px;padding:.2em 1em .6em;margin:1em 0}
+#judge,.judge,#found,.card{background:rgba(19,26,45,.72);border:1px solid var(--line2);border-radius:10px;padding:.4em 1.2em .8em;margin:1.2em 0}
 #judge,.judge,#found{border-color:var(--lit-edge)}
 #judge li,.judge li{margin:.3em 0}
 ul{padding-left:1.2em}
 /* text fields: a soft rounded field a shade lighter than the card, a quiet border, an ice-blue ring on focus */
-input[type=text]{box-sizing:border-box;font:15px/22px var(--font-text);width:100%;padding:7px 10px;border-radius:8px;border:1px solid var(--line2);background:#1A2340;color:var(--text)}
+input[type=text]{box-sizing:border-box;font:17px/24px var(--font-text);width:100%;padding:8px 12px;border-radius:8px;border:1px solid var(--line2);background:#1A2340;color:var(--text)}
 input[type=text]::placeholder{color:var(--text3)}
 input[type=text]:focus{outline:none;border-color:var(--lit-edge);box-shadow:0 0 0 2px rgba(143,227,255,.22)}
 label{color:var(--text2)}
+/* a way to hide long Terminal text behind a plain link */
+details>summary{cursor:pointer;color:var(--text2);margin:.8em 0}
+details>summary:focus-visible{outline:none;box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--light);border-radius:4px}
