@@ -1,8 +1,8 @@
 // The first plan shown after setup (switch `app_setup`, #/first-plan; docs/first-plan.md). app.js draws it on that address
 // once window.FirstPlan exists. It reads GET /api/first-plan (the project's name and sentence, its kind, the team, the event's
 // lines, whether an assistant is connected), asks Talk to draft the first plan from those words (POST /api/talk, read back
-// with GET /api/talk/<id>) and opens the draft in New change (#/new/plan/<id>), where a person reads it and confirms it as the
-// first version. With no assistant it says so in one line and offers New change empty. The team's names sit under it with an
+// with GET /api/talk/<id>) and opens the draft in Talk (#/talk/change/plan/<id>, #/new/plan/<id> with Talk off), where a person reads it and confirms it as the
+// first version. With no assistant it says so in one line and offers an empty change in Talk. The team's names sit under it with an
 // "Invite" button each, shown only where window.relateDesktop.invite exists (the desktop app). Once a first version exists the
 // address goes to Talk, or to Product when Talk is off. Every line from the server is set as text, never as markup.
 // A classic script; it registers window.FirstPlan, which app.js's `first-plan` screen calls.
@@ -93,7 +93,7 @@
   }
 
   function hand(mine, text) { mine.phase = 'hand'; mine.line = text; App.redraw(); }
-  function open(mine, id) { mine.phase = 'open'; mine.id = id; App.redraw(); App.go('#/new/plan/' + enc(id)); }
+  function open(mine, id) { mine.phase = 'open'; mine.id = id; App.redraw(); App.go(App.changeHref('/plan/' + enc(id))); }
 
   function invite(github) {
     var mine = S, p = mine && mine.info && mine.info.team.filter(function (m) { return m.github === github; })[0];
@@ -157,7 +157,7 @@
     if (!t || !S) return;
     var what = t.getAttribute('data-fp');
     if (what === 'invite') invite(t.getAttribute('data-github'));
-    else if (what === 'hand') App.go('#/new');
+    else if (what === 'hand') App.go(App.changeHref(''));
   }
 
   window.FirstPlan = {

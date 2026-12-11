@@ -170,7 +170,7 @@ def test_the_frame_opens_on_product_and_it_is_built():
     assert out["screen"] != ""
     assert 'class="ni act" data-go="#/product"' in out["sb"]
     assert out["tb"].count('<span>Product</span>') == 1
-    assert "New change" in out["tb"] and 'data-go="#/new"' in out["tb"]
+    assert "New change" not in out["tb"] and 'data-go="#/new"' not in out["tb"]
     assert out["errors"] == []
 
 
@@ -454,7 +454,7 @@ def test_the_empty_state():
     s = out["screen"]
     assert 'class="pr-empty"' in s and 'class="emptyst"' in s
     assert "No changes yet" in s and "Say a change once. Every AI helper hears it at its next step." in s
-    assert 'data-go="#/new">' in s and "New change<kbd>C</kbd>" in s
+    assert 'class="lk" data-go="#/' in s and ">Write a change yourself</span>" in s and "New change<kbd>C</kbd>" not in s and 'class="btn" data-go="#/new"' not in s
     assert "Show me around" not in s and "inert" not in s
     assert "In it now" not in s and "Right now" not in s
     assert "M2.5 4.5h8l-2-2M11.5 9.5h-8l2 2" in s

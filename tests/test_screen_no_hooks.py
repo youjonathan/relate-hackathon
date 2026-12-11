@@ -269,7 +269,7 @@ def test_the_graph_panel_says_the_line_once_and_nothing_is_late():
     t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", panel))
     assert t.count(LINE) == 1 and "Cannot hear" in t and "yet" not in t.split("Why this change")[0]
     assert "pill attn" not in panel and "It hears at its next step" not in t and "Copy a message" not in t
-    assert gl.gos(out["tb"]) == ["#/new"]   # no "not heard for" pill in the top bar
+    assert gl.gos(out["tb"]) == []   # no "not heard for" pill in the top bar
 
 
 def test_the_graph_label_says_cannot_hear_and_a_helper_with_hooks_keeps_its_own_line():

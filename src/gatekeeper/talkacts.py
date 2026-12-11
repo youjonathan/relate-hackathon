@@ -69,6 +69,8 @@ def _waits(m: dict) -> bool:
 
 def act_of(m: dict) -> dict | None:
     """The act of a message: its own, else by its id through `PREFIXES`, else None."""
+    if m.get("change"):
+        return None   # a drafted change with its block (`change` is the block's key) stays in the conversation, never inside a group
     own = m.get("act")
     if isinstance(own, dict):
         a = {**make("did", ""), **own}

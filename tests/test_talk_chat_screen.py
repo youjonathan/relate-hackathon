@@ -208,9 +208,9 @@ def test_all_text_is_escaped():
     assert html.count("&lt;img") >= 7
 
 
-def test_empty_conversation_draws_no_words():
+def test_empty_conversation_draws_one_quiet_line_that_writes_a_change():
     html, _, _ = draw(feed(decided={"count": 0, "line": "", "link": ""}))
-    assert re.sub("<[^>]+>", "", html) == ""
+    assert re.sub("<[^>]+>", "", html) == "Write a change yourself" and 'href="#/talk/change"' in html
 
 
 def test_no_amber_in_the_turns_css_and_the_script():

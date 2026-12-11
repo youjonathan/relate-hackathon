@@ -6,7 +6,7 @@ both sections again (the key in the page server's environment, else the person's
 never the relay), checks the answer whole, and records one `NotesEdit` through the running gatekeeper
 (`notesrecords.record_edit`). One write runs at a time; turns that arrive while one runs are folded into the next write. A
 write whose answer is the sections as they stand records nothing. Nothing the model writes is signed or changes the product:
-a change to the product is drafted by Talk and signed by a person in New change.
+a change to the product is drafted by Talk and signed by a person in Talk.
 
 The page reads the sections from the graph (the newest edit), marks the lines the person has not seen (`seen`, a file of this
 laptop, per person, never synced) and lists the changes Talk drafted that wait for a signature (`pending`, from
