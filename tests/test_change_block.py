@@ -28,7 +28,7 @@ const spec = JSON.parse(process.argv[2]);
 const real = { setTimeout };
 const answers = spec.answers;
 const els = {}, posted = [], errors = [], timeouts = [], docL = {}, winL = {}, credCalls = [], fetched = [];
-let hash = spec.hash || '#/new', clock = 0;
+let hash = spec.hash || '#/product', clock = 0;
 const postQueues = {}, asked = {};
 Object.keys(spec.posts || {}).forEach((k) => { postQueues[k] = [].concat(spec.posts[k]); });
 function elFor(id) {
