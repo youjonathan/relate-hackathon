@@ -1,6 +1,7 @@
 """The usage cap: what Claude and Codex report, and helper-hours."""
 from __future__ import annotations
 
+import glob
 import json
 import re
 import threading
@@ -13,6 +14,8 @@ from .procs import read_stamped
 MIN_REPORTED_PERCENT = 75   # Claude Code reports its week only past this percent
 
 WEEK = "seven_day"
+ROOM = "room"               # the cap kind All-Nighter chooses itself (switch orchestrator_decides): a usage line for each account
+TOOL_NAMES = {"claude": "Claude", "codex": "Codex"}
 
 _PERCENT = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*%\s*$")
 _HOURS = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*h?\s*$", re.IGNORECASE)
@@ -46,15 +49,34 @@ def parse_cap(text: str) -> dict:
                          "when Claude reports its week under this sign-in")
 
 
+def keep_words(keep) -> str:
+    """How much usage the room cap keeps free, in words: `a tenth`, `a quarter`, `half` or `35%`."""
+    try:
+        keep = int(keep)
+    except (TypeError, ValueError):
+        keep = 10
+    return {10: "a tenth", 25: "a quarter", 50: "half"}.get(keep, f"{keep}%")
+
+
 def cap_words(cap) -> str:
-    """The cap in a sentence: `75% of Claude's week` or `6h of helper time` (all helpers together); an empty
-    line when the cap holds no number."""
+    """The cap in a sentence: `75% of Claude's week` or `6h of helper time` (all helpers together), or for the room
+    cap `keeping a tenth of each account's usage free`; an empty line when the cap holds no number."""
     cap = cap if isinstance(cap, dict) else {}
+    if cap.get("kind") == ROOM:
+        return f"keeping {keep_words(cap.get('keep', 10))} of each account's usage free"  # stand-in words (picks page)
     try:
         value = f"{float(cap.get('value')):g}"
     except (TypeError, ValueError):
         return ""
     return f"{value}% of Claude's week" if cap.get("kind") == "percent" else f"{value}h of helper time"
+
+
+def cap_clause(cap) -> str:
+    """The cap as the end of a sentence about when the run stops: `at the cap of 6h of helper time`, or for the room cap
+    `when every account is down to its usage line (keeping a tenth of each account's usage free)`."""
+    if isinstance(cap, dict) and cap.get("kind") == ROOM:
+        return f"when every account is down to its usage line ({cap_words(cap)})"  # stand-in words (picks page)
+    return f"at the cap of {cap_words(cap)}"
 
 
 def _json_pairs(pairs):
@@ -305,16 +327,74 @@ def _window_name(window: str) -> str:
     return {"five_hour": "5-hour", "seven_day": "week", "unknown": "usage"}.get(window, window.replace("_", " "))
 
 
+def room_lefts(copy_root, project, environ, now) -> dict:
+    """{tool: percent of the account's usage left, rounded down to a ten, or None} read from this laptop's own Claude
+    Code and Codex files (`room.read_claude`, `room.read_codex`, then `room.coarse`). Local files only; never raises: a
+    reading that cannot be taken is None."""
+    from .. import room
+    try:
+        home = environ.get("CODEX_HOME") or str(Path.home() / ".codex")
+        base = Path(environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser() / "projects"
+        name = re.sub(r"[^A-Za-z0-9]", "-", str(project))
+        dirs = [str(p) for p in sorted(base.glob(glob.escape(name) + "*")) if p.is_dir()] if project else []
+        found = room.coarse([room.read_codex(home, now), room.read_claude(room.status_file(copy_root), dirs, now)])
+    except Exception:
+        return {}
+    return {r["tool"]: r["left"] for r in found}
+
+
+STALE_MINUTES = 60   # a reading with no reset time is not believed longer than this
+
+
+def _current(reading: dict, now: datetime) -> bool:
+    """Whether a stream reading still holds at `now`: not once its window has reset; one with no reset time is believed
+    for `STALE_MINUTES` after the line that gave it."""
+    resets = time_of(reading.get("resets_at"))
+    if resets is not None:
+        return resets > now
+    said = time_of(reading.get("at"))
+    return said is None or (now - said).total_seconds() < STALE_MINUTES * 60
+
+
+def stream_left(claude: list[dict], now: datetime | None = None) -> int | None:
+    """100 minus the highest percent among the newest reading of each window in the Claude helpers' streams that still
+    holds (`_current`), or None when no stream gave one."""
+    now = now or datetime.now(timezone.utc)
+    newest: dict[str, dict] = {}
+    for reading in sorted((r for r in claude if r["percent"] is not None and _current(r, now)), key=lambda r: r["at"]):
+        newest[reading["window"]] = reading
+    if not newest:
+        return None
+    return max(0, int(100 - max(r["percent"] for r in newest.values())))
+
+
+def tool_line(tool: str, left, hours_used: float, keep, hours) -> dict:
+    """Where one tool stands against its usage line: `{"left", "hours", "at_line", "words"}`. A tool with a reading is at its
+    line when `left <= keep`; a tool with none is at its line when its own helpers' helper-hours reach `hours`."""
+    name = TOOL_NAMES.get(tool, tool)
+    if left is not None:
+        at_line = left <= keep
+        words = f"{name} has {_shown(left)}% left" + (f", at or under the {_shown(keep)}% it keeps free" if at_line else "")
+    else:
+        at_line = hours_used >= hours
+        words = (f"{name} gave no reading, so its helpers' {_shown(round(hours_used, 1))} of {_shown(hours)} helper-hours count"
+                 + (", at the limit" if at_line else ""))
+    return {"left": left, "hours": round(hours_used, 2), "at_line": at_line, "words": words}
+
+
 _CHECK_LOCK = threading.RLock()  # the runner's main thread and its stop-check thread both call `check`
 
 
-def check(run: RunPaths, settings: dict, records: list[dict], now: datetime, write: bool = True) -> dict:
-    """The runner's usage check (`_check` has the details), one caller at a time."""
+def check(run: RunPaths, settings: dict, records: list[dict], now: datetime, write: bool = True,
+          room: dict | None = None, tools: list[str] | None = None) -> dict:
+    """The runner's usage check (`_check` has the details), one caller at a time. `room` ({tool: left or None}, this laptop's
+    own readings) and `tools` (the tools that run tonight) matter only for the room cap."""
     with _CHECK_LOCK:  # `_SEEN` and the usage file are changed by each call
-        return _check(run, settings, records, now, write)
+        return _check(run, settings, records, now, write, room, tools)
 
 
-def _check(run: RunPaths, settings: dict, records: list[dict], now: datetime, write: bool = True) -> dict:
+def _check(run: RunPaths, settings: dict, records: list[dict], now: datetime, write: bool = True,
+           room: dict | None = None, tools: list[str] | None = None) -> dict:
     """Returns {"over": bool, "line": str, "reading": dict|None, "codex_limit": bool, "claude_limit": str|None}.
 
     A percent cap: the newest reading of the week window (`seven_day`) across every Claude helper's
@@ -325,7 +405,11 @@ def _check(run: RunPaths, settings: dict, records: list[dict], now: datetime, wr
     it does not by itself make `over` true (other helpers may go on). A Codex limit is said in `line` and
     in "codex_limit" and does not by itself make `over` true. Each new reading is added once to
     usage.jsonl (not with `write=False`, for a caller that is not the runner: the Agents screen's Start only
-    asks whether the cap is reached). Each stream is read only from where the last call stopped."""
+    asks whether the cap is reached). Each stream is read only from where the last call stopped.
+
+    The room cap (`{"kind": "room", "keep", "hours", "tools"}`) adds "tools": {tool: `tool_line`} for each tool in `tools`
+    (default: the cap's own): a tool's `left` is the smaller of this laptop's own reading (`room`) and, for Claude, 100 minus
+    the highest window percent in the helpers' streams; the run is `over` when every one of those tools is at its line."""
     cap = settings.get("cap") or {}
     rows, claude, codex_hit = [], [], False
     for rec in records:
@@ -371,7 +455,18 @@ def _check(run: RunPaths, settings: dict, records: list[dict], now: datetime, wr
     tail = "; Codex has reached its usage limit" if codex_hit else ""
     out = {"over": False, "line": "", "reading": None, "codex_limit": codex_hit, "claude_limit": limit_window}
     limit_text = f"Claude's {limit_window} limit was reached" if limit_window else ""
-    if cap.get("kind") == "hours":
+    if cap.get("kind") == ROOM:
+        names = list(tools) if tools is not None else list(cap.get("tools") or {})
+        keep, allowed = cap.get("keep", 10), cap.get("hours", 6.0)
+        per = {}
+        for tool in names:
+            lefts = [r for r in [(room or {}).get(tool), stream_left(claude, now) if tool == "claude" else None] if r is not None]
+            own = [r for r in _to_exit_notes(run, records) if (r.get("program") or "claude") == tool]
+            per[tool] = tool_line(tool, min(lefts) if lefts else None, helper_hours(own, now), keep, allowed)
+        over = bool(per) and all(p["at_line"] for p in per.values())
+        line = "; ".join(p["words"] for p in per.values()) + (", every account is at its usage line" if over else "")
+        out.update(over=over, tools=per, reading={"kind": ROOM, "value": {t: p["left"] for t, p in per.items()}})
+    elif cap.get("kind") == "hours":
         over = hours >= value
         line = f"{hours:.1f} helper-hours of {_shown(value)}" + (", at or past the cap" if over else "")
         out.update(over=over, reading={"kind": "hours", "value": round(hours, 2)})

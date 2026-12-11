@@ -215,7 +215,7 @@ def test_drop_a_part_drafts_a_change_as_a_suggestion_and_confirms_nothing(page, 
 
 # ---- the refusals ------------------------------------------------------------------------------
 
-def test_the_refusals(example, standin, monkeypatch):
+def test_the_refusals(example, standin, monkeypatch, decides):
     nobody = Live(example, person=None)
     page = Live(example)
     try:
@@ -245,12 +245,12 @@ def test_the_refusals(example, standin, monkeypatch):
         page.stop()
 
 
-def test_a_question_of_1000_characters_is_answered(page):
+def test_a_question_of_1000_characters_is_answered(page, decides):
     turn = page.ask("w" * 1000)
     assert turn["status"] == "ready" and turn["answered"] is False
 
 
-def test_the_fourth_question_at_once_is_refused_and_the_three_are_answered(page, standin):
+def test_the_fourth_question_at_once_is_refused_and_the_three_are_answered(page, standin, decides):
     gate = threading.Event()
     answer = standin.answer
     standin.answer = lambda path, body: (gate.wait(60), answer(path, body))[1]
@@ -367,7 +367,7 @@ def test_a_question_on_one_copy_shows_on_the_other_with_no_draft(world, ups, sta
 
 # ---- a first plan, when there is none -----------------------------------------------------------
 
-def test_a_question_of_20000_characters_is_taken_and_one_of_20001_is_refused(page):
+def test_a_question_of_20000_characters_is_taken_and_one_of_20001_is_refused(page, decides):
     status, body = page.post("/api/talk", {"asked": "w" * 20001})
     assert status == 422 and "20000" in body["reason"]
     turn = page.ask("w" * 20000)
@@ -1027,3 +1027,21 @@ def test_a_question_that_does_not_name_the_helper_gets_its_sentences_and_no_mess
         assert page.ask(TELL)["message_offer"]["agent"] == AGENT
     finally:
         page.stop()
+
+
+@pytest.fixture(params=["off", "on"])
+def decides(request):
+    """The switch `orchestrator_decides` for a test that asks for both: off, as the test's module has it, and on, as shipped."""
+    return request.param
+
+
+@pytest.fixture(autouse=True)
+def _the_who_takes_question_as_it_was(request):
+    """These tests check Talk's question "Who takes <part>?" and its buttons, which the switch `orchestrator_decides` (on in the
+    shipped file) takes away: each starts with it off. `tests/test_handout_auto.py` and `tests/test_talk_run.py` hold the on case.
+    A test that takes the `decides` fixture runs once with it off and once with it on (every message then goes through
+    `talkrun.turn` first)."""
+    if "decides" in request.fixturenames and request.getfixturevalue("decides") == "on":
+        return
+    request.getfixturevalue("orchestrator_decides_off")
+

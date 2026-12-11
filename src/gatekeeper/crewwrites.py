@@ -15,9 +15,10 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
-from . import crew, hooks, research, researchstate
+from . import crew, crewchoice, hooks, research, researchstate
 from .appwrites import WriteError
 from .client import GatekeeperDown, NoAnswer
 from .schema import ITEM_ID
@@ -120,8 +121,13 @@ def crew_state(root: Path, kinds, reader, person: str | None, runs: list[dict]) 
     """`GET /api/research`'s `crew`: whether a run can start here, the defaults and the jobs that would run
     (`dropped` names the jobs left out because no event is signed)."""
     why, dropped = _reason(root, kinds, reader, person, any(r["running"] for r in runs))
-    return {"can_start": why is None, "why_not": why, "defaults": defaults(),
-            "jobs": [j for j in crew.JOBS if j not in dropped], "dropped": dropped, "last_error": last_error(root)}
+    state = {"can_start": why is None, "why_not": why, "defaults": defaults(),
+             "jobs": [j for j in crew.JOBS if j not in dropped], "dropped": dropped, "last_error": last_error(root)}
+    if crewchoice.is_on(root):   # with `orchestrator_decides` on, the orchestrator's own choice and its one line
+        from . import demostate
+        found = demostate.event_deadline(reader)
+        state["choice"] = crewchoice.choose(root, datetime.now(timezone.utc), deadline=crewchoice._parse((found or {}).get("deadline")))
+    return state
 
 
 def last_error(root: Path) -> str | None:
@@ -195,13 +201,19 @@ class CrewWrites:
         started (n is the runner's own process id); it never waits for the run to appear, and the screen reads
         `GET /api/research`. 409 when a run of this copy is running (or just started); 422 when the page server has no
         person. Every other refusal is the runner's own, written to its log and shown by `GET /api/research`'s
-        `crew.why_not` before a person starts."""
+        `crew.why_not` before a person starts. With the `orchestrator_decides` switch on, the run starts with
+        `crewchoice.choose`'s minutes, cap, rounds and model instead of the defaults."""
         if self.person is None:
             raise WriteError(422, "this page server was started without --person, so the crew does not know whose "
                                   "Claude Code login to use; start the page server with --person NAME")
         if body:
             raise WriteError(400, "a research run has no settings; send an empty body, not " + ", ".join(sorted(body)))
-        return self._spawn(self.person, [], guard=True)
+        flags: list[str] = []
+        if crewchoice.is_on(self.root):   # the orchestrator's own choice, held to the limits `choose` keeps
+            picked = crewchoice.choose(self.root, datetime.now(timezone.utc))
+            flags = ["--minutes", f"{picked['minutes']:g}", "--cap-usd", f"{picked['dollars']:g}",
+                     "--rounds", str(int(picked["rounds"])), "--model", str(picked["model"])]
+        return self._spawn(self.person, flags, guard=True)
 
     def _spawn(self, person: str, flags: list[str], guard: bool) -> tuple[int, dict]:
         """Start the runner for `person` with `flags`; with `guard` only one run of this copy is started or running."""

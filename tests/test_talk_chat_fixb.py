@@ -160,3 +160,9 @@ def test_a_part_handed_a_second_time_shows_its_hand_off_after_the_second_tap():
     assert texts[-2:] == ["matthew-codex-1", "Handed Keyboard row to matthew-codex-1 on matthew's laptop."], texts
     assert texts.count("Handed Keyboard row to matthew-codex-1 on matthew's laptop.") == 1
     assert texts[:2] == ["emma-claude is free. Who takes Keyboard row?", "emma-claude"]
+
+
+@pytest.fixture(autouse=True)
+def _the_who_takes_question_as_it_was(orchestrator_decides_off):
+    """These tests check Talk's question "Who takes <part>?" and its buttons, which the switch `orchestrator_decides` (on in the
+    shipped file) takes away: each starts with it off. `tests/test_handout_auto.py` and `tests/test_talk_run.py` hold the on case."""

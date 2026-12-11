@@ -7,10 +7,11 @@ store the way `demo/sessions/make_example.py` does (its own building blocks, imp
 for each of the three laptops and the real page server for the person's inside this one process (threads, on
 127.0.0.1), and plays three beats through the page server's own routes: he asks the shared agent the
 decision (the stand-in for Anthropic, `tests/talk_standin.py`, answers: no model is called), he confirms the
-drafted change with the example's software passkey, the helpers hear it, and he taps a button of "Who takes
-Keyboard row?". The helper that gets the part hears the hand-off through the real hooks. Every write the person's store
+drafted change with the example's software passkey, the helpers hear it, All-Nighter hands Keyboard row to a free
+helper itself ("Handed Keyboard row to <helper>: ..."), and he overrules it in words ("give Keyboard row to <helper>").
+Each helper that gets the part hears the hand-off through the real hooks. Every write the person's store
 commits is recorded as the Cypher statements a browser runs (as `webreplay` does), and every answer the page
-server gives is kept as it was given. The story is played once for each button; the beats up to the tap are
+server gives is kept as it was given. The story is played once for each helper he can overrule it to; the beats up to the tap are
 the same each time and are checked to be.
 
 EVERYTHING SECRET HERE IS THE EXAMPLE'S. The keys are the example's fixed words and the person's passkey is a
@@ -48,8 +49,8 @@ os.environ.setdefault("DO_NOT_TRACK", "1")
 
 import relate  # noqa: E402
 
-from gatekeeper import (always_on, gatekeeper as gk_module, hooks, pageserver, records, session,  # noqa: E402
-                        switches, talkchat, webreplay)
+from gatekeeper import (always_on, gatekeeper as gk_module, handoutauto, hooks, pageserver, records, session,  # noqa: E402
+                        switches, talkacts, talkchat, talkrun, webreplay)
 from gatekeeper.gatekeeper import Gatekeeper  # noqa: E402
 from gatekeeper.store import Store, same_snapshot  # noqa: E402
 
@@ -62,6 +63,7 @@ ORIGIN = "http://localhost:8765"   # the origin in the example's passkey slip: t
 START_AT = "11:01:40"
 HEAR_AT = "11:02:07"
 LATE_AT = "11:08:00"
+HANDOUT_AT = "11:08:30"
 TAP_AT = "11:09:00"
 HEARD_AFTER = 5   # seconds after the tap that the helper's next step comes
 CAST = None   # the made-up team's names, read from the example script by `load_example`
@@ -146,6 +148,17 @@ class Counter:
 
 
 COUNTER = Counter()
+
+
+class StoryTime:
+    """The `time` module as `talkrun` uses it (the time a command's turn is dated), with `time()` reading the story's clock."""
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+    @staticmethod
+    def time() -> float:
+        return dt.datetime.strptime(CLOCK.iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).timestamp()
 REAL_TOKEN_HEX = secrets.token_hex
 
 
@@ -164,6 +177,7 @@ def fixed_world():
     for name, module in list(sys.modules.items()):
         if name.startswith("gatekeeper.") and getattr(module, "datetime", None) is dt.datetime:
             patches.append(mock.patch.object(module, "datetime", FixedDatetime))
+    patches.append(mock.patch.object(talkrun, "time", StoryTime()))
     from gatekeeper import demostate
     patches.append(mock.patch.object(demostate, "utcnow", lambda: FixedDatetime.now(dt.timezone.utc)))
     with contextlib.ExitStack() as stack:
@@ -386,6 +400,8 @@ class World:
                     "RELATE_NO_BROWSER": "1"}
         self._old = {k: os.environ.get(k) for k in self.env}
         os.environ.update(self.env)
+        self._every = handoutauto.EVERY_SECONDS
+        handoutauto.EVERY_SECONDS = 10 ** 9   # `up`'s 30-second hand-out timer is the story's to run (`hand_out`), never a timer's: it would tick between the story's own rounds
         pageserver.log = lambda *a, **k: None
         self.server = self.thread = None
         try:
@@ -416,6 +432,13 @@ class World:
             for c in self.me.COPIES:
                 self.ups[c].sync_round()
 
+    def hand_out(self) -> None:
+        """All-Nighter's own round on each laptop (`handoutauto.tick`): a pick is recorded when it holds for two rounds."""
+        for _ in range(handoutauto.CONFIRM):
+            for c in self.me.COPIES:
+                handoutauto.tick(self.ups[c].copy.root, CLOCK.iso)
+            self.swap()
+
     def call(self, method: str, path: str, body=None) -> tuple[int, object]:
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
         try:
@@ -444,6 +467,7 @@ class World:
             with contextlib.suppress(Exception):
                 gk.close()
         self.standin.close()
+        handoutauto.EVERY_SECONDS = self._every
         for k, v in self._old.items():
             if v is None:
                 os.environ.pop(k, None)
@@ -566,7 +590,7 @@ def hook_folders(tmp: Path):
         yield
 
 
-def heard_by_hook(me, w, tmp: Path, copy: str, aid: str, program: str, version: str) -> str:
+def heard_by_hook(me, w, tmp: Path, copy: str, aid: str, program: str, version: str, who: str) -> str:
     """The helper's next step, through the real hook: it must hear the fixed line of docs/handout.md."""
     folder = f"/story/{copy}-{'codex' if program == hooks.CODEX_TOOL else 'claude'}"
     data = {"session_id": CAST.session_of[aid], "cwd": folder, "hook_event_name": "UserPromptSubmit", "prompt": "go"}
@@ -575,7 +599,7 @@ def heard_by_hook(me, w, tmp: Path, copy: str, aid: str, program: str, version: 
     with hook_folders(tmp):
         out = hooks.run_hook(str(w.root / copy), "tell", copy, json.dumps(data), program)
     said = ((out or {}).get("hookSpecificOutput") or {}).get("additionalContext", "")
-    line = f"{CAST.display} handed you “Keyboard row” (version {version})."
+    line = f"{who} handed you “Keyboard row” (version {version})."
     if line not in said:
         raise StoryError(f"{aid} did not hear the hand-off through the hook: {said[:100]!r}")
     return line
@@ -592,7 +616,7 @@ def start_state(me, base: Path) -> dict:
 
 
 def agent_messages(feed: dict, known: set) -> list:
-    return [m["id"] for m in feed["team"]["messages"] if m["from"] == "agent" and m["id"] not in known]
+    return [m["id"] for m in talkacts.flat(feed["team"]["messages"]) if m["from"] == "agent" and m["id"] not in known]
 
 
 def feed_of(answers: dict) -> dict:
@@ -606,9 +630,10 @@ def real_snapshot(w) -> dict:
     return gk._call(gk._store.snapshot)
 
 
-def play_pass(me, start: dict, base: Path, work: Path, number: int) -> dict:
-    """The whole story once, from a copy of the start state, ending with the tap on button number `number` of \"Who takes Keyboard row?\"."""
-    root = work / f"pass-{number}"
+def play_pass(me, start: dict, base: Path, work: Path, to: str | None) -> dict:
+    """The whole story once, from a copy of the start state, ending with the person's words "give Keyboard row to <helper>" for the
+    helper `to` (an agent key). With `to` None it ends at All-Nighter's own hand-out and says only which helper got it (`auto`)."""
+    root = work / f"pass-{to or 'auto'}"
     shutil.copytree(base, root, symlinks=True, ignore=shutil.ignore_patterns("*.sock"))
     REC.steps = copy_mod.deepcopy(start["steps"])
     REC.kinds = start["kinds"]
@@ -622,7 +647,7 @@ def play_pass(me, start: dict, base: Path, work: Path, number: int) -> dict:
     try:
         first = answers_of(w, ["/api/talk/chat", "/api/talk"])
         proof = {"start": (start_n, real_snapshot(w))}
-        known = {m["id"] for m in feed_of(first)["team"]["messages"]}
+        known = {m["id"] for m in talkacts.flat(feed_of(first)["team"]["messages"])}
         # 1. ask
         ask_answers = {}
         status, posted = post(w, "/api/talk", {"asked": DECISION, "everyone": True}, ask_answers)
@@ -681,47 +706,61 @@ def play_pass(me, start: dict, base: Path, work: Path, number: int) -> dict:
         CLOCK.at(LATE_AT)   # the first Codex helper is away for six minutes and hears version 2 then
         hear(me, w, CAST.matthew, CAST.late_aid, v2)
         w.swap()
+        CLOCK.at(HANDOUT_AT)   # All-Nighter hands Keyboard row, which no helper builds, to a free helper itself
+        w.hand_out()
+        handed = None
+        for _ in range(100):   # the page server reads the record a moment after the round that made it: wait for the line, at most ten seconds
+            confirm_answers.update(answers_of(w, ["/api/talk/chat", "/api/talk"]))
+            handed = next((m for m in talkacts.flat(feed_of(confirm_answers)["team"]["messages"])
+                           if m["from"] == "agent" and m["text"].startswith("Handed Keyboard row to ")), None)
+            if handed is not None:
+                break
+            time.sleep(0.1)
+        if handed is None:
+            raise StoryError('All-Nighter\'s "Handed Keyboard row to <helper>" line is not in the feed after ten seconds')
+        auto = next((a for a, n in CAST.names.items() if handed["text"].startswith(f"Handed Keyboard row to {n}:")), None)
+        if auto is None:
+            raise StoryError(f"the hand-off line names no helper of the story: {handed['text'][:80]!r}")
+        if to is None:
+            return {"auto": auto}
+        CLOCK.plus(HEARD_AFTER)
+        program = hooks.CODEX_TOOL if CAST.tools[auto] == "codex" else hooks.TOOL
+        heard_by_hook(me, w, work / "hooks", me.OWNER_OF_AGENT[auto], auto, program, v2, "The program")
+        w.swap()
         confirm_answers.update(answers_of(w, ["/api/talk/chat", "/api/talk"]))
         trunk_n = len(REC.steps) - 1
         proof["confirm"] = (trunk_n, real_snapshot(w))
-        take = next((m for m in feed_of(confirm_answers)["team"]["messages"] if m["id"].startswith("take:") and m["id"].endswith(":q")), None)
-        if take is None:
-            raise StoryError('"Who takes Keyboard row?" is not in the feed')
         confirm = {"id": "confirm", "does": "confirm", "draft": turn["draft"]["id"], "statement": draft["statement"],
                    "shows": shows(me, draft_body(me, version_before, turn["id"])), "also": also,
                    "run": confirm_run, "play": trunk_n, "answers": confirm_answers,
                    "says": agent_messages(feed_of(confirm_answers), known)}
-        # 3. tap
-        if number >= len(take["buttons"]):
-            raise StoryError(f"there is no button number {number}")
-        button = take["buttons"][number]
-        label = button["label"]
+        # 3. overrule it in words
+        label = CAST.names[to]
+        said = f"give Keyboard row to {label}"
         CLOCK.at(TAP_AT)
         tap_answers = {}
-        status, replied = post(w, "/api/talk/reply", {"message": take["id"], "button": button["id"]}, tap_answers)
-        if status != 200:
-            raise StoryError(f"the tap was refused ({status}): {replied}")
+        status, posted = post(w, "/api/talk", {"asked": said}, tap_answers)
+        if status != 202:
+            raise StoryError(f"the overrule was refused ({status}): {posted}")
+        done = wait_turn(w, posted["id"], tap_answers)
+        if done["status"] != "ready" or not any(f"Keyboard row goes to {label}" in s["text"] for s in done["sentences"]):
+            raise StoryError(f"the overrule was not done: {done}")
         w.swap()
         tap_run = len(REC.steps) - 1
-        heard = None
-        if button["id"].startswith("helper:"):
-            aid = next(a for a, item in ids.items() if item == button["id"][len("helper:"):])
-            copy = me.OWNER_OF_AGENT[aid]
-            program = hooks.CODEX_TOOL if CAST.tools[aid] == "codex" else hooks.TOOL
-            CLOCK.plus(HEARD_AFTER)
-            before = len(REC.steps)
-            heard_by_hook(me, w, work / "hooks", copy, aid, program, v2)
-            w.swap()
-            link = next(s for s in REC.steps[before:] if ((s["entry"] or {}).get("record") or {}).get("action", {}).get("link") == "HEARD")
-            heard = {"helper": next(n for a, n, *_ in me.ex.AGENTS if a == aid), "step": link["n"], "at": link["at"]}
+        CLOCK.plus(HEARD_AFTER)
+        before = len(REC.steps)
+        program = hooks.CODEX_TOOL if CAST.tools[to] == "codex" else hooks.TOOL
+        heard_by_hook(me, w, work / "hooks", me.OWNER_OF_AGENT[to], to, program, v2, CAST.display)
+        w.swap()
+        link = next(s for s in REC.steps[before:] if ((s["entry"] or {}).get("record") or {}).get("action", {}).get("link") == "HEARD")
+        heard = {"helper": label, "step": link["n"], "at": link["at"]}
         tap_answers.update(answers_of(w, ["/api/talk/chat", "/api/talk"]))
         proof["choice"] = (len(REC.steps) - 1, real_snapshot(w))
-        choice = {"button": button["id"], "label": label, "steps": REC.steps[trunk_n + 1:], "run": tap_run,
-                  "play": len(REC.steps) - 1, "answers": tap_answers, "says": agent_messages(feed_of(tap_answers), known)}
-        if heard:
-            choice["heard"] = heard
+        choice = {"button": f"say:{ids[to]}", "label": label, "said": said, "steps": REC.steps[trunk_n + 1:], "run": tap_run,
+                  "play": len(REC.steps) - 1, "answers": tap_answers, "says": agent_messages(feed_of(tap_answers), known),
+                  "heard": heard}
         return {"start_answers": first, "start_n": start_n, "ask": ask, "confirm": confirm, "trunk": REC.steps[:trunk_n + 1],
-                "trunk_n": trunk_n, "choice": choice, "take": take, "v2": v2, "known": sorted(known), "proof": proof}
+                "trunk_n": trunk_n, "choice": choice, "take": handed, "v2": v2, "known": sorted(known), "proof": proof, "auto": auto}
     finally:
         w.close()
 
@@ -771,7 +810,7 @@ def _pattern(template: str):
         if i % 2 == 0:
             out.append(re.escape(part))
         else:
-            out.append(r"\d+" if part == "n" else r"(?:s|es)?" if part in ("s", "es") else r"[^\n]+?")
+            out.append(r"\d+" if part == "n" else r"(?:s|es)?" if part in ("s", "es") else r"[^\n]+" if i == len(parts) - 2 else r"[^\n]+?")
     return re.compile("".join(out))
 
 
@@ -816,9 +855,8 @@ def make_story(me, proof: dict | None = None) -> dict:
         with fixed_world(), recording():
             base = work / "base"
             start = start_state(me, base)
-            passes = [play_pass(me, start, base, work, 0)]
-            for number in range(1, len(passes[0]["take"]["buttons"])):
-                passes.append(play_pass(me, start, base, work, number))
+            auto = play_pass(me, start, base, work, None)["auto"]   # who All-Nighter hands Keyboard row to by itself
+            passes = [play_pass(me, start, base, work, aid) for aid in (CAST.said_aid, CAST.late_aid) if aid != auto]
     finally:
         shutil.rmtree(work, ignore_errors=True)
     one = passes[0]
@@ -932,9 +970,12 @@ def check_story(story: dict, proof: dict | None = None) -> None:
     need([s["n"] for s in trunk] == list(range(len(trunk))), "the trunk's steps are not numbered from 0")
     need(story["start"] <= ask["run"] <= ask["play"] <= confirm["run"] <= confirm["play"] <= last, "the beats' step numbers are not in order")
     need(tap["run"] == tap["play"] == last, "the tap beat does not stand at the trunk's last step")
-    message = next((m for m in answers_in_force(story, 3)["GET /api/talk/chat"]["body"]["team"]["messages"] if m["id"] == tap["message"]), None)
+    message = next((m for m in talkacts.flat(answers_in_force(story, 3)["GET /api/talk/chat"]["body"]["team"]["messages"]) if m["id"] == tap["message"]), None)
     need(message is not None, "the tap's message is not in its feed")
-    need(sorted(c["button"] for c in tap["choices"]) == sorted(b["id"] for b in message["buttons"]), "the choices are not one for each button")
+    need(message["from"] == "agent" and message["text"].startswith("Handed Keyboard row to ") and not message.get("buttons"),
+         "the tap's message is not All-Nighter's own hand-out line")
+    need(all(c["said"] == f"give Keyboard row to {c['label']}" and message["text"].split(" to ", 1)[1].split(":")[0] != c["label"]
+             for c in tap["choices"]) and len(tap["choices"]) >= 1, "a choice is not the person's words giving the part to another helper")
     need(confirm.get("also") and all(sorted(a) == ["shows", "statement"] and a["shows"] for a in confirm["also"]), "the confirm beat's `also` is empty or its entries are wrong")
     signed_text = lambda s: ((s["entry"] or {}).get("record") or {}).get("action", {}).get("statement")
     marks_at = [i for i, s in enumerate(trunk) if signed_text(s) in [a["statement"] for a in confirm["also"]]]
@@ -942,16 +983,16 @@ def check_story(story: dict, proof: dict | None = None) -> None:
     need(marks_at[0] >= 1 and signed_text(trunk[marks_at[0] - 1]) == confirm["statement"], "the marks do not follow the change's step directly")
     need(marks_at[0] <= confirm["run"] <= confirm["play"], "the change, the marks and the confirm are not in order")
     for n, beat in enumerate((ask, confirm, tap), 1):
-        ids = {m["id"] for m in answers_in_force(story, n)["GET /api/talk/chat"]["body"]["team"]["messages"]}
+        ids = {m["id"] for m in talkacts.flat(answers_in_force(story, n)["GET /api/talk/chat"]["body"]["team"]["messages"])}
         need(set(beat["says"]) <= ids, f"the {beat['id']} beat says a message that is not in its feed")
     for c in tap["choices"]:
         need(c["steps"] == [] or c["steps"][0]["n"] == last + 1, "a choice's steps are not numbered on from the trunk")
         need([s["n"] for s in c["steps"]] == list(range(last + 1, last + 1 + len(c["steps"]))), "a choice's steps are not in order")
         end = last + len(c["steps"])
         need(last <= c["run"] <= c["play"] <= end, f"the {c['label']} choice's step numbers are not in order")
-        ids = {m["id"] for m in answers_in_force(story, 3, c)["GET /api/talk/chat"]["body"]["team"]["messages"]}
+        ids = {m["id"] for m in talkacts.flat(answers_in_force(story, 3, c)["GET /api/talk/chat"]["body"]["team"]["messages"])}
         need(set(c["says"]) <= ids, f"the {c['label']} choice says a message that is not in its feed")
-        need(("heard" in c) == c["button"].startswith("helper:"), f"the {c['label']} choice's `heard` is wrong")
+        need(c["heard"]["helper"] == c["label"], f"the {c['label']} choice's `heard` is wrong")
     held = set()
     for beat in beats:
         for choice in beat.get("choices", [beat]):
@@ -979,25 +1020,24 @@ def check_story(story: dict, proof: dict | None = None) -> None:
         parse = lambda t: dt.datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ")
         need(all(parse(at) - parse(signed) <= soon for h, at in heard.items() if h != CAST.late_name), "a hooked helper did not hear within seconds")
         need(dt.timedelta(minutes=5) <= parse(heard[CAST.late_name]) - parse(signed) <= dt.timedelta(minutes=7), f"{CAST.late_name} did not hear about six minutes later")
-        need(_rows(conn, "MATCH (h:Handout) RETURN h.id") == [], "the trunk holds a hand-off already")
+        first = _rows(conn, "MATCH (h:Handout)-[:HANDS]->(p:Choice {title: 'Keyboard row'}) RETURN h.by AS by, h.laptop AS laptop")
+        need(len(first) == 1 and first[0]["by"] == "", "the trunk does not hold All-Nighter's own hand-out of Keyboard row once")
     finally:
         conn.close()
     for c in tap["choices"]:
         conn = _into(trunk + c["steps"])
         try:
             need([r["id"] for r in _rows(conn, "MATCH (v:Version {sentence: $s}) RETURN v.id AS id", {"s": sentence})] == [r["id"] for r in v2], "a choice changed version 2")
-            if "heard" in c:
-                name = c["heard"]["helper"]
-                laptop = name.split("-")[0]
-                rows = _rows(conn, "MATCH (h:Handout)-[:HANDS]->(p:Choice {title: 'Keyboard row'}) WHERE h.laptop = $l "
-                                   "OPTIONAL MATCH (a:Agent {name: $n})-[:HEARD]->(:Heard)-[:OF]->(h) RETURN h.id AS h, a.name AS heard", {"l": laptop, "n": name})
-                need(len(rows) == 1 and rows[0]["heard"] == name, f"after the {c['label']} choice the hand-off is not heard by {name}")
-                step = (trunk + c["steps"])[c["heard"]["step"]]
-                need(step["at"] == c["heard"]["at"] and step["entry"]["record"]["action"].get("link") == "HEARD", "`heard` does not name the step that records it")
-                for q in QUERIES:
-                    need(_rows(conn, q["text"]), f"the query {q['label']!r} finds nothing at the story's end")
-            else:
-                need(not c["steps"] or all("Handout" not in json.dumps(s["statements"]) for s in c["steps"]), "Not yet recorded a hand-off")
+            name = c["heard"]["helper"]
+            laptop = name.split("-")[0]
+            rows = _rows(conn, "MATCH (h:Handout)-[:HANDS]->(p:Choice {title: 'Keyboard row'}) "
+                               "OPTIONAL MATCH (a:Agent {name: $n})-[:HEARD]->(:Heard)-[:OF]->(h) RETURN h.laptop AS laptop, h.by AS by, a.name AS heard ORDER BY h.at", {"n": name})
+            need(len(rows) == 2 and rows[0]["by"] == "" and rows[1]["by"] != "" and rows[1]["laptop"] == laptop and rows[1]["heard"] == name,
+                 f"after the {c['label']} choice the person's hand-off is not heard by {name}")
+            step = (trunk + c["steps"])[c["heard"]["step"]]
+            need(step["at"] == c["heard"]["at"] and step["entry"]["record"]["action"].get("link") == "HEARD", "`heard` does not name the step that records it")
+            for q in QUERIES:
+                need(_rows(conn, q["text"]), f"the query {q['label']!r} finds nothing at the story's end")
         finally:
             conn.close()
     if proof is not None:
