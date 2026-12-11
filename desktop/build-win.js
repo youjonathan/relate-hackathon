@@ -34,7 +34,7 @@ async function main() {
   const stage = path.join(OUT, '.stage');
   const pack = path.join(OUT, '.pack');
   fs.mkdirSync(stage, { recursive: true });
-  for (const f of ['main.js', 'lib.js', 'github.js', 'keystore.js', 'confirm.js', 'signin.js', 'preload.js', 'preload-confirm.js', 'keep.js', 'joinrun.js', 'github-oauth.json']) fs.copyFileSync(path.join(HERE, f), path.join(stage, f));
+  for (const f of ['main.js', 'lib.js', 'github.js', 'keystore.js', 'confirm.js', 'signin.js', 'preload.js', 'preload-confirm.js', 'keep.js', 'keepwin.js', 'winproc.js', 'joinrun.js', 'update.js', 'follow.js', 'repocreate.js', 'github-oauth.json']) fs.copyFileSync(path.join(HERE, f), path.join(stage, f));
   fs.cpSync(path.join(HERE, 'pages'), path.join(stage, 'pages'), { recursive: true });
   fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({ name: `${name}-desktop`, productName: display, version, author: display, main: 'main.js' }, null, 2));
 

@@ -210,8 +210,8 @@ def test_a_route_that_sorts_answers_its_last_good_answer_when_the_store_keeps_ch
 
 
 APP = ROOT / "src" / "gatekeeper" / "app"
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "review", "rights", "work", "research", "talk", "question", "video", "pins", "compare", "design")
-STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript", "invite.js": "text/javascript", "invite.css": "text/css", "tour.js": "text/javascript", "talk-next.js": "text/javascript", "talk-next.css": "text/css",
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "review", "rights", "work", "research", "question", "video", "pins", "compare", "design")
+STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript", "invite.js": "text/javascript", "invite.css": "text/css", "tour.js": "text/javascript",
           "talk-record.js": "text/javascript", "talk-record.css": "text/css",
           "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css",
           "connection.js": "text/javascript", "connection.css": "text/css",
@@ -284,11 +284,22 @@ def test_the_static_addresses_keep_the_server_rules(server):
         assert call_full(port, path, method="POST", host="evil.example")[0] == 403, path
 
 
+def test_the_removed_talk_screen_files_are_not_served_and_the_dock_files_are(server):
+    _, port, _ = server
+    for name in ("screen-talk.js", "screen-talk.css", "talk-next.js", "talk-next.css"):
+        assert call_full(port, f"/app/{name}")[0] == 404, name
+    for name in ("talk-chat.js", "talk-dock.js"):
+        assert call_full(port, f"/app/{name}")[0] == 200, name
+
+
 def test_every_app_file_is_in_the_table_and_is_on_disk(server):
     _, port, _ = server
     from gatekeeper.pageserver import APP_FILES
     from gatekeeper.pageserver import FONT_FILES
-    assert APP_FILES == {**STATIC, **FONT_FILES, "bloom.js": "text/javascript", "sky.js": "text/javascript", "sky.css": "text/css"}
+    assert APP_FILES == {**STATIC, **FONT_FILES, "bloom.js": "text/javascript", "sky.js": "text/javascript", "sky.css": "text/css",
+                         "product-live.js": "text/javascript", "product-live.css": "text/css",
+                         "vendor/xterm/xterm.js": "text/javascript", "vendor/xterm/xterm.css": "text/css",
+                         "vendor/xterm/LICENSE": "text/plain", "vendor/xterm/SOURCE.md": "text/plain"}
     for name in STATIC:
         assert (APP / name).is_file(), name
     page = call_full(port, "/")[2].decode("utf-8")

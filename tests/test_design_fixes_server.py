@@ -5,7 +5,7 @@ design lines out of Talk and not the whole feed. Real `up`, real records."""
 
 import pytest
 
-from gatekeeper import design, designroutes, pictures, pinwrites, pins
+from gatekeeper import design, designroutes, pictures, pinwrites, pins, talkacts
 from gatekeeper.pagedata import PageData
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
 from test_changes import JONATHAN
@@ -131,9 +131,9 @@ def test_a_failing_design_read_leaves_the_design_lines_out_of_talk_and_not_the_w
     rnd = ready_round(world)
     page = Live(world.laptop)
     try:
-        assert any(m["id"].startswith(f"design:{rnd}:") for m in feed(page)["team"]["messages"])
+        assert any(m["id"].startswith(f"design:{rnd}:") for m in talkacts.flat(feed(page)["team"]["messages"]))
         monkeypatch.setattr(design, "read", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
         got = feed(page)
-        assert got["ok"] is True and not any(m["id"].startswith("design:") for m in got["team"]["messages"])
+        assert got["ok"] is True and not any(m["id"].startswith("design:") for m in talkacts.flat(got["team"]["messages"]))
     finally:
         page.stop()

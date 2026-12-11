@@ -1,23 +1,24 @@
 /* The chat's turns (talk-chat.js): only tc- names, and look.css's own variables. No amber here: amber is the unread dot
-   the dock draws. The indigo is the person's own colour (their bubble, the "A" mark, the reply pills). */
-.tc{--tc-ind:#8C9EFF;--tc-ind-bg:rgba(110,120,200,.32);--tc-ind-line:rgba(160,175,255,.4);display:flex;flex-direction:column;gap:8px;min-width:0;font-size:13px;line-height:19px}
+   the dock draws. The look is the V1 drawing's: the person's own words are a bubble on the right, a teammate's a bubble on the left with their name above, All-Nighter's are plain text,
+   what it did is one grey line that opens to rows. The indigo is the person's own colour (their bubble, the reply pills). */
+.tc{--tc-ind:#8C9EFF;--tc-ind-line:rgba(160,175,255,.4);display:flex;flex-direction:column;gap:12px;min-width:0;font-size:13.5px;line-height:21px}
 .tc-row{display:flex;align-items:flex-start;gap:8px;min-width:0}
-.tc-row.tc-me,.tc-row.tc-other{justify-content:flex-end}
-.tc-mark{flex:none;width:18px;height:18px;border-radius:5px;background:var(--tc-ind);color:var(--bg);font:700 11px/18px var(--font-text);text-align:center;margin-top:3px}
-.tc-mark.tc-gap{background:none}
-.tc-col{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;max-width:318px}
-.tc-me .tc-col,.tc-other .tc-col{align-items:flex-end;max-width:290px}
-.tc-b{padding:8px 12px;border:1px solid rgba(200,210,235,.16);border-radius:12px;background:rgba(225,228,240,.075);color:var(--text);overflow-wrap:anywhere;text-wrap:pretty}
-.tc-me .tc-b,.tc-other .tc-b{background:var(--tc-ind-bg);border-color:var(--tc-ind-line)}
-.tc-me .tc-b,.tc-other .tc-b{white-space:pre-wrap}
-.tc-b.tc-wait{color:var(--text3)}
-.tc-b.tc-failed{color:var(--text2);border-style:dashed}
+.tc-row.tc-me{justify-content:flex-end}
+.tc-col{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;width:100%}
+.tc-me .tc-col{align-items:flex-end;width:auto;max-width:80%}
+.tc-other .tc-col{width:auto;max-width:80%}   /* a teammate's bubble: left, the column's default alignment */
+.tc-say{color:var(--text);overflow-wrap:anywhere;text-wrap:pretty}
+.tc-say.tc-wait{color:var(--text3)}
+.tc-say.tc-failed{color:var(--text2)}
+.tc-b{padding:8px 14px;border-radius:18px;background:rgba(122,138,240,.30);color:#fff;font-size:13.5px;line-height:20px;overflow-wrap:anywhere;text-wrap:pretty}
+.tc-b.tc-failed{color:var(--text2);border:1px dashed var(--tc-ind-line)}
+.tc-me .tc-b,.tc-other .tc-b{white-space:pre-wrap}   /* a pasted chat keeps its line breaks */
 .tc-nb{white-space:nowrap}
 .tc-to,.tc-by,.tc-note{font-size:12px;line-height:16px;color:var(--text3);overflow-wrap:anywhere}
-.tc-note{padding:0}   /* every line under a bubble starts (Team's left, the person's own right) at the bubble's own edge */
+.tc-note{padding:0}   /* every line under a message starts (All-Nighter's left, the person's own right) at its own edge */
 .tc-err{font-size:12px;line-height:16px;color:var(--text2);padding:0;overflow-wrap:anywhere}
 .tc-rests{font-size:12px;line-height:16px;color:var(--text3);padding:0}
-.tc-me .tc-note,.tc-me .tc-err,.tc-other .tc-note,.tc-other .tc-err{text-align:right}
+.tc-me .tc-note,.tc-me .tc-err{text-align:right}
 .tc-rests summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:4px}
 .tc-rests summary::-webkit-details-marker{display:none}
 .tc-rests summary::before{content:"";width:5px;height:5px;border-right:1.3px solid currentColor;border-bottom:1.3px solid currentColor;transform:rotate(-45deg);transition:transform .12s}
@@ -42,3 +43,22 @@
 .tc-edit-t.tc-edit-s{min-height:0}
 .tc-report{display:flex;flex-direction:column;gap:6px;min-width:0;margin-top:4px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
 .tc-rtext{margin:0;max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/17px var(--font-text);color:var(--text)}
+
+/* what All-Nighter did: the grey summary line, the box of rows, a row opened in place (the V1 drawing's own sizes) */
+.tc-sum,.tc-step,.tc-link,.tc-goto{margin:0;border:0;background:none;font:inherit;text-align:left;cursor:pointer}
+.tc-sum{display:inline-flex;align-items:center;gap:5px;padding:0;color:var(--text3);font-size:13px;line-height:18px;align-self:flex-start}
+.tc-sum:hover,.tc-goto:hover{color:var(--text2)}
+.tc-chev{flex:none;color:var(--text3)}
+.tc-steps{display:flex;flex-direction:column;width:100%;border:1px solid rgba(190,210,255,.11);border-radius:12px;overflow:hidden;margin-top:4px}
+.tc-step{display:flex;align-items:center;gap:5px;width:100%;min-height:36px;padding:8px 14px;color:var(--text3);font-size:13px;line-height:18px}
+.tc-step+.tc-step,.tc-step+.tc-detail,.tc-detail+.tc-step{border-top:1px solid rgba(190,210,255,.08)}
+.tc-step.tc-on{color:var(--text2)}
+.tc-step.tc-on+.tc-detail{border-top:0}
+.tc-name{font-weight:400;color:var(--text)}
+.tc-detail{padding:0 14px 12px;display:flex;flex-direction:column;gap:6px;font-size:12.5px;line-height:18px;color:var(--text2);overflow-wrap:anywhere}
+.tc-brief{color:var(--text)}
+.tc-links{display:flex;flex-wrap:wrap;gap:16px;margin-top:2px}
+.tc-link{padding:0;color:var(--text2);font-size:12.5px;line-height:18px;text-decoration:underline;text-decoration-color:rgba(166,171,186,.4);text-underline-offset:3px}
+.tc-link:hover{color:var(--text)}
+.tc-sum:focus-visible,.tc-step:focus-visible,.tc-link:focus-visible,.tc-goto:focus-visible{outline:2px solid var(--tc-ind);outline-offset:2px}
+.tc-goto{padding:0;color:var(--text3);font-size:12.5px;line-height:18px}   /* a turn answered in the other conversation: one quiet line that goes there */

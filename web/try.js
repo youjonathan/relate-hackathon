@@ -385,25 +385,15 @@ export async function startTry(api) {
       });
     });
   }
-  function tagReplies() {   // every agent message gets its tag after the dock has drawn it
-    const ui = window.App && window.App.talkDock && window.App.talkDock.state();
-    if (!ui || !ui.feed) return;
-    document.querySelectorAll('.tc[data-tc-conv]').forEach((box) => {
-      const conv = ui.feed[box.getAttribute('data-tc-conv')];
-      if (!conv) return;
-      const rows = Array.from(box.querySelectorAll(':scope > .tc-row'));
-      const texts = rows.map((r) => { const b = r.querySelector('.tc-b'); return b ? b.textContent : null; });
-      const where = rowsFor(conv.messages.filter((m) => m.from === 'agent' || m.from === 'me' || m.from === 'person'), texts);
-      conv.messages.forEach((m) => {
-        if (m.from !== 'agent' || !where.has(m.id)) return;
-        const col = rows[where.get(m.id)].querySelector('.tc-col');
-        if (col && !col.querySelector(':scope > .tr-tag')) {
-          const tag = document.createElement('span');
-          tag.className = 'tr-tag';
-          tag.textContent = TAG;
-          col.insertBefore(tag, col.firstChild);
-        }
-      });
+  function tagReplies() {   // every plain-text reply of the agent gets its tag after the dock has drawn it (a summary line of what it did is not a reply)
+    document.querySelectorAll('.tc[data-tc-conv] > .tc-row.tc-agent').forEach((row) => {
+      const col = row.querySelector('.tc-col');
+      if (col && col.querySelector(':scope > .tc-say') && !col.querySelector(':scope > .tr-tag')) {
+        const tag = document.createElement('span');
+        tag.className = 'tr-tag';
+        tag.textContent = TAG;
+        col.insertBefore(tag, col.firstChild);
+      }
     });
   }
   function after() { scrub(); tagReplies(); }
@@ -441,7 +431,7 @@ export async function startTry(api) {
   api.setStatus(STATUS);
   openDock(window.App);
   document.addEventListener('click', (e) => {   // the drafted change's "Open in New change" link opens the confirm card here
-    const a = e.target.closest && e.target.closest('a.tc-open');
+    const a = e.target.closest && e.target.closest('a.tc-open, a.tc-link');
     if (a && /#\/new\//.test(a.getAttribute('href') || '') && a.getAttribute('href').includes(confirm.draft)) {
       e.preventDefault();
       e.stopPropagation();

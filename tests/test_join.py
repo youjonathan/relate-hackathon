@@ -12,7 +12,6 @@ import contextlib
 import hashlib
 import json
 import os
-import pty
 import re
 import select
 import shutil
@@ -37,11 +36,17 @@ CODE_RE = re.compile(r"rj1\.[A-Za-z0-9_.-]+")
 TEST_FOLDERS = []
 
 
+NEEDS_PTY = "needs a pseudo-terminal (pty) to type the passphrase, which Windows does not have; tests/test_win_startjoin.py runs start and join there"
+
+
 class Run:
     """One `join` run under a pseudo-terminal; what the person would see and type."""
 
     def __init__(self, argv, cwd, home_dir):
         env = {**ENV, "HOME": str(home_dir)}
+        if os.name == "nt":
+            pytest.skip(NEEDS_PTY)
+        import pty   # POSIX only: the pseudo-terminal that carries the passphrase prompt
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             try:
@@ -126,6 +131,8 @@ class Run:
 
 
 def processes_naming(folders):
+    if os.name == "nt":
+        return []   # no `ps`; the tests that start processes are skipped there
     out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=30).stdout
     found = []
     for line in out.splitlines():
@@ -157,7 +164,7 @@ class World:
     """An owner's machine and a joining machine: two projects, two homes, two shared folders."""
 
     def __init__(self):
-        self.base = Path(tempfile.mkdtemp(prefix="join-test-", dir="/tmp")).resolve()
+        self.base = Path(tempfile.mkdtemp(prefix="join-test-", dir=None if os.name == "nt" else "/tmp")).resolve()
         TEST_FOLDERS.append(self.base)
         self.fake_home = self.base / "fakehome"
         self.fake_home.mkdir()
@@ -288,7 +295,7 @@ def home_is_a_temporary_folder():
     """HOME is a temporary folder for the whole module, so anything that falls back to the real home
     (`start.default_home`, `Path.home()`, `~` in a path, the default owner key path) lands there and never
     in the person's own folders. Put back at the end."""
-    folder = Path(tempfile.mkdtemp(prefix="join-test-home-", dir="/tmp")).resolve()
+    folder = Path(tempfile.mkdtemp(prefix="join-test-home-", dir=None if os.name == "nt" else "/tmp")).resolve()
     old = os.environ.get("HOME")
     os.environ["HOME"] = str(folder)
     try:
@@ -313,6 +320,8 @@ def nothing_left_running_at_the_end():
 
 @pytest.fixture
 def world():
+    if os.name == "nt":
+        pytest.skip(NEEDS_PTY)
     w = World()
     try:
         yield w

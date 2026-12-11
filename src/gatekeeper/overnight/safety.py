@@ -25,6 +25,7 @@ if _REAL_SESSION not in sys.path:
 
 import claude_token  # noqa: E402
 
+from .. import oscompat  # noqa: E402
 from ..name import PRODUCT_NAME  # noqa: E402
 
 LOGIN_NAMES = ("SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
@@ -157,7 +158,7 @@ def _stop_group(pgid: int, proc: subprocess.Popen) -> None:
     gets it), a few seconds' wait, then SIGKILL, and the process is reaped."""
     for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
-            os.killpg(pgid, sig)
+            oscompat.kill_group(pgid, sig)
         except (ProcessLookupError, PermissionError):
             if sig == signal.SIGTERM:
                 proc.kill()
@@ -168,7 +169,7 @@ def _stop_group(pgid: int, proc: subprocess.Popen) -> None:
         except subprocess.TimeoutExpired:
             continue
         try:
-            os.killpg(pgid, 0)
+            oscompat.kill_group(pgid, 0)
         except (ProcessLookupError, PermissionError):
             break
     proc.communicate()
@@ -179,9 +180,8 @@ def run_limited(argv: list[str], env: dict, timeout: float | None, input: bytes 
     """`subprocess.run` with its own process group: past `timeout` seconds (None: no limit) the whole group is
     stopped by its id (SIGTERM, `STOP_WAIT` seconds, then SIGKILL, so git removes its `index.lock`) and
     reaped, leaving no process behind, and `subprocess.TimeoutExpired` is raised. Output is captured."""
-    proc = subprocess.Popen(argv, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, text=text,
-                            start_new_session=True)
+    proc = oscompat.popen_group(argv, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, text=text)
     try:
         out, err = proc.communicate(input, timeout=timeout)
     except BaseException:

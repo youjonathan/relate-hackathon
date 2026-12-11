@@ -98,8 +98,13 @@ function windowTitle(productName, project) {
 }
 
 // The app's data folder, from the home folder given (os.homedir(), which follows HOME).
-function dataDir(homedir, productName) {
+function dataDir(homedir, productName, platform = process.platform) {
+  if (platform === 'win32') return path.join(homedir, 'AppData', 'Local', `${productName}-desktop`);
   return path.join(homedir, 'Library', 'Application Support', `${productName}-desktop`);
+}
+// The kit's own Python: `.venv/bin/python` on the Mac, `.venv\\Scripts\\python.exe` on Windows.
+function kitPython(repo, platform = process.platform) {
+  return platform === 'win32' ? path.join(repo, '.venv', 'Scripts', 'python.exe') : path.join(repo, '.venv', 'bin', 'python');
 }
 
 // The product name from the text of src/gatekeeper/name.py.
@@ -362,4 +367,4 @@ function judgeServerServes(server, home, windowUrl, alive) {
 }
 
 module.exports = { isRelease, updaterMode, judgeServerServes, JUDGE_WORDS, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
-  classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, productNameFrom, displayNameFrom };
+  classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, kitPython, productNameFrom, displayNameFrom };

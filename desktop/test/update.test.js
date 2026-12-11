@@ -9,6 +9,8 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { createUpdater, offlineWords, WINDOWS_ASSET, WINDOWS_FLAGS } = require('../update.js');
 
+// The stub installers are shell scripts run by bash, which a Windows runner has only as a different thing (WSL's); the Mac flow is not run there.
+const NEEDS_BASH = { skip: process.platform === 'win32' && 'the Mac flow runs a shell installer' };
 const G = ['-c', 'user.name=Jonathan', '-c', 'user.email=j@example.com', '-c', 'commit.gpgsign=false', '-c', 'protocol.file.allow=always'];
 const git = (cwd, ...a) => execFileSync('git', [...G, ...a], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
@@ -56,9 +58,10 @@ function makeKit() {
   const setupRuns = () => { try { return fs.readFileSync(path.join(kit, '.git', 'setup-ran'), 'utf8').trim().split('\n'); } catch { return []; } };
   return { root, kit, origin, at, head, mode, setupMode, setupRuns, lines: [] };
 }
-const updaterFor = (k, extra = {}) => createUpdater({ kitDir: k.kit, onLine: (l) => k.lines.push(l), ...extra });
+// These tests are the Mac flow (git, bash install.sh), whatever machine runs them; the Windows flow has its own tests below.
+const updaterFor = (k, extra = {}) => createUpdater({ kitDir: k.kit, platform: 'darwin', onLine: (l) => k.lines.push(l), ...extra });
 
-test('update to the newer release: says what it does, passes the steps on, relaunches', async () => {
+test('update to the newer release: says what it does, passes the steps on, relaunches', NEEDS_BASH, async () => {
   const k = makeKit(); git(k.kit, 'checkout', '-q', '--detach', 'v1.0.0');
   const r = await updaterFor(k).update('v2.0.0');
   assert.equal(r.ok, true); assert.equal(r.relaunch, true);
@@ -67,7 +70,7 @@ test('update to the newer release: says what it does, passes the steps on, relau
   assert.deepEqual(k.lines, ['Getting All-Nighter v2.0.0, the version your team uses', 'Putting the new version in place', 'Step 1 of 2: Getting the pinned packages', 'Step 2 of 3: Running ./setup', 'Step 3 of 3: Building the app']);
 });
 
-test('update to an older release works the same', async () => {
+test('update to an older release works the same', NEEDS_BASH, async () => {
   const k = makeKit(); git(k.kit, 'checkout', '-q', '--detach', 'v2.0.0');
   const r = await updaterFor(k).update('v1.0.0');
   assert.deepEqual([r.ok, r.relaunch], [true, true]);
@@ -101,7 +104,7 @@ test('local changes: refused in one line, the changes and the checkout are left 
   assert.equal(fs.existsSync(path.join(k.kit, '.git', 'ran')), false);
 });
 
-test('install failure: one plain line, the kit is back on the version it had (a branch stays a branch)', async () => {
+test('install failure: one plain line, the kit is back on the version it had (a branch stays a branch)', NEEDS_BASH, async () => {
   const k = makeKit(); k.mode('fail');
   git(k.kit, 'checkout', '-q', 'main'); const before = k.head();
   const r = await updaterFor(k).update('v1.0.0');
@@ -112,14 +115,14 @@ test('install failure: one plain line, the kit is back on the version it had (a 
   assert.equal(fs.readFileSync(path.join(k.kit, '.git', 'ran'), 'utf8').trim(), k.at('v1.0.0')); // it did run at the new version
 });
 
-test('install failure before the packages step: no second ./setup', async () => {
+test('install failure before the packages step: no second ./setup', NEEDS_BASH, async () => {
   const k = makeKit(); k.mode('fail'); git(k.kit, 'checkout', '-q', '--detach', 'v2.0.0');
   const r = await updaterFor(k).update('v1.0.0');
   assert.equal(r.ok, false); assert.match(r.words, /Your earlier version is still in place/);
   assert.deepEqual(k.setupRuns(), []);
 });
 
-test('failure after ./setup: the old checkout is back and ./setup runs again on it, then "still in place" is said', async () => {
+test('failure after ./setup: the old checkout is back and ./setup runs again on it, then "still in place" is said', NEEDS_BASH, async () => {
   const k = makeKit(); k.mode('fail-late'); git(k.kit, 'checkout', '-q', '--detach', 'v2.0.0');
   const r = await updaterFor(k).update('v1.0.0');
   assert.equal(r.ok, false); assert.equal(r.relaunch, undefined);
@@ -128,7 +131,7 @@ test('failure after ./setup: the old checkout is back and ./setup runs again on 
   assert.deepEqual(k.setupRuns(), [k.at('v2.0.0')]);   // ./setup ran once, on the restored old checkout (the stub installer does not run it itself)
 });
 
-test('failure after ./setup, and ./setup fails again: it does not say the earlier version is in place; it says to use the install line', async () => {
+test('failure after ./setup, and ./setup fails again: it does not say the earlier version is in place; it says to use the install line', NEEDS_BASH, async () => {
   const k = makeKit(); k.mode('fail-late'); k.setupMode('fail'); git(k.kit, 'checkout', '-q', '--detach', 'v2.0.0');
   const r = await updaterFor(k).update('v1.0.0');
   assert.equal(r.ok, false);
@@ -137,7 +140,7 @@ test('failure after ./setup, and ./setup fails again: it does not say the earlie
   assert.equal(k.head(), k.at('v2.0.0'));   // the checkout itself is back
 });
 
-test('an installer that ends without UPDATE DONE is a failure too', async () => {
+test('an installer that ends without UPDATE DONE is a failure too', NEEDS_BASH, async () => {
   const k = makeKit(); git(k.kit, 'checkout', '-q', '--detach', 'v1.0.0');
   const run = async (file, args, o) => (file === 'bash' ? { code: 0, out: 'Step 1 of 1: x\n', err: '' } : realRun(file, args, o));
   const realRun = (file, args, o) => new Promise((res) => {
@@ -231,7 +234,7 @@ test('Windows: no answer is offline, a missing asset or a failing installer is a
   assert.equal(bad.ok, false); assert.match(bad.words, /earlier version is still in place/);
 });
 
-test('the packages are put back with the PATH and uv cache that install.sh gives ./setup', async () => {
+test('the packages are put back with the PATH and uv cache that install.sh gives ./setup', NEEDS_BASH, async () => {
   const k = makeKit(); k.mode('fail-late'); git(k.kit, 'checkout', '-q', '--detach', 'v2.0.0');
   const oldPath = process.env.PATH; process.env.PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
   try { await updaterFor(k).update('v1.0.0'); } finally { process.env.PATH = oldPath; }
@@ -240,7 +243,7 @@ test('the packages are put back with the PATH and uv cache that install.sh gives
   assert.equal(seenCache, path.join(k.kit, '.tools', 'uv-cache'));
 });
 
-test('Back pressed while the kit moved: the old checkout is put back, the installer never runs', async () => {
+test('Back pressed while the kit moved: the old checkout is put back, the installer never runs', NEEDS_BASH, async () => {
   const k = makeKit(); git(k.kit, 'checkout', '-q', '--detach', 'v1.0.0');
   const ac = new AbortController();
   const { spawnSync } = require('node:child_process');

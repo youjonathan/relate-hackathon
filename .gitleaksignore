@@ -177,6 +177,9 @@ da708aa76dbe749884e5e64583c12907dbd79025:web/sessions/example/replay.json:generi
 f7abd44bd6c8472437b1a05adc90cdb812f61247:web/sessions/try/story.json:generic-api-key:1
 67b63d705c2a57cfc2e4985f85f1a55b31366390:web/sessions/example/replay.json:generic-api-key:1
 67b63d705c2a57cfc2e4985f85f1a55b31366390:web/sessions/try/story.json:generic-api-key:1
+# the vendored xterm.js 6.0.0 (MIT, unchanged): minified identifiers FourKeyMap and SequencerByKey, not keys
+f62845a0e4b45fb8f9591d2a6192fb5be06b19e8:src/gatekeeper/app/vendor/xterm/xterm.js:generic-api-key:1
+# the example passkey's made-up authenticator_data and credential fields in the remade example replay and Try story (027561f7, e709bd14)
 027561f75e5c25d80791dcceacad0311ace034fc:web/sessions/example/replay.json:generic-api-key:1
 027561f75e5c25d80791dcceacad0311ace034fc:web/sessions/try/story.json:generic-api-key:1
 ab853e859124c8f4891c072d0b4ebdeba8e01d31:web/sessions/example/replay.json:generic-api-key:1
@@ -195,6 +198,7 @@ e709bd14ec86b8af382887f0eaa9aed15dafddca:web/sessions/try/story.json:generic-api
 5d86f1c1c5c36b85a7fd56c0f63bfe3410df42fd:web/sessions/try/story.json:generic-api-key:1
 67b63d705c2a57cfc2e4985f85f1a55b31366390:web/sessions/example/replay.json:generic-api-key:1
 67b63d705c2a57cfc2e4985f85f1a55b31366390:web/sessions/try/story.json:generic-api-key:1
+d6551d451e164570a80931dc2ca3ddbf480dc078:web/sessions/try/story.json:generic-api-key:1
 b3702f045083b5d1d90bbd88978cf600b3b42c2f:tests/js/bloom_shapes.test.cjs:generic-api-key:13
 dfbec21933db1fc97e947f89a07d34844cd53ff1:web/sessions/example/replay.json:generic-api-key:1
 dfbec21933db1fc97e947f89a07d34844cd53ff1:web/sessions/try/story.json:generic-api-key:1
@@ -239,6 +243,7 @@ f592524d5fcf6a108d03140be53eb4b413c06a67:web/sessions/example/replay.json:generi
 5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
 5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
 5bc275d597c67cf4b28a826fa1d4aefe53c92964:web/sessions/example/replay.json:generic-api-key:1
+4d12a8d61f25866ffc592eb1def833dd8fb71cee:tests/test_win_keys.py:generic-api-key:24
 8e9ea4a3a08b4f5a3d6b408c19e9acfce3b6c83b:web/sessions/example/replay.json:generic-api-key:1
 8e9ea4a3a08b4f5a3d6b408c19e9acfce3b6c83b:web/sessions/try/story.json:generic-api-key:1
 # the merged part-reports branch's remade Try story: the example passkey fields authenticator_data and credential (test data, no secret)
@@ -295,3 +300,23 @@ f592524d5fcf6a108d03140be53eb4b413c06a67:web/sessions/example/replay.json:generi
 82468b9f21dc21eb6e49d2be0eff5150e74f450b:web/sessions/example/replay.json:generic-api-key:1
 82468b9f21dc21eb6e49d2be0eff5150e74f450b:web/sessions/example/replay.json:generic-api-key:1
 82468b9f21dc21eb6e49d2be0eff5150e74f450b:web/sessions/example/replay.json:generic-api-key:1
+8d838aec56c134937a4012bcd7a8159a4fdc2495:web/sessions/try/story.json:generic-api-key:1
+8d838aec56c134937a4012bcd7a8159a4fdc2495:web/sessions/try/story.json:generic-api-key:1
+8d838aec56c134937a4012bcd7a8159a4fdc2495:web/sessions/try/story.json:generic-api-key:1
+8d838aec56c134937a4012bcd7a8159a4fdc2495:web/sessions/try/story.json:generic-api-key:1
+8d838aec56c134937a4012bcd7a8159a4fdc2495:web/sessions/try/story.json:generic-api-key:1
+8d838aec56c134937a4012bcd7a8159a4fdc2495:web/sessions/try/story.json:generic-api-key:1
+8d838aec56c134937a4012bcd7a8159a4fdc2495:web/sessions/try/story.json:generic-api-key:1
+8d838aec56c134937a4012bcd7a8159a4fdc2495:web/sessions/try/story.json:generic-api-key:1
+8d838aec56c134937a4012bcd7a8159a4fdc2495:web/sessions/try/story.json:generic-api-key:1
+8d838aec56c134937a4012bcd7a8159a4fdc2495:web/sessions/try/story.json:generic-api-key:1
+612922b72c2537944e062d4dba91bbde3b239faa:web/sessions/try/story.json:generic-api-key:1
+612922b72c2537944e062d4dba91bbde3b239faa:web/sessions/try/story.json:generic-api-key:1
+612922b72c2537944e062d4dba91bbde3b239faa:web/sessions/try/story.json:generic-api-key:1
+612922b72c2537944e062d4dba91bbde3b239faa:web/sessions/try/story.json:generic-api-key:1
+612922b72c2537944e062d4dba91bbde3b239faa:web/sessions/try/story.json:generic-api-key:1
+612922b72c2537944e062d4dba91bbde3b239faa:web/sessions/try/story.json:generic-api-key:1
+612922b72c2537944e062d4dba91bbde3b239faa:web/sessions/try/story.json:generic-api-key:1
+612922b72c2537944e062d4dba91bbde3b239faa:web/sessions/try/story.json:generic-api-key:1
+612922b72c2537944e062d4dba91bbde3b239faa:web/sessions/try/story.json:generic-api-key:1
+612922b72c2537944e062d4dba91bbde3b239faa:web/sessions/try/story.json:generic-api-key:1

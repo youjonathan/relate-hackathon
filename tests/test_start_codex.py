@@ -10,13 +10,14 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import hooks, launcher, passkeys, start
+from gatekeeper import hooks, launcher, launcher_win, passkeys, start
 from test_start import PAIR, PASSPHRASE, SAY_BACK, World
 
 NO_BROWSER = {"RELATE_NO_BROWSER": "1"}
 CODEX = hooks.CODEX_SETTINGS   # the shared files, in the main working folder only
 CLAUDE = hooks.SHARED_SETTINGS
 LAUNCHER = hooks.LAUNCHER_PATH
+ATTRIBUTES = launcher_win.ATTRIBUTES   # written on every system
 
 
 @pytest.fixture
@@ -132,7 +133,7 @@ def test_the_question_is_asked_once_and_yes_installs_both_files_in_every_working
     assert not (second / CLAUDE).exists() and not (second / CODEX).exists()   # no commit yet: the second folder has none
     assert [r["installed"] and r["codex"]["installed"] for r in rows] == [True, False]
     out = capsys.readouterr().out
-    assert out.count(hooks.CODEX_APPROVE) == 1 and f"{LAUNCHER}, {CLAUDE}, {CODEX}." in out
+    assert out.count(hooks.CODEX_APPROVE) == 1 and f"{LAUNCHER}, {CLAUDE}, {CODEX}, {ATTRIBUTES}." in out
     # a second run asks nothing, changes nothing and does not say the approval step again
     before = snapshot(project, second)
     start.hooks_step(project, home, dict(state), "jonathan", "tell")
@@ -209,7 +210,7 @@ def test_join_calls_work_as_the_shared_install_asks(tmp_path):
     home = fake_copy(tmp_path)
     assert not start.hooks_in_place(project, home.copy, "jonathan", "tell")
     changed = start.install_hooks(project, home.copy, "jonathan", "tell")
-    assert changed == [LAUNCHER, CLAUDE]
+    assert changed == [LAUNCHER, CLAUDE, ATTRIBUTES]
     assert start.hooks_in_place(project, home.copy, "jonathan", "tell")
     assert not any(r["codex"]["installed"] for r in rows_of(project))
     assert start.install_hooks(project, home.copy, "jonathan", "record") == []   # a mode change: only the kit file

@@ -31,7 +31,12 @@ test('joinArgs: the code and --events always, then each option in a fixed order'
 function harness(mode, extra = {}) {
   const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'joinrun-')), 'log.jsonl');
   const changes = [];
-  const spawn = (_py, args, o) => childProcess.spawn(process.execPath, [STANDIN, ...args], o);
+  let closed = Promise.resolve();
+  const spawn = (_py, args, o) => {
+    const c = childProcess.spawn(process.execPath, [STANDIN, ...args], o);
+    closed = new Promise((r) => c.once('close', () => setImmediate(r)));   // after the runner's own 'close' listener
+    return c;
+  };
   const runner = createJoinRunner({ spawn, python: '/r/py', repo: REPO, env: { RELATE_STANDIN_JOIN: mode, RELATE_STANDIN_JOIN_LOG: log, PATH: process.env.PATH },
     onChange: (s) => changes.push(s.phase), ...extra });
   const settled = async (phases) => {
@@ -39,6 +44,9 @@ function harness(mode, extra = {}) {
     return runner.state();
   };
   const exited = async () => {
+    let timer;
+    await Promise.race([closed, new Promise((r) => { timer = setTimeout(r, 6000); })]);   // the runner has seen 'close' before we go on
+    clearTimeout(timer);
     for (let i = 0; i < 300 && runner.state().pid !== null && isAlive(runner.state().pid); i += 1) await new Promise((r) => setTimeout(r, 20));
   };
   return { runner, log, changes, settled, exited };
@@ -127,12 +135,12 @@ test('runner: stop sends SIGINT to the child pid and the phase is stopped', asyn
   assert.deepEqual(signals, ['SIGINT']);
   const after = h.runner.state();
   assert.equal(after.phase, 'stopped');
-  assert.ok(after.lines.includes('stopped by Ctrl-C'));
+  if (process.platform !== 'win32') assert.ok(after.lines.includes('stopped by Ctrl-C'));   // Windows ends the child hard: it cannot say it
   assert.equal(isAlive(s.pid), false);
   await h.runner.stop();                         // nothing running: resolves
 });
 
-test('runner: a child that ignores SIGINT gets SIGTERM after the wait', async () => {
+test('runner: a child that ignores SIGINT gets SIGTERM after the wait', { skip: process.platform === 'win32' && 'Windows ends the child at once: there is no signal to ignore' }, async () => {
   const signals = [];
   const kill = (pid, sig) => { signals.push(sig); return process.kill(pid, sig); };
   const h = harness('stubborn', { kill, killAfterMs: 150 });
