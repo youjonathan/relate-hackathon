@@ -49,8 +49,7 @@ def test_a_pin_on_a_version_picture_starts_a_further_round_after_it(world, runni
         page.stop()
 
 
-def test_switched_off_no_round_and_options_is_ignored(world, running, monkeypatch):
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "pins")
+def test_switched_off_no_round_and_options_is_ignored(world, running, options_off):
     pic = a_picture(world)
     page = Live(world.laptop)
     try:

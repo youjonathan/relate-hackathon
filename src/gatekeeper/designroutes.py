@@ -21,11 +21,11 @@ BAD_WORDS = "the words have to be text of 1 to {max} characters, so nothing was 
 NOT_RECORDED = "the brief went to {helper} but the pick could not be recorded; try again"  # stand-in words (picks page)
 RETRY_WINDOW = timedelta(minutes=10)   # a brief sent this recently with the same words is the one a second try reuses
 BRIEF_MAX = 500
-BRIEF_PICK = ("{who} picked version {n} of the options for {about} (“{title}”, branch {branch}). Build it in your own work on your "
+BRIEF_PICK = ("{who} picked version {n} of the options for {about} (‘{title}’, branch {branch}). Build it in your own work on your "
               "branch: take its changes from that branch. The other versions' branches stay as they are.")   # stand-in words (picks page)
-BRIEF_MIX = ("{who}'s pick for the options on {about}, in their words: “{words}”. The versions: {versions}. Build that in your own "
+BRIEF_MIX = ("{who}'s pick for the options on {about}, in their words: ‘{words}’. The versions: {versions}. Build that in your own "
              "work on your branch. The other versions' branches stay as they are.")   # stand-in words (picks page)
-BRIEF_VERSION = "{n} “{title}” on {branch}"   # stand-in words (picks page)
+BRIEF_VERSION = "{n} ‘{title}’ on {branch}"   # stand-in words (picks page)
 BRIEF_BARE = "{n} on {branch}"   # stand-in words (picks page)
 
 
@@ -51,10 +51,16 @@ def _fit(text: str, size: int) -> str:
     return text if len(text) <= size else text[:max(size - 1, 0)].rstrip() + "…"
 
 
+def _inside(text: str) -> str:
+    """Words that sit inside the brief's own quotes: single curly quotes for double ones, no full stop before the closing quote."""
+    return str(text).replace("“", "‘").replace("”", "’").strip().rstrip(".").rstrip()
+
+
 def brief(round: dict, who: str, n, words: str) -> str:
     """The words the owner helper hears for a pick, at most `BRIEF_MAX` characters (the versions' titles are cut first)."""
-    about = designtalk.about(round)
-    versions = {v["n"]: v for v in round["versions"]}
+    about = designtalk.about(round).replace("“", "‘").replace("”", "’")   # the brief sits inside the Talk line's own quotes
+    versions = {v["n"]: {**v, "title": _inside(v["title"])} for v in round["versions"]}
+    words = _inside(words)
     for size in (120, 40, 20, 0):
         if not words:
             v = versions[n]

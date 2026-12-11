@@ -182,6 +182,14 @@
     var c = chain();
     return c && (c.cur.state === 'ready' || c.cur.state === 'picked') && S.back !== c.cur.id ? c.cur : null;
   }
+  // the picture on show: the product's, but while a round that follows a version waits, that version's picture the round was pinned on
+  function shown() {
+    var prod = product(), c = chain();
+    if (!prod || !c || c.cur === c.root || !(c.cur.state === 'waiting' || c.cur.state === 'unowned')) return prod;
+    var id = c.cur.pin && c.cur.pin.picture, hit = null;
+    pictures().forEach(function (p) { if (p.id === id) hit = p; });
+    return hit ? { pic: hit, regions: [], titles: {}, version: true } : prod;
+  }
   function lineFor(pin, round) {
     if (round) {
       var who = round.owner && (round.owner.name || round.owner.id);
@@ -192,7 +200,7 @@
     return name ? name + W.makingChange : W.waitingAgent;
   }
   function markers() {
-    var prod = product(), out = [];
+    var prod = shown(), out = [];
     if (!prod || !S.pins) return out;
     var byPin = {};
     list(S.des && S.des.rounds).forEach(function (r) { if (r.pin) byPin[r.pin.id] = r; });
@@ -203,7 +211,7 @@
       out.push({ n: p.n, x: num(p.x), y: num(p.y), line: lineFor(p, r) });
     });
     var c = chain();
-    if (c && c.cur !== c.root && (c.cur.state === 'waiting' || c.cur.state === 'unowned')) {
+    if (c && !prod.version && c.cur !== c.root && (c.cur.state === 'waiting' || c.cur.state === 'unowned')) {   // the version's picture is not here yet: the marker stays on the product's
       out.push({ n: c.root.pin.n, x: num(c.root.pin.x), y: num(c.root.pin.y), line: lineFor(null, c.cur) });
     }
     return out;
@@ -253,7 +261,8 @@
 
   function pointingHtml(prod) {
     var pic = prod.pic, w = num(pic.width), hgt = num(pic.height);
-    var h = '<div class="dz-hint">' + esc(W.hint) + '</div>';
+    var lines = markers().map(function (m) { return m.line; });
+    var h = lines.length ? '<div class="dz-hint dz-hint-work" role="status">' + lines.map(esc).join('<br>') + '</div>' : '<div class="dz-hint">' + esc(W.hint) + '</div>';
     h += '<div class="dz-box"><div class="dz-phone dz-ph-base" data-dz-phone' + (w && hgt ? ' style="--r:' + round4(w / hgt) + '"' : '') + '>';
     h += '<div class="dz-pic" data-dz-pic="' + esc(pic.id) + '">' + imgTag(pic, 'dz-img') + '<div class="dz-marks">';
     markers().forEach(function (m) {
@@ -263,8 +272,6 @@
     h += '</div></div></div>';
     if (S.card) h += '<div class="dz-anchor">' + cardHtml(prod) + '</div>';
     h += '</div>';
-    var lines = markers().map(function (m) { return m.line; });
-    if (lines.length) h += '<div class="dz-working s13 t2" role="status">' + lines.map(esc).join('<br>') + '</div>';
     return h;
   }
 
@@ -279,7 +286,7 @@
     if (!have) return '<div class="dz-stage"><div class="dz-working s13 t2">' + esc(W.loadingVersions) + '</div></div>';
     var who = round.owner && (round.owner.name || round.owner.id) || '';
     var h = '<div class="dz-stage">' + inPhones(App.compare.html(have.spec, { stage: true, who: who }));
-    if (round.state === 'picked' && who) h += '<div class="dz-sent s13 t2" role="status">' + esc(W.sentTo + who + W.toBuild) + '</div>';
+    if (round.state === 'picked' && have.spec.pick && who) h += '<div class="dz-sent s13 t2" role="status">' + esc(W.sentTo + who + W.toBuild) + '</div>';
     h += '<div class="dz-next"><label class="dz-next-l s12 t2">' + esc(W.nextLabel) +
       '<textarea class="dz-next-t" data-dz-field="next" rows="2" maxlength="500" placeholder="' + esc(W.nextPh) + '" aria-label="' + esc(W.nextLabel) + '"' + (S.nextBusy ? ' disabled' : '') + '></textarea></label>' +
       '<button type="button" class="btn sm" data-dz="next"' + (S.nextBusy ? ' disabled' : '') + '>' + esc(W.send) + '</button></div>';
@@ -329,7 +336,7 @@
     if (!S.loaded) return h + (S.bad ? '<div class="dz-working s13 t2">' + esc(W.unreadable) + '</div>' : '') + '</div></div>';
     var round = stageRound();
     if (round && S.compares[round.id]) return h + stageHtml(round) + '</div></div>' + zoomHtml(round);
-    var prod = product();
+    var prod = shown();
     h += prod ? pointingHtml(prod) : '<div class="dz-working s13 t2">' + esc(W.none) + '</div>';
     return h + '</div></div>';
   }
@@ -337,7 +344,7 @@
   // ---- doing ----
   function onPoint(x, y) {   // a click on the product, as fractions of its picture
     if (!S || !S.loaded || stageRound() && S.compares[stageRound().id]) return;
-    var prod = product();
+    var prod = shown();
     if (!prod) return;
     x = round4(Math.max(0, Math.min(1, num(x)))); y = round4(Math.max(0, Math.min(1, num(y))));
     var cands = partsAt(prod, x, y);
@@ -355,7 +362,7 @@
   }
 
   function send(options) {
-    var m = S, c = m && m.card, prod = m && product();
+    var m = S, c = m && m.card, prod = m && shown();
     if (!c || c.busy || c.sent || !prod) return;
     var words = String(c.words || '').trim();
     if (!words) { c.err = W.needWords; App.redraw(); return; }
@@ -405,6 +412,8 @@
       m.nextBusy = false;
       if (r.status === 200) {
         m.next = '';
+        var box = scr && scr.querySelector ? scr.querySelector('textarea.dz-next-t') : null;
+        if (box) box.value = '';   // the box on the page still holds the sent words, and a redraw copies them back (typed)
         if (r.body && r.body.round_error) m.nextErr = String(r.body.round_error);
         else if (r.body && r.body.round) m.back = null;
         kick();
