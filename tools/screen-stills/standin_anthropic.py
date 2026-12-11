@@ -34,8 +34,8 @@ def suggestion(state):
             "sentence": "You paste earlier copies from the keyboard, not from an app.",
             "reason": "iOS doesn't let an app read the clipboard in the background, so the app missed most copies. "
                       "The laptop link was built on sign-in, so it now needs no account.",
-            "product": "Everything you copied today is one tap away, in a row above the keyboard. Copies you pin stay at the top, "
-                       "and what you copy on your laptop shows up on your phone, with no account to sign in to.",
+            "product": "A phone app for iPhone users who miss clipboard history. What you copied today is one tap away while you "
+                       "type, on your phone and your laptop.",  # stand-in words (picks page)
             "parts": parts,
             "new_parts": [{"title": "Paste from keyboard", "description": "Earlier copies paste from the keyboard itself, with no app to open first.",
                            "quote": "What if you just paste earlier copies from the keyboard?"},
