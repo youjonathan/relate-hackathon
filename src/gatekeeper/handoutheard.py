@@ -141,7 +141,7 @@ def handouts_to(conn, agent_id: str, copy_dir, tired=_UNKNOWN) -> list[dict]:
         for r in sorting.live_choices(conn):
             live.setdefault(r["id"], r)
         helpers = _helpers(conn, laptop, copy_dir)
-        tired_me, tired_others = _tired_here(conn, agent_id, helpers, copy_dir, tired)
+        tired_me, tired_others = _tired_here(conn, agent_id, helpers, copy_dir, tired, with_signins)
     except Exception:   # a copy that cannot answer tells the helper nothing, and the rest of its view stands
         return []
     out = []
@@ -172,18 +172,29 @@ def handouts_to(conn, agent_id: str, copy_dir, tired=_UNKNOWN) -> list[dict]:
 
 
 _RUNS_UNDER_ALL = "MATCH (a:Agent)-[:RUNS_UNDER]->(s:SignIn) RETURN a.id AS agent, s.id AS id"
+_REGISTERED = "MATCH (a:Agent)-[:REGISTERED]->(:Session) RETURN a.id AS agent"
 _HEARD_ALL = "MATCH (a:Agent)-[:HEARD]->(:Heard)-[:OF]->(h:Handout) RETURN a.id AS agent, h.id AS id"
 
 
-def _tired_here(conn, agent_id: str, helpers: list[dict], copy_dir, mine=_UNKNOWN):
+def _tired_here(conn, agent_id: str, helpers: list[dict], copy_dir, mine=_UNKNOWN, with_signins=False):
     """(this Agent's `freshhelper.tired` answer or None, {id: {"name", "under", "heard"}} of the other helpers of the laptop
-    that are tired and still live: a helper with an `Ended` record or an ended listing is passed over for nobody). Both empty
+    that are tired and still live: a helper with an `Ended` record, an ended listing or a program no longer running
+    (`holders.gone_reason`), and an inner helper, is passed over for nobody). Both empty
     with the switch `fresh_helper` off. One query counts the parts of every helper; `mine` is this Agent's answer when the
     caller has it."""
-    from . import freshhelper, holders, sorting, switches
+    from . import freshhelper, holders, sessions, sorting, switches
     if not switches.is_on("fresh_helper", copy_dir):
         return None, {}
-    ids = [h["id"] for h in helpers if h["id"] != agent_id]
+
+    def read(statement, key="agent"):   # a read that fails is an empty set, never an error that silences hearing
+        try:
+            return {r[key] for r in sorting.run(conn, statement)}
+        except Exception:
+            return set()
+
+    registered, listed = read(_REGISTERED), read(holders.LISTED)
+    # an inner helper (no session record, no listing: `holders.holders`) never hears a hand-off, so it is passed over for nobody
+    ids = [h["id"] for h in helpers if h["id"] != agent_id and (h["id"] in registered or h["id"] in listed or not registered)]
     if mine is _UNKNOWN:
         verdicts = freshhelper.tired_all(conn, copy_dir, [agent_id, *ids])
         mine = verdicts.pop(agent_id)
@@ -192,21 +203,26 @@ def _tired_here(conn, agent_id: str, helpers: list[dict], copy_dir, mine=_UNKNOW
     weary = [i for i in ids if verdicts.get(i)]
     if not weary:
         return mine, {}
-    gone = set()   # a session that ended (`Ended`) and a listing a person ended (`ENDED_BY`), as `holders` reads them
-    for statement in (holders.ENDED, holders.LISTING_ENDED):
-        try:
-            gone |= {r["agent"] for r in sorting.run(conn, statement)}
-        except Exception:   # a copy whose kinds lack the record has no such ending
-            pass
-    weary = [i for i in weary if i not in gone]
+    # live as `holders` reads it: no `Ended` record, no listing a person ended, and a program still running (`gone_reason`)
+    gone = read(holders.ENDED) | read(holders.LISTING_ENDED)
+    laptop = sessions.laptop_of(agent_id) or ""
+    weary = [i for i in weary if i not in gone and holders.gone_reason(
+        copy_dir, laptop, {"ended": False, "laptop": sessions.laptop_of(i), "listed": i in listed, "agent": i}) is None]
     if not weary:
         return mine, {}
     under: dict = {}
-    for r in sorting.run(conn, _RUNS_UNDER_ALL):
-        under.setdefault(r["agent"], set()).add(r["id"])
     heard: dict = {}
-    for r in sorting.run(conn, _HEARD_ALL):
-        heard.setdefault(r["agent"], set()).add(r["id"])
+    if with_signins:   # the SignIn kind is in this copy (`signins.kinds_allow`)
+        try:
+            for r in sorting.run(conn, _RUNS_UNDER_ALL):
+                under.setdefault(r["agent"], set()).add(r["id"])
+        except Exception:
+            pass
+    try:
+        for r in sorting.run(conn, _HEARD_ALL):
+            heard.setdefault(r["agent"], set()).add(r["id"])
+    except Exception:
+        pass
     others = {}
     for i in weary:
         named = sorting.run(conn, _AGENT, {"a": i})

@@ -16,6 +16,7 @@ imported inside the functions that need it."""
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import tempfile
@@ -119,9 +120,9 @@ def carried(data_or_conn, agent_id: str) -> int:
         return 0
 
 
-def carried_all(data_or_conn) -> dict:
+def carried_all(data_or_conn) -> dict | None:
     """`{agent id: how many distinct parts it has Work on}` for every Agent, in one query. `data_or_conn` is what
-    `carried` takes. {} when it cannot be read."""
+    `carried` takes. None when it cannot be read (a caller that has a fallback runs it; an empty copy is {})."""
     from . import sorting
     out: dict[str, set] = {}
     try:
@@ -130,7 +131,7 @@ def carried_all(data_or_conn) -> dict:
         else:
             rows = sorting.run(data_or_conn, CARRIED_ALL)
     except Exception:
-        return {}
+        return None
     for r in rows:
         out.setdefault(r["agent"], set()).add(r["part"])
     return {k: len(v) for k, v in out.items()}
@@ -149,7 +150,7 @@ def write_fullness(copy_dir, agent_id: str, used_percent: int, now: datetime | N
 
 def fullness(copy_dir, agent_id: str, now: datetime | None = None):
     """The percent of the conversation window used (0..100), from the Agent's context file; None when there is no file,
-    it cannot be read (a named pipe or a link is not read), or it is older than 12 hours."""
+    it is not a number from 0 to 100, it cannot be read (a named pipe or a link is not read), or it is older than 12 hours."""
     got = _read_file(context_file(copy_dir, agent_id))
     try:
         used = got["used_percent"]
@@ -158,9 +159,11 @@ def fullness(copy_dir, agent_id: str, now: datetime | None = None):
         return None
     if isinstance(used, bool) or not isinstance(used, (int, float)):
         return None
+    if not math.isfinite(used) or not 0 <= used <= 100:   # json takes NaN and 1e999; neither is a reading
+        return None
     if (now or datetime.now(timezone.utc)) - at > STALE:
         return None
-    return max(0, min(100, int(used)))
+    return int(used)
 
 
 def _verdict(copy_dir, agent_id: str, n: int, mine: dict):
@@ -197,7 +200,7 @@ def tired_all(conn, copy_dir, agent_ids, home=None) -> dict:
     if not ids or not switches.is_on("fresh_helper", copy_dir):
         return {a: None for a in ids}
     mine = settings(home if home is not None else Path(copy_dir).parent)
-    counts = carried_all(conn)
+    counts = carried_all(conn) or {}   # a count that cannot be read is no one tired: the hand-off is heard
     return {a: _verdict(copy_dir, a, counts.get(a, 0), mine) for a in ids}
 
 

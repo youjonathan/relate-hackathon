@@ -301,3 +301,64 @@ def test_a_fresh_helpers_step_text_carries_the_tired_helpers_note(hworld, ups, m
     assert freshhelper.fresh_line(name, giveback.note_path(TEXTS), NOTE_BRANCH) in said
     assert "handed you" in said and "was passed over for this part" in said
     assert "passed over" not in step(hworld)   # the tired helper is not handed it
+
+
+# ---- second review: a failed read never silences hearing; live and inner helpers ------------------
+
+def register(up, agent_id_, n):
+    """A session record for the Agent, as its hook writes it (an Agent with none is an inner helper)."""
+    sid = f"session-laptop-{n:016x}"
+    ok(up.submit({"action": "add_item", "kind": "Session", "item_id": sid,
+                  "fields": {"session": f"s-{n}", "reach": "none", "folder": "f"}}))
+    ok(up.submit({"action": "add_link", "link": "REGISTERED", "from_id": agent_id_, "to_id": sid}))
+
+
+def test_a_copy_without_sign_in_kinds_still_lets_another_helper_hear(world, ups, on, monkeypatch):
+    """Root cause: `_tired_here` ran the all-agents sign-in read even where the kinds lack `SignIn`; it raised, and
+    `handouts_to` answered [] for every helper of the laptop."""
+    from gatekeeper import signins
+    up, ids = carry(world, ups, 3)
+    monkeypatch.setattr(signins, "kinds_allow", lambda kinds: False)
+    monkeypatch.setattr(handoutheard, "_RUNS_UNDER_ALL", "MATCH (a:Agent)-[:NO_SUCH_LINK]->(s:NoSuchKind) RETURN a.id AS agent, s.id AS id")
+    gave_back(world, ids)
+    handout.record(world.laptop, ids[3], "laptop", "chosen")
+    assert hear(world, A_SCHOOL) == []
+    [h] = hear(world, A_PERSONAL)
+    assert h["part"] == ids[3]
+
+
+def test_a_failed_heard_read_is_an_empty_set_and_hearing_stands(world, ups, on, monkeypatch):
+    up, ids = carry(world, ups, 3)
+    monkeypatch.setattr(handoutheard, "_HEARD_ALL", "MATCH (a:Agent)-[:NO_SUCH_LINK]->(s:NoSuchKind) RETURN a.id AS agent, s.id AS id")
+    gave_back(world, ids)
+    handout.record(world.laptop, ids[3], "laptop", "chosen")
+    [h] = hear(world, A_PERSONAL)
+    assert h["part"] == ids[3]
+
+
+def test_a_tired_helper_whose_program_is_gone_is_passed_over_for_nobody(world, ups, on, monkeypatch):
+    """Root cause: "live" looked only at the `Ended` record and a listing's end, not at `holders.gone_reason`."""
+    from gatekeeper import holders
+    up, ids = carry(world, ups, 3)
+    gave_back(world, ids)
+    handout.record(world.laptop, ids[3], "laptop", "chosen")
+    [h] = hear(world, A_PERSONAL)
+    assert "fresh" in h   # while its program runs (or is not known to be gone)
+    holders.remember_process(world.laptop, A_SCHOOL, {"pid": 4242, "started": "x"})
+    monkeypatch.setattr(holders, "_proc_stat", lambda pid: holders.GONE)
+    [h] = hear(world, A_PERSONAL)
+    assert "fresh" not in h
+
+
+def test_an_inner_helper_is_never_passed_over(world, ups, on):
+    """Root cause: any Agent of the laptop counted, but an inner helper (no session record, no listing) never hears a
+    hand-off, so it cannot be passed over."""
+    up, ids = carry(world, ups, 3)
+    register(up, A_PERSONAL, 1)   # the helper that hears is a session of its own; A_SCHOOL has no session record
+    gave_back(world, ids)
+    handout.record(world.laptop, ids[3], "laptop", "chosen")
+    [h] = hear(world, A_PERSONAL)
+    assert "fresh" not in h
+    register(up, A_SCHOOL, 2)   # with a session record it is a helper, and is named
+    [h] = hear(world, A_PERSONAL)
+    assert h["fresh"]["helper"] == "emma-claude"

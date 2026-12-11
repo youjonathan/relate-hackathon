@@ -342,3 +342,17 @@ def test_the_status_line_with_the_switch_on_never_imports_hooks(tmp_path):
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
                           env={**ENV, "RELATE_SWITCHES_ON": "fresh_helper"})
     assert done.stdout.strip() == "False", done.stderr
+
+
+@pytest.mark.parametrize("raw", ["NaN", "Infinity", "1e999", "-1", "101", "-Infinity"])
+def test_a_fullness_that_is_not_a_number_from_0_to_100_is_no_reading(tmp_path, raw):
+    """Root cause: `int(used)` raised on NaN and 1e999, which json accepts."""
+    path = freshhelper.context_file(tmp_path, "agent-x")
+    path.parent.mkdir()
+    at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    path.write_text('{"at": "%s", "used_percent": %s}' % (at, raw))
+    assert freshhelper.fullness(tmp_path, "agent-x") is None
+
+
+def test_carried_all_is_none_when_it_cannot_be_read():
+    assert freshhelper.carried_all(object()) is None
