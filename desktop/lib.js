@@ -368,7 +368,7 @@ function judgeVerdict(answer) {
 // sign-in match for it. An OWNED judge home (`owned: true`, switch app_setup) holds the judge's own GitHub person slip
 // (`person`, reported by `gatekeeper.desktop homes`), so it gets the usual check, like any team copy.
 function ownedJudgeWithPerson(home) {
-  return Boolean(home && home.kind === 'judge' && home.owned === true && typeof home.person === 'string' && home.person && home.person !== 'judge');
+  return Boolean(home && home.kind === 'judge' && home.owned === true && typeof home.person === 'string' && home.person);
 }
 function needsPersonCheck(home, identity, skipped) {
   return Boolean(identity && !skipped && (!(home && home.kind === 'judge') || ownedJudgeWithPerson(home)));

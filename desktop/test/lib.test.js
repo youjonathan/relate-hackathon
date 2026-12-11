@@ -306,6 +306,6 @@ test('needsPersonCheck: a viewed judge copy has none; an owned judge copy with a
   assert.equal(lib.needsPersonCheck({ kind: 'judge', owned: true, person: 'emma-gh' }, me, false), true);                  // the judge's own
   assert.equal(lib.needsPersonCheck({ kind: 'judge', owned: true, person: 'emma-gh' }, me, true), false);                  // not signed in this run
   assert.equal(lib.needsPersonCheck({ kind: 'judge', owned: true, person: null }, me, false), false);                      // owned, no GitHub person
-  assert.equal(lib.needsPersonCheck({ kind: 'judge', owned: true, person: 'judge' }, me, false), false);
+  assert.equal(lib.needsPersonCheck({ kind: 'judge', owned: true, person: 'judge' }, me, false), true);   
   assert.equal(lib.needsPersonCheck({ kind: 'judge', owned: true, person: 'emma-gh' }, null, false), false);
 });
