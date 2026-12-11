@@ -118,6 +118,27 @@ def may_record(copy_dir) -> tuple[bool, str]:
     return False, NO_SLIP
 
 
+def one_line(text, n: int = TEXT_MAX) -> str:
+    """`text` as one trimmed line (control characters and runs of space become one space), cut at `n` with `…`."""
+    text = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", str(text or ""))).strip()
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
+
+
+def header_lines(part_title: str, part_id: str, why_label: str, why: str, branch: str, commit: str, tests: str,
+                 helper: str, why_limit: int = TEXT_MAX) -> list[str]:
+    """The lines a program-written note or report opens with, shared by `program_note` and `partreport.program_report`:
+    the title, a blank line, then the part, who started it, the why (under `why_label`), the branch and its last commit
+    and the last test results (or that none ran)."""
+    return [
+        f"# {one_line(part_title) or part_id}",   # stand-in words (picks page)
+        "",
+        f"- Part: {one_line(part_id)}",   # stand-in words (picks page)
+        f"- Started by: {one_line(helper) or 'a helper'}",   # stand-in words (picks page)
+        f"- {why_label}: {one_line(why, why_limit)}",   # stand-in words (picks page)
+        f"- Branch: {one_line(branch)}, last commit {one_line(commit)}",   # stand-in words (picks page)
+        f"- Last test results: {clean_tests(tests) or 'none ran'}"]   # stand-in words (picks page)
+
+
 def program_note(part_title: str, part_id: str, reason: str, branch: str, commit: str, tests: str,
                  helper: str) -> str:
     """The state note the program writes from the record when the helper is gone: Markdown, plain words, made only from
@@ -126,19 +147,8 @@ def program_note(part_title: str, part_id: str, reason: str, branch: str, commit
     finished and what is left must be read from the branch's commits since a helper did not write them down."""
     if reason not in REASONS:
         raise GiveBackError(f"The reason {reason!r} is not one of {', '.join(REASONS)}.")   # stand-in words (picks page)
-
-    def one(text, n=TEXT_MAX):
-        text = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", str(text or ""))).strip()
-        return text if len(text) <= n else text[: n - 1].rstrip() + "…"
-    tests = clean_tests(tests)
     return "\n".join([
-        f"# {one(part_title) or part_id}",   # stand-in words (picks page)
-        "",
-        f"- Part: {one(part_id)}",   # stand-in words (picks page)
-        f"- Started by: {one(helper) or 'a helper'}",   # stand-in words (picks page)
-        f"- Why it went back: {REASON_WHY[reason]}",   # stand-in words (picks page)
-        f"- Branch: {one(branch)}, last commit {one(commit)}",   # stand-in words (picks page)
-        f"- Last test results: {tests or 'none ran'}",   # stand-in words (picks page)
+        *header_lines(part_title, part_id, "Why it went back", REASON_WHY[reason], branch, commit, tests, helper),
         "",
         "No helper wrote down what is finished and what is left, so read it from the commits on this branch.",   # stand-in words (picks page)
         ""])

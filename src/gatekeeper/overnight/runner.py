@@ -963,7 +963,7 @@ class Night:
 
     def part_report(self, record: dict, result: dict | None, n: int, part: dict, branch: str) -> dict | None:
         from gatekeeper.pagedata import PageData
-        pid, title, started = part["id"], part.get("title") or "", record.get("started_at") or ""
+        pid, title = part["id"], part.get("title") or ""
         name = client.copy_name(self.kit.copy) or ""
         gave = record.get("gave_back") if isinstance(record.get("gave_back"), dict) else None
         reason = record.get("end_reason") or ""
@@ -984,17 +984,15 @@ class Night:
         else:
             end, why = "failed", failed_words.get(reason, f"it ended as {reason or 'unknown'}")
         found = None
-        try:   # one report for one end: one already recorded since this helper started (its own `hooks give-back`, a gone holder's note) is the one saved
-            data = PageData(self.kit.copy)
+        if gave:   # one report for one end: the one already made for this record's own give-back (the helper's own `hooks give-back` makes one) is the one saved, never one found by part, branch or time
             try:
-                if gave:
+                data = PageData(self.kit.copy)
+                try:
                     found = partreport.for_giveback(data, gave.get("id"))
-                if found is None and partreport.exists_since(data, pid, branch, started):
-                    found = next(r for r in partreport.for_part(data, pid) if r["branch"] == branch and r["at"] >= started)
-            finally:
-                data.close()
-        except Exception:
-            found = None   # not readable now: record tries on its own
+                finally:
+                    data.close()
+            except Exception:
+                found = None   # not readable now: record tries on its own
         if found is not None:
             return partreport.as_saved(found)
         head = workspace.git(self.kit.project, "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}")
@@ -1029,6 +1027,8 @@ class Night:
                     pass
             text = partreport.program_report(title, pid, end, why, branch, head, tests, f"helper {n:02d}", subjects)
         agent = hooks.agent_item_id(name, record["session"]) if record.get("session") else None
+        if agent is not None and not partreport.agent_in_plan(self.kit.copy, agent):
+            agent = None   # the helper died before its SessionStart: no Agent of its own in the plan, so the program's report is the talk box's
         rid, error = None, ""
         try:
             rid = partreport.record(self.kit.copy, pid, end, text, branch, head, tests, by=by, agent=agent,

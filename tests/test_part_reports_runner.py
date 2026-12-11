@@ -10,11 +10,12 @@ import sys
 
 import pytest
 
-from gatekeeper import giveback, partreport
+from gatekeeper import giveback, holders, partreport
 from gatekeeper.overnight import runner as runner_mod
 from gatekeeper.pagedata import PageData
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_handout_records import world  # noqa: F401  (the `world` fixture)
+from test_changes import JONATHAN
 from test_overnight_run import NO_SUCH_SERVICE, kitchen, never_the_real_keychain  # noqa: F401  (the `kitchen` fixture)
 from test_overnight_takes_next import argv, leaves
 from test_work_list_runner import PREFIX, branch_with
@@ -159,16 +160,79 @@ def test_without_a_test_command_the_report_is_done_and_says_the_work_waits(repor
 
 def test_an_end_done_twice_writes_one_report(reports_on, kitchen):
     part = leaves(kitchen.world.laptop)[0]
-    run_one(kitchen)
+    run_one(kitchen, STANDIN_REJECT="five_hour", STANDIN_HOLD="300")
     night = runner_mod.Night(kitchen.run())
     record = first_record(kitchen, part)
     saved = record["report"]
+    assert saved["id"] and record["gave_back"]["id"]
     night.report_end(record)   # the record already holds its report
     assert record["report"] == saved
-    del record["report"]   # a record that lost it: the plan's own report is the one found and saved
+    del record["report"]   # a record that lost it: the report that is REPORT_OF its own GiveBack is the one found and saved
     night.report_end(record)
     assert record["report"]["id"] == saved["id"]
     assert len([r for r in reports(kitchen.world.laptop) if r["part"] == part]) == 1
+
+
+def test_the_runner_adopts_only_the_report_of_its_own_give_back_never_one_found_by_part_and_time(reports_on, kitchen):
+    part = leaves(kitchen.world.laptop)[0]
+    run_one(kitchen)
+    night = runner_mod.Night(kitchen.run())
+    record = first_record(kitchen, part)
+    first = record.pop("report")
+    night.report_end(record)   # no GiveBack of its own: a report of the part on that branch since it started is not this record's
+    assert record["report"]["id"] and record["report"]["id"] != first["id"]
+    assert len([r for r in reports(kitchen.world.laptop) if r["part"] == part]) == 2
+
+
+def test_a_helper_with_no_agent_in_the_plan_gets_one_report_in_the_plan_by_the_talk_box_and_no_orphan(reports_on, kitchen):
+    part = leaves(kitchen.world.laptop)[0]
+    run_one(kitchen)
+    night = runner_mod.Night(kitchen.run())
+    base = first_record(kitchen, part)
+    branch_with(kitchen, "other-branch", "x.txt")
+    record = {**base, "branch": "other-branch", "n": 1, "session": "00000000-dead-0000-0000-000000000000"}   # a helper that died before its SessionStart
+    record.pop("report"), record.pop("merge")
+    night.report_end(record)
+    assert record["report"]["id"] and not [n for n in night.data["notes"] if "was not recorded" in n]
+    mine = [r for r in reports(kitchen.world.laptop) if r["branch"] == "other-branch"]
+    assert len(mine) == 1 and mine[0]["agent"].endswith("-talkbox") and mine[0]["id"] == record["report"]["id"]
+    assert all(r["agent"] and r["part"] for r in reports(kitchen.world.laptop))   # no report without its Agent and its part
+
+
+# the stand-in registers its session and ends it at once, as a real Claude session's hooks do (STANDIN_HOOK_COPY names the copy)
+HOOKS_PREFIX = '''import json, os, subprocess, sys
+_hook_args = sys.argv[1:]
+if os.environ.get("STANDIN_HOOK_COPY") and "--session-id" in _hook_args:
+    _session = _hook_args[_hook_args.index("--session-id") + 1]
+    for _event, _extra in (("SessionStart", {"source": "startup"}), ("SessionEnd", {"reason": "logout"})):
+        subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "run", "--copy", os.environ["STANDIN_HOOK_COPY"], "--mode", "tell",
+                        "--person", os.environ["STANDIN_HOOK_PERSON"]],
+                       input=json.dumps({"session_id": _session, "cwd": os.getcwd(), "hook_event_name": _event, **_extra}),
+                       text=True, capture_output=True)
+'''
+
+
+@pytest.fixture
+def letgo_often(monkeypatch):
+    """`up`'s look for holders that have gone every half second (a test asks for it before `kitchen`, which starts `up`)."""
+    switches_on(monkeypatch, "work_list", "part_reports", holders.SWITCH)
+    for env in (ENV, os.environ):
+        monkeypatch.setitem(env, holders.EVERY_ENV, "0.5")
+
+
+def test_a_part_finished_while_its_merge_tests_outlast_the_let_go_sweep_has_one_done_report_and_none_given_back(letgo_often, kitchen):
+    part = leaves(kitchen.world.laptop)[0]
+    kitchen.test_cmd = f'{sys.executable} -c "import time; time.sleep(6)"'   # the merge tests take far longer than a sweep
+    wrap = kitchen.world.tmp / "standin_claude_wrap.py"
+    wrap.write_text(HOOKS_PREFIX + REPORT_PREFIX + PREFIX + wrap.read_text())
+    done = kitchen.cli(*argv(kitchen, "--foreground", helpers=1),
+                       env={"STANDIN_HOOK_COPY": str(kitchen.world.laptop), "STANDIN_HOOK_PERSON": JONATHAN})
+    assert done.returncode == 0, done.stdout + done.stderr
+    record = first_record(kitchen, part)
+    assert record["merge"] and record["end_reason"] == "finished"
+    mine = [r for r in reports(kitchen.world.laptop) if r["part"] == part]
+    assert [(r["end"], r["by"]) for r in mine] == [("done", "program")], mine
+    assert record["report"]["id"] == mine[0]["id"]
 
 
 def test_a_report_that_cannot_be_recorded_is_saved_with_no_id_and_one_note_line(reports_on, kitchen, monkeypatch):

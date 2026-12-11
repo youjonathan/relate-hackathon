@@ -199,22 +199,33 @@ def facts_for(copy_dir, holder: dict, part: str, gone: str, conn=None) -> dict:
             "commit": commit, "files": files, "tests": tests, "folder": folder}
 
 
-def _overnight_tests(copy_dir, session) -> str | None:
-    """The test result an All-Nighter run recorded for this session's helper, when there is one."""
+def _overnight_records(copy_dir, session):
+    """The records of an All-Nighter run's helpers that ran this session, newest folder first (none for no session)."""
     if not session:
-        return None
+        return
     home = Path(copy_dir).resolve().parent / "overnight"
     try:
         found = sorted(home.glob("*/helpers/*/record.json"))
     except OSError:
-        return None
+        return
     for path in reversed(found):
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if not isinstance(record, dict) or record.get("session") != session:
-            continue
+        if isinstance(record, dict) and record.get("session") == session:
+            yield record
+
+
+def _is_overnight_helper(copy_dir, session) -> bool:
+    """Whether an All-Nighter run started the helper that ran this session: the run, not this sweep, writes the end report
+    of that part."""
+    return next(_overnight_records(copy_dir, session), None) is not None
+
+
+def _overnight_tests(copy_dir, session) -> str | None:
+    """The test result an All-Nighter run recorded for this session's helper, when there is one."""
+    for record in _overnight_records(copy_dir, session):
         merge = record.get("merge")
         if isinstance(merge, dict) and "tests_passed" in merge:
             return f"tests {'passed' if merge['tests_passed'] else 'failed'} at {merge.get('at')}"  # stand-in words (picks page)
@@ -324,9 +335,11 @@ def report_end(copy_dir, holder: dict, part: str, facts: dict, text: str, out: d
     """With the switch `part_reports` on: the part's report for this give-back, by the program, with the note's own text
     (`partreport.record`, through `gate`, the one the give-back already holds), unless a report of the part on that branch
     was recorded since the holder started. A report that cannot be made never undoes the give-back: `out["report"]` is its
-    id, or None with `out["report_why"]` saying why."""
+    id, or None with `out["report_why"]` saying why. A holder that an overnight run started gets none: the run writes the
+    report of its part when the helper ends, after its merge tests, and a report found here first would call a finished
+    part given back. The report is the holder's own Agent's (`REPORTED`)."""
     from . import partreport, switches
-    if gate is None or not switches.is_on(partreport.SWITCH, copy_dir):
+    if gate is None or not switches.is_on(partreport.SWITCH, copy_dir) or _is_overnight_helper(copy_dir, holder.get("session")):
         return
     try:
         branch = facts.get("branch")
@@ -341,7 +354,7 @@ def report_end(copy_dir, holder: dict, part: str, facts: dict, text: str, out: d
         finally:
             data.close()
         out["report"] = partreport.record(copy_dir, part, "given-back", text, branch, commit, facts.get("tests") or "",
-                                          by="program", agent=None, title=facts.get("part_title") or "", gate=gate, note="")
+                                          by="program", agent=holder.get("agent"), title=facts.get("part_title") or "", gate=gate, note="")
     except Exception as e:
         out["report"], out["report_why"] = None, str(e) or type(e).__name__
 

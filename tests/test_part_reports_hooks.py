@@ -95,9 +95,26 @@ def test_a_gone_holders_give_back_writes_one_program_report_and_off_none(world, 
     assert [(d["part"], d["note"]) for d in done] == [(CHOICE_MATCH, "branch")] and done[0]["report"].startswith("partreport-")
     [report] = rows(world, REPORT_ROWS)
     assert (report["end"], report["by"], report["part"], report["note"]) == ("given-back", "program", CHOICE_MATCH, "")
+    assert report["agent"] == agent_id(world)   # the holder's own Agent reports it, not the talk box
     assert report["text"] == git(folder, "show", f"feature-history:.given-back/{CHOICE_MATCH}.md").rstrip("\n")   # the record keeps the text without its last newline
     assert holdernote.sweep(world.laptop, "laptop", hooks.Gate(world.laptop), ended_since="2000-01-01T00:00:00Z") == []
     assert len(rows(world, REPORT_ROWS)) == 1
+
+
+def test_a_gone_holder_an_overnight_run_started_gets_a_note_but_no_report_from_the_sweep(world, ups, holders_and_reports):
+    import json
+    folder = repo_on_branch(world.tmp / "work")
+    ready(world, ups)
+    began(world, ups, SESSION, folder)
+    assert claim(world, CHOICE_MATCH, "history list", folder=folder).returncode == 0
+    hook(world, "SessionEnd", extra={"reason": "logout"}, folder=folder)
+    record = world.laptop.resolve().parent / "overnight" / "run1" / "helpers" / "01" / "record.json"   # the run's record of the helper that ran this session
+    record.parent.mkdir(parents=True)
+    record.write_text(json.dumps({"n": 1, "session": SESSION, "part": {"id": CHOICE_MATCH}}), encoding="utf-8")
+    assert holdernote._is_overnight_helper(world.laptop, SESSION) and not holdernote._is_overnight_helper(world.laptop, "another-session")
+    done = holdernote.sweep(world.laptop, "laptop", hooks.Gate(world.laptop), ended_since="2000-01-01T00:00:00Z")
+    assert [(d["part"], d["note"]) for d in done] == [(CHOICE_MATCH, "branch")] and "report" not in done[0]
+    assert rows(world, REPORT_ROWS) == []   # the run writes that part's report when the helper ends
 
 
 def test_a_gone_holders_give_back_with_the_switch_off_writes_no_report(part_reports_off, world, ups, monkeypatch):

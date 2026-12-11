@@ -12,8 +12,10 @@ give-back. The reports are the team's word, written through the gatekeeper by th
 
 Who writes one, where: the overnight run when a helper ends (`overnight/runner.py`), a helper that gives its part back
 itself (`hooks.give_back`) and the program when a gone holder's part is given back (`holdernote.py`). Who reads them:
-Talk's "Since you last looked" (`talknext.news`), the morning summary (`overnight/summary.py`) and a fresh helper that
-takes the part on. One end gets one report: `exists_since` is the check a writer makes first.
+Talk's "Since you last looked" (`talknext.news`) and the morning summary (`overnight/summary.py`). One end gets one
+report, kept by each writer in its own way: the runner takes only the report that is `REPORT_OF` its own record's
+GiveBack (`for_giveback`), `hooks.give_back` makes a new GiveBack so none exists, and `holdernote` looks with
+`exists_since` first and writes none for an overnight run's helper (the runner writes that part's report).
 
 A run saves a report in a helper's `record.json` under the key `report` (`as_saved`, read back with `from_saved`).
 
@@ -55,6 +57,13 @@ END_WORDS = {
     "given-back": "gave back",   # stand-in words (picks page)
     "failed": "stopped without finishing",   # stand-in words (picks page)
 }
+# stand-in words (picks page): the same ends after "The program reported “Title”", for a report no helper's Agent made
+PROGRAM_END_WORDS = {
+    "done": "finished",   # stand-in words (picks page)
+    "given-back": "was given back",   # stand-in words (picks page)
+    "failed": "stopped without finishing",   # stand-in words (picks page)
+}
+TALKBOX_NAME = "talk box"   # the name of the talk box's Agent (`decided.TALKBOX_NAME`)
 # stand-in words (picks page): what the "why" line of a program report is called for each end
 WHY_LABELS = {
     "done": "How it ended",   # stand-in words (picks page)
@@ -119,14 +128,13 @@ def program_report(title: str, part_id: str, end: str, why: str, branch: str, co
                    commits=()) -> str:
     """The report the program writes from the record: Markdown made only from its arguments (no model, no file content,
     no token, key or home path), at most `TEXT_MAX` characters. It says the part, who worked on it, how it ended and why
-    (`why`, one line; for `given-back` the same labels and facts as `giveback.program_note`), the branch and its last
+    (`why`, one line; the opening lines are `giveback.header_lines`, the ones `giveback.program_note` opens with), the branch and its last
     commit, the last test result (or that none ran), what was left (a helper did not write it down, so read the branch
     and the part's "done when" list) and what was done (`commits`: up to 20 commit subject lines since the helper
     started, each one line; none given says no commits were made). The commit list is last and loses lines from its end
     first when the whole would pass the limit."""
     if end not in ENDS:
         raise PartReportError(f"The end {end!r} is not one of {', '.join(ENDS)}.")   # stand-in words (picks page)
-    tests = giveback.clean_tests(tests)
     subjects = [_one(c, SUBJECT_MAX) for c in list(commits)[:COMMITS_MAX]]
     subjects = [s for s in subjects if s]
 
@@ -134,13 +142,8 @@ def program_report(title: str, part_id: str, end: str, why: str, branch: str, co
         done = ([f"- {_one(s, SUBJECT_MAX)}" for s in subjects[:shown]]   # stand-in words (picks page)
                 + ([f"- … and {len(subjects) - shown} more"] if shown < len(subjects) else []))   # stand-in words (picks page)
         return "\n".join([
-            f"# {_one(title) or part_id}",   # stand-in words (picks page)
-            "",
-            f"- Part: {_one(part_id)}",   # stand-in words (picks page)
-            f"- Started by: {_one(helper) or 'a helper'}",   # stand-in words (picks page)
-            f"- {WHY_LABELS[end]}: {_one(why, giveback.WHY_MAX) or END_WORDS[end]}",   # stand-in words (picks page)
-            f"- Branch: {_one(branch)}, last commit {_one(commit)}",   # stand-in words (picks page)
-            f"- Last test results: {tests or 'none ran'}",   # stand-in words (picks page)
+            *giveback.header_lines(title, part_id, WHY_LABELS[end], _one(why, giveback.WHY_MAX) or END_WORDS[end], branch,
+                                   commit, tests, helper, giveback.WHY_MAX),
             "",
             "## What is left",   # stand-in words (picks page)
             "",
@@ -188,6 +191,27 @@ def may_record(copy_dir) -> tuple[bool, str]:
     return False, NO_SLIP
 
 
+AGENT_QUERY = "MATCH (a:Agent {id: $a}) RETURN a.id AS id"
+
+
+def agent_in_plan(copy_dir, agent) -> bool:
+    """Whether `agent` is an Agent in the plan now (a helper that died before its SessionStart is not), read through the
+    copy's read-only connection; False when the plan cannot be read."""
+    from .pagedata import PageData, PageDataError
+    if not isinstance(agent, str) or not agent:
+        return False
+    try:
+        data = PageData(Path(copy_dir))
+    except PageDataError:
+        return False
+    try:
+        return bool(data._read(lambda: data._rows(AGENT_QUERY, {"a": agent})))
+    except PageDataError:
+        return False
+    finally:
+        data.close()
+
+
 def _line(value, what: str, required: bool, limit: int = giveback.TEXT_MAX, cut: bool = False) -> str:
     try:
         return giveback._line(value, what, required, limit, cut)
@@ -206,8 +230,9 @@ def record(copy_dir, part: str, end: str, text: str, branch: str, commit: str, t
            agent: str | None = None, giveback_id: str | None = None, title: str = "", gate=None, note: str | None = None,
            copy=None) -> str:
     """Record a PartReport through the running gatekeeper as the laptop's helper: the item, `REPORTS_ON` the part,
-    `REPORTED` from `agent` (the helper's Agent id) or, when None, the laptop's talk-box Agent, and `REPORT_OF` the
-    GiveBack `giveback_id` when given (it must be in the plan). Returns the id (`partreport-<copy>-<16 hex>`).
+    `REPORTED` from `agent` (the helper's Agent id, which must be an Agent in the plan) or, when None, the laptop's
+    talk-box Agent, and `REPORT_OF` the GiveBack `giveback_id` when given (it must be in the plan). Everything is checked
+    before anything is written, so a refusal leaves no half a report. Returns the id (`partreport-<copy>-<16 hex>`).
 
     `text` goes through `clean_text` (so key text, the token and paths never reach the record) and is refused when
     nothing is left; `tests` through `giveback.clean_tests`; `title` and `commit` are one line; `branch` is
@@ -249,7 +274,7 @@ def record(copy_dir, part: str, end: str, text: str, branch: str, commit: str, t
     fields["tests"] = giveback.clean_tests(_line(tests, "tests", False, 10 * giveback.TESTS_MAX, cut=True))
     name = client.copy_name(copy_path)
     if name is None:
-        raise PartReportError(f"{copy_path} is not a copy folder")   # stand-in words (picks page)
+        raise PartReportError("this folder is not a copy folder")   # stand-in words (picks page)
     ok, line = may_record(copy_path)
     if not ok:
         raise PartReportError(line)
@@ -273,12 +298,15 @@ def record(copy_dir, part: str, end: str, text: str, branch: str, commit: str, t
         try:
             parts = handout._plan(data)
             known = {g["id"] for g in giveback.every(data)} if giveback_id else set()
+            agent_there = agent is None or bool(data._read(lambda: data._rows(AGENT_QUERY, {"a": agent})))
         except PageDataError as e:
             raise PartReportError(f"The plan could not be read ({e}), so nothing was recorded.") from None   # stand-in words (picks page)
     finally:
         data.close()
     if part not in parts:
         raise PartReportError(f"The part {part} is not a part in the plan now, so nothing was recorded.")   # stand-in words (picks page)
+    if not agent_there:
+        raise PartReportError(f"{agent} is not an Agent in the plan, so nothing was recorded.")   # stand-in words (picks page)
     if giveback_id and giveback_id not in known:
         raise PartReportError(f"The give-back {giveback_id} is not in the plan, so nothing was recorded.")   # stand-in words (picks page)
     try:
@@ -365,6 +393,8 @@ def line(report: dict) -> str:
     who = (report.get("helper") or "").strip() or "A helper"   # stand-in words (picks page)
     what = _one(report.get("title")) or _one(report.get("part")) or "a part"   # stand-in words (picks page)
     at = _one(report.get("at"))
+    if str(report.get("agent") or "").endswith("-talkbox") or who == TALKBOX_NAME:   # the program wrote it, no helper's Agent did
+        return f"The program reported “{what}” {PROGRAM_END_WORDS.get(report.get('end'), 'ended')}" + (f" at {at}" if at else "")   # stand-in words (picks page)
     return f"{who} {END_WORDS.get(report.get('end'), 'ended')} “{what}”" + (f" at {at}" if at else "")   # stand-in words (picks page)
 
 

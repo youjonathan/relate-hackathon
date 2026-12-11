@@ -258,6 +258,39 @@ def test_a_report_is_refused_in_one_plain_line_for_what_it_cannot_record(world, 
     assert read(world.laptop, partreport.every) == []
 
 
+def test_an_agent_the_plan_does_not_have_is_refused_before_anything_is_written(world, ups, on, no_secrets):
+    one_copy(world, ups)
+    ghost = "agent-laptop-ghost0001"   # an id of this laptop's shape that no SessionStart ever made
+    assert not partreport.agent_in_plan(world.laptop, ghost)
+    assert "is not an Agent in the plan" in refused(partreport.record, world.laptop, agent=ghost, **args())
+    nodes = read(world.laptop, lambda d: d._read(lambda: d._rows("MATCH (r:PartReport) RETURN r.id AS id")))
+    assert nodes == [] and read(world.laptop, partreport.every) == []   # no half a report: not the item, not a link
+    partreport.record(world.laptop, **args())
+    assert partreport.agent_in_plan(world.laptop, "agent-laptop-talkbox")
+
+
+def test_a_folder_that_is_not_a_copy_is_refused_without_its_path(tmp_path, on, no_secrets):
+    folder = tmp_path / "not-a-copy-folder"
+    folder.mkdir()
+    text = refused(partreport.record, folder, **args())
+    assert text == "this folder is not a copy folder" and str(tmp_path) not in text
+
+
+def test_the_line_of_a_report_the_talk_box_made_says_the_program_not_a_helper():
+    box = {"end": "done", "title": "Title", "at": "2026-12-10T03:04:05Z", "agent": "agent-laptop-talkbox", "helper": "talk box"}
+    assert partreport.line(box) == "The program reported “Title” finished at 2026-12-10T03:04:05Z"
+    assert partreport.line({**box, "end": "given-back"}) == "The program reported “Title” was given back at 2026-12-10T03:04:05Z"
+    assert partreport.line({**box, "end": "failed", "at": ""}) == "The program reported “Title” stopped without finishing"
+    assert "talk box" not in partreport.line(box)
+    assert partreport.line({**box, "agent": "agent-laptop-0a1b", "helper": "helper 02"}) == "helper 02 finished “Title” at 2026-12-10T03:04:05Z"
+
+
+def test_a_program_report_opens_with_the_same_lines_as_the_programs_state_note():
+    note = giveback.program_note("Calendar view", CAL, "cap", BRANCH, "abc1234", "3 passed", "helper 01")
+    report = partreport.program_report("Calendar view", CAL, "given-back", giveback.REASON_WHY["cap"], BRANCH, "abc1234", "3 passed", "helper 01")
+    assert report.split("\n")[:7] == note.split("\n")[:7]
+
+
 def test_a_long_text_and_a_long_test_line_are_cut_not_refused(world, ups, on, no_secrets):
     one_copy(world, ups)
     partreport.record(world.laptop, **args(text="word " * 2000, tests="line one\nline two " + "x" * 600))

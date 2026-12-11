@@ -1,5 +1,6 @@
-"""The part reports from end to end (switch `part_reports`): one overnight run with stand-in helpers ends three parts, one done
-with the helper's own report file, one given back with no note from the helper, one failed with a refused merge. The plan holds
+"""The part reports from end to end (switch `part_reports`): one overnight run that takes the plan's next parts itself (no `--parts`,
+the only kind of run that gives a part back) with stand-in helpers ends three parts, one done with the helper's own report file, one
+failed with a refused merge, one given back at the usage cap with no note from the helper. The plan holds
 exactly three reports, Talk's news lists them first newest first and each opens in full through `GET /api/reports/<id>`, and the
 run's morning summary lists the same three lines in the same order with the same texts. One laptop, a real `up`, the stand-in
 `claude`; no model, no Keychain read, no real Claude Code, Codex or OpenCode.
@@ -62,7 +63,7 @@ def test_three_parts_end_three_ways_and_the_plan_talk_and_the_summary_tell_the_s
     wrap = kitchen.world.tmp / "standin_claude_wrap.py"
     wrap.write_text(BY_PART + REPORT_PREFIX + PREFIX + wrap.read_text())
     env = {"STANDIN_REPORT_PART": first, "STANDIN_WRITE_REPORT_FOR": names[first], "STANDIN_CAP_FOR": names[third]}
-    done = kitchen.cli(*argv(kitchen, "--foreground", helpers=1, parts=(first, second, third)), env=env)
+    done = kitchen.cli(*argv(kitchen, "--foreground", helpers=1), env=env)   # no --parts: the run takes the next parts in the plan's order, so the work list gives the third back
     assert done.returncode == 0, done.stdout + done.stderr
 
     # the plan: exactly three reports, one for each part, with their ends and who wrote them
