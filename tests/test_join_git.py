@@ -296,10 +296,10 @@ def test_each_sign_in_stop_line_appears_once_exit_1_and_nothing_is_made(world, c
     flat = " ".join(out.split())
     assert code_ == 1 and out.strip().count("\n") == 0 and repo in flat and flat.endswith("Nothing was made"), out
     if case == "no-sign-in":
-        assert "has no sign-in that reaches" in flat and "`gh auth login`" in flat and "run the same join line again" in flat
-        assert "Ask the owner" not in flat
+        assert "cannot reach" in flat and "`gh auth login`" in flat and "https://cli.github.com" in flat and "run the same join line again" in flat
+        assert "Ask the owner to add you on GitHub" in flat and "Collaborators" in flat
     else:
-        assert "is signed in, but" in flat and "Ask the owner to add you to the repo" in flat and "run the same join line again" in flat
+        assert "is signed in, but" in flat and "Ask the owner to add you on GitHub" in flat and "run the same join line again" in flat
         assert "gh auth login" not in flat
     made_nothing(world)
 
@@ -314,7 +314,7 @@ def test_a_stop_line_is_the_error_event_of_join_events(world):
     events = [json.loads(x) for x in done.stdout.splitlines()]
     errors = [e for e in events if e["event"] == "error"]
     assert done.returncode == 1 and len(errors) == 1 and [e["event"] for e in events] == ["error"], done.stdout
-    assert "Ask the owner to add you to the repo" in errors[0]["text"] and SSH_REPO in errors[0]["text"]
+    assert "Ask the owner to add you on GitHub" in errors[0]["text"] and SSH_REPO in errors[0]["text"]
     made_nothing(world)
 
 

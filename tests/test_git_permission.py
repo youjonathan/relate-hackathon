@@ -218,7 +218,7 @@ def test_a_mistyped_keychain_variable_gives_no_helper_settings_with_the_real_pro
     done = subprocess.run([str(JOIN), code, "--home", str(home), "--person", "emma", "--no-project", "--app-permission"],
                           capture_output=True, text=True, timeout=90, env=env, stdin=subprocess.DEVNULL)
     said = " ".join((done.stdout + done.stderr).split())
-    assert done.returncode == 1 and "own git sign-in is used for the team's repo" in said and "has no sign-in that reaches" in said, said
+    assert done.returncode == 1 and "own git sign-in is used for the team's repo" in said and "cannot reach" in said, said
     assert not home.exists()
 
 
@@ -780,7 +780,7 @@ def test_the_option_with_no_git_sign_in_of_the_laptops_own_stops_with_the_sign_i
     home = w.base / "emma-home"
     code_, out = w.emma(code_for(w), home, "--app-permission", askpass=False).finish(timeout=90)
     flat = " ".join(out.split())
-    assert code_ == 1 and "has no sign-in that reaches" in flat and "`gh auth login`" in flat, out
+    assert code_ == 1 and "cannot reach" in flat and "`gh auth login`" in flat, out
     assert "own git sign-in is used for the team's repo" in flat
     made_nothing(w, home)
     assert keychain_calls(w.keychain) == [] and w.server.by_user == {}
@@ -923,7 +923,7 @@ def test_without_the_option_the_laptops_own_sign_in_is_used_and_it_has_none(clip
     w = clipboard
     home = w.base / "emma-home"
     code_, out = w.emma(code_for(w), home, askpass=False).finish(timeout=90)
-    assert code_ == 1 and "has no sign-in that reaches" in out and "`gh auth login`" in out, out
+    assert code_ == 1 and "cannot reach" in out and "`gh auth login`" in out, out
     made_nothing(w, home)
     assert keychain_calls(w.keychain) == [] and w.server.by_user == {}   # the app's permission is not read unless asked for
 
