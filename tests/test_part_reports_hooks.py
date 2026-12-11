@@ -95,7 +95,7 @@ def test_a_gone_holders_give_back_writes_one_program_report_and_off_none(world, 
     assert [(d["part"], d["note"]) for d in done] == [(CHOICE_MATCH, "branch")] and done[0]["report"].startswith("partreport-")
     [report] = rows(world, REPORT_ROWS)
     assert (report["end"], report["by"], report["part"], report["note"]) == ("given-back", "program", CHOICE_MATCH, "")
-    assert report["text"] == git(folder, "show", f"feature-history:.given-back/{CHOICE_MATCH}.md")
+    assert report["text"] == git(folder, "show", f"feature-history:.given-back/{CHOICE_MATCH}.md").rstrip("\n")   # the record keeps the text without its last newline
     assert holdernote.sweep(world.laptop, "laptop", hooks.Gate(world.laptop), ended_since="2000-01-01T00:00:00Z") == []
     assert len(rows(world, REPORT_ROWS)) == 1
 
