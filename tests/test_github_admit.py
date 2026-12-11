@@ -29,9 +29,17 @@ def nothing_left_running_at_the_end():
     assert not left, f"processes of this run's test folders were left running: {left}"
 
 
+class FolderWorld(World):
+    """A World whose runs share through a folder: the origin gives the GitHub repo name; these tests are about admission, not git sharing."""
+
+    @property
+    def args(self):
+        return [*super().args, "--share", "folder"]
+
+
 @pytest.fixture
 def world():
-    w = World()
+    w = FolderWorld()
     subprocess.run(["git", "-C", str(w.project), "remote", "add", "origin", "https://github.com/acme/proj.git"],
                    check=True, capture_output=True)
     try:

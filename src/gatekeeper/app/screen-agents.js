@@ -2,11 +2,11 @@
 // plan, and "Pull an all-nighter" (the All-Nighter run, docs/overnight.md). The left column lists the parts of
 // the plan with their Start buttons; the main column shows the agents grouped by part (state, whether each is on
 // the current plan, what it waits on a person for, the choices it logged, its live output, Review and Merge);
-// the run settings panel opens on the right. #/agents/<run>/<n> is the review of one agent: the plan part it
-// answers beside its changes. It reads GET /api/agents every 2 seconds (its own loop, so a refusal's reason can be
-// shown) and GET /api/agents/<run>/<n>/diff once on entering the review and again when the agent's state changes;
-// it writes through POST /api/agents/start, /api/agents/overnight and /api/agents/<run>/<n>/merge. Every text
-// from the server is set as text, never as markup. A classic script that registers with window.App.
+// the run settings panel opens on the right. "Review changes" goes to the review of a part (screen-review.js,
+// #/review/<run>/<n>); the old address #/agents/<run>/<n> is sent there. It reads GET /api/agents every 2 seconds
+// (its own loop, so a refusal's reason can be shown); it writes through POST /api/agents/start, /api/agents/overnight
+// and /api/agents/<run>/<n>/merge. Every text from the server is set as text, never as markup. A classic script
+// that registers with window.App.
 (function () {
   'use strict';
 
@@ -23,13 +23,15 @@
 
   var S = null;                  // the shown screen's state; null when it is not shown
 
+  function decides() { return App.switchOn('orchestrator_decides'); }   // All-Nighter chooses its settings: no Agents screen, `#/agents` opens AI helpers
+
   function freshPanel() {
     return { open: false, fromStart: false, program: null, parts: {}, next: false, until: '', capKind: 'hours', cap: '', test: '', codex: false,
       helpers: 2, busy: false, error: null, lines: null, week: null, weekReq: null };
   }
   function fresh() {
     return { ans: null, noProject: null, loaded: false, bad: false, panel: freshPanel(), startErr: {}, starting: {}, merging: {},
-      mergeErr: {}, diff: null, diffKey: null, diffState: null, diffFail: false, diffHtml: null, pin: {}, top: {} };
+      mergeErr: {}, pin: {}, top: {} };
   }
 
   // ---- small helpers ----
@@ -57,11 +59,6 @@
     agents().forEach(function (a) { if (a.key === key) out = a; });
     return out;
   }
-  function reviewKey(ctx) {   // "<run>/<n>" for #/agents/<run>/<n>, else null
-    var p = (ctx && ctx.params) || [];
-    return p.length >= 2 ? p[0] + '/' + p[1] : null;
-  }
-  function reviewPath(a) { return '#/agents/' + encodeURIComponent(a.run) + '/' + encodeURIComponent(a.n); }
   function partTitle(id) {
     var out = null;
     plan().parts.forEach(function (p) { if (p.id === id) out = p.title; });
@@ -94,42 +91,22 @@
     });
   }
 
-  // the diff of the shown review: asked once on entering and again when the agent's state changes
-  function ensureDiff(ctx) {
-    var key = reviewKey(ctx);
-    if (!S || !key) { if (S) { S.diffKey = null; S.diff = null; S.diffHtml = null; S.diffFail = false; S.diffState = null; } return; }
-    if (!S.loaded) return;   // the first answer says which agent this is
-    var a = agentByKey(key), st = a ? a.state : null;
-    if (S.diffKey === key && (!a || S.diffState === st)) return;
-    var first = S.diffKey !== key;
-    S.diffKey = key; S.diffState = st;
-    if (first) { S.diff = null; S.diffHtml = null; S.diffFail = false; }
-    var mounted = S, p = ctx.params;
-    App.get('/api/agents/' + encodeURIComponent(p[0]) + '/' + encodeURIComponent(p[1]) + '/diff').then(function (d) {
-      if (S !== mounted || S.diffKey !== key) return;
-      S.diff = d; S.diffHtml = null; S.diffFail = false;
-      App.redraw();
-    }, function () {
-      if (S !== mounted || S.diffKey !== key) return;
-      S.diffFail = true;
-      App.redraw();
-    });
-  }
-
   // ---- the run strip ----
-  function stripHtml() {
-    var run = S.ans && S.ans.run;
+  // The strip of a run: while it runs, when it stops and what it may spend; after it, the ending sentence. `pfx` is the
+  // class prefix of the screen that draws it ("ag" here, "hp" on the AI helpers screen, which draws it too).
+  function runStripHtml(run, pfx) {
     if (!run) return '';
     if (run.running) {
       var until = U.clockTime(run.until) || oneLine(run.until);
-      return '<div class="ag-strip"><span class="dot go"></span><div class="ag-strip-t"><b>All-Nighter is running: it stops at ' + esc(until) +
+      return '<div class="' + pfx + '-strip"><span class="dot go"></span><div class="' + pfx + '-strip-t"><b>All-Nighter is running: it stops at ' + esc(until) +   // stand-in words (picks page)
         ', at the cap of ' + esc(run.cap_text) + '.</b>' + (run.usage_line ? '<span class="t3">Used so far: ' + esc(oneLine(run.usage_line).replace(/\.$/, '')) + '.</span>' : '') + '</div></div>';
     }
     if (run.ended_line) {
-      return '<div class="ag-strip"><span class="dot"></span><div class="ag-strip-t"><span class="t2">' + esc(oneLine(run.ended_line)) + '</span></div></div>';
+      return '<div class="' + pfx + '-strip"><span class="dot"></span><div class="' + pfx + '-strip-t"><span class="t2">' + esc(oneLine(run.ended_line)) + '</span></div></div>';
     }
     return '';
   }
+  function stripHtml() { return runStripHtml(S.ans && S.ans.run, 'ag'); }
 
   // ---- the parts of the plan (left column) ----
   function partPill(p, fork) {
@@ -244,7 +221,7 @@
     });
     return h + '</div>';
   }
-  function stateHtml(a) {
+  function stateHtml(a) {   // the agent's state words, as a pill (the AI helpers screen draws them too)
     return a.state === 'running' ? U.pill('go', a.state_text || 'Running') :
       '<span class="pill"><span class="dot warned"></span>' + esc(oneLine(a.state_text || a.state)) + '</span>';
   }
@@ -252,7 +229,7 @@
     var h = '<div class="ag-card"><div class="ag-ct"><b>' + esc(oneLine(a.program_name || a.program)) + '</b>' + stateHtml(a) +
       '<span class="grow"></span><span class="t3 ag-br" title="' + esc(a.branch) + '">' + esc(oneLine(a.branch)) + '</span></div>';
     h += planLineHtml(a) + waitingHtml(a) + decidedHtml(a) + outputHtml(a);
-    h += '<div class="acts ag-acts"><span class="btn sm" data-go="' + esc(reviewPath(a)) + '">Review changes</span>' + mergeHtml(a) + '</div></div>';
+    h += '<div class="acts ag-acts"><span class="btn sm" data-go="' + esc(App.reviewHref(a.run, a.n)) + '">Review changes</span>' + mergeHtml(a) + '</div></div>';
     return h;
   }
   function newest(x, y) {
@@ -352,74 +329,24 @@
     return h;
   }
 
-  // ---- the review of one agent ----
-  function diffHtml(d) {
-    var h = '<div class="ag-files">';
-    (d.files || []).forEach(function (f) {
-      h += '<div class="ag-file"><span class="ag-fp">' + esc(oneLine(f.path)) + '</span><span class="ag-add">+' + esc(f.added) + '</span><span class="ag-del">−' + esc(f.removed) + '</span></div>';
-    });
-    if (!(d.files || []).length) h += '<div class="note">No file has changed yet.</div>';
-    h += '</div><div class="ag-diff">';
-    String(d.diff == null ? '' : d.diff).split('\n').forEach(function (l) {
-      var c = 'ag-dl';
-      if (/^(\+\+\+|---|diff |index |new file mode|deleted file mode|old mode|new mode|similarity index|rename from|rename to|Binary files)/.test(l)) c += ' ag-dm';
-      else if (l.charAt(0) === '+') c += ' ag-dp';
-      else if (l.charAt(0) === '-') c += ' ag-dn';
-      else if (l.indexOf('@@') === 0) c += ' ag-dh';
-      h += '<div class="' + c + '">' + esc(l) + '</div>';
-    });
-    h += '</div>';
-    if (d.cut) h += '<div class="note ag-cut">The diff is cut here.</div>';
-    return h;
-  }
-  function reviewHtml(key) {
-    var a = agentByKey(key), d = S.diff, planPart = null;
-    var pid = a ? a.part.id : (d && d.part ? d.part.id : null);
-    plan().parts.forEach(function (p) { if (p.id === pid) planPart = p; });
-    var back = '<span class="lk ag-back" data-go="#/agents">Back to Agents</span>';
-    var part = d && d.part ? d.part : planPart;   // the title and note; the Done when list is always the plan's own (the diff's is the run's settings)
-    var doneWhen = planPart && planPart.done_when && planPart.done_when.items ? planPart.done_when.items : null;
-    var left = '<div class="ag-rev-l">' + back;
-    if (!a && !d) left += '<div class="note ag-quiet">' + (S.diffFail ? 'No agent with this number here.' : 'Reading the changes…') + '</div>';
-    if (part) {
-      left += '<div class="ag-rt">' + esc(oneLine(part.title)) + '</div><div class="ag-lab t3">The plan part it answers</div>';
-      left += part.note ? '<div class="ag-rnote">' + esc(String(part.note)) + '</div>' : '<div class="note">This part has no note.</div>';
-      if (doneWhen && doneWhen.length) {
-        left += '<div class="ag-lab t3">Done when' + (planPart.done_when.status === 'draft' ? ' (not accepted yet)' : '') + '</div>';
-        doneWhen.forEach(function (it) { left += '<div class="ag-li"><span class="tk"><i></i></span><span>' + esc(oneLine(it)) + '</span></div>'; });
-      }
-    }
-    if (a) {
-      left += '<div class="ag-lab t3">The agent</div><div class="ag-ct"><b>' + esc(oneLine(a.program_name || a.program)) + '</b>' + stateHtml(a) + '</div>' +
-        planLineHtml(a) + waitingHtml(a);
-    }
-    left += '</div>';
-    var right = '<div class="ag-rev-r">';
-    if (a) right += '<div class="ag-rtop">' + mergeHtml(a) + '</div>';
-    if (d) {
-      right += '<div class="note ag-quiet">' + esc(oneLine(d.branch)) + (d.against ? ' against ' + esc(oneLine(d.against)) : '') + '</div>';
-      if (a && a.state === 'running' && !(d.files || []).length) {
-        right += '<div class="note ag-quiet">Its changes show here once it ends: the run commits its work when the agent stops.</div>';
-      } else {
-        if (S.diffHtml == null) S.diffHtml = diffHtml(d);
-        right += S.diffHtml;
-      }
-    } else right += '<div class="note ag-quiet">' + (S.diffFail ? 'The changes could not be read just now.' : 'Reading the changes…') + '</div>';
-    return left + right + '</div>';
-  }
-
   // ---- the page ----
   function html(ctx) {
     if (!S.loaded) return S.bad ? '<div class="ag-wrap"><div class="ag-noproj note">The Agents screen could not be read just now.</div></div>' : '';
     if (S.noProject) return '<div class="ag-wrap"><div class="ag-noproj note">' + esc(oneLine(S.noProject)) + '</div></div>';
-    var key = reviewKey(ctx);
-    if (key) return '<div class="ag-wrap"><div class="ag-body">' + reviewHtml(key) + '</div></div>';
+    if (decides()) return '';   // no Agents screen: #/agents opens AI helpers
     return '<div class="ag-wrap">' + stripHtml() + '<div class="ag-body">' + partsHtml() + mainHtml() + (S.panel.open ? panelHtml() : '') + '</div></div>';
   }
 
-  var SCROLLS = ['.ag-parts', '.ag-main', '.ag-panel', '.ag-rev-l', '.ag-rev-r'];
+  var SCROLLS = ['.ag-parts', '.ag-main', '.ag-panel'];
+  function toReview(ctx) {   // the old review address (#/agents/<run>/<n>) is the review of a part now: replaced, so Back skips it
+    var p = (ctx && ctx.params) || [];
+    if (p.length < 2) return false;
+    var to = App.reviewHref(p[0], p[1]);
+    if (typeof location.replace === 'function') location.replace(to); else location.hash = to;
+    return true;
+  }
   function draw(el, ctx) {
-    ensureDiff(ctx);
+    if (toReview(ctx)) return;
     var out = html(ctx);
     if (el._html === out) return;
     var saved = {};
@@ -594,12 +521,8 @@
   var def = {
     built: true, nav: 'agents',
     topbar: function (ctx) {
-      var key = reviewKey(ctx), crumb;
-      if (key) {
-        var a = S ? agentByKey(key) : null, title = a ? a.part.title : (S && S.diff && S.diff.part ? S.diff.part.title : null);
-        crumb = '<div class="crumb"><span class="lk" data-go="#/agents">Agents</span><span class="sep">›</span><span>' + esc(oneLine(title == null ? key : title)) + '</span></div>';
-      } else crumb = '<div class="crumb"><span>Agents</span></div>';
-      var btn = S && S.noProject ? '' : '<span class="btn pri" data-ag="open-panel">Pull an all-nighter</span>';
+      var crumb = '<div class="crumb"><span>Agents</span></div>';
+      var btn = S && S.noProject || decides() ? '' : '<span class="btn pri" data-ag="open-panel">Pull an all-nighter</span>';   // stand-in words (picks page)
       return crumb + '<span class="grow"></span>' + btn;
     },
     mount: function (el) {
@@ -618,7 +541,10 @@
     },
     // the plain functions, so tests can call them
     state: function () { return S; },
-    cut: cut
+    cut: cut,
+    runStripHtml: runStripHtml,
+    stateHtml: stateHtml,
+    reviewPath: function (a) { return App.reviewHref(a.run, a.n); }   // where "Review changes" goes (the AI helpers screen draws cards too)
   };
   App.screen('agents', def);
 })();

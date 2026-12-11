@@ -131,6 +131,18 @@ def team_calls_off(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture
+def pins_off(monkeypatch, tmp_path_factory):
+    """The `pins` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "pins")
+
+
+@pytest.fixture
+def product_drawn_off(monkeypatch, tmp_path_factory):
+    """The `product_drawn` switch off, every other switch as the shipped file has it, the same way as `pins_off` does for `pins`."""
+    _switches_off(monkeypatch, tmp_path_factory, "product_drawn")
+
+
+@pytest.fixture
 def invite_talk_off(monkeypatch, tmp_path_factory):
     """The `invite_talk` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
     _switches_off(monkeypatch, tmp_path_factory, "invite_talk")
@@ -155,15 +167,33 @@ def laptop_slots_off(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture
+def orchestrator_decides_off(monkeypatch, tmp_path_factory):
+    """The `orchestrator_decides` switch off (the settings form, "Who takes <part>?" and the Agents screen as before), every other switch as the shipped file has it."""
+    _switches_off(monkeypatch, tmp_path_factory, "orchestrator_decides")
+
+
+@pytest.fixture
 def runner_next_off(monkeypatch, tmp_path_factory):
     """The `runner_next` switch off (a missing `--parts` is an error again), every other switch as the shipped file has it."""
     _switches_off(monkeypatch, tmp_path_factory, "runner_next")
 
 
 @pytest.fixture
+def done_checks_off(monkeypatch, tmp_path_factory):
+    """The `done_checks` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "done_checks")
+
+
+@pytest.fixture
 def notes_writer_off(monkeypatch, tmp_path_factory):
     """The `notes_writer` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
     _switches_off(monkeypatch, tmp_path_factory, "notes_writer")
+
+
+@pytest.fixture
+def fresh_helper_off(monkeypatch, tmp_path_factory):
+    """The `fresh_helper` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "fresh_helper")
 
 
 def needs_overnight_on(module_name: str) -> bool:
@@ -314,3 +344,9 @@ def judge_path_off(monkeypatch, tmp_path_factory):
 def work_list_off(monkeypatch, tmp_path_factory):
     """The `work_list` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
     _switches_off(monkeypatch, tmp_path_factory, "work_list")
+
+
+@pytest.fixture
+def part_reports_off(monkeypatch, tmp_path_factory):
+    """The `part_reports` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "part_reports")

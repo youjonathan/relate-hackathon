@@ -39,6 +39,7 @@
     rights: '<path d="M7 2.5v9M3.5 11.5h7M3 4.5h8M4.2 4.5L2.8 8h2.8L4.2 4.5zM9.8 4.5L8.4 8h2.8L9.8 4.5z"/>',
     work: '<path d="M3 3.5h8M3 7h8M3 10.5h8"/><path d="M1.6 3.5h.1M1.6 7h.1M1.6 10.5h.1"/>',
     agents: '<rect x="2.5" y="2.5" width="9" height="9" rx="2"/><path d="M5 7.2l1.5 1.5L9.2 5.6"/>',
+    pins: '<path d="M7 12V8"/><circle cx="7" cy="5.2" r="2.7"/>',
     event: '<path d="M4 12V2.5"/><path d="M4 3h6.2l-1.4 2.3 1.4 2.3H4"/>',
     copy: '<rect x="5" y="5" width="6.5" height="6.5" rx="1.2"/>' +
       '<path d="M9 5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v4.1A1.2 1.2 0 0 0 3.7 9H5"/>'
@@ -317,7 +318,8 @@
   // ---- screens and routes ----
   var screens = {};
   var current = { name: null, watches: [] };
-  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, agents: 1, rights: 1, work: 1, research: 1, talk: 1, question: 1, video: 1 };
+  var cameFrom = null;   // the screen shown before the current one (the review of a part names the screen it was opened from)
+  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, agents: 1, review: 1, rights: 1, work: 1, research: 1, talk: 1, question: 1, video: 1, pins: 1 };
 
   function screen(name, def) { screens[name] = def || {}; }
   function screenDef(name) {   // the registered definition, so a screen's plain functions can hang on it and tests reach them
@@ -336,12 +338,16 @@
     if (m && Object.prototype.hasOwnProperty.call(ROUTE_NAMES, m[1]) && screens[m[1]] &&
         (m[1] !== 'talk' || switchOn('talk')) &&   // Talk's address is unknown while its switch is off
         (m[1] !== 'agents' || switchOn('overnight')) &&   // so is Agents' while the All-Nighter's switch is off
+        (m[1] !== 'review' || switchOn('overnight')) &&   // and the review of a part's
         (m[1] !== 'rights' || switchOn('team_calls')) &&   // and Rights' while the team calls switch is off
+        (m[1] !== 'pins' || switchOn('pins')) &&   // and Pins' while the pins switch is off
         (m[1] !== 'work' || switchOn('work_list')) &&   // and the work list's while its switch is off
         !(screens[m[1]].unknownWhenOff && !screens[m[1]].built)) {   // a screen that is switched off has no address
       try {
         var rest = m[2].replace(/^\//, '').replace(/\/$/, '');   // "#/helpers/" has no params
         var params = rest === '' ? [] : rest.split('/').map(decodeURIComponent);
+        if (m[1] === 'agents' && params.length < 2 && switchOn('orchestrator_decides')) return { name: 'helpers', params: [] };   // All-Nighter decides: no Agents screen, AI helpers shows the run; #/agents/<run> alone has no screen either
+        if (m[1] === 'work' && switchOn('orchestrator_decides')) return { name: 'helpers', params: [] };   // All-Nighter decides: no Work list screen, AI helpers opens instead
         return { name: m[1], params: params };
       } catch (e) { /* a malformed hash is an unknown one */ }
     }
@@ -765,11 +771,12 @@
     h += navItem('event', ICON.event, 'Event', '', nav === 'event');
     h += navItem('product', ICON.product, 'Product', '', nav === 'product');
     h += navItem('demo', ICON.demo, 'Demo', '', nav === 'demo');
+    if (switchOn('pins')) h += navItem('pins', ICON.pins, 'Pins', '', nav === 'pins');   // stand-in words (picks page)
     h += navItem('notes', ICON.notes, 'Notes', '', nav === 'notes');
     if (switchOn('research')) h += navItem('research', ICON.research, 'Research', '', nav === 'research');
     h += navItem('helpers', ICON.helpers, 'AI helpers', dot + (nHelpers == null ? '' : nHelpers), nav === 'helpers');
-    if (switchOn('overnight')) h += navItem('agents', ICON.agents, 'Agents', '', nav === 'agents');
-    if (switchOn('work_list')) h += navItem('work', ICON.work, 'Work list', '', nav === 'work');   // stand-in words (picks page)
+    if (switchOn('overnight') && !switchOn('orchestrator_decides')) h += navItem('agents', ICON.agents, 'Agents', '', nav === 'agents');
+    if (switchOn('work_list') && !switchOn('orchestrator_decides')) h += navItem('work', ICON.work, 'Work list', '', nav === 'work');   // stand-in words (picks page)
     if (switchOn('team_calls')) h += navItem('rights', ICON.rights, 'Rights', '', nav === 'rights');   // stand-in words (picks page)
     h += navItem('graph', ICON.graph, 'Graph', '', nav === 'graph');
     var laptops = [];
@@ -853,7 +860,7 @@
     var def = screens[r.name];
     var ctx = makeCtx(r);
     if (window.Sky) guard('sky', function () { window.Sky.update(ctx, cannotHearId); });   // the little things: a shooting star when the last helper hears
-    if (current.name !== r.name) enter(r.name, ctx);
+    if (current.name !== r.name) { cameFrom = current.name; enter(r.name, ctx); }
     if (window.App && window.App.talkDock) {   // the chat's dock (talk-dock.js): drawn only while its switch is on
       if (switchOn('talk')) { var th = talkHost(); if (th) guard('talkDock', function () { window.App.talkDock.frame(th, ctx); }); }
       else if (els.td) guard('talkDock', function () { window.App.talkDock.off(els.td); });
@@ -885,7 +892,7 @@
   function pollSlow() {
     Promise.all([
       get('/api/switches').then(function (j) { state.switches = j && typeof j === 'object' ? j : {}; },
-        function () { state.switches = {}; }),   // a failed request switches every screen off
+        function () { if (!state.switches) state.switches = {}; }),   // a failed read keeps the last good answer
       get('/api/helpers').then(function (h) { state.helpers = h; }, function () {}),
       get('/api/copies').then(function (c) { state.copies = c; state.copiesAt = performance.now(); }, function () {})
     ]).then(function () {
@@ -967,6 +974,8 @@
 
   window.App = {
     overturns: overturns,
+    cameFrom: function () { return cameFrom; },
+    reviewHref: function (run, n) { return '#/review/' + encodeURIComponent(run) + '/' + encodeURIComponent(n); },   // the review of one agent's part
     screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn, judgeCards: judgeCards, keepJudgeFocus: keepJudgeFocus,
     util: {
       noHooks: noHooks, endedFor: endedFor, endedPill: endedPill, noHooksLine: noHooksLine, noHooksLead: noHooksLead, notHeardWords: notHeardWords, noHooksPill: noHooksPill,

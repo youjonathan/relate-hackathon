@@ -31,7 +31,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from gatekeeper import actions, changes, crew, decided, demo, demotests, event, eventtext, hooks, gatekeeper as gk_module, keys, notesrecords, passkeys, research, saidback, session, slips, sorting, team_example as ex
+from gatekeeper import actions, changes, crew, decided, demo, demotests, event, eventtext, hooks, gatekeeper as gk_module, keys, notesrecords, passkeys, productdrawing, research, saidback, session, slips, sorting, team_example as ex
 from gatekeeper.copy import Copy, init_copy, install_slip, store_helper_key
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.kinds import load as load_kinds
@@ -57,6 +57,7 @@ HELPER_ALLOW = [
     *research.SLIP_LINES,
     *demotests.SLIP_LINES,
     *notesrecords.SLIP_LINES,
+    *productdrawing.SLIP_LINES,
 ]
 IDEA_TITLE = ex.IDEA_TITLE
 V1_SENTENCE = "An app saves everything you copy, so you can paste it again later."  # the spec's words
@@ -562,6 +563,41 @@ def private_material() -> list[bytes]:
     return out
 
 
+DRAWING_AT = "11:02:03"  # the assistant's finished drawing of version 2 is recorded three seconds after Jonathan signs it
+DRAWING_BY = "Jonathan"
+DRAWING_FRAME = "phone"
+KIT_TREE = REPO / "src" / "gatekeeper" / "app" / "product-examples" / "clipboard.json"
+
+
+def example_tree(version_parts: list[str]) -> dict:
+    """The hand-made Clipboard phone drawing (the kit's gallery tree) for version 2: each tagged part id becomes the
+    example's own id for that part (`_cid`). Groundwork is an underneath part (the project's setup, listed in the screen's
+    "Underneath:" line) and has no block; every IN IT part of version 2 is on exactly one block."""
+    tree = json.loads(KIT_TREE.read_text(encoding="utf-8"))
+
+    def retag(block):
+        if "part" in block:
+            block["part"] = _cid(block["part"])
+        for child in block.get("children", ()):
+            retag(child)
+
+    retag(tree)
+    return productdrawing.validate_tree(tree, version_parts, DRAWING_FRAME)
+
+
+def record_drawing(s: "Script", version: str, tree: dict) -> str:
+    """Jonathan's laptop stores the tree and records the ProductDrawing through its helper, as `productdrawing.record_drawing`
+    does for the assistant's finished drawing (that function asks a running `up`; the script's gatekeepers are in-process, so
+    it writes the same item and link with the same fields), with a fixed id so two runs give the same records."""
+    digest = productdrawing.store_tree(s.roots["jonathan"], tree)
+    did = actions.id_prefix(productdrawing.DRAWING, "jonathan") + hooks.sha16("product drawing", version)
+    s.do("jonathan", {"action": "add_item", "kind": productdrawing.DRAWING, "item_id": did,
+                      "fields": {"by": DRAWING_BY, "source": "drawn", "frame": DRAWING_FRAME, "hash": digest, "ext": "json",
+                                 "regions": productdrawing._regions_text("drawn", productdrawing.tagged_parts(tree))}})
+    s.do("jonathan", {"action": "add_link", "link": "DRAWS", "from_id": did, "to_id": version})
+    return did
+
+
 class Script:
     def __init__(self, work: Path):
         self.work = work
@@ -882,6 +918,11 @@ def build(work: Path, target: Path) -> Path:
                                            [(_cid(c), t) for c, t in V2_PART_NOTES.items()],
                                            [(_cid(c), why, words) for c, why, words in V2_DROP_REASONS],
                                            (), [notes[k] for k in CITED_NOTES]))
+            s.swap()
+            # 11:02:03 the assistant's finished drawing of version 2 (the hand-made Clipboard phone drawing) is stored and
+            # recorded on Jonathan's laptop, by Jonathan, and the tree file reaches the other two laptops through sync
+            s.at(DRAWING_AT)
+            record_drawing(s, v2, example_tree([_cid(c) for c in ("history", "pins", "laptop-link", "keyboard-row")]))
             s.swap()
             # seven seconds later the helpers that hear version 2 do so (Matthew's first one is away until 11:08:00)
             s.at("11:02:07")

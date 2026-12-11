@@ -1306,6 +1306,9 @@ def test_a_click_on_a_part_that_needs_a_part_in_the_run_is_not_told_it_is_outsid
         def tonight(self, records):
             return {}
 
+        def usage_check(self, records, now, write=True):
+            return runner.usage.check(self.run, self.settings, records, now, write)
+
     monkeypatch.setattr(runner, "Night", FakeNight)
     monkeypatch.setattr(runner, "up_running", lambda kit: True)
     monkeypatch.setattr(runner, "_claude_ready", lambda *a, **k: None)
@@ -1385,17 +1388,19 @@ def start_in_process(kitchen, monkeypatch, capsys, argv):
     return say(capsys)
 
 
-def test_a_stop_time_that_has_gone_today_says_tomorrow_and_how_far_away_in_the_start_line_and_status(
+def test_a_stop_time_that_has_gone_today_says_tomorrow_and_how_far_away_in_the_start_line_and_status(orchestrator_decides_off, 
         kitchen, capsys, monkeypatch):
     gone = datetime.now() - timedelta(minutes=2)
     if gone.date() != datetime.now().date():
         pytest.skip("just after midnight")
     out = start_in_process(kitchen, monkeypatch, capsys, kitchen.argv(until=gone.strftime("%H:%M")))
     assert re.search(rf"It stops tomorrow at {gone.strftime('%H:%M')}, in 23 hours \d+ minutes, at the cap of 6h of helper time, or when", out), out
-    monkeypatch.setattr(runner, "_runner_alive", lambda data: True)  # no runner was started: read the run as running
-    assert overnight_main(["status", *kitchen.where()]) == 0
-    text = say(capsys)
+    with monkeypatch.context() as alive:   # no runner was started: read the run as running, for the status only
+        alive.setattr(runner, "_runner_alive", lambda data: True)
+        assert overnight_main(["status", *kitchen.where()]) == 0
+        text = say(capsys)
     assert re.search(rf"Stops tomorrow at {gone.strftime('%H:%M')}, in 23 hours \d+ minutes\.", text), text
+    monkeypatch.setattr(runner, "_runner_alive", lambda data: False)  # the first run is over, so a second start is not refused as a second run
     time.sleep(1.1)  # a run's folder is named for its second
     soon = start_in_process(kitchen, monkeypatch, capsys, kitchen.argv(until=(datetime.now() + timedelta(minutes=5)).isoformat(
         timespec="seconds")))
@@ -1414,7 +1419,7 @@ def test_the_percent_range_says_75_to_100(kitchen, capsys):
     refused(kitchen, capsys, kitchen.argv(cap="50%"), "75%")
 
 
-def test_a_missing_setting_is_one_error_line_with_what_it_is_and_an_example(runner_next_off, kitchen, capsys):
+def test_a_missing_setting_is_one_error_line_with_what_it_is_and_an_example(orchestrator_decides_off, runner_next_off, kitchen, capsys):
     done = kitchen.cli("start", *kitchen.where())
     assert done.returncode == 1 and done.stdout == "", done.stdout
     lines = done.stderr.strip().splitlines()
@@ -1451,7 +1456,7 @@ def test_status_with_no_runs_prints_a_start_command_that_carries_the_project_and
     assert f"{runner.SCRIPT} start --parts ... --until ... --cap ... --project {kitchen.repo} --home {kitchen.home}" in text
 
 
-def test_a_missing_setting_error_carries_the_idea(kitchen, capsys):
+def test_a_missing_setting_error_carries_the_idea(orchestrator_decides_off, kitchen, capsys):
     assert overnight_main(["start", *kitchen.where(), "--idea", "idea-x"]) == 1
     text = say(capsys)
     assert text.count("--idea idea-x") == 2 and f"{runner.SCRIPT} parts --project {kitchen.repo} --home {kitchen.home} --idea idea-x lists" in text

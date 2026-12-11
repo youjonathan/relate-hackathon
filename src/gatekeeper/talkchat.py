@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import handout, sorting, talknext
+from . import handout, partreport, sorting, talknext
 from .name import DISPLAY_NAME
 
 STATE_DIR = ("talk", "chat")
@@ -68,9 +68,14 @@ HELPER_ANSWER = "Answer {name}"                    # the box's placeholder
 HELPER_SEND = "Send to {name}"
 HELPER_ANSWERED = "{who} answered: “{words}”"
 HELPER_ALSO = "{who} also answered, later: “{words}”"
+PULL_LINE = "All-Nighter can work through the plan's next ready parts tonight, choosing the stop time, spending, tests and helpers itself."  # stand-in words (picks page)
+PULL_BUTTON = "Pull an all-nighter"  # stand-in words (picks page)
+WORDS_BASIS = "{person} asked for this in Talk."  # stand-in words (picks page): what a word command's answer rests on
 NOT_YET = "Not yet"
 LATER = "Later"
 OPEN_DEMO = "Open the demo"
+MORE_REPORTS_ID = "news:reports_more"   # "and N more reports": never a news line to keep or read, like "news:more"
+REPORT_ID = "news:report:"   # the id of a part report's news line in You (switch `part_reports`): "news:report:<report id>"
 OPTIONS = "Options: "
 DRAFTED = "Drafted: {what}. It waits in New change until a person confirms it."
 MORE_WAIT = "{n} more thing{s} wait{es} after this one."
@@ -91,9 +96,17 @@ ONLY_YOU = "Only you see this"
 # the unbuilt part's item (the partner chat's wording; fixed, no model)
 TAKE_ANSWERS = "{part} answers {n} of the {m} scoring lines ({p} of the {total} points), and no one is building it."
 TAKE_QUESTION = "Who takes {part}?"
+# stand-in words (picks page)
+TAKE_PIN_WAITS = "{who}'s pin waits on it: {words}"
+TAKE_PINS_WAIT = "{who}'s pins wait on it: {words}"   # one person's several pins: said once, the pins' words listed
+OPEN_PINS = "Open the pins"
+PIN_NOTES_MAX = 3                                  # the pins a "Who takes" note names
+PINS_TEAM_MAX = 40                                 # the newest pin lines in Team
 TAKE_BRIEF = "Build “{part}”. You are the only one on it."   # the brief's first words
 TAKE_WHY = "Chosen in Talk: {helper} takes “{part}”"
-TAKE_WHY_RE = re.compile(r"Chosen in Talk: (.+) takes “.*”\Z", re.S)
+TAKE_WHY_RE = re.compile(r"(?:Chosen in Talk|Handed by All-Nighter): (.+?) takes “.*?”(?:: .*)?\Z", re.S)   # the helper's name, from a tap's reason or the program's own
+AUTO_WHY_RE = re.compile(r"Handed by All-Nighter: .+? takes “(.*?)”: (.*)\Z", re.S)   # the part's name and the reason, from the program's own hand-off
+AUTO_HANDED = "Handed {part} to {helper}: {reason}"   # stand-in words (picks page)
 # a free helper's room, said on its button while the switch `room` is on
 ROOM_LEFT = "{left}% left"
 ROOM_HAS = "has room"
@@ -136,6 +149,9 @@ class Inputs:
     invites: list = field(default_factory=list)   # `invites.state`, filled only while the switch `invite_talk` is on and this laptop is the owner's
     rooms: list | None = None        # `PageData.rooms()`'s rows while the switch `room` is on, else None (the take item is then as it always was)
     tools: dict = field(default_factory=dict)   # helper id to its program (`claude-code`, `codex`), read with `rooms`
+    auto: bool = False               # the switch `orchestrator_decides` (with `talk`): All-Nighter hands parts out itself, so Talk asks no "Who takes <part>?"
+    pull: bool = False               # the switch `orchestrator_decides`, a project with a kit and no run going on this laptop: Team ends with the standing "Pull an all-nighter" message
+    pins: list = field(default_factory=list)   # `talknext.pin_events`, filled only while the switch `pins` is on
 
 
 # ---- small words ---------------------------------------------------------------------------------
@@ -498,56 +514,63 @@ def held_holds(stored: str | None, part: str, free_ids: set, versions: list) -> 
             and free_ids <= {i for i in bits[1].split(",") if i})
 
 
-def _best_part(helpers: list, event: dict, handouts: dict, versions: list, held: dict) -> dict | None:
+def _best_part(helpers: list, event: dict, handouts: dict, versions: list, held: dict, pinned: dict | None = None) -> dict | None:
     """The one part `take_part` offers next, given who holds which part: the unbuilt part that answers the most
     points, with the facts of its card. A part the person said "Not yet" to (its `take:<part>` in `held`, with the
     sig it was held under, see `held_holds`) is passed over, so the next part comes in its place."""
-    parts = list(event.get("parts") or [])
+    pinned = pinned or {}
+    parts = list(event.get("parts") or []) or [{"id": i, "title": v["title"]} for i, v in sorted(pinned.items())]   # no plan to read: the pinned parts are the live ones
     live = {p["id"] for p in parts}
     free = free_helpers(helpers, live, handouts)
     if not free:
         return None
     served = {p for t in current_tasks(helpers, live).values() for p in t["parts"]}
-    lines = event["lines"]
+    lines = event.get("lines") or []
     sig_of = lambda pid: "|".join([pid, ",".join(sorted(f["id"] for f in free)), ",".join(sorted(versions))])
     best = None
     for p in parts:
         if p["id"] in served or (handouts.get(p["id"]) or {}).get("laptop") or held_holds(held.get("take:" + p["id"]), p["id"], {f["id"] for f in free}, versions):
             continue
         answered = [ln for ln in lines if any(a["id"] == p["id"] for a in ln.get("answered_by") or [])]
-        if not answered:
+        waiting = (pinned.get(p["id"]) or {}).get("pins") or []   # open pins no helper serves: the part is offered even when it answers no line
+        if not answered and not waiting:
             continue
         points = sum(ln["points"] for ln in answered if isinstance(ln.get("points"), int))
-        if best is None or points > best["p"]:
-            best = {"part": p, "n": len(answered), "p": points, "free": free, "sig": sig_of(p["id"])}
+        if best is None or (points, bool(waiting)) > (best["p"], bool(best["pins"])):
+            best = {"part": p, "n": len(answered), "p": points, "free": free, "sig": sig_of(p["id"]), "pins": waiting}
     return best
 
 
-def take_part(helpers: list, event: dict | None, handouts: dict, versions: list, held: dict | None = None) -> dict | None:
+def take_part(helpers: list, event: dict | None, handouts: dict, versions: list, held: dict | None = None, pinned: dict | None = None) -> dict | None:
     """The part no one builds that answers the most points of the event's scoring lines, with what the item says,
     or None. Unbuilt: live in the current version, no helper's current task serves it, and no laptop was handed it.
     Most points: the sum of the points of the lines it answers; a tie goes to the part that comes first in the plan's
     own order of parts (`event["parts"]`, by id). A part that answers no scoring line is never chosen, and nothing
     appears with no free helper. `held` is the person's `take:<part>` "Not yet" taps (`read_state`'s `held`).
 
+    `pinned` is `talknext.unowned_pins`' answer (with the switch `pins` on): a part with an open pin no helper serves is
+    offered even when it answers no scoring line, and its facts carry those pins (`pins`). Without it nothing changes.
+
     `others` is how many more "Who takes ...?" cards follow this one when it is tapped: the same choice, run again
     with this part handed to a free helper's laptop (which holds back every helper on that laptop), until nothing
     is offered. So the count is made by the code that decides what comes next, never estimated beside it."""
-    if not event or not event.get("event") or not event.get("lines"):
+    event = event if event and event.get("event") else {}
+    lines = event.get("lines") or []
+    if not lines and not pinned:
         return None
     held = held or {}
-    best = _best_part(helpers, event, handouts, versions, held)
+    best = _best_part(helpers, event, handouts, versions, held, pinned)
     if best is None:
         return None
-    best["total"] = sum(ln["points"] for ln in event["lines"] if isinstance(ln.get("points"), int))
-    best["m"] = len(event["lines"])
+    best["total"] = sum(ln["points"] for ln in lines if isinstance(ln.get("points"), int))
+    best["m"] = len(lines)
     sim, cur, others = dict(handouts), best, 0
     while True:
         pick = next((f for f in cur["free"] if f["laptop"]), None)
         if pick is None:
             break
         sim[cur["part"]["id"]] = {"laptop": pick["laptop"], "at": "9999"}   # handed, and no claim yet
-        cur = _best_part(helpers, event, sim, versions, held)
+        cur = _best_part(helpers, event, sim, versions, held, pinned)
         if cur is None:
             break
         others += 1
@@ -594,7 +617,7 @@ def room_order(free: list, rooms: list, tools: dict) -> list:
 
 def take_item(inp: Inputs) -> Item | None:
     take = inp.take
-    if not take:
+    if not take or inp.auto:
         return None
     title = take["part"]["title"] or take["part"]["id"]
     more = 0
@@ -602,6 +625,12 @@ def take_item(inp: Inputs) -> Item | None:
         more = inp.found["more"] + (1 if inp.found["item"] else 0)
     more += take.get("others", 0)
     note = MORE_WAIT.format(n=more, s="" if more == 1 else "s", es="s" if more == 1 else "") if more else ""
+    by_who: dict[str, list] = {}
+    for p in (take.get("pins") or [])[:PIN_NOTES_MAX]:
+        by_who.setdefault(who(p["by"]) or "Someone", []).append(talknext._fit(p["words"], talknext.QUOTE_MAX))
+    waits = " ".join(with_stop((TAKE_PIN_WAITS if len(w) == 1 else TAKE_PINS_WAIT).format(who=name, words="; ".join(w)))
+                     for name, w in by_who.items())
+    note = " ".join(x for x in (waits, note) if x)
     free = take["free"]
     if inp.rooms is None:
         buttons = [button("helper:" + f["id"], f["name"]) for f in free]
@@ -615,7 +644,7 @@ def take_item(inp: Inputs) -> Item | None:
     subject = (f"Who takes {title}?" + NEXT_FREE.format(names=join_names(names), is_are="is" if len(names) == 1 else "are")).strip()
     # no brief box before the tap: the brief shows once, in the agent's "Handed ..." message
     return Item(id="take:" + take["part"]["id"], text=free_sentence(free) + " " + TAKE_QUESTION.format(part=title),
-                buttons=buttons, note=note, happened=TAKE_ANSWERS.format(part=title, n=take["n"], m=take["m"], p=take["p"], total=take["total"]),
+                buttons=buttons, note=note, happened=TAKE_ANSWERS.format(part=title, n=take["n"], m=take["m"], p=take["p"], total=take["total"]) if take["n"] else "",
                 subject=subject, after=more)
 
 
@@ -675,8 +704,10 @@ def handed_messages(handed: list) -> list:
     editable by the person who handed it."""
     out = []
     for h in handed:
-        m = msg(f"handed:{h['part']}", "agent", TAKE_HANDED.format(part=h["title"], laptop=h["laptop"], helper=h["helper"]), h["at"],
-                note=(BRIEF_LABEL + ": " + h["brief"]) if h["brief"] else "")
+        text = TAKE_HANDED.format(part=h["title"], laptop=h["laptop"], helper=h["helper"])
+        if h.get("reason"):   # the program's own hand-off: one line built from its record, never changing after
+            text = AUTO_HANDED.format(part=h["title"], helper=h["helper"], reason=h["reason"])
+        m = msg(f"handed:{h['part']}", "agent", text, h["at"], note=(BRIEF_LABEL + ": " + h["brief"]) if h["brief"] else "")
         m["handed_to"] = h["helper"]   # the helper's name as its own field: the screens read this, never the sentence
         m["_by"], m["_brief"], m["_handout"] = h["by"], h["brief"], h["handout"]
         out.append(m)
@@ -688,8 +719,10 @@ def handed_of(handouts: dict, titles: dict) -> list:
     for part, h in handouts.items():
         found = TAKE_WHY_RE.match(h.get("why") or "")
         if found and h.get("laptop") and part in titles:
-            out.append({"part": part, "title": titles[part], "laptop": h["laptop"], "helper": found.group(1), "at": h["at"],
-                        "by": h["by"], "brief": h["brief"], "handout": h["handout"]})
+            auto = None if h["by"] else AUTO_WHY_RE.match(h["why"])
+            out.append({"part": part, "title": auto.group(1) if auto else titles[part], "laptop": h["laptop"], "helper": found.group(1),
+                        "at": h["at"], "by": h["by"], "brief": h["brief"], "handout": h["handout"],
+                        **({"reason": auto.group(2)} if auto else {})})
     return sorted(out, key=lambda h: (h["at"], h["part"]))
 
 
@@ -708,11 +741,12 @@ def news_skip(state: dict, looked_at: str) -> set:
 
 def read_news(waiting: list, sent) -> tuple[list, str]:
     """What a read of You keeps of the news, `(ids to keep, the time looked_at moves to or "")`. `waiting` are the news
-    lines drawn now, oldest first (never "and N more"); `sent` the ids the page says it drew (None: all). The read keeps
-    the longest run from the oldest that the page drew, with no gap, so nothing older is left waiting behind a kept line,
+    lines drawn now (never "and N more"; the part reports come first in the feed, so they are put in time order here);
+    `sent` the ids the page says it drew (None: all). The read keeps the longest run from the oldest that the page drew,
+    with no gap, so nothing older is left waiting behind a kept line,
     and `looked_at` moves to the newest of them. A read that keeps none moves and marks nothing. No summary is made."""
     kept = []
-    for m in waiting:
+    for m in sorted(waiting, key=lambda m: (not m["at"], m["at"])):   # oldest first (stable: the feed's order within a second)
         if sent is not None and m["id"] not in sent:
             break
         kept.append(m)
@@ -748,7 +782,13 @@ def news_messages(news: dict | None, later: list, kept: list = ()) -> list:
            for k in kept if k["id"][len("news:"):] not in later]
     have = {m["id"] for m in out}
     out += [m for m in _live_news(news, later) if m["id"] not in have]
-    return sorted(out, key=lambda m: (not m["at"], m["at"], m["id"] == "news:more"))   # "and N more" after the lines it follows
+    out = sorted(out, key=lambda m: (not m["at"], m["at"], m["id"] == "news:more"))   # "and N more" after the lines it follows
+    reports = [m for m in out if m["id"].startswith(REPORT_ID)]
+    if reports:   # the part reports first, newest first, then the rest as they were
+        hidden = (news or {}).get("reports_more") or 0
+        note = [msg(MORE_REPORTS_ID, "agent", partreport.more_reports_line(hidden), reports[-1]["at"])] if hidden else []
+        return [*reversed(reports), *note, *[m for m in out if m not in reports]]
+    return out
 
 
 def _live_news(news: dict | None, later: list) -> list:
@@ -759,6 +799,8 @@ def _live_news(news: dict | None, later: list) -> list:
         if l["id"] in later:
             continue
         buttons = [button("demo", OPEN_DEMO, "open", "#/demo"), button("later", LATER)] if l.get("shown") else []
+        if l.get("report"):   # a part report's line opens the full report in the chat (talk-chat.js reads GET /api/reports/<id>)
+            buttons = [button("report", partreport.OPEN_REPORT, "report"), *buttons]
         out.append(msg(f"news:{l['id']}", "agent", plain_times(l["line"]), l.get("at") or "", note=plain_times(l.get("check") or ""),
                        buttons=buttons))
     if news.get("more"):
@@ -778,6 +820,13 @@ def merge_by_time(base: list, extra: list) -> list:
                 out.append(waiting.pop(0))
         out.append(m)
     return out + waiting
+
+
+def pin_messages(pins: list) -> list:
+    """The pins made and the pins marked done or won't do, by their own times, as lines from the program with a link that opens
+    the Pins screen; the newest `PINS_TEAM_MAX`."""
+    return [msg(f"pin:{e['id']}", "agent", plain_times(e["line"]), e["at"], buttons=[button("pins", OPEN_PINS, "open", "#/pins")])
+            for e in sorted(pins, key=lambda e: (e["at"], e["id"]))[-PINS_TEAM_MAX:]]
 
 
 def helper_messages(asks: list, person: str | None) -> list:
@@ -882,6 +931,7 @@ def build(inp: Inputs) -> dict:
             convs[s["conv"]].append(said_msg(s))
     convs["team"] = merge_by_time(convs["team"], [m for i, m in handed.items() if i not in placed])   # a hand-off no tap of this person's caused goes by its own time
     convs["team"] = merge_by_time(convs["team"], helper_messages(inp.asks, person))   # an AI helper's question and its answer go by their own times
+    convs["team"] = merge_by_time(convs["team"], pin_messages(inp.pins))   # so does each pin line
     convs["you"] = merge_by_time(convs["you"], news_messages(inp.news, inp.state["later"], inp.state["news"]))   # and so does each news line
     item = the_item(inp)
     if item is not None:
@@ -896,6 +946,17 @@ def build(inp: Inputs) -> dict:
                     convs[conv].append(msg(item.id + ":happened", "agent", item.happened, "", to=to))
                 convs[conv].append(msg(item.id + ":q", "agent", item.text, "", to=to, note=item.note, buttons=item.buttons,
                                        edit=item.edit))
+    # the answer's first line, shown at the tap, goes once the run's own line (read by then) says the same; so does the
+    # answer to the typed start words (a word command's one answer), as the run's own line was recorded before it
+    own = [m["text"] for m in convs["team"] if not m["id"].startswith("said:pull-")]
+    said_ids = {t["id"] for t in turns if t.get("kind") == "says"}
+    typed = {f"{t['id']}:s0" for t in turns if t.get("kind", "asked") == "asked" and t.get("answered") and len(t.get("sentences") or []) == 1
+             and any((r.get("line") or "") == WORDS_BASIS.format(person=t.get("by")) for r in t.get("rests_on") or [])}
+    says = [m["text"] for m in convs["team"] if m["id"].partition(":")[0] in said_ids]
+    convs["team"] = [m for m in convs["team"] if not ((m["id"].startswith("said:pull-") and any(m["text"] in t for t in own))
+                                                       or (m["id"] in typed and any(m["text"] in t for t in says)))]
+    if inp.pull:   # the standing message is no item: it never takes the one-waiting-thing slot and has no "Not yet"
+        convs["team"].append(msg("pull:q", "agent", PULL_LINE, "", buttons=[button("pull", PULL_BUTTON)]))
     out = {"person": person}
     names = [who(n) for n in inp.people]
     for c in CONVERSATIONS:
@@ -908,7 +969,7 @@ def build(inp: Inputs) -> dict:
             if m["from"] not in ("agent", "person") or m["status"] == "waiting" or m.get("answered"):
                 return False
             if c == "you" and m["id"].startswith("news:"):   # a news line is unread until a read keeps it; "and N more" is never counted
-                return m["id"] != "news:more" and m["id"] not in kept_news_ids
+                return m["id"] not in ("news:more", MORE_REPORTS_ID) and m["id"] not in kept_news_ids
             return m["id"] not in read and not (upto and m["at"] and m["at"] <= upto)   # a kept question was read when it was asked
         unread = sum(1 for m in convs[c] if is_unread(m))
         out[c] = {"who": (join_names(names) + (" sees this" if len(names) == 1 else " see this")) if c == "team" and names

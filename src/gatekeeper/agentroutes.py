@@ -44,9 +44,10 @@ from argparse import Namespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import decided, hooks, sessions, switches
+from . import decided, hooks, reviewdata, sessions, switches
 from .appwrites import WriteError
-from .overnight import cards, claude, donewhen, layout, merge, plan, procs, prompt, runner, safety, summary, workspace
+from .overnight import (cards, checks, choose, claude, donewhen, layout, merge, plan, procs, prompt, runner, safety, summary,
+                        workspace)
 from .overnight.layout import OvernightError, RunPaths
 
 NO_PROJECT = "the page server was started without --project, so the Agents screen has no project"
@@ -65,6 +66,7 @@ COUNT = re.compile(r"\d{1,4}")
 PROGRAMS = ("claude", "codex")
 PROGRAM_NAMES = summary.PROGRAMS
 CLICK_FILE = "click-merge.json"
+STILL_WORKING = "It is still working"  # stand-in words (picks page)
 RUNNER_MERGES = "The run merges it itself when its tests pass"
 ALREADY_MERGED = "It is already merged"
 # the start lines the app leaves out: the screen itself shows the folder and how the run stands
@@ -85,6 +87,27 @@ def screen_words(text) -> str:
         head = text[:found.start()] if found else text
         return head.rstrip(" .,:") + ". " + KIT_ADVICE
     return text
+
+
+ADVICE_CUT = re.compile(r"[;,.]? give (?:--until and --cap|an hours cap such as --cap 6|helper-hours such as 6)\.?$")
+TELL_TALK = 'Tell All-Nighter in Talk what to use instead, for example "stop at 6".'  # stand-in words (picks page)
+
+
+PARTS_CUT = re.compile(r"\. The parts you can pick are listed by .*$")
+PICK_SHOWN = "Pick a part the screen shows."  # stand-in words (picks page)
+
+
+def decided_words(text) -> str:
+    """A refusal reached by a start whose settings All-Nighter decides, in the words the screen uses: the terminal advice
+    (give --until and --cap, give helper-hours) is cut, and the line ends by saying to tell All-Nighter in Talk."""
+    text = _one_line(text)
+    listed = PARTS_CUT.search(text)
+    if listed:   # a part that is not in the plan: the terminal's list command is no use on the screen
+        return text[:listed.start()].rstrip(" .;,") + ". " + PICK_SHOWN
+    found = ADVICE_CUT.search(text)
+    if not found:
+        return screen_words(text)
+    return text[:found.start()].rstrip(" .;,") + ". " + TELL_TALK
 
 
 def _one_line(text) -> str:
@@ -302,7 +325,7 @@ def can_merge(state: str, ended: bool, branch, merged: bool, merging: bool, test
     if merged:
         return False, "Merged"
     if state == "running":
-        return False, "It is still working"
+        return False, STILL_WORKING
     if not ended:
         return False, "It has not been wrapped up yet"
     if not branch:
@@ -474,14 +497,21 @@ def _hide_all(value, token):
     return value
 
 
+def _sessions_read(state: _State, kit: layout.Kit) -> list[dict]:
+    """The session list through Relate, kept 5 seconds under one key: the list read and the diff's session row share it."""
+    def make():
+        try:
+            return sessions.show(kit.copy, show_all=True).get("sessions") or []
+        except sessions.SessionsError:
+            return []
+    return state.cached(("sessions", str(kit.copy)), CACHE_SECONDS, make)
+
+
 def _reads(state: _State, kit: layout.Kit, since: str | None) -> dict:
     """The reads through Relate, kept 5 seconds: the plan, the sessions, the Decided lines; and the token."""
     def make():
         out = {"sessions": [], "decided": [], "copy_name": None}
-        try:
-            out["sessions"] = sessions.show(kit.copy, show_all=True).get("sessions") or []
-        except sessions.SessionsError:
-            pass
+        out["sessions"] = _sessions_read(state, kit)
         try:
             read = decided.show(kit.copy, since=since)
             out["copy_name"] = read.get("copy")
@@ -512,6 +542,29 @@ def _helper_state(record: dict, runner_alive: bool) -> str:
 def _tried(merges: list[dict], record: dict) -> list[dict]:
     """The merges.jsonl lines for this helper, oldest first."""
     return [m for m in merges if m.get("n") == record.get("n") and m.get("branch") == record.get("branch")]
+
+
+def _run_tried(merges: list[dict], record: dict) -> bool:
+    """Whether the run has tried its own merge of the helper's latest end. A helper that was sent back (its record
+    has `resumed_at`) was merged once before it was sent back, so only a line at or after `resumed_at` counts,
+    and there must be a second line (the first line and `resumed_at` can fall in the same second). A line whose
+    time cannot be read does not count."""
+    tried = _tried(merges, record)
+    if not record.get("resumed_at"):
+        return bool(tried)
+    try:
+        since = layout.parse_utc(record["resumed_at"])
+    except (ValueError, TypeError):
+        return False
+    if len(tried) < 2:
+        return False
+    for m in tried[1:]:
+        try:  # each line is read on its own: one bad time does not hide a later good line
+            if layout.parse_utc(m.get("at")) >= since:
+                return True
+        except (ValueError, TypeError):
+            continue
+    return False
 
 
 STOPPED_MERGE = "The merge stopped before it finished; press Merge to try again."
@@ -584,7 +637,7 @@ def _merge_state(data: dict, record: dict, merges: list[dict], click: dict | Non
     info = _merge_view(merges, record, click)
     merging = bool(info and info["state"] == "running")
     merged = bool(info and info["state"] == "done" and info["merged"])
-    runs_it = bool(run_alive and state == "finished" and (settings.get("test") or "").strip() and not _tried(merges, record))
+    runs_it = bool(run_alive and state == "finished" and (settings.get("test") or "").strip() and not _run_tried(merges, record))
     ok, why = can_merge(state, bool(record.get("ended_at")), record.get("branch"), merged, merging,
                         settings.get("test"), runs_it)
     return state, info, ok, why
@@ -621,7 +674,7 @@ def _agent_entry(run: RunPaths, data: dict, record: dict, ctx: dict) -> dict:
     waiting = [{"id": c.get("id"), "question": c.get("question"), "why_person": c.get("why_person"),
                 "source": c.get("source"), "call": c.get("call")}
                for c in ctx["cards"][run.root.name] if c.get("n") == n]
-    return _hide_all({
+    entry = {
         "key": f"{run.root.name}/{n}", "run": run.root.name, "n": n, "program": program,
         "program_name": PROGRAM_NAMES.get(program, program), "part": {"id": part.get("id"), "title": part.get("title")},
         "state": state, "state_text": state_text(state), "branch": record.get("branch"),
@@ -629,7 +682,12 @@ def _agent_entry(run: RunPaths, data: dict, record: dict, ctx: dict) -> dict:
         "plan": plan_line(session, str(part.get("id") or ""), reads["plan"]),
         "output": stream_to_output(program, _tail_lines(paths.stream), token or [], record.get("worktree")),
         "waiting": waiting, "decided": ctx["decided"].get(id(record), []),
-        "merge": merge_info, "can_merge": ok, "merge_why_not": why}, token)
+        "merge": merge_info, "can_merge": ok, "merge_why_not": why}
+    if ctx.get("named"):   # the switch `orchestrator_decides`: the name the AI helpers screen gives this helper, when its session is known
+        entry["name"] = (session or {}).get("name")
+    if (seen := checks.route_view(record)) is not None:
+        entry["checks"] = seen
+    return _hide_all(entry, token)
 
 
 def working_by_part(session_list: list[dict], stale=()) -> dict[str, list[dict]]:
@@ -711,6 +769,15 @@ def _run_view(data: dict, running: bool, token=None) -> dict:
             "notes": [str(n) for n in data.get("notes") or []]}, token)
 
 
+def _choice_view(data: dict, token=None) -> dict | None:
+    """What All-Nighter chose for a run (switch `orchestrator_decides`): its line and the reasons, from run.json."""
+    settings = data.get("settings") or {}
+    choice = settings.get("choice")
+    if not settings.get("decided") or not isinstance(choice, dict):
+        return None
+    return _hide_all({"line": str(choice.get("line") or ""), "why": dict(choice.get("why") or {})}, token)
+
+
 def _codex_ok(state: _State) -> bool:
     command = _codex_cmd()
     return state.cached(("codex", command), CODEX_CACHE_SECONDS, lambda: runner._command_ok(command))
@@ -727,7 +794,7 @@ def get_agents(server) -> tuple[int, dict]:
     alive = {r.root.name: _runner_alive_cached(state, r, d) for r, d in runs[:1] + recent}
     newest = runs[0] if runs else None
     running_run = next(((r, d) for r, d in ([newest] if newest else []) + recent if alive.get(r.root.name)), None)
-    ctx = {"reads": reads, "alive": alive, "decided": {}, "merges": {}, "cards": {}}
+    ctx = {"reads": reads, "alive": alive, "decided": {}, "merges": {}, "cards": {}, "named": choose.is_on(kit.copy)}
     records_of = {}
     for r, d in recent:
         records_of[r.root.name] = runner._records(r)
@@ -744,6 +811,8 @@ def get_agents(server) -> tuple[int, dict]:
               "run": _run_view(newest[1], bool(alive.get(newest[0].root.name)), reads.get("hidden")) if newest else None,
               "agents": agents,
               "takes_next": switches.is_on(runner.SWITCH_NEXT, kit.copy)}   # the switch `runner_next`: the run panel may offer "take the next parts itself"
+    if choose.is_on(kit.copy):   # the switch `orchestrator_decides`: the newest run's choice, said in one line
+        answer["choice"] = _choice_view(newest[1], reads.get("hidden")) if newest else None
     if reads["plan_error"]:
         answer["plan_error"] = _hide(reads["plan_error"], reads.get("hidden"))
     return 200, answer
@@ -770,6 +839,21 @@ def _git(kit: layout.Kit, *args: str) -> subprocess.CompletedProcess:
                           text=True, env=env, timeout=60)
 
 
+def _session_row(state: _State, kit: layout.Kit, record: dict) -> dict | None:
+    """The session list row of the helper's session (what the AI helpers screen shows), from the 5-second sessions read
+    that `_reads` uses too (`_sessions_read`), so no second `sessions.show` runs."""
+    rows = _sessions_read(state, kit)
+    return next((s for s in rows if record.get("session") and s.get("session") == record["session"]), None)
+
+
+def _subjects(kit: layout.Kit, integration: str, branch: str, commit) -> list[str]:
+    """The commit subjects of the helper's own work, oldest first: its branch past the run's branch, or, for a merged
+    helper, the second side of its merge commit."""
+    span = f"{commit}^1..{commit}^2" if commit else f"{integration}..{branch}"
+    done = _git(kit, "log", "--format=%s", "--no-merges", "--reverse", span, "--")
+    return done.stdout.splitlines() if done.returncode == 0 else []
+
+
 def _diff(server, run_id: str, n: str) -> tuple[int, dict]:
     kit = _kit_of(server)
     state = _state_of(server)
@@ -782,17 +866,24 @@ def _diff(server, run_id: str, n: str) -> tuple[int, dict]:
     # a branch that is merged is inside the run's branch, so its own changes are what the merge brought in
     span = [f"{commit}^1", commit] if commit else [f"{integration}...{branch}"]
     token = _hidden_of(state, kit)
-    stat = _git(kit, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--numstat", *span, "--")
+    stat = _git(kit, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--numstat", "-z", *span, "--")
     if stat.returncode != 0:
         raise WriteError(409, "git could not read this branch: " + (_first_line(_hide(stat.stderr, token)) or "no reason given"))
     files = []
-    for line in stat.stdout.splitlines():
-        added, _, rest = line.partition("\t")
+    parts = stat.stdout.split("\0")
+    at = 0
+    while at < len(parts) and parts[at]:
+        added, _, rest = parts[at].partition("\t")
         removed, _, path = rest.partition("\t")
+        at += 1
+        if not path:  # a rename: the old name, then the new one, in the next two pieces
+            path = parts[at + 1] if at + 1 < len(parts) else ""
+            at += 2
         files.append({"path": _hide(path, token), "added": int(added) if added.isdigit() else 0,
                       "removed": int(removed) if removed.isdigit() else 0})
     done = _git(kit, "diff", "--no-color", "--no-ext-diff", "--no-textconv", *span, "--")
     text = _hide(done.stdout, token) if done.returncode == 0 else ""
+    whole = text  # the review counts and looks through the whole diff, not the part the screen is sent
     cut = len(text.encode("utf-8")) > DIFF_MAX
     if cut:
         text = text.encode("utf-8")[:DIFF_MAX].decode("utf-8", errors="ignore")
@@ -803,10 +894,15 @@ def _diff(server, run_id: str, n: str) -> tuple[int, dict]:
         if p["id"] == part.get("id"):
             note = p.get("note") or ""
     items = (data.get("settings") or {}).get("done_when", {}).get(part.get("id"))
+    review = reviewdata.review(record, merged, donewhen.accepted_items(kit.home, str(part.get("id") or "")),
+                               _session_row(state, kit, record), _subjects(kit, integration, branch, commit),
+                               whole, f"{layout.DISPLAY}: ",
+                               merged_elsewhere=bool(merged and merged["merged"] and not commit
+                                                     and merged.get("reason") == ALREADY_MERGED))
     return 200, {"ok": True, "key": f"{run.root.name}/{int(n)}", "branch": branch, "against": integration,
                  "part": _hide_all({"id": part.get("id"), "title": part.get("title"), "note": note,
                                    "done_when": [str(i) for i in items] if items else None}, token),
-                 "files": files, "diff": text, "cut": cut}
+                 "files": files, "diff": text, "cut": cut, "review": _hide_all(review, token)}
 
 
 # ---- starting ----------------------------------------------------------------------------------------------------------
@@ -830,6 +926,11 @@ def _start(server, body: dict) -> tuple[int, dict]:
     if program not in PROGRAMS:
         raise WriteError(400, "program is claude or codex")
     found = _running(kit)
+    if found is None and choose.is_on(kit.copy):   # a part with no run going starts a run that All-Nighter decides
+        code, answer = decided_start(server, [part_id])
+        if code == 200:
+            answer = {"ok": True, "started": True, "run": answer.get("run"), "lines": answer.get("lines")}
+        return code, answer
     if found is None:
         # 200, so the browser's console stays quiet: the screen opens the settings panel on `needs_settings`
         return 200, {"ok": True, "started": False, "needs_settings": True, "reason": NO_RUN}
@@ -849,9 +950,49 @@ def _start(server, body: dict) -> tuple[int, dict]:
     return 200, {"ok": True, "started": True, "agent": entry}
 
 
+def decided_start(server, parts=None) -> tuple[int, dict]:
+    """Starts a run whose every setting All-Nighter decides (switch `orchestrator_decides`): the same as `_overnight` with
+    until, cap, test, Codex and helpers left out. `parts` None takes the plan's next parts."""
+    kit = _kit_of(server)
+    state = _state_of(server)
+    if not choose.is_on(kit.copy):
+        return 409, {"ok": False, "reason": "All-Nighter does not choose its settings here."}  # stand-in words (picks page)
+    if parts is not None and (not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts)):
+        raise WriteError(400, "parts is the ids of the parts to work on")
+    if _running(kit) is not None:
+        return 409, {"ok": False, "reason": "A run is already going: stop it or wait for it to end first."}  # stand-in words (picks page)
+    before = {r.root.name for r, _ in _runs(kit)}
+    args = Namespace(project=str(kit.project), home=None, idea=None, parts=[p.strip() for p in parts] if parts else None,
+                     until=None, cap=None, test=None, test_timeout=DEFAULT_TEST_TIMEOUT, codex=False, codex_only=False,
+                     codex_cmd=_codex_cmd(), claude=_claude_cmd(), helpers=None, model=None, modal=False, foreground=False)
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            runner.cmd_start(args)
+    except OvernightError as e:
+        return (409 if str(e) == runner.RUN_GOING else 400), {"ok": False, "reason": decided_words(e)}
+    made = [(r, d) for r, d in _runs(kit) if r.root.name not in before]
+    if not made:
+        return 500, {"ok": False, "reason": "the run was started but its folder was not found"}
+    run, data = made[0]
+    _reap(state, data.get("runner_pid"))
+    with state.lock:
+        state.cache.clear()
+    return 200, {"ok": True, "run": run.root.name, "lines": [screen_words(line) for line in out.getvalue().splitlines()
+                                                   if line.strip() and not line.startswith(APP_HIDES)]}
+
+
+SETTING_KEYS = ("until", "cap", "test", "codex", "helpers", "program")
+CHOOSES_ITSELF = "All-Nighter chooses this itself; say what you want changed in Talk."  # stand-in words (picks page)
+
+
 def _overnight(server, body: dict) -> tuple[int, dict]:
     kit = _kit_of(server)
     state = _state_of(server)
+    if choose.is_on(kit.copy):   # the switch `orchestrator_decides`: no settings are taken
+        if any(k in body for k in SETTING_KEYS):
+            raise WriteError(400, CHOOSES_ITSELF)
+        return decided_start(server, body.get("parts") or None)
     parts = body.get("parts")
     takes_next = isinstance(parts, list) and not parts and switches.is_on(runner.SWITCH_NEXT, kit.copy)  # `parts: []`: the run takes the plan's next parts itself
     if not takes_next and (not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts)):
@@ -875,7 +1016,7 @@ def _overnight(server, body: dict) -> tuple[int, dict]:
     if isinstance(helpers, bool) or not isinstance(helpers, int) or not 1 <= helpers <= 4:
         raise WriteError(400, "helpers is a number from 1 to 4")
     if _running(kit) is not None:
-        return 409, {"ok": False, "reason": "A run is already going: stop it or wait for it to end first."}
+        return 409, {"ok": False, "reason": "A run is already going: stop it or wait for it to end first."}  # stand-in words (picks page)
     before = {r.root.name for r, _ in _runs(kit)}
     args = Namespace(project=str(kit.project), home=None, idea=None, parts=None if takes_next else [p.strip() for p in parts],
                      until=until.strip(), cap=str(cap).strip(), test=(test or "").strip() or None,
@@ -887,7 +1028,7 @@ def _overnight(server, body: dict) -> tuple[int, dict]:
         with contextlib.redirect_stdout(out):
             runner.cmd_start(args)
     except OvernightError as e:
-        return 400, {"ok": False, "reason": screen_words(e)}
+        return (409 if str(e) == runner.RUN_GOING else 400), {"ok": False, "reason": screen_words(e)}
     made = [(r, d) for r, d in _runs(kit) if r.root.name not in before]
     if not made:
         return 500, {"ok": False, "reason": "the run was started but its folder was not found"}
@@ -928,6 +1069,8 @@ def _click_merge(run: RunPaths, data: dict, n: int) -> dict:
     with merge.merge_lock(tree):
         record = layout.read_json(paths.record) or {}
         part = record.get("part") or {}
+        if not record.get("ended_at"):  # sent back and running again (the run holds this lock to start it): nothing is merged
+            return {"merged": False, "commit": None, "tests_passed": None, "reason": STILL_WORKING}
         known = _merge_view(layout.read_jsonl(run.merges), record, None)
         if known and known["merged"]:
             return {"merged": True, "commit": known["commit"], "tests_passed": known["tests_passed"],

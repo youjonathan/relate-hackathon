@@ -555,7 +555,14 @@ def test_a_good_wake_file_is_read_without_a_word(world, capsys):
 
 # ---- round 4: the wake thread starts when the switch reads on ------------------------------------------------
 
-def test_the_wake_thread_does_not_start_with_the_switch_off_and_starts_when_it_reads_on(world, monkeypatch, wake_off, no_double_take_off):
+@pytest.fixture
+def optional_threads_off(monkeypatch, tmp_path_factory):
+    """Every switch that starts a thread of its own off: wake, no_double_take and orchestrator_decides (its hand-out thread)."""
+    from conftest import _switches_off
+    _switches_off(monkeypatch, tmp_path_factory, "wake", "no_double_take", "orchestrator_decides")
+
+
+def test_the_wake_thread_does_not_start_with_the_switch_off_and_starts_when_it_reads_on(world, monkeypatch, optional_threads_off):
     from gatekeeper.always_on import AlwaysOn
     from gatekeeper.gatekeeper import Gatekeeper
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)

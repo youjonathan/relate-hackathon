@@ -118,7 +118,8 @@ def make(home, name, github=None, person=None) -> dict:
         invitecodes.save_entry(home, name, entry)
     except StartError as e:   # JoinError too: a file of ours that cannot be read, a person name that cannot be used
         raise InviteError(_one_line(e)) from None
-    code = invitecodes.make_code(copy.owner_public_key, entry["kinds_sha256"], name, entry["invite"], git_url)
+    code = invitecodes.make_code(copy.owner_public_key, entry["kinds_sha256"], name, entry["invite"], git_url, saved.get("branch_prefix"),
+                                  **invitecodes.team_release_fields(copy))
     answer = {"name": name, "code": code, "line": invitecodes.invite_line(code, name, entry), "made_at": entry["created_at"]}
     if switches.is_on("join_paths", copy.root):
         answer["install_line"] = invitecodes.install_line(code, name, entry)
@@ -199,7 +200,8 @@ def state(home) -> list[dict]:
                         problem = _person_problem(data, entry.get("person"))
             except invitecodes.JoinError:
                 pass   # a request that is not this invite's is only a request: still waiting
-        code = invitecodes.make_code(copy.owner_public_key, entry.get("kinds_sha256") or copy.kinds.sha256, name, entry["invite"], git_url)
+        code = invitecodes.make_code(copy.owner_public_key, entry.get("kinds_sha256") or copy.kinds.sha256, name, entry["invite"], git_url, saved.get("branch_prefix"),
+                                  **invitecodes.team_release_fields(copy))
         item = {"name": name, "github": entry.get("github"), "person": entry.get("person"), "status": status,
                 "key_id": key_id, "asked_at": asked_at, "problem": problem, "line": invitecodes.invite_line(code, name, entry),
                 "admit": f"{invitecodes.script_line()} invite --name {name}", "_made": str(entry.get("created_at") or "")}

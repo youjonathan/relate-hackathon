@@ -452,6 +452,84 @@ def check_shown(parts: list, by_part: dict | None) -> bool:
     return bool(parts and by_part is not None and any(by_part.get(i) for i, _ in parts[:CHECK_PARTS_MAX]))
 
 
+# stand-in words (picks page)
+PIN_MADE = "{who} pinned a note on {where}: {words}"
+PIN_ON_STEP = "the {step} step's picture"
+PIN_ON_PICTURE = "a picture"
+PIN_DONE = "{who} marked {author}'s pin done: {words}"
+PIN_WONT = "{who} marked {author}'s pin as won't do: {words}"
+PIN_STATE_LINES = {"done": PIN_DONE, "wont": PIN_WONT}
+
+# the pins of the copy, read by the talk box's own small queries (no dependence on the pin screen's reads)
+_PINS = "MATCH (p:Pin) RETURN p.id AS id, p.at AS at, p.by AS by, p.words AS words"
+_PIN_PARTS = "MATCH (p:Pin)-[:ABOUT]->(c:Choice) RETURN p.id AS pin, c.id AS id, c.title AS title ORDER BY c.id"
+_PIN_SENT = "MATCH (p:Pin)-[:SENT_TO]->(a:Agent) RETURN p.id AS pin, a.id AS agent"
+_PIN_STATES = "MATCH (s:PinState)-[:OF]->(p:Pin) RETURN p.id AS pin, s.id AS id, s.at AS at, s.by AS by, s.state AS state"
+_PIN_STEPS = "MATCH (p:Pin)-[:PINNED_ON]->(:Picture)-[:OF]->(d:DemoStep) RETURN p.id AS pin, d.title AS title"
+
+
+def pins_read(data) -> list[dict]:
+    """The copy's pins, oldest first, each `{"id", "at", "by", "words", "step", "parts": [(id, title)], "to": [agent id],
+    "state", "state_id", "state_at", "state_by"}` (`state` is the newest PinState, `open` when none). Nothing unless the
+    switch `pins` is on and the copy's kinds hold the pin kinds; a read that cannot be made gives no pins."""
+    from . import pins, research, switches
+    try:
+        root = Path(data.root)
+        if not switches.is_on("pins", root) or not pins._kinds_allow(research._kinds_in_force(root)):
+            return []
+        rows = data._read(lambda: data._rows(_PINS))
+        parts, sent, states, steps = (data._read(lambda q=q: data._rows(q)) for q in (_PIN_PARTS, _PIN_SENT, _PIN_STATES, _PIN_STEPS))
+        states = [s for s in states if s.get("at")]
+        latest = pins.newest(states, pins.tied_seqs(data._log_entries()[0], states))   # one rule with the Pins screen and the hook note
+    except Exception:   # a copy whose graph has no pins gives none
+        return []
+    out = []
+    for r in rows:
+        if not r.get("id") or not r.get("at"):
+            continue
+        newest = latest.get(r["id"]) or {}
+        step = next((s["title"] for s in steps if s["pin"] == r["id"] and s.get("title")), "")
+        out.append({"id": r["id"], "at": r["at"], "by": r.get("by") or "", "words": r.get("words") or "", "step": step,
+                    "parts": [(c["id"], c.get("title") or c["id"]) for c in parts if c["pin"] == r["id"]],
+                    "to": sorted({a["agent"] for a in sent if a["pin"] == r["id"]}),
+                    "state": newest.get("state") if newest.get("state") in ("open", "done", "wont") else "open",
+                    "state_id": newest.get("id") or "", "state_at": newest.get("at") or "", "state_by": newest.get("by") or ""})
+    out.sort(key=lambda p: (p["at"], p["id"]))
+    return out
+
+
+def pin_events(pins: list) -> list[dict]:
+    """The news events of the pins (`pins_read`'s shape), oldest first: one for each pin made and one for each pin whose
+    newest state is done or won't do (dated by that state), each with the pin's parts."""
+    cap = SECTION["news_line_max"]
+    out = []
+    for p in pins:
+        words = _fit(p["words"], QUOTE_MAX)
+        where = PIN_ON_STEP.format(step=_fit(p["step"], QUOTE_MAX)) if p.get("step") else PIN_ON_PICTURE
+        out.append({"id": f"pin:{p['id']}", "kind": "Pin", "item": p["id"], "at": p["at"], "parts": list(p["parts"]),
+                    "line": _fit(PIN_MADE.format(who=_who(p["by"]) or "Someone", where=where, words=words), cap)})
+        line = PIN_STATE_LINES.get(p["state"])
+        if line and p["state_at"]:
+            out.append({"id": f"pinstate:{p['state_id'] or p['id']}", "kind": "Pin", "item": p["id"], "at": p["state_at"],
+                        "parts": list(p["parts"]), "line": _fit(line.format(who=_who(p["state_by"]) or "Someone", author=_who(p["by"]) or "someone", words=words), cap)})
+    out.sort(key=lambda e: (e["at"], e["id"]))
+    return out
+
+
+def unowned_pins(pins: list, helpers: list, live: set) -> dict:
+    """`{part id: {"title", "pins": [{"id", "by", "words"}]}}`: the open pins that no helper's current task serves (none of its
+    parts is served, as `pins.owners_of` reads it), by each part they are about, oldest first."""
+    from . import pins as pinsmod
+    out = {}
+    for p in pins:
+        ids = [i for i, _ in p["parts"]]
+        if p["state"] != "open" or not ids or pinsmod.owners_of(helpers, live | set(ids), ids):
+            continue
+        for i, title in p["parts"]:
+            out.setdefault(i, {"title": title, "pins": []})["pins"].append({"id": p["id"], "by": p["by"], "words": p["words"]})
+    return out
+
+
 def build_events(changes: list, questions: list, helpers: list, handouts: dict, messages: list, names: dict) -> list[dict]:
     """The events of the news, oldest first, each `{"id", "kind", "item", "line", "at", "parts": [(id, title)]}`:
     a change made, a question asked, a pick, a hand-off, a message (with whether it was heard or said back), a
@@ -531,13 +609,32 @@ def stale_events(data, person: str | None, changes: list) -> list[dict]:
     return out
 
 
+REPORT_LINES_MAX = 20        # the part-report lines the news shows (switch `part_reports`); the rest are counted in `reports_more`
+
+
+def report_events(data) -> list[dict]:
+    """The news events of the part reports (switch `part_reports`, read by the caller), each as `build_events` makes
+    them, `kind` PartReport, `item` the report's id and `report` the same, `parts` the part it is about. Reads only."""
+    from . import partreport
+    return [{"id": f"report:{r['id']}", "kind": partreport.KIND, "item": r["id"], "line": _fit(partreport.line(r), SECTION["news_line_max"]),
+             "at": r["at"], "parts": [(r["part"], r["title"] or r["part"])] if r.get("part") else [], "report": r["id"]}
+            for r in partreport.every(data) if r["at"]]
+
+
 def news(data, person: str | None, looked_at: str, project=None, skip=None) -> dict:
     """`{"lines": [{"id", "kind", "item", "line", "at", "check"}], "total": n}`: the events since `looked_at` (all of
     them when it is empty), oldest first, the newest `news_lines_max` of them, each with the demo check of the parts
     it is about. With `skip` (the chat's own read: the ids the person has already met) the OLDEST lines come, an event at
     exactly `looked_at` is still news unless it is in `skip`, and `"again"` maps each skipped event's id to its line as it
-    reads now. No person, no news. Reads only; a read that cannot be made gives no news, never a wrong line."""
-    from . import talkrecords
+    reads now. No person, no news. Reads only; a read that cannot be made gives no news, never a wrong line.
+
+    With the switch `part_reports` on, the part reports after `looked_at` (the same rules, `skip` included) come FIRST in
+    `lines`, newest first, each `{"id": "report:<id>", "kind": "PartReport", "item": <id>, ..., "report": <id>}`, at most
+    `REPORT_LINES_MAX` of them (with `skip` the reports and the other lines are drawn from ONE oldest-first pool, up to the first
+    that would pass either cap, so every line drawn is older than every line left out; the drawn reports are then shown newest first); the answer then
+    also has `"reports_more"`, how many it left out. They are never part of `total` (which counts only the other lines, so
+    the summary of many and "and N more" are as they were) and the model is never given them. Off, the answer has no such key."""
+    from . import switches, talkrecords
     from .pagedata import PART_NAMES, PageDataError
     if person is None:
         return {"lines": [], "total": 0}
@@ -550,19 +647,41 @@ def news(data, person: str | None, looked_at: str, project=None, skip=None) -> d
         ids = _sorted_unique(held)
         names = {r["id"]: r["title"] for r in data._read(lambda: data._rows(PART_NAMES, {"ids": ids}))} if ids else {}
         stale = stale_events(data, person, changes)
+        reports_on = switches.is_on("part_reports", data.root)
+        reports = report_events(data) if reports_on else []
+        pinned = pin_events(pins_read(data))
     except PageDataError:
         return {"lines": [], "total": 0}
-    events = build_events(changes, questions, helpers, held, messages, names) + stale
+    events = build_events(changes, questions, helpers, held, messages, names) + stale + pinned
     events.sort(key=lambda e: (e["at"], e["id"]))
-    again = {e["id"]: e["line"] for e in events if skip and e["id"] in skip}
+    reports.sort(key=lambda e: (e["at"], e["id"]))
+    again = {e["id"]: e["line"] for e in events + reports if skip and e["id"] in skip}
     if skip is None:
         events = [e for e in events if e["at"] > (looked_at or "")]
+        reports = [e for e in reports if e["at"] > (looked_at or "")]
     else:
         events = [e for e in events if e["at"] >= (looked_at or "") and e["id"] not in skip]
-    kept = events[:SECTION["news_lines_max"]] if skip is not None else events[-SECTION["news_lines_max"]:]
-    by_part = demo_steps_by_part(data, project) if any(e["parts"] for e in kept) else {}
-    return {"lines": [{"id": e["id"], "kind": e["kind"], "item": e["item"], "line": e["line"], "at": e["at"],
-                       "check": check_text(e["parts"], by_part), "shown": check_shown(e["parts"], by_part)} for e in kept], "total": len(events), "again": again}
+        reports = [e for e in reports if e["at"] >= (looked_at or "") and e["id"] not in skip]
+    if skip is None:
+        kept = events[-SECTION["news_lines_max"]:]
+        kept_reports = reports[-REPORT_LINES_MAX:]
+    else:   # ONE oldest-first pool, so everything drawn is older than everything left out and a read can never skip a line
+        kept, kept_reports = [], []
+        for e in sorted(events + reports, key=lambda e: (e["at"], e["id"])):
+            into, cap = (kept_reports, REPORT_LINES_MAX) if e.get("report") else (kept, SECTION["news_lines_max"])
+            if len(into) >= cap:
+                break
+            into.append(e)
+    kept_reports.reverse()   # newest first
+    shown = kept_reports + kept
+    by_part = demo_steps_by_part(data, project) if any(e["parts"] for e in shown) else {}
+    lines = [{"id": e["id"], "kind": e["kind"], "item": e["item"], "line": e["line"], "at": e["at"],
+              "check": check_text(e["parts"], by_part), "shown": check_shown(e["parts"], by_part),
+              **({"report": e["report"]} if e.get("report") else {})} for e in shown]
+    out = {"lines": lines, "total": len(events), "again": again}
+    if reports_on:
+        out["reports_more"] = len(reports) - len(kept_reports)
+    return out
 
 
 def news_facts(lines: list[dict]) -> list[dict]:
