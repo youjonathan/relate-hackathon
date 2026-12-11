@@ -10,6 +10,8 @@ Takes the Design screen stills (`#/design`) on the Clipboard example, in a real 
 
 The setup is the one of `tools/pins-options-check/` (the tool imports its helpers): a scratch git project from the Clipboard example with a demo test that shoots its web app, the saved example played into a temporary copy, `up` and the page server (`--person jonathan`, a free port, never 8770) and a stand-in for `claude -p` as the helper `emma-claude`, who takes the Keyboard row part. No real model, no real `claude`, no key.
 
+Before the flow, the base picture is recorded as the signed version's product drawing (`POST /api/product/drawing/picture`) with a box over the Keyboard row, the History list and the Pins and Laptop link parts, so a click on the row names the Keyboard row's owner. If the route refuses, the tool picks Keyboard row in the card's part select.
+
 The flow on `#/design`:
 
 - the product picture `.dz-pic` is the base Clipboard shot (the demo step picture the tool records): `design-point.png`;

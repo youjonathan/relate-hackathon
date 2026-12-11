@@ -97,6 +97,28 @@ def run(args):
         if not pid:
             raise S.Failure("no base picture, so nothing to pin")
 
+        # the base picture is the signed version's product drawing, boxed by part, so a click on the row names the Keyboard row's owner
+        drawn = False
+        try:
+            bx, by, bw, bh = P.row_box(proj, pw.chromium.launch(headless=True, executable_path=args.browser or exe))
+        except Exception as e:
+            raise S.Failure("the Keyboard row could not be placed: %s" % e)
+        changes = jget(port, "/api/changes")["changes"]
+        replaced = {r for c in changes for r in c.get("replaces", [])}
+        version = [c["id"] for c in changes if c["id"] not in replaced][-1]
+        under = round(by + bh + 0.01, 4)
+        regions = [{"part": "choice-jonathan-keyboardrow", "x": round(bx, 4), "y": round(by, 4), "w": round(bw, 4), "h": round(bh, 4)},
+                   {"part": "choice-jonathan-history", "x": 0, "y": 0.08, "w": 1, "h": round(by - 0.09, 4)},
+                   {"part": "choice-jonathan-pins", "x": 0, "y": under, "w": 0.3, "h": 0.04},
+                   {"part": "choice-jonathan-laptoplink", "x": 0.35, "y": under, "w": 0.3, "h": 0.04}]
+        try:
+            P.api(port, "/api/product/drawing/picture", {"version": version, "picture": pid, "regions": regions})
+            drawn = True
+        except Exception as e:
+            why = e.read().decode()[:300] if hasattr(e, "read") else str(e)
+            S.say("The product drawing was refused (%s); the card's part choice will name Keyboard row instead." % why)
+        step(drawn, "the base picture is recorded as %s's product drawing with a box for each part" % version)
+
         # the stand-in owner takes the Keyboard row part
         work = os.path.join(scratch, OWNER)
         os.makedirs(work)
@@ -159,6 +181,10 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env):
     box = pic.bounding_box()
     pic.click(position={"x": box["width"] * (bx + bw * 0.5), "y": box["height"] * (by + bh * 0.5)})   # scrolls the spot into view
     S.wait_until(lambda: page.query_selector(".dz-card") is not None, "the open card", 20, 0.2)
+    if OWNER not in page.inner_text(".dz-card") and page.locator(".dz-card select").count():
+        S.say("The click named another part; choosing Keyboard row in the card.")
+        page.select_option(".dz-card select", label="Keyboard row")
+        S.nap(0.5)
     step(OWNER in page.inner_text(".dz-card"), "the card opens naming %s" % OWNER)
     page.fill("textarea.dz-words", WORDS)
     shot(page, out, "design-card.png", scroll=".dz-card")
@@ -223,7 +249,7 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env):
         return
 
     # ---- use the advised one ----
-    page.locator('button.cv-pick[data-cv-pick="%d"]' % P.PICK).click()
+    page.locator('.dz-stage button.cv-pick[data-cv-pick="%d"]' % P.PICK).click()
     S.wait_until(lambda: str((jget(port, "/api/design/" + rid)["round"]["pick"] or {}).get("n") or "") == str(P.PICK),
                  "the pick to be recorded", 30, 0.3)
     step(True, "Use this on version %d is recorded as Jonathan's pick" % P.PICK)
