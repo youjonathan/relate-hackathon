@@ -42,9 +42,7 @@
     { grow: -40, turn: 0, relaxed: false, hw: 1 },
     { grow: 20, turn: -30, relaxed: true, hw: 1.4 },
     { grow: 20, turn: 22, relaxed: true, hw: 1.8 },
-    { grow: -8, turn: 4, relaxed: true, hw: 1.8 },
-    { grow: -12, turn: -8, relaxed: true, hw: 1.8 },
-    { grow: 0, turn: -8, relaxed: true, hw: 1.8 },
+    { grow: 60, turn: 0, relaxed: true, hw: 1.4 },
     { grow: -28, turn: 0, relaxed: true, hw: 1.2 },
     { grow: -16, turn: 0, relaxed: true, hw: 1.2 },
     { grow: -4, turn: 0, relaxed: true, hw: 1.4 },
@@ -52,7 +50,6 @@
     { grow: -28, turn: 10, relaxed: true, hw: 1.2 },
     { grow: 10, turn: 0, relaxed: true, hw: 1.4 },
     { grow: 30, turn: 0, relaxed: true, hw: 1.4 },
-    { grow: 60, turn: 0, relaxed: true, hw: 1.4 },
     { grow: 30, turn: 10, relaxed: true, hw: 1.4 },
     { grow: 30, turn: -10, relaxed: true, hw: 1.4 },
     { grow: -16, turn: 6, relaxed: true, hw: 1.2 },
@@ -60,7 +57,10 @@
     { grow: -4, turn: -14, relaxed: true, hw: 1.4 },
     { grow: -4, turn: 14, relaxed: true, hw: 1.4 },
     { grow: 0, turn: 20, relaxed: true, hw: 1.2 },
-    { grow: 0, turn: -20, relaxed: true, hw: 1.2 }
+    { grow: 0, turn: -20, relaxed: true, hw: 1.2 },
+    { grow: -8, turn: 4, relaxed: true, hw: 1.8 },
+    { grow: 0, turn: -8, relaxed: true, hw: 1.8 },
+    { grow: -12, turn: -8, relaxed: true, hw: 1.8 }
   ];
   var PIN_VARIANT = { grow: -30, turn: -8, relaxed: true, hw: 1.8 };
   var TAG_LINE = 13, TAG_CARD = 17;   // a link tag stands this far (px) from every other line and from the card
