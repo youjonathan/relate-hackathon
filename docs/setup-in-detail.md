@@ -2,7 +2,7 @@
 
 ## The Mac install line
 
-On a Mac, paste this in Terminal. It builds the app on your own Mac and opens it. Then press the button "Try this out if you're a Relate judge"; no GitHub sign-in is needed. <!-- waits on landing: the judge's button with no GitHub needed --> The app asks where to save the example (the default, `~/All-Nighter Clipboard`, is fine), then opens it with a short tour. Nothing leaves your Mac.
+On a Mac, paste this in Terminal. It builds the app on your own Mac and opens it on the welcome screen. Sign in with GitHub first, then press "Try the example". To sign in, press "Start a project", sign in, then press Back. Signing in afterwards does not let that copy confirm changes. "Try the example" with no sign-in is for looking around. The app asks where to save the example (the default, `~/All-Nighter Clipboard`, is fine), then opens it with a short tour.
 
 ```
 curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash
@@ -39,16 +39,15 @@ The coverage line reads `5 of 5 helpers with work sorted; 4 of 5 have heard vers
 
 ## The Mac app
 
-The install line builds `All-Nighter.app` on your own Mac, so macOS shows no warning. It installs git (through Apple's Command Line Tools window, only if missing), uv, Python 3.12, the project's packages, the `relate` program and Node.js for the build, and takes [36 seconds](desktop.md#how-long-it-takes) on a fast connection with git already there. It installs the newest release; with no release yet it installs `main` as it stands. It opens the app at the end, on "Sign in with GitHub". Step by step: [desktop.md](desktop.md).
+The install line builds `All-Nighter.app` on your own Mac, so macOS shows no warning. It installs git (through Apple's Command Line Tools window, only if missing), uv, Python 3.12, the project's packages, the `relate` program and Node.js for the build, and takes [36 seconds](desktop.md#how-long-it-takes) on a fast connection with git already there. It installs the newest release; with no release yet it installs `main` as it stands. It opens the app at the end, on the welcome screen: "Try the example", "Start a project" and "Join with a code". Step by step: [desktop.md](desktop.md) and [app-setup.md](app-setup.md).
 
 The app's GitHub sign-in asks for one permission, `write:ssh_signing_key`, the right to add a signing key to your account. It gives git no access and cannot read or change your repositories.
 
-The judge's button, "Try this out if you're a Relate judge", sits on the page "No team copy on this Mac yet" and needs no GitHub sign-in. <!-- waits on landing: the judge's button with no GitHub needed --> The judge's copy is a viewer of the saved example: nothing can be signed in it.
+The judge's button, "Try the example", sits on the welcome screen and needs no GitHub sign-in. The copy it makes is the judge's own when the app can use the owner key in the Mac's Keychain; when it cannot, the copy is a viewer of the saved example, for looking around, and the app says so ([judge-path.md](judge-path.md)).
 
 ## Your own team
 
-To use All-Nighter on your own project, the owner starts the team in Terminal: `cd` into the project folder and run `~/All-Nighter/start --github LOGIN` (your GitHub user name) within 30 minutes of signing in to the app. To invite a teammate, run `~/All-Nighter/join invite --github TEAMMATE --person NAME` in the project folder, say yes to the key id, compare the fingerprint with them by voice or video, and type your passphrase. The teammate joins with the owner's line (or the team's repo). The invite is finished in Terminal. [start.md](start.md) and [join.md](join.md) have the steps.
-<!-- if setup screens land by 16:30: The owner can also start the team and invite teammates from the app's own setup screens. -->
+To use All-Nighter on your own project, the owner presses "Start a project" on the welcome screen, signs in with GitHub, and picks the project folder (or an empty project, walked through). To invite a teammate, the owner presses Invite on the team page, compares the fingerprint with them by voice or video, and confirms on one sheet and the Mac's own prompt. The teammate presses "Join with a code" and pastes the owner's line. [app-setup.md](app-setup.md) has the screens. An owner key already locked with a passphrase keeps the Terminal way: `~/All-Nighter/start --github LOGIN` and `~/All-Nighter/join invite --github TEAMMATE --person NAME` in the project folder ([start.md](start.md), [join.md](join.md)).
 
 If joining fails, the owner adds the teammate to the repository on GitHub, and the teammate signs in to git on their Mac once, with GitHub's `gh` tool ([cli.github.com](https://cli.github.com), then `gh auth login`) or with an SSH key they already have on GitHub. The app's GitHub sign-in only adds a signing key, so it does not do this.
 

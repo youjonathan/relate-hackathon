@@ -6,41 +6,41 @@ All-Nighter is one app where your team's agents work from one plan, kept in a Re
 
 Watch the two-minute film: FILM-LINK <!-- waits on landing: the film link, once Jonathan uploads it -->
 
-The pictures below are of an example team: Jonathan, Matthew and Emma are building Clipboard, an iPhone app that keeps what you copy, made of parts such as History, Pins and Keyboard row.
+The pictures below are of an example team: Jonathan, Matthew and Emma are building Clipboard, an iPhone app that keeps what you copy.
 
-**Research and the rubric.** The Event screen holds the deadline and the judging rubric. Paste the contest's rules page and Claude fills in the scoring lines and required items for a person to check. Research agents read sources, challenge your idea and draft which part answers each rubric line, for a person to sign. Once signed, the Event screen shows those parts under each scoring line.
+**Research and the rubric.** The Event screen holds the deadline and the judging rubric. Paste the contest's rules page and Claude fills in the scoring lines and required items for a person to check. Research agents read sources, challenge your idea and draft which part answers each rubric line, shown under that line once a person signs.
 
 ![The Event screen: the deadline and the scoring lines, each with the parts that answer it](docs/screens/readme-event.png)
 
-**Building, with the work split up.** Each agent takes a part of the plan, and the Agents screen lists each agent with its task. <!-- waits on landing: the Agents panels -->
+**Building, with the work split up.** Each agent takes a part of the plan, and the Agents screen lists each with its task. Type "pull an all-nighter" or "start the night" in Talk, at any hour, and agents start on the plan's next ready parts. Or a person runs `claude` in the project folder, and that agent appears the moment it starts.
 
-**Design.** On the Design screen you point at a spot in your product, and the agent that owns that part builds three or four versions in real code, side by side, and names its pick. Click a version to see it up close. Press "Use this" and the agent builds that one.
+**Design.** Point at a spot in your product, and the agent that owns that part builds three or four versions in real code, side by side, and names its pick. Click one to see it up close; "Use this" builds it.
 
 ![The Design screen: four versions of one spot side by side, the agent's pick outlined](docs/screens/readme-design.png)
 
-**Is the demo ready?** "Can we demo right now?" on the Event screen walks your demo step by step, with each step's own test result: what works, what to run again, what a change broke.
+**Is the demo ready?** "Can we demo right now?" on the Event screen walks your demo step by step with each step's test result: what works, what to run again, what a change broke.
 
-**Teammates.** Teammates join with the owner's join code, a GitHub sign-in or one Terminal line, and bring the agents they already pay for (Claude Code, Codex or OpenCode). Your designers' and writers' subscriptions get used too.
+**Teammates.** Teammates join with the owner's code, a GitHub sign-in or one Terminal line, and bring the agents they already pay for (Claude Code, Codex or OpenCode).
 
-**When the plan changes.** In the example, Jonathan signs a new plan: "You paste earlier copies from the keyboard, not from an app." iPhone apps can't read the clipboard in the background, so the change drops Background saver and Account sign-in. Each agent hears it at its next step without anyone telling it, with what it means for its own task.
+**When the plan changes.** In the example, Jonathan signs a new plan: "You paste earlier copies from the keyboard, not from an app." iPhone apps can't read the clipboard in the background, so the change drops Background saver and Account sign-in. Each agent hears it at its next step, with what it means for its own task.
 
-The two agents on dropped parts stop and the others carry on. The Graph screen puts the change in the middle and draws a line to every agent it reaches: red for stopped, white for warned, green for carried on, dashed for not heard yet. In a month of my own builds, 21 of my 71 changes of plan landed while an agent was already working on that exact thing.
+The two agents on dropped parts stop and the others carry on. The Graph screen draws a line from the change to every agent: red for stopped, white for warned, green for carried on, dashed for not heard yet. In a month of my own builds, 21 of my 71 changes of plan landed while an agent was already working on that exact thing.
 
 ![The Graph screen a moment after the change: 3 of 5 agents have heard, and matthew-codex-1 has not heard yet](docs/screens/readme-graph.png)
 
 ![The Agents screen a little later: 4 of 5 have heard, matthew-codex-1 has stopped, and each agent's row says what it heard and what it did](docs/screens/readme-agents.png)
 
-**You stay in charge.** Talk is the app's chat with Claude. You talk a change through there, Talk drafts it, and only a person signs it. <!-- waits on landing: Talk as plain chat, with New change inside it --> When something needs a person, such as an agent's question to the team, it arrives in Talk as one message, and you answer by typing. <!-- waits on landing: build/talk-chat, Talk as one place to type with no buttons -->
+**You stay in charge.** Talk is the app's chat with Claude. You talk a change through there, Talk drafts it, and only a person signs it. When an agent has a question for the team, it arrives in Talk as one message, and you answer by typing.
 
 ![Talk, the chat with Claude, with the box where a person writes a change](docs/screens/readme-talk.png)
 
-**While you sleep.** Overnight, Claude Code or Codex agents work through the plan's next parts, write the tests for what they build, and stop at the time you set. All-Nighter merges their work only when the tests pass, and the morning summary says what waits for you.
+**While you sleep.** Overnight, agents work through the plan's next parts, write tests for what they build, and stop at a time All-Nighter picks. Work merges only when its tests pass, and the morning summary says what waits for you. The wake is on by default: an idle Claude Code or Codex session is woken for any signed change it hasn't heard.
 
 This is an entry in the Relate by Neo4j hackathon.
 
 ## Try it
 
-![The first screen, with the button "Try this out if you're a Relate judge"](docs/screens/readme-signin.png)
+![The welcome screen, with the button "Try the example"](docs/screens/readme-signin.png)
 
 On a Mac (macOS 13 or newer, about 2 GB free), paste this into Terminal and press Return. It builds and opens the app in about a minute (if macOS offers its developer tools, press Install and wait a few minutes more).
 
@@ -48,7 +48,7 @@ On a Mac (macOS 13 or newer, about 2 GB free), paste this into Terminal and pres
 curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash
 ```
 
-Then press "Try this out if you're a Relate judge" on the first screen. You need no GitHub sign-in. The app saves the example team to a folder you pick and opens it with a short tour. Nothing leaves your Mac.
+The app opens on its welcome screen. Sign in with GitHub first, then press "Try the example". To sign in, press "Start a project", sign in, then press Back. Signing in afterwards does not let that copy confirm changes. "Try the example" with no sign-in is for looking around. Either way the app saves the example team to a folder you pick and opens it with a short tour.
 
 On any Mac or Linux with git, curl, and uv or Python 3.11 to 3.13, `./try` prints in Terminal what the change means for each of the five agents; on Linux that is all you get:
 
@@ -117,8 +117,7 @@ read -rs "ANTHROPIC_API_KEY?Paste your Anthropic key, then press Return: "; expo
 
 Then start the app's pages from that same window, with the commands in Setup in detail (linked below).
 
-For your own team, the owner starts the team and finishes each invite in Terminal.
-<!-- if setup screens land by 16:30: For your own team, the owner starts the team and invites teammates from the app's own setup screens. -->
+For your own team, the owner starts the team with "Start a project" on the welcome screen and invites teammates from the team page's Invite button.
 
 The Mac app, the start and invite steps, Windows, and the commands for the key: [docs/setup-in-detail.md](docs/setup-in-detail.md).
 
@@ -132,8 +131,7 @@ The example team's Relate store is committed in this repo at [demo/store/graph](
 - The example team's five agents follow a script. Live Claude Code and Codex agents were checked one at a time.
 - No person has clicked through Windows, and an Intel Mac and Linux on real hardware were not run.
 - Signing with a real fingerprint reader. Passkeys were tested in software only.
-- The owner still starts a team and finishes each invite in Terminal.
-<!-- if setup screens land by 16:30: in place of the line above: The overnight run has its own tests, and no real night is recorded yet. -->
+- The overnight run has its own tests, and no real night is recorded yet.
 
 ## Outside tools, AI use and licence
 

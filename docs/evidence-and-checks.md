@@ -35,8 +35,6 @@ The full table, with where each item is stated: [evidence.md](evidence.md).
 - Two real laptops have never been run together; the tests run several copies on one Mac.
 - No person has clicked through Windows. An Intel Mac and Linux on real hardware were not run.
 - Signing with a real fingerprint reader: only software passkeys and Chromium's virtual authenticator are tested.
-- The owner still finishes starting a team and every invite in Terminal; the app's setup screens are not on.
-<!-- if setup screens land by 16:30: in place of the line above: The owner starts a team and invites teammates from the app's setup screens. -->
-- OpenCode's plugin has limits of its own ([limits.md](limits.md)). The switch `wake` (an on/off setting in `src/gatekeeper/app/switches.json`, on by default) wakes an idle Codex agent; it was tested only with a stand-in model ([always-on.md](always-on.md)).
+- OpenCode's plugin has limits of its own ([limits.md](limits.md)). The switch `wake` (an on/off setting in `src/gatekeeper/app/switches.json`, on by default) wakes an idle Claude Code or Codex agent; the Codex wake was tested only with a stand-in model ([always-on.md](always-on.md)).
 - The Mac app has no icon of its own yet.
 - The relay (a Cloudflare Worker that could hold a key for you) is not deployed, and the app does not use it.
