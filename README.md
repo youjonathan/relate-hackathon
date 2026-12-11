@@ -61,7 +61,7 @@ A hackathon team of three or four, each person with their own AI agents, buildin
 
 ## How it uses Relate
 
-**Mode: directory.** Every laptop keeps the team's plan in its own Relate store, so there is nothing to host. One program, the gatekeeper, is the only writer: it checks each agent's request before writing it and keeps a signed record. The app reads the same store live through Relate's read-only server while the gatekeeper holds it, which a directory store allows and a single-file store refuses.
+**Mode: directory.** Relate keeps a store either as one file or as a folder (directory mode), and only the folder lets the app read the store while the gatekeeper writes to it. Every laptop keeps the team's plan in its own Relate store, so there is nothing to host. One program, the gatekeeper, is the only writer: it checks each agent's request before writing it and keeps a signed record. The app reads the same store live through Relate's read-only server.
 
 What a change means for an agent is a path. Version 2 of the plan DROPS the part "Background saver"; "Copy alerts" is PART_OF it; emma-claude's work SERVES "Copy alerts"; so emma-claude stops, however deep the dropped part sits:
 
@@ -69,13 +69,26 @@ What a change means for an agent is a path. Version 2 of the plan DROPS the part
 version 2 -DROPS-> part "Background saver" <-PART_OF- part "Copy alerts" <-SERVES- work "Copy alerts" <-TOOK- emma-claude
 ```
 
-One query, run on the example's store after `./setup`:
+This query returns each agent a dropped part reaches, with the part, the work and the agent. After `./setup`, run it on the example's store with `.tools/relate --database demo/store/graph --read-only --mode table "<query>"`:
 
 ```
-.tools/relate --database demo/store/graph --read-only --mode table "MATCH (v:Version {id: 'version-jonathan-2'})-[:DROPS]->(d:Choice) RETURN v.sentence AS sentence, d.title AS dropped ORDER BY dropped"
+MATCH (v:Version {id: 'version-jonathan-2'})-[:DROPS]->(d:Choice)
+      <-[:PART_OF*0..]-(c:Choice)<-[:SERVES]-(w:Work)<-[:TOOK]-(a:Agent)
+RETURN d.title AS dropped, c.title AS part, w.title AS work, a.name AS agent
+ORDER BY agent, work
 ```
 
-Every link kind, the second query and the checks on Relate itself: [docs/relate-in-detail.md](docs/relate-in-detail.md).
+```
++--------------------+-------------------+-------------------+-------------------+
+| dropped            | part              | work              | agent             |
++--------------------+-------------------+-------------------+-------------------+
+| "Background saver" | "Copy alerts"     | "Copy alerts"     | "emma-claude"     |
+| "Account sign-in"  | "Account sign-in" | "Account sign-in" | "matthew-codex-1" |
+| "Account sign-in"  | "Account sign-in" | "Sign-in button"  | "matthew-codex-1" |
++--------------------+-------------------+-------------------+-------------------+
+```
+
+Every link kind, two more queries and the checks on Relate itself: [docs/relate-in-detail.md](docs/relate-in-detail.md).
 
 ## Setup and run
 

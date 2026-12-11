@@ -19,7 +19,13 @@ Every laptop keeps its own plan in a Relate graph store, a directory on disk, an
   - Each laptop keeps its own store, so there is nothing to host.
 - What the graph models: the links on that path (`DROPS`, `PART_OF`, `SERVES`, `TOOK`), plus `NEEDS` (a part needs another), `REPLACES` (a version replaces an earlier one), `SIGNED_BY`, `CHANGED` (a file the work changed), `HEARD` (an agent heard a version), `SAID` (what it said back), and `BASED_ON` and `SUPPORTS` (research notes). The rest (103 links, 62 kinds) are in `kinds/team.toml`, the file that says what kinds of item exist and which links are allowed.
 
-## Where the data lives, and two queries
+## Where the data lives, and the queries
+
+The README's query, which follows `PART_OF` from each dropped part down to the agents whose work serves it:
+
+```
+.tools/relate --database demo/store/graph --read-only --mode table "MATCH (v:Version {id: 'version-jonathan-2'})-[:DROPS]->(d:Choice)<-[:PART_OF*0..]-(c:Choice)<-[:SERVES]-(w:Work)<-[:TOOK]-(a:Agent) RETURN d.title AS dropped, c.title AS part, w.title AS work, a.name AS agent ORDER BY agent, work"
+```
 
 `demo/store/graph` is the played example's Relate store, committed in this repo. `demo/store/make_store.py` makes it again, and a test keeps it in step with the saved example. After `./setup`, this runs on it (more queries, and a copy of your own: [look-at-the-graph.md](look-at-the-graph.md)):
 
