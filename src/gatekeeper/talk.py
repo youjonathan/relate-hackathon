@@ -122,6 +122,9 @@ RESEARCH_LINE = ("The facts may hold lines about the shelf's research reports: a
                  "\"\".")
 
 
+FOOTNOTE_MARK = re.compile(r"\s*\[\^[^\]]*\]")
+
+
 def shelf_reports(data, also=()) -> list[dict]:
     """The newest `RESEARCH_REPORTS_MAX` reports of the shelf, and any in `also` (ids a person quoted or picked), oldest
     first (`talkrecords.read_research`); none for a copy that cannot be read as having a shelf."""
@@ -136,7 +139,8 @@ def shelf_reports(data, also=()) -> list[dict]:
 def report_line(rep: dict) -> str:
     """One report as a fact line: its title, when it was written and its short version."""
     follows = " It follows up an earlier report." if rep.get("follows_up") else ""
-    return f'Report {rep["id"]} "{rep["title"]}", written at {_when(rep["at"])}.{follows} {rep["short"]}'.strip()
+    short = " ".join(FOOTNOTE_MARK.sub("", str(rep["short"])).split())   # the footnote marks mean nothing in a fact line
+    return f'Report {rep["id"]} "{rep["title"]}", written at {_when(rep["at"])}.{follows} {short}'.strip()
 
 
 def system_text(calls: list[dict] | None = None, offers=None) -> str:
@@ -438,7 +442,9 @@ def facts(data, turns, handouts=None) -> list[dict]:
         for kind, item, line in talkbits.facts_for(data.root):
             add(kind, item, line, "GET /api/video")
 
-    for rep in shelf_reports(data):   # the shelf's reports, so an answer can name one and compare two (docs/talk.md)
+    # the shelf's reports, so an answer can name one and compare two (docs/talk.md); only where a turn may rest on a report (the
+    # helper slip in force holds that line), else the turn would be half recorded
+    for rep in shelf_reports(data) if talkrecords.rests_on_reports(data.root) else []:
         add("ResearchReport", rep["id"], report_line(rep), "GET /api/research")
 
     shown = list(turns)[-TALK["turns_in_facts"]:]

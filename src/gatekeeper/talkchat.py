@@ -699,6 +699,10 @@ def judge_item(found: dict, item: dict) -> Item:
                 for_people=found.get("for") or [], subject=with_stop(str(item.get("title") or "")), after=more, judge=line)
 
 
+SHARE_NOTE = "Share with the team"   # stand-in words (picks page)
+KEEP_NOTE = "Keep it here"   # stand-in words (picks page)
+
+
 def queue_item(inp: Inputs) -> Item | None:
     found = inp.found
     if not found or not found["item"]:
@@ -708,11 +712,14 @@ def queue_item(inp: Inputs) -> Item | None:
         return judge_item(found, item)
     q = item.get("question")
     buttons = []
-    if q and q.get("options"):
+    if item.get("kind") == "local-note" and item.get("note"):   # a note kept on this laptop: shared or kept here, in Talk
+        buttons += [button("share", SHARE_NOTE), button("keep", KEEP_NOTE)]
+    elif q and q.get("options"):
         buttons += [button("opt:" + o["id"], o["title"]) for o in q["options"]]
     elif isinstance(item.get("opens"), str) and item["opens"].startswith("#/"):
         buttons.append(button("open", "Open", "open", item["opens"]))
-    buttons.append(button("notyet", NOT_YET))
+    if item.get("kind") != "local-note" or not item.get("note"):
+        buttons.append(button("notyet", NOT_YET))
     more = found["more"]
     why = str(item.get("why") or "")
     tail = MORE_WAIT.format(n=more, s="" if more == 1 else "s", es="s" if more == 1 else "") if more else ""

@@ -145,6 +145,7 @@ BACK_FOLLOW_UP = "They're back. I wrote it up as its own report, under the first
 BACK_FIRST = "Here's the report."   # the final mock's words
 CARD_OPEN = "Open"   # the final mock's words
 TOPIC_MAX = 60
+NOT_STARTED = "Research didn't start: {why}"   # stand-in words (picks page)
 
 
 def _topic(asked: str, said: str = "") -> str:
@@ -152,15 +153,50 @@ def _topic(asked: str, said: str = "") -> str:
     return words if len(words) <= TOPIC_MAX else words[:TOPIC_MAX - 1].rstrip() + "…"
 
 
+# what each of the crew's jobs looks into, in plain words (the job names themselves are never shown)
+LOOKS_INTO = {   # stand-in words (picks page)
+    "rules": "the event's rules and judges",
+    "field": "the closest entries and the ideas nobody took",
+    "problem": "first-hand accounts of the problem",
+    "judge": "evidence for each scoring line",
+}
+LOOKS_INTO_REVIEW = "the case for the idea"   # stand-in words (picks page)
+
+
+def looks_into(job: dict) -> str:
+    """What one researcher looks into: the job's own `topic` when the run record gives one, else words for its kind of job
+    (a review job's words come from its checklist's part title), else the first checklist item; never the job's name."""
+    own = " ".join(str(job.get("topic") or "").split())
+    if own:
+        return own
+    name = str(job.get("name") or "")
+    if name in LOOKS_INTO:
+        return LOOKS_INTO[name]
+    items = [str(i) for i in job.get("items") or [] if i]
+    if name.startswith("review"):
+        titles = [m.group(1) for m in (re.search(r"\((.*)\)\Z", i) for i in items) if m]
+        return "the case for " + " and ".join(titles[:2]) if titles else LOOKS_INTO_REVIEW
+    return items[0] if items else "the question"   # stand-in words (picks page)
+
+
 def _row(job: dict, running: bool) -> str:
     """One researcher's row: what it is looking into and, while the run goes, how far along."""
-    name = job.get("name") or "A researcher"
+    name = looks_into(job)
     done, total, status = job.get("done") or 0, job.get("total") or 0, job.get("status")
     if status in ("failed", "stopped"):
         return f"{name}: {status}"   # stand-in words (picks page)
     if running and status != "done" and total:
         return f"{name}: {done} of {total} checked"   # stand-in words (picks page)
     return f"{name}: " + ("finished" if status == "done" or not running else "starting")   # stand-in words (picks page)
+
+
+def stops_line(rules: dict | None) -> str:
+    """The quiet line of a running run: when it stops by itself, from the run's own rules; "" when they are not known."""
+    r = rules if isinstance(rules, dict) else {}
+    minutes, cap = r.get("minutes"), r.get("cap_usd")
+    if not isinstance(minutes, (int, float)) or not isinstance(cap, (int, float)) or isinstance(minutes, bool) or isinstance(cap, bool):
+        return ""
+    return f"Stops by itself at {minutes:g} min or ${cap:g}."   # stand-in words (picks page)
 
 
 def research_messages(inp) -> list:
@@ -184,14 +220,25 @@ def research_messages(inp) -> list:
         if conv is None:
             continue
         topic = _topic(t.get("asked") or "", (t.get("research") or {}).get("question") or "")
-        jobs = run.get("jobs") or [{"name": "Looking into " + topic, "status": "done" if run.get("report") else None}]
+        jobs = run.get("jobs") or [{"topic": topic, "status": "done" if run.get("report") else None}]
         running = bool(run.get("running"))
         for n, job in enumerate(jobs):
             line = _row(job, running)
-            m = talkchat.msg(f"research:{run['id']}:row{n}", "agent", line, run.get("at") or t.get("at") or "",
-                             act=make("researched", line, [job.get("name") or ""], topic=topic))
+            act = make("researched", line, [], detail=stops_line(run.get("rules")) if running else "", topic=topic)
+            if running:
+                act["stop"] = True   # the screen draws a "Stop" link that calls POST /api/research/crew/stop
+            m = talkchat.msg(f"research:{run['id']}:row{n}", "agent", line, run.get("at") or t.get("at") or "", act=act)
             m["conv"] = conv
             out.append(m)
+    for turn_id, why in sorted((found.get("refused") or {}).items()):   # a run asked in a turn that never started
+        t = turns.get(turn_id)
+        conv = conv_of(t) if t else None
+        if conv is None:
+            continue
+        line = NOT_STARTED.format(why=why)
+        m = talkchat.msg(f"research:{turn_id}:refused", "agent", line, t.get("at") or "", act=make("did", line, phrase=line))
+        m["conv"] = conv
+        out.append(m)
     for rep in found.get("reports") or []:
         t = turns.get(rep.get("turn"))
         conv = conv_of(t) if t else None

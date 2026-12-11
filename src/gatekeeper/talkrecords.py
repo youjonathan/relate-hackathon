@@ -287,6 +287,28 @@ def _slip_allows(slip, kinds, lines=None) -> bool:
         return False
 
 
+REPORT_REST_LINE = f"link {KIND} RESTS_ON ResearchReport"
+
+
+def rests_on_reports(copy_dir) -> bool:
+    """Whether a turn may rest on a report here: the copy's kinds have that link and the helper slip in force holds its line
+    (`research.SHELF_SLIP_LINES`). A copy with the shelf's kinds but an older helper slip says no, so a turn is never half
+    recorded on it. False, never an error, when the copy cannot be read."""
+    from . import research, slips
+    from .copy import Copy, load_slipbook
+    copy = Path(copy_dir)
+    try:
+        kinds = research._kinds_in_force(copy)
+        if (KIND, "ResearchReport") not in kinds.links.get("RESTS_ON", ()):
+            return False
+        helper = _helper_name(copy)
+        book, _ = load_slipbook(Copy.open(copy))
+        slip = book.current(helper) if helper else None
+        return slip is not None and slips.parse_grant(REPORT_REST_LINE, kinds).line() in {g.line() for g in slip.grants}
+    except Exception:
+        return False
+
+
 def _helper_name(copy: Path) -> str | None:
     try:
         name = json.loads((copy / "state.json").read_text(encoding="utf-8")).get("helper")
@@ -403,11 +425,12 @@ def record_turn(copy_dir, turn_id: str, turn: dict, person: str, kind: str = "as
             raise TalkRecordError(f"{n} is not a person in the plan, so the turn was not recorded")
     asked_by = bool(person_id) and found.get(person_id, ("",))[0] == "Person"
     parts = _live_parts(copy, mentions or [])
+    rests_on_ok = TARGETS if rests_on_reports(copy) else BASE_TARGETS   # a report only when the helper slip has the line
     targets, seen = [], set()
     for i in parsed["rests_on"]:
         item = i["item"]
         in_graph = found.get(item, ("",))[0]
-        if item and item != turn_id and item not in seen and in_graph == i["kind"] and in_graph in TARGETS:
+        if item and item != turn_id and item not in seen and in_graph == i["kind"] and in_graph in rests_on_ok:
             seen.add(item)
             targets.append((item, i["kind"]))
     # `at` is set by the gatekeeper from the time the record is signed (docs/kinds.md), so it is never sent

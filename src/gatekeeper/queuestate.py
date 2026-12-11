@@ -217,8 +217,11 @@ def _local_items(research: dict) -> list[dict]:
     out = []
     for n in research.get("notes") or []:
         if n.get("local"):
-            out.append(_item(f"local-note:{n['id']}", "local-note", f"Share “{n.get('title') or n['id']}” with the team, or keep it here",
-                             WHY_LOCAL, n.get("at") or "", "#/research"))
+            # Talk draws two actions of its own (share, keep it here); the item opens no screen
+            item = _item(f"local-note:{n['id']}", "local-note", f"Share “{n.get('title') or n['id']}” with the team, or keep it here",
+                         WHY_LOCAL, n.get("at") or "", "")
+            item["note"] = n["id"]
+            out.append(item)
     return out
 
 

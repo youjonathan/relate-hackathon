@@ -14,6 +14,7 @@ import copy as copymod
 import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 from . import assistant, client, decided, handout, invites, invitetalk, questiondraft, queuestate, switches, talkacts, talknext, talkchat, talkrecords
 from .appwrites import WriteError
@@ -155,7 +156,8 @@ class TalkChatWrites:
         ids = {t["id"] for t in turns}
         found["runs"] = [r for r in found["runs"] if r["turn"] in ids]
         found["reports"] = [r for r in found["reports"] if r["turn"] in ids]
-        if not found["runs"] and not found["reports"]:
+        found["refused"] = self._refused(turns, found["runs"])
+        if not found["runs"] and not found["reports"] and not found["refused"]:
             return None
         live = {}
         if found["runs"]:
@@ -166,10 +168,27 @@ class TalkChatWrites:
         for run in found["runs"]:
             seen = live.get(run["id"]) or {}
             run["running"] = bool(seen.get("running"))
-            run["jobs"] = [{"name": j.get("name") or "", "status": j.get("status"),
+            run["rules"] = seen.get("rules") or {}
+            run["jobs"] = [{"name": j.get("name") or "", "topic": j.get("topic") or "", "status": j.get("status"),
+                            "items": [c.get("item") for c in j.get("checklist") or []],
                             "done": sum(1 for c in j.get("checklist") or [] if c.get("done")), "total": len(j.get("checklist") or [])}
                            for j in seen.get("jobs") or []]
         return found
+
+    def _refused(self, turns: list, runs: list) -> dict:
+        """`{turn id: why}` for the newest turn that asked for research and has no run: the runner's own refusal, read from
+        its log (`crewwrites.last_error`); empty when the runner is still starting or left no refusal."""
+        from . import crewwrites
+        asked = [t for t in turns if isinstance(t.get("research"), dict) and t["research"].get("kind") == "ask"]
+        have = {r["turn"] for r in runs}
+        waiting = [t for t in asked if t["id"] not in have]
+        if not waiting:
+            return {}
+        try:
+            why = crewwrites.last_error(Path(self.root))
+        except Exception:
+            why = None
+        return {waiting[-1]["id"]: why} if why else {}
 
     def _feed(self):
         inp, helpers, held, nstate = self._inputs()
@@ -412,7 +431,10 @@ class TalkChatWrites:
         if item is None or item["key"] != key:
             raise WriteError(409, GONE)
         said = None
-        if item["kind"] == "ask" and bid.startswith("opt:"):
+        if item["kind"] == "local-note" and bid in ("share", "keep"):
+            if bid == "share":   # the note is recorded in this person's name, through the research route's own function
+                self.talk._crew().share({"note": item["note"]})
+        elif item["kind"] == "ask" and bid.startswith("opt:"):
             said = self._ask_answered(item, bid[4:])
         elif bid.startswith("opt:"):
             q = found["question"]

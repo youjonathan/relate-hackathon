@@ -40,7 +40,9 @@ DECIDED_FAILED = "All-Nighter's choice could not be written down."
 BAD_WORDS = "the words must be 1 to {} characters, with no character that cannot be kept"
 QUOTE_TEXT_MAX = 2000
 PICKED_MAX = 6
-NO_RESEARCH_START = "The research could not be started: {why}"   # stand-in words (picks page)
+NO_RESEARCH_START = "Research didn't start: {why}"   # stand-in words (picks page)
+NO_WRITEUP_START = "The write-up could not be started: {why}"   # stand-in words (picks page)
+VIEW_WORDS_MAX = 500   # the characters of a person's message kept as their view of a quoted passage
 NO_QUOTE = "The quote could not be kept: {why}"   # stand-in words (picks page)
 NO_WRITEUP = "this turn has no comparison that can still be written up"
 
@@ -500,7 +502,7 @@ class TalkWrites:
         quote = done.get("quote")
         quote_id = None
         if quote:
-            words = done["asked"] if kind == "view" else ""
+            words = self._view_words(done["asked"]) if kind == "view" else ""
             try:
                 quote_id = research.record_quote(self.root, done["by"], quote["section"], quote["start"], quote["end"],
                                                  quote["text"], words, done["id"])
@@ -511,13 +513,28 @@ class TalkWrites:
             follows = asked_for["follows_up"] or (quote["report"] if quote else None)
             try:
                 status, body = self._crew().start_from_talk(done["by"], asked_for["question"], done["id"], quote_id, follows or None)
-                done["research"] = {"kind": "ask", "question": asked_for["question"], "follows_up": follows or ""}
+                if isinstance(body, dict) and body.get("started") is False:   # the crew says why it did not start
+                    done["research_problem"] = NO_RESEARCH_START.format(why=str(body.get("why") or "no reason was given"))
+                else:
+                    done["research"] = {"kind": "ask", "question": asked_for["question"], "follows_up": follows or ""}
             except WriteError as e:
                 done["research_problem"] = NO_RESEARCH_START.format(why=str(e))
             except NotImplementedError as e:
                 done["research_problem"] = NO_RESEARCH_START.format(why=str(e))
         elif kind == "compare":
             done["research"] = {"kind": "compare", "reports": asked_for["reports"]}
+
+    @staticmethod
+    def _view_words(asked: str) -> str:
+        """The message a person sent with a quoted passage, kept as their view: on one line, cut at a word with "…" so that
+        it is at most `VIEW_WORDS_MAX` characters."""
+        one = " ".join(str(asked).split())
+        if len(one) <= VIEW_WORDS_MAX:
+            return one
+        cut = one[:VIEW_WORDS_MAX - 1]
+        if one[VIEW_WORDS_MAX - 1] != " " and " " in cut:   # not in the middle of a word
+            cut = cut.rsplit(" ", 1)[0]
+        return cut.rstrip() + "…"
 
     def write_up(self, turn_id: str) -> tuple[int, dict]:
         """The tap on "Write this up as a report on the shelf": `CrewWrites.compare_writeup` for the reports this turn
@@ -533,7 +550,7 @@ class TalkWrites:
             try:
                 status, body = self._crew().compare_writeup(self.person, list(r["reports"]), turn_id)
             except NotImplementedError as e:
-                raise WriteError(422, NO_RESEARCH_START.format(why=str(e))) from None
+                raise WriteError(422, NO_WRITEUP_START.format(why=str(e))) from None
             self._save({**rec, "writeup": True})
         return status, body
 
