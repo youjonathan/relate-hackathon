@@ -1,0 +1,155 @@
+"""Does the Graph screen's banner ("<name> made this change.", `#toastbox .toast`) cover a helper's label?
+
+    /opt/miniconda3/bin/python tools/graph-banner-check/stills.py OUT_DIR [--browser PATH] [--size WxH] [--scale N]
+
+Plays the saved example (demo/sessions/example) as tools/screen-stills/stills.py does, opens `#/graph` at the moment that tool
+takes `graph.png`, and takes two pictures there: Talk's docked chat closed (`graph-dock-closed.png`) and open
+(`graph-dock-open.png`). In each, the page measures the canvas, the banner and every mark and label inside `#gwrap`
+(`[data-node]`, `.bl`, `.bn`, `.bh`, `.gcard`, the link tags) and prints one line per state:
+`PASS graph-dock-closed canvas=WxH banner=x,y,w,h` or `FAIL graph-dock-closed banner overlaps <name> label`.
+Writes `stills.json` and `stills.log`. Exit 1 on a FAIL, a page console error or any failure. Uses screen-stills' own setup
+(imported, not copied); run it from the repo root with a Python that has Playwright (`modal_check.py` runs it on Modal).
+"""
+import argparse
+import importlib.util
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location("screen_stills", os.path.join(HERE, "..", "screen-stills", "stills.py"))
+ss = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ss)
+
+STATES = (("graph-dock-closed", False), ("graph-dock-open", True))
+
+# Runs in the page: the canvas, the banner and every box inside #gwrap, in page pixels.
+MEASURE = """() => {
+  const box = (r) => ({x: r.left, y: r.top, w: r.width, h: r.height});
+  const canvas = document.querySelector('#canvas');
+  const toast = document.querySelector('#toastbox .toast');
+  const marks = [];
+  const seen = new Set();
+  document.querySelectorAll('#gwrap [data-node], #gwrap .bl, #gwrap .bn, #gwrap .bh, #gwrap .gcard, #gwrap .gtag').forEach(el => {
+    if (seen.has(el)) return;
+    seen.add(el);
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return;
+    const name = el.getAttribute('data-helper') || el.getAttribute('data-node') || el.getAttribute('data-ends') || el.className;
+    marks.push(Object.assign({name: String(name), cls: String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className),
+                              text: (el.innerText || el.textContent || '').trim().slice(0, 60)}, box(r)));
+  });
+  return {canvas: canvas ? {w: canvas.clientWidth, h: canvas.clientHeight} : null, toast: toast ? box(toast.getBoundingClientRect()) : null, marks};
+}"""
+
+
+def overlaps(toast, marks):
+    out = []
+    for m in marks:
+        if toast["x"] < m["x"] + m["w"] and m["x"] < toast["x"] + toast["w"] and toast["y"] < m["y"] + m["h"] and m["y"] < toast["y"] + toast["h"]:
+            out.append(m)
+    return out
+
+
+def run(args):
+    out = os.path.abspath(args.out_dir)
+    os.makedirs(out, exist_ok=True)
+    errors, results = [], []
+    sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ss.REPO, capture_output=True, text=True).stdout.strip() or "unknown"
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        exe, why = ss.pick_browser(pw, args.browser)
+        ss.say(why)
+        browser = pw.chromium.launch(headless=True, executable_path=exe)
+        ss.say("Started headless Chromium at %dx%d, scale %s, time zone UTC." % (ss.WIDTH, ss.HEIGHT, ss.SCALE))
+        try:
+            port = args.port or ss.free_port()
+            play, server, folder = ss.play_and_serve("graph", ss.PACE_AFTER, port)
+            ss.wait_until(lambda: len(ss.get_json(port, "/api/changes")["changes"]) == 2, "version 2 in /api/changes", 120, 0.3)
+            context = browser.new_context(**ss.context_args())
+            page = context.new_page()
+            page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
+            page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
+            page.goto("http://localhost:%d/#/product" % port)
+
+            def at_moment():
+                c = ss.session_clock(port)
+                return c is not None and c - c.replace(hour=0, minute=0, second=0, microsecond=0) >= ss.MOMENT - ss.datetime.timedelta(seconds=2)
+            ss.wait_until(at_moment, "the session clock to reach 11:02:46", 150, 0.2)
+            page.evaluate("(h) => { location.hash = h; }", "#/graph")
+            want = {"sel": [".gwrap .gcard", "[data-helper]", "#toastbox .toast"]}
+            for name, dock_open in STATES:
+                ss.talk_dock(page, dock_open)
+                ss.settled(page, want, name)
+                ss.nap(0.5)
+                got = page.evaluate(MEASURE)
+                path = os.path.join(out, name + ".png")
+                page.screenshot(path=path)
+                clock = ss.session_clock(port)
+                ss.say("Took %s (#/graph, chat %s) at session time %s UTC." % (path, "open" if dock_open else "closed", clock.strftime("%H:%M:%S") if clock else "unknown"))
+                canvas, toast = got["canvas"], got["toast"]
+                hits = overlaps(toast, got["marks"]) if toast else []
+                results.append({"state": name, "still": name + ".png", "chat": "open" if dock_open else "closed", "canvas": canvas, "banner": toast,
+                                "overlaps": [{k: m[k] for k in ("name", "cls", "text", "x", "y", "w", "h")} for m in hits],
+                                "marks": len(got["marks"]), "commit": sha})
+            context.close()
+        finally:
+            browser.close()
+    with open(os.path.join(out, "stills.json"), "w", encoding="utf-8") as fh:
+        json.dump({"commit": sha, "size": "%dx%d" % (ss.WIDTH, ss.HEIGHT), "states": results}, fh, indent=2)
+        fh.write("\n")
+    for r in results:
+        if not r["canvas"] or not r["banner"]:
+            ss.say("FAIL %s no %s on the screen" % (r["state"], "canvas" if not r["canvas"] else "banner"))
+        elif r["overlaps"]:
+            ss.say("FAIL %s banner overlaps %s" % (r["state"], ", ".join("%s label (%s)" % (m["name"], m["text"] or m["cls"]) for m in r["overlaps"])))
+        else:
+            b = r["banner"]
+            ss.say("PASS %s canvas=%dx%d banner=%d,%d,%d,%d" % (r["state"], r["canvas"]["w"], r["canvas"]["h"], b["x"], b["y"], b["w"], b["h"]))
+    bad = [r for r in results if not r["canvas"] or not r["banner"] or r["overlaps"]]
+    return errors, bad
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Check that the Graph screen's banner covers no label, dock closed and open.")
+    ap.add_argument("out_dir")
+    ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
+    ss.add_size_args(ap)
+    args = ap.parse_args()
+    ss.apply_size(args)
+    signal.signal(signal.SIGTERM, lambda *_: ss.interrupted.append("TERM"))
+    signal.signal(signal.SIGINT, lambda *_: ss.interrupted.append("INT"))
+    code = 0
+    try:
+        errors, bad = run(args)
+        console = [e for e in errors if e.startswith(("console", "page error"))]
+        ss.say("Page console errors: %s." % ("none" if not console else "; ".join(console)))
+        code = 1 if errors or bad else 0
+    except ss.Failure as e:
+        ss.say("Failed: %s" % e)
+        code = 1
+    except KeyboardInterrupt:
+        ss.say("Interrupted.")
+        code = 1
+    except Exception as e:
+        ss.say("Failed: %s: %s" % (type(e).__name__, e))
+        code = 1
+    finally:
+        if not ss.stop_children():
+            code = 1
+        for d in ss.folders:
+            shutil.rmtree(d, ignore_errors=True)
+        try:
+            with open(os.path.join(os.path.abspath(args.out_dir), "stills.log"), "w", encoding="utf-8") as fh:
+                fh.write("\n".join(ss.log_lines) + "\n")
+        except OSError:
+            pass
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    main()
