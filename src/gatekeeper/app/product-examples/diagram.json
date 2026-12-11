@@ -1,0 +1,52 @@
+{
+  "type": "group",
+  "text": "Trailhead",
+  "children": [
+    {
+      "type": "group",
+      "part": "route",
+      "text": "Route map",
+      "children": [
+        {
+          "type": "text",
+          "text": "Trails and distances"
+        },
+        {
+          "type": "text",
+          "text": "Elevation profile"
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "part": "forecast",
+      "text": "Weather",
+      "children": [
+        {
+          "type": "text",
+          "text": "Daily forecast"
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "part": "gear",
+      "text": "Packing list",
+      "children": [
+        {
+          "type": "text",
+          "text": "Shared items"
+        },
+        {
+          "type": "text",
+          "text": "Who brings what"
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "part": "crew",
+      "text": "Group chat"
+    }
+  ]
+}

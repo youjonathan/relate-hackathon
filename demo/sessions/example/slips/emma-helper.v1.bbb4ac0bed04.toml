@@ -1,7 +1,7 @@
-helper = "jonathan-helper"
+helper = "emma-helper"
 version = 1
-key = "f1yohIPPp+FFL6oYiJ5q+O+U1SXU+j3xFZPT3Rjaro8="
-copy = "jonathan"
+key = "5Is9x0Csx0sZJ2B0Wf9x8CxiXdgwPOSxwTXponNjDJc="
+copy = "emma"
 allow = [
   "add Work (title)",
   "add File (path)",
@@ -57,4 +57,7 @@ allow = [
   "add NotesEdit (at, by, who, undecided, said, from, seq)",
   "link Agent WROTE_NOTES NotesEdit",
   "link NotesEdit NOTES_FROM TalkTurn",
+  "add ProductDrawing (at, by, source, frame, hash, ext, regions)",
+  "link ProductDrawing DRAWS Version",
+  "link ProductDrawing DRAWN_ON Picture",
 ]

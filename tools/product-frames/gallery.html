@@ -1,0 +1,94 @@
+<!doctype html>
+<!-- The product kit's gallery: every frame with its example tree, in three states (nothing selected, one part selected, one part
+     unowned), and the Clipboard phone in the two states of the design mock. It fetches the example trees, so it is served over http
+     from the repo root by tools/product-frames/stills.py, which takes one picture of each .shot. Every sentence on this page is a
+     stand-in label for the pictures. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Product frames</title>
+<link rel="stylesheet" href="/src/gatekeeper/app/look.css">
+<link rel="stylesheet" href="/src/gatekeeper/app/product-kit.css">
+<style>
+  body{background:#04060c;padding:0;margin:0}
+  .shot{width:1440px;height:900px;margin:0 0 24px;position:relative;overflow:hidden;background:var(--panel);color:var(--text);font-family:var(--font-text);display:grid}
+  .cell{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px;min-width:0;min-height:0}
+  .cell .holder{flex:1;width:100%;min-height:0}
+  .cell h3{font:600 12px/16px var(--font-text);color:var(--text3);margin-bottom:10px;align-self:flex-start}
+  .cols3{grid-template-columns:repeat(3,1fr)}
+  .cols3 .cell{border-left:1px solid var(--line)}.cols3 .cell:first-child{border-left:0}
+  .grid22{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}
+  .grid22 .cell{border-left:1px solid var(--line);border-top:1px solid var(--line)}
+  .grid22 .cell:nth-child(odd){border-left:0}.grid22 .cell:nth-child(-n+2){border-top:0}
+  .name{align-items:flex-start;justify-content:flex-start;font:400 28px/34px var(--font-heading);padding:36px 40px}
+  .name p{font:400 13px/19px var(--font-text);color:var(--text3);margin-top:8px;max-width:360px}
+  .clip{grid-template-columns:1fr 1fr}
+  .clip .left{align-items:flex-start;justify-content:flex-start;padding:90px 60px;font:400 34px/42px var(--font-heading)}
+  .clip .left p{font:400 14px/20px var(--font-text);color:var(--text3);margin-top:14px;max-width:420px}
+  .clip .cell{border-left:1px solid var(--line);background:linear-gradient(180deg,var(--panel),#0a1020)}
+  .clip .cell.left{border-left:0;background:none}
+</style>
+</head>
+<body>
+<div id="shots"></div>
+<script src="/src/gatekeeper/app/product-kit.js"></script>
+<script>
+(function () {
+  'use strict';
+  var kit = window.App.productKit;
+  var PARTS = [
+    { id: 'route', title: 'Route map', state: 'live', builder: 'emma-claude-1' },
+    { id: 'gear', title: 'Packing list', state: 'live', builder: 'matthew-codex-2' },
+    { id: 'forecast', title: 'Weather', state: 'unowned' },
+    { id: 'crew', title: 'Group chat', state: 'live', builder: 'jonathan-opencode' }
+  ];
+  var CLIP_PARTS = [
+    { id: 'keyboard-row', title: 'Keyboard row', state: 'unowned' },
+    { id: 'pins', title: 'Pins', state: 'live', builder: 'emma-claude-2' },
+    { id: 'laptop-link', title: 'Laptop link', state: 'live', builder: 'jonathan-opencode' },
+    { id: 'history', title: 'History', state: 'live', builder: 'matthew-codex-2' }
+  ];
+  var FRAME_TREE = { phone: 'clipboard', android: 'clipboard', tablet: 'clipboard', browser: 'browser', desktop: 'desktop', windows: 'desktop', terminal: 'terminal', diagram: 'diagram' };
+  var SEL = { browser: 'route', desktop: 'gear', windows: 'gear', terminal: 'gear', diagram: 'crew' };
+  var host = document.getElementById('shots');
+  var handles = [];
+
+  function div(cls, parent, text) { var e = document.createElement('div'); e.className = cls; if (text) e.textContent = text; parent.appendChild(e); return e; }
+  function cell(shot, label) { var c = div('cell', shot); var h = document.createElement('h3'); h.textContent = label; c.appendChild(h); return div('holder', c); }
+  function load(name) { return fetch('/src/gatekeeper/app/product-examples/' + name + '.json').then(function (r) { return r.json(); }); }
+  function draw(holder, frame, tree, parts, sel) {
+    var o = { frame: frame, tree: tree, parts: parts, selected: sel, tags: true };
+    o.onSelect = function (id) { h.update({ frame: frame, tree: tree, parts: parts, selected: id, tags: true, onSelect: o.onSelect }); };
+    var h = kit.render(holder, o);
+    handles.push(h);
+    return h;
+  }
+  function plain(parts) { return parts.map(function (p) { return p.state === 'unowned' ? { id: p.id, title: p.title, state: 'live', builder: 'someone' } : p; }); }
+
+  var jobs = kit.FRAMES.map(function (f) {
+    return load(FRAME_TREE[f.name]).then(function (tree) {
+      var clip = FRAME_TREE[f.name] === 'clipboard';
+      var parts = clip ? CLIP_PARTS : PARTS, sel = clip ? 'pins' : SEL[f.name];
+      var shot = div('shot ' + (f.family === 'touch' ? 'cols3' : 'grid22'), host);
+      shot.id = 'frame-' + f.name;
+      draw(cell(shot, 'Nothing selected'), f.name, tree, plain(parts), null);
+      draw(cell(shot, 'One part selected'), f.name, tree, plain(parts), sel);
+      draw(cell(shot, 'One part with no one building it'), f.name, tree, parts, null);
+      if (f.family !== 'touch') { var n = div('cell name', shot, f.label); div('', n, 'Frame "' + f.name + '", drawn at ' + f.w + ' by ' + f.h + ' and scaled to fit. Press a part to select it.').tagName; n.lastChild.className = 'note'; }
+    });
+  });
+  Promise.all(jobs).then(function () {
+    return load('clipboard').then(function (tree) {
+      [['clip-1', null, 'Nothing selected: only the part nobody is building shows amber.'], ['clip-2', 'pins', 'Pins selected: its chip takes the accent and a tag; the amber part keeps its own.']].forEach(function (s) {
+        var shot = div('shot clip', host); shot.id = s[0];
+        var l = div('cell left', shot, 'Clipboard'); var p = document.createElement('p'); p.textContent = s[2]; l.appendChild(p);
+        draw(cell(shot, 'iPhone'), 'phone', tree, CLIP_PARTS, s[1]);
+      });
+      document.body.setAttribute('data-ready', '1');
+    });
+  });
+  window.__handles = handles;
+})();
+</script>
+</body>
+</html>

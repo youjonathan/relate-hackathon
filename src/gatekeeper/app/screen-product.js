@@ -848,16 +848,27 @@
     },
     draw: function (el, ctx) {
       keepWatches(ctx);
+      // the product drawn (docs/product-drawing.md): with its switch on, App.productDrawn.draw draws the split; false means it did not
+      if (App.switchOn && App.switchOn('product_drawn') && App.productDrawn && App.productDrawn.draw && App.productDrawn.draw(el, ctx) !== false) return;
       var h = html(ctx);
       if (el._html === h) return;
+      // Whatever scrolls is kept where it was: the inner lists, and the screen itself (with Talk's dock open the lists
+      // stack and the screen element is the scroller). Put back at once and again after the next layout, for an engine
+      // that clamps the position while the HTML is replaced.
       var kept = SCROLLERS.map(function (sel) { var n = el.querySelector(sel); return n ? n.scrollTop : 0; });
+      var keptSelf = el.scrollTop;
+      function putBack() {
+        if (keptSelf && el.scrollTop !== keptSelf) el.scrollTop = keptSelf;
+        SCROLLERS.forEach(function (sel, i) {
+          var n = el.querySelector(sel);
+          if (n && kept[i] && n.scrollTop !== kept[i]) n.scrollTop = kept[i];
+        });
+      }
       App.keepJudgeFocus(el, function () { U.setHtml(el, h); });
       fitDescs(el);
       watchWidth(el);
-      SCROLLERS.forEach(function (sel, i) {   // a redraw keeps the scrolled list and panel where they were
-        var n = el.querySelector(sel);
-        if (n && kept[i]) n.scrollTop = kept[i];
-      });
+      putBack();
+      if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(function () { if (watched) putBack(); });
     },
     unmount: function () {
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });

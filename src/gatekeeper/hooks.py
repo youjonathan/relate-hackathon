@@ -148,7 +148,7 @@ WAKE_START_GRACE = 20.0  # seconds a waiter armed at `SessionStart` leaves the s
 
 
 # the slip lines the laptop's helper needs for everything the hooks record; `hooks.SLIP_LINES` is
-# these followed by `handoutheard.SLIP_LINES`, `research.SLIP_LINES`, `talkrecords.SLIP_LINES`, `demotests.SLIP_LINES`, `alreadybuilt.SLIP_LINES`, `room.SLIP_LINES`, `taking.SLIP_LINES`, `notesrecords.SLIP_LINES` and `pins.SLIP_LINES` (worked out on first use:
+# these followed by `handoutheard.SLIP_LINES`, `research.SLIP_LINES`, `talkrecords.SLIP_LINES`, `demotests.SLIP_LINES`, `alreadybuilt.SLIP_LINES`, `room.SLIP_LINES`, `taking.SLIP_LINES`, `notesrecords.SLIP_LINES`, `pins.SLIP_LINES` and `productdrawing.SLIP_LINES` (worked out on first use:
 # `research` imports this module)
 _HOOK_SLIP_LINES = (
     "add Agent (name, tool)", "add Work (title)", "add File (path)", "add Heard (at)",
@@ -165,12 +165,13 @@ _HOOK_SLIP_LINES = (
 
 def __getattr__(name):
     if name == "SLIP_LINES":
-        from . import (alreadybuilt, demotests, giveback, handoutheard, notesrecords, pins, research, room, signins,
-                       taking, talkrecords)
+        from . import (alreadybuilt, demotests, giveback, handoutheard, notesrecords, pins, productdrawing, research, room,
+                       signins, taking, talkrecords)
         lines = globals()["SLIP_LINES"] = (_HOOK_SLIP_LINES + handoutheard.SLIP_LINES + research.SLIP_LINES
                                            + talkrecords.SLIP_LINES + demotests.SLIP_LINES + alreadybuilt.SLIP_LINES
                                            + room.SLIP_LINES + taking.SLIP_LINES + signins.SLIP_LINES
-                                           + giveback.SLIP_LINES + notesrecords.SLIP_LINES + pins.SLIP_LINES)
+                                           + giveback.SLIP_LINES + notesrecords.SLIP_LINES + pins.SLIP_LINES
+                                           + productdrawing.SLIP_LINES)
         return lines
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
@@ -632,15 +633,16 @@ def ask_team_command(copy_dir, session: str = "SESSION_ID") -> str:
             f"--copy {shlex.quote(str(copy_dir))} --session {shlex.quote(session)} \"your question\"")
 
 
-def give_back_command(copy_dir, session: str = "SESSION_ID") -> str:
-    src = Path(__file__).resolve().parents[1]
-    return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} give-back "
-            f"--copy {shlex.quote(str(copy_dir))} --session {shlex.quote(session)} --reason near")
-
 def pin_reply_command(copy_dir, pin_id: str = "PIN_ID", session: str = "SESSION_ID") -> str:
     src = Path(__file__).resolve().parents[1]
     return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} pin-reply "
             f"--copy {shlex.quote(str(copy_dir))} --pin {shlex.quote(pin_id)} --session {shlex.quote(session)} \"what you did\"")
+
+
+def give_back_command(copy_dir, session: str = "SESSION_ID") -> str:
+    src = Path(__file__).resolve().parents[1]
+    return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} give-back "
+            f"--copy {shlex.quote(str(copy_dir))} --session {shlex.quote(session)} --reason near")
 
 
 def decide_command(copy_dir, session: str = "SESSION_ID") -> str:
@@ -2512,8 +2514,8 @@ def helper_form(cmd: str, copy_dir=None) -> bool:
     `ask-team`, with the `talk` switch on, and `pin-reply`, with the `pins` switch on) and nothing else."""
     return bool(CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd) or DECIDE_FORM.match(cmd)
                 or NOTE_FORM.match(cmd) or (ASK_TEAM_FORM.match(cmd) and talk_on(copy_dir))
-                or (GIVE_BACK_FORM.match(cmd) and switches.is_on(SWITCH_WORK_LIST, copy_dir))
-                or (PIN_REPLY_FORM.match(cmd) and switches.is_on(PINS_SWITCH, copy_dir)))
+                or (PIN_REPLY_FORM.match(cmd) and switches.is_on(PINS_SWITCH, copy_dir))
+                or (GIVE_BACK_FORM.match(cmd) and switches.is_on(SWITCH_WORK_LIST, copy_dir)))
 
 
 # a longer command never matches the forms: the check stays quick at any length, and a hook that
@@ -2587,12 +2589,12 @@ def parse_helper_command(cmd: str):
             p.add_argument("--left-out", action="store_true")
         elif sub == "ask-team":
             p.add_argument("words")
-        elif sub == "give-back":
-            p.add_argument("--reason", required=True, choices=("near", "ended", "cap"))
-            p.add_argument("--note")
         elif sub == "pin-reply":
             p.add_argument("--pin", required=True)
             p.add_argument("line")
+        elif sub == "give-back":
+            p.add_argument("--reason", required=True, choices=("near", "ended", "cap"))
+            p.add_argument("--note")
         else:
             return None
         return sub, p.parse_args(rest)
@@ -2668,10 +2670,10 @@ def perform_helper_command(run: Run) -> dict | None:
             lines = decide(run.copy, ns.chose, ns.why, ns.over, ns.left_out, run.folder, run.session)
         elif sub == "ask-team":
             lines = ask_team(run.copy, ns.words, run.folder, run.session, run.mode)
-        elif sub == "give-back":
-            lines = give_back(run.copy, ns.reason, ns.note, run.folder, run.session)
         elif sub == "pin-reply":
             lines = pin_reply(run.copy, ns.pin, ns.line, run.folder, run.session, run.mode)
+        elif sub == "give-back":
+            lines = give_back(run.copy, ns.reason, ns.note, run.folder, run.session)
         else:
             lines = say_back(run.copy, ns.version, ns.line, run.folder, run.session, ns.overturn, ns.clash, ns.option, run.st)
     except HooksError as e:
@@ -5535,18 +5537,18 @@ def main(argv=None) -> int:
     a.add_argument("--session")
     a.add_argument("--folder")
     a.add_argument("words")
-    gb = sub.add_parser("give-back", help="give this helper's part back to the open list, with its committed state note (switch work_list)")  # stand-in words (picks page)
-    gb.add_argument("--copy", required=True)
-    gb.add_argument("--reason", required=True, choices=("near", "ended", "cap"))
-    gb.add_argument("--note", help="the state note's path (it must be the part's note path in this working folder)")  # stand-in words (picks page)
-    gb.add_argument("--session")
-    gb.add_argument("--folder")
     pr = sub.add_parser("pin-reply", help="reply to a pin this helper has heard")
     pr.add_argument("--copy", required=True)
     pr.add_argument("--pin", required=True)
     pr.add_argument("--session")
     pr.add_argument("--folder")
     pr.add_argument("line")
+    gb = sub.add_parser("give-back", help="give this helper's part back to the open list, with its committed state note (switch work_list)")  # stand-in words (picks page)
+    gb.add_argument("--copy", required=True)
+    gb.add_argument("--reason", required=True, choices=("near", "ended", "cap"))
+    gb.add_argument("--note", help="the state note's path (it must be the part's note path in this working folder)")  # stand-in words (picks page)
+    gb.add_argument("--session")
+    gb.add_argument("--folder")
     research.add_arguments(sub)
     i = sub.add_parser("install", help="write the hook entries into each working folder of the repo")
     i.add_argument("folder")
@@ -5615,12 +5617,12 @@ def main(argv=None) -> int:
             for out_line in ask_team(args.copy, args.words, args.folder, args.session):
                 print(out_line)
             return 0
-        if args.cmd == "give-back":
-            for out_line in give_back(args.copy, args.reason, args.note, args.folder, args.session):
-                print(out_line)
-            return 0
         if args.cmd == "pin-reply":
             for out_line in pin_reply(args.copy, args.pin, args.line, args.folder, args.session):
+                print(out_line)
+            return 0
+        if args.cmd == "give-back":
+            for out_line in give_back(args.copy, args.reason, args.note, args.folder, args.session):
                 print(out_line)
             return 0
         if args.cmd == "decide":

@@ -57,4 +57,7 @@ allow = [
   "add NotesEdit (at, by, who, undecided, said, from, seq)",
   "link Agent WROTE_NOTES NotesEdit",
   "link NotesEdit NOTES_FROM TalkTurn",
+  "add ProductDrawing (at, by, source, frame, hash, ext, regions)",
+  "link ProductDrawing DRAWS Version",
+  "link ProductDrawing DRAWN_ON Picture",
 ]
