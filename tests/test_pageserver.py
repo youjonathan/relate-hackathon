@@ -219,6 +219,7 @@ STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/jav
           "compare-view.js": "text/javascript", "compare-view.css": "text/css",
           "screen-product-drawn.js": "text/javascript", "screen-product-drawn.css": "text/css",
           "product-kit.js": "text/javascript", "product-kit.css": "text/css",
+          "people.js": "text/javascript", "people.css": "text/css", "judge-cards.css": "text/css",
           **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
           **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}
 
@@ -296,7 +297,10 @@ def test_every_app_file_is_in_the_table_and_is_on_disk(server):
     _, port, _ = server
     from gatekeeper.pageserver import APP_FILES
     from gatekeeper.pageserver import FONT_FILES
-    assert APP_FILES == {**STATIC, **FONT_FILES, "bloom.js": "text/javascript", "sky.js": "text/javascript", "sky.css": "text/css"}
+    assert APP_FILES == {**STATIC, **FONT_FILES, "bloom.js": "text/javascript", "sky.js": "text/javascript", "sky.css": "text/css",
+                         "product-live.js": "text/javascript", "product-live.css": "text/css",
+                         "vendor/xterm/xterm.js": "text/javascript", "vendor/xterm/xterm.css": "text/css",
+                         "vendor/xterm/LICENSE": "text/plain", "vendor/xterm/SOURCE.md": "text/plain"}
     for name in STATIC:
         assert (APP / name).is_file(), name
     page = call_full(port, "/")[2].decode("utf-8")
@@ -351,7 +355,7 @@ def run_app(spec=None, *screens):
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not on the path here, so the app is not run without a browser")
-    run = subprocess.run([node, str(HARNESS), json.dumps(spec or {}), *map(str, screens)], capture_output=True, text=True,
+    run = subprocess.run([node, str(HARNESS), "-", *map(str, screens)], input=json.dumps(spec or {}), capture_output=True, text=True,
                          timeout=60, env=dict(os.environ, TZ="UTC"))
     assert run.returncode == 0, run.stdout[-2000:] + run.stderr[-2000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])

@@ -125,7 +125,7 @@ def by_id(answer):
 
 def test_a_copy_with_no_notes_answers_an_empty_list(empty):
     answer, _ = read(empty)
-    assert list(answer) == ["kinds", "command", "notes", "queries", "crew", "runs", "scorecard"]
+    assert list(answer) == ["kinds", "command", "notes", "queries", "crew", "runs", "scorecard", "shelf"]
     assert answer["kinds"] is True and answer["notes"] == []
     assert " -m gatekeeper.hooks note --copy " in answer["command"] and '"one-line summary"' in answer["command"]
     assert answer["queries"] == researchstate.QUERIES and all(q["cypher"].startswith("MATCH") for q in answer["queries"])
@@ -324,8 +324,8 @@ def test_try_prints_a_research_section_with_the_same_facts_and_queries(seeded):
 
 
 def test_try_prints_the_saved_examples_notes_and_whatif_prints_none():
-    out = "\n".join(trycmd.run([]))  # the saved example holds 28 notes (docs/example.md), so there is no "none" line
-    assert "RESEARCH (28 notes, newest first)" in out and "RESEARCH: none" not in out
+    out = "\n".join(trycmd.run([]))  # the saved example holds 30 notes (docs/example.md), so there is no "none" line
+    assert "RESEARCH (30 notes, newest first)" in out and "RESEARCH: none" not in out
     assert not [l for l in trycmd.run(["whatif", "--drop", "pins", "--sentence", "x"]) if "RESEARCH" in l]
 
 
@@ -351,25 +351,13 @@ def test_change_draft_based_on_writes_a_draft_that_holds_the_ids(seeded, tmp_pat
 
 # ---- the Research screen on a real copy's answer ----------------------------------------------
 
-def test_the_research_screen_draws_a_real_copys_answer(seeded):
+def test_the_research_screen_draws_the_shelf_of_a_real_copys_answer(seeded):
+    # the screen draws the shelf (docs/research-shelf.md); a copy with notes but no report shows the empty shelf, and the notes stay in the answer
     answer = json.loads(json.dumps(read(seeded)[0]))
+    assert len(answer["notes"]) == 4 and "One thing working perfectly" in [n["title"] for n in answer["notes"]]
+    assert answer["shelf"] == {"reports": [], "people": [], "notes_uncited": sorted(n["id"] for n in answer["notes"])}   # every note is uncited: no report cites one
     out = run_app({"hash": "#/research", "answers": {"/api/research": answer}}, "screen-research.js")
-    s = out["screen"]
-    t = screen_text(s)
-    assert s.count('class="rs-card') == 4
-    assert "One thing working perfectly" in t and "A thread: one feature done well beats many." in t
-    assert "page saved on this laptop" not in t and "Show proof" in t   # the page's state sits in the proof, behind Show proof
-    presses = [{"click": {"attrs": {"data-pf": "note:" + n["id"]}, "tag": "BUTTON"}} for n in answer["notes"] if n.get("sha256")]
-    opened = run_app({"hash": "#/research", "answers": {"/api/research": answer}, "steps": presses}, "screen-research.js")["steps"][-1]["screen"]
-    assert "saved on this laptop" in screen_text(opened) and "not on this laptop" in screen_text(opened)
-    assert "matthew-claude, Jonathan’s helper" in t
-    assert "Account sign-in, which this note supports, was dropped by Jonathan at" in t
-    assert "replaced by &quot;Sign-in costs a day, again&quot;" in s or 'replaced by "Sign-in costs a day, again"' in t
-    assert 'data-go="#/change/' + V2 + '"' in s and "rs-dropped" in s and "rs-contra" in s
-    assert "How this is read" in t
-    out = run_app({"hash": "#/research", "answers": {"/api/research": {"kinds": False, "notes": [], "command": "x", "queries": []}}},
-                  "screen-research.js")
-    assert "kinds have no research notes" in screen_text(out["screen"])
+    assert "No research reports yet" in screen_text(out["screen"])
 
 
 # ---- the draft route's based_on, against a running up -----------------------------------------
@@ -466,12 +454,12 @@ def test_a_based_on_that_is_not_a_note_or_names_one_twice_is_refused_before_a_pa
 
 def test_the_switch_file_has_research_on_and_the_page_server_serves_it_read_only(tmp_path, monkeypatch):
     from gatekeeper import pageserver, switches
-    assert json.loads(switches.FILE.read_text()) == {"research": True, "decided": True, "wake": True, "sayback_ask": False, "built": False, "questions": False, "talk": True, "product_lead": False, "demo_tests": True, "invite": True, "invite_talk": True, "carry_over": False, "room": False, "talk_answers": True, "github_keep": True, "overnight": True, "runner_next": True, "done_checks": True, "orchestrator_decides": True, "video": False, "join_paths": True, "team_calls": True, "laptop_slots": True, "work_list": True, "no_double_take": True, "judge_path": True, "notes_writer": True, "pins": True, "product_drawn": True, "fresh_helper": True, "part_reports": False, "pins_options": False}
+    assert json.loads(switches.FILE.read_text()) == {"research": True, "decided": True, "wake": True, "sayback_ask": False, "built": False, "questions": False, "talk": True, "product_lead": False, "demo_tests": True, "invite": True, "invite_talk": True, "carry_over": False, "room": False, "talk_answers": True, "github_keep": True, "overnight": True, "runner_next": True, "done_checks": True, "orchestrator_decides": True, "video": False, "join_paths": True, "team_calls": True, "laptop_slots": True, "work_list": True, "no_double_take": True, "judge_path": True, "notes_writer": True, "pins": True, "product_drawn": True, "fresh_helper": True, "part_reports": False, "pins_options": False, "product_live": False, "signin_lines": False}
     assert "/api/switches" in pageserver.ADDRESSES
     monkeypatch.delenv(switches.ENV, raising=False)
-    assert pageserver.switches() == {"research": True, "decided": True, "wake": True, "sayback_ask": False, "built": False, "questions": False, "talk": True, "product_lead": False, "demo_tests": True, "invite": True, "invite_talk": True, "carry_over": False, "room": False, "talk_answers": True, "github_keep": True, "overnight": True, "runner_next": True, "done_checks": True, "orchestrator_decides": True, "video": False, "join_paths": True, "team_calls": True, "laptop_slots": True, "work_list": True, "no_double_take": True, "judge_path": True, "notes_writer": True, "pins": True, "product_drawn": True, "fresh_helper": True, "part_reports": False, "pins_options": False}
+    assert pageserver.switches() == {"research": True, "decided": True, "wake": True, "sayback_ask": False, "built": False, "questions": False, "talk": True, "product_lead": False, "demo_tests": True, "invite": True, "invite_talk": True, "carry_over": False, "room": False, "talk_answers": True, "github_keep": True, "overnight": True, "runner_next": True, "done_checks": True, "orchestrator_decides": True, "video": False, "join_paths": True, "team_calls": True, "laptop_slots": True, "work_list": True, "no_double_take": True, "judge_path": True, "notes_writer": True, "pins": True, "product_drawn": True, "fresh_helper": True, "part_reports": False, "pins_options": False, "product_live": False, "signin_lines": False}
     monkeypatch.setenv(switches.ENV, "extra, other,")   # names turn on without editing the file
-    assert pageserver.switches() == {"research": True, "extra": True, "decided": True, "wake": True, "sayback_ask": False, "built": False, "questions": False, "talk": True, "product_lead": False, "demo_tests": True, "invite": True, "invite_talk": True, "carry_over": False, "room": False, "talk_answers": True, "github_keep": True, "overnight": True, "runner_next": True, "done_checks": True, "orchestrator_decides": True, "video": False, "join_paths": True, "team_calls": True, "laptop_slots": True, "work_list": True, "no_double_take": True, "judge_path": True, "notes_writer": True, "pins": True, "product_drawn": True, "fresh_helper": True, "part_reports": False, "pins_options": False, "other": True}
+    assert pageserver.switches() == {"research": True, "extra": True, "decided": True, "wake": True, "sayback_ask": False, "built": False, "questions": False, "talk": True, "product_lead": False, "demo_tests": True, "invite": True, "invite_talk": True, "carry_over": False, "room": False, "talk_answers": True, "github_keep": True, "overnight": True, "runner_next": True, "done_checks": True, "orchestrator_decides": True, "video": False, "join_paths": True, "team_calls": True, "laptop_slots": True, "work_list": True, "no_double_take": True, "judge_path": True, "notes_writer": True, "pins": True, "product_drawn": True, "fresh_helper": True, "part_reports": False, "pins_options": False, "product_live": False, "signin_lines": False, "other": True}
     monkeypatch.setattr(switches, "FILE", tmp_path / "missing.json")   # no file: nothing on but the named
     assert pageserver.switches() == {"extra": True, "other": True}
     monkeypatch.delenv(switches.ENV)
@@ -483,7 +471,7 @@ def test_the_switch_file_has_research_on_and_the_page_server_serves_it_read_only
 def test_get_api_switches_over_http(empty):
     page = Page(empty.laptop, free_port(), person=None)
     try:
-        assert page.get("/api/switches") == (200, {"research": True, "decided": True, "wake": True, "sayback_ask": False, "built": False, "questions": False, "talk": True, "product_lead": False, "demo_tests": True, "invite": True, "invite_talk": True, "carry_over": False, "room": False, "talk_answers": True, "github_keep": True, "overnight": True, "runner_next": True, "done_checks": True, "orchestrator_decides": True, "video": False, "join_paths": True, "team_calls": True, "laptop_slots": True, "work_list": True, "no_double_take": True, "judge_path": True, "notes_writer": True, "pins": True, "product_drawn": True, "fresh_helper": True, "part_reports": False, "pins_options": False})
+        assert page.get("/api/switches") == (200, {"research": True, "decided": True, "wake": True, "sayback_ask": False, "built": False, "questions": False, "talk": True, "product_lead": False, "demo_tests": True, "invite": True, "invite_talk": True, "carry_over": False, "room": False, "talk_answers": True, "github_keep": True, "overnight": True, "runner_next": True, "done_checks": True, "orchestrator_decides": True, "video": False, "join_paths": True, "team_calls": True, "laptop_slots": True, "work_list": True, "no_double_take": True, "judge_path": True, "notes_writer": True, "pins": True, "product_drawn": True, "fresh_helper": True, "part_reports": False, "pins_options": False, "product_live": False, "signin_lines": False})
         assert page.post("/api/switches", {})[0] == 405
         assert page.get("/api/switches", host="evil.example")[0] == 403
     finally:

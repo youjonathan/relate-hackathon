@@ -23,12 +23,9 @@ from test_crew_run import FULL, starts, stand_in_env
 from test_event_statements import LN1
 from test_hooks import rows
 from test_pageserver import run_app
-from test_screen_crew import run as crew_screen
 from test_screen_crew import text as screen_text
 from test_screen_event import SCREEN as EVENT_SCREEN
 from test_research_command import ready
-
-SMALL = {"minutes": 2, "cap_usd": 5, "rounds": 1}
 
 
 @pytest.fixture
@@ -220,9 +217,8 @@ def test_the_reasons_for_kinds_and_for_an_idea_that_cannot_be_researched(world, 
 def test_the_body_is_checked_before_anything_starts(world, ups, page):
     ready(world, ups)
     p = page(FULL)
-    bad = [({"minutes": 0}, 422), ({"minutes": -1}, 422), ({"minutes": "10"}, 400), ({"minutes": True}, 400), ({"cap_usd": 0}, 422),
-           ({"cap_usd": 100000}, 422), ({"rounds": 0}, 422), ({"rounds": 2.5}, 400), ({"rounds": 99}, 422), ({"model": "gpt-4"}, 422),
-           ({"model": 7}, 400), ({"model": "sonnet; rm -rf"}, 422), ({"idea": "x"}, 400), ({"jobs": ["judge"]}, 400)]
+    bad = [({"minutes": 5}, 400), ({"cap_usd": 5}, 400), ({"rounds": 1}, 400), ({"model": "opus"}, 400), ({"idea": "x"}, 400),
+           ({"jobs": ["judge"]}, 400)]   # a run has no settings
     for body, code in bad:
         status, answer = p.call("POST", "/api/research/crew", body)
         assert status == code and answer["ok"] is False and answer["reason"], (body, status, answer)
@@ -240,11 +236,9 @@ def test_a_start_the_runner_refuses_answers_202_at_once_and_writes_nothing_and_a
     why = refusal_of(world, "--claude", "/nonexistent/claude")
     wait_for(lambda: not crew.command_of(answer["pid"]), "the runner to give up")
     assert why in next((world.tmp / "crew").glob("runner-*.log")).read_text()
-    # the dead runner's refusal is the crew block's `last_error`; the screen shows it in place of "The crew has started."
+    # the dead runner's refusal is the crew block's `last_error`
     crew_block = p.research()["crew"]
     assert crew_block["last_error"] == why, crew_block
-    shown = screen_text(crew_screen(p.research(), [])["screen"])
-    assert why in shown and "The crew has started." not in shown
     nobody = page(person=None)
     status, answer = nobody.call("POST", "/api/research/crew", {})
     assert status == 422 and "--person" in answer["reason"]
@@ -269,23 +263,23 @@ def test_a_run_through_the_routes_is_read_while_it_runs_and_then_as_a_report(wor
     p = page(slow(FULL, 8), project=project)
     if True:
         began = time.monotonic()
-        status, answer = p.call("POST", "/api/research/crew", {**SMALL, "model": "opus"})
+        status, answer = p.call("POST", "/api/research/crew", {})
         assert status == 202 and set(answer) == {"run", "pid"} and answer["run"] is None and crew.command_of(answer["pid"]), answer
         assert time.monotonic() - began < 2  # the page server is never held while the run starts
-        # the route started `crew DIR` for this copy, its person and its project, with only the overrides sent
+        # the route started `crew DIR` for this copy, its person and its project, with the run's defaults
         wait_for(lambda: list((world.tmp / "crew").glob("researchrun-*/state.json")), "the run's state file")
         state = json.loads((run_folder(world) / "state.json").read_text())
         run_id = state["run"]
         assert state["run"] == run_id and state["pid"] == answer["pid"] and state["person"] == "jonathan"
-        assert state["rules"] == {"minutes": 2.0, "cap_usd": 5.0, "rounds": 1, "saturation_rounds": 2, "model": "opus"}
+        assert state["rules"] == {"minutes": 30.0, "cap_usd": 10.0, "rounds": 4, "saturation_rounds": 2, "model": "sonnet"}
         wait_for(lambda: starts(world, "judge"), "the judge's call")
-        assert str(project) in starts(world, "judge")[0]["argv"] and "opus" in starts(world, "judge")[0]["argv"]
+        assert str(project) in starts(world, "judge")[0]["argv"] and "sonnet" in starts(world, "judge")[0]["argv"]
         # while it runs
         live = wait_for(lambda: (lambda r: r if r["runs"] and r["runs"][0]["jobs"][0]["status"] == "done" else None)(p.research()), "a job done")
         [run] = live["runs"]
         assert run["id"] == run_id and run["running"] is True and run["here"] is True and run["report"] is None
         assert run["idea"] == IDEA and run["version"] == V1 and run["started_by"] == "jonathan" and run["at"].endswith("Z")
-        assert run["rules"] == {"minutes": 2.0, "cap_usd": 5.0, "rounds": 1, "saturation": 2, "model": "opus"}
+        assert run["rules"] == {"minutes": 30.0, "cap_usd": 10.0, "rounds": 4, "saturation": 2, "model": "sonnet"}
         assert run["round"] == 1 and isinstance(run["cost_usd"], float)
         by = {j["name"]: j for j in run["jobs"]}
         assert list(by) == list(crew.JOBS) and by["rules"]["status"] == "done" and by["field"]["status"] == "running"
@@ -296,12 +290,7 @@ def test_a_run_through_the_routes_is_read_while_it_runs_and_then_as_a_report(wor
         # a second start while it runs
         status, again = p.call("POST", "/api/research/crew", {})
         assert status == 409 and "already running" in again["reason"]
-        # the screens read the real answers: while it runs (the crew panel) ...
-        out = crew_screen(live, [], extra={"/api/research/crew/stop": {"$status": 200, "$body": {"stopped": True}}})
-        t = screen_text(out["screen"])
-        assert "The crew is researching" in t and "Rival entries" in t and "Round 1 of 1" in t and "Stop the run" in t
-        assert "The event's pages read" in t or "the event's pages read" in t
-        # ... and after it: the report
+        # the Research screen no longer has a crew panel (people ask in Talk); after the run: the report
         a_report(p)
         done = p.research()
         [run] = done["runs"]
@@ -316,9 +305,6 @@ def test_a_run_through_the_routes_is_read_while_it_runs_and_then_as_a_report(wor
         [mark] = run["report"]["marks"]
         assert mark["thing"] == {"id": CAL, "kind": "Choice", "name": "Background saver"}
         assert mark["target"] == {"id": LN1, "kind": "ScoringLine", "name": "Creativity"} and mark["why"]
-        out = crew_screen(done)
-        t = screen_text(out["screen"])
-        assert "The crew’s report" in t and "checklists done" in t and "Open in New change" in t and "Change 1: do the one thing well." in t
         # the Event screen shows the drafted marks from the same real answers
         event = p.call("GET", "/api/event")[1]
         out = run_app({"hash": "#/event", "person": "jonathan", "answers": {"/api/event": event, "/api/research": done, "/api/switches": {"research": True},
@@ -357,7 +343,7 @@ def test_stop_ends_this_laptops_running_run_by_the_stop_rule_and_a_second_stop_d
     ready(world, ups)
     p = page(slow(FULL, 120, job="judge"))
     assert p.call("POST", "/api/research/crew/stop", {}) == (200, {"stopped": False})
-    status, answer = p.call("POST", "/api/research/crew", {"minutes": 5})
+    status, answer = p.call("POST", "/api/research/crew", {})
     assert status == 202, answer
     wait_for(lambda: starts(world, "judge"), "the judge's call")
     assert p.call("POST", "/api/research/crew/stop", {}) == (200, {"stopped": True})
@@ -426,8 +412,6 @@ def test_with_the_switch_on_the_crew_block_has_the_choice_and_its_line_and_off_i
     assert set(c) == {"minutes", "dollars", "rounds", "model", "why", "line"}
     assert c["rounds"] == 2 and c["dollars"] == 10 and c["model"] == "sonnet" and c["why"]["rounds"] == "2 rounds, as Jonathan asked in Talk"
     assert "or 2 rounds (model: sonnet)." in c["line"] and "as Jonathan asked in Talk" in c["line"]
-    shown = screen_text(crew_screen(p.research(), [], extra={"/api/switches": {"research": True, "orchestrator_decides": True}})["screen"])
-    assert c["line"] in shown and "Usage cap" not in shown
 
 
 def test_with_the_switch_on_an_empty_start_runs_with_the_choice_and_a_body_is_still_checked(world, ups, page):
@@ -437,7 +421,7 @@ def test_with_the_switch_on_an_empty_start_runs_with_the_choice_and_a_body_is_st
         crewchoice.set(world.laptop, name, value, "Jonathan", crewchoice._now(None))
     p = page(slow(FULL, 8), env=ON)
     status, answer = p.call("POST", "/api/research/crew", {"minutes": 0})
-    assert status == 422 and answer["ok"] is False
+    assert status == 400 and answer["ok"] is False
     status, answer = p.call("POST", "/api/research/crew", {})
     assert status == 202 and crew.command_of(answer["pid"]), answer
     wait_for(lambda: list((world.tmp / "crew").glob("researchrun-*/state.json")), "the run's state file")

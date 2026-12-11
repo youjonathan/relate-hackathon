@@ -107,6 +107,7 @@ TAKE_QUESTION = "Who takes {part}?"
 TAKE_PIN_WAITS = "{who}'s pin waits on it: {words}"
 TAKE_PINS_WAIT = "{who}'s pins wait on it: {words}"   # one person's several pins: said once, the pins' words listed
 OPEN_PINS = "Open the pins"
+OPEN_PRODUCT = talknext.LIVE_OPEN_PRODUCT   # the words are marked where they are defined, in talknext.py
 PIN_NOTES_MAX = 3                                  # the pins a "Who takes" note names
 PINS_TEAM_MAX = 40                                 # the newest pin lines in Team
 TAKE_BRIEF = "Build “{part}”. You are the only one on it."   # the brief's first words
@@ -137,6 +138,7 @@ class Item:
     rests_on: list = field(default_factory=list)
     subject: str = ""                # what "Next: ..." says about this item
     after: int = 0                   # how many more things wait after it
+    judge: dict | None = None        # a scoring line that needs this person's view: the screen draws its answer form (`App.judgeCards`)
 
 
 @dataclass
@@ -156,6 +158,7 @@ class Inputs:
     invites: list = field(default_factory=list)   # `invites.state`, filled only while the switch `invite_talk` is on and this laptop is the owner's
     rooms: list | None = None        # `PageData.rooms()`'s rows while the switch `room` is on, else None (the take item is then as it always was)
     tools: dict = field(default_factory=dict)   # helper id to its program (`claude-code`, `codex`), read with `rooms`
+    research: dict | None = None     # `talkrecords.read_research` with each run's jobs: the shelf as `talkacts.research_messages` reads it
     auto: bool = False               # the switch `orchestrator_decides` (with `talk`): All-Nighter hands parts out itself, so Talk asks no "Who takes <part>?"
     pull: bool = False               # the switch `orchestrator_decides`, a project with a kit and no run going on this laptop: Team ends with the standing "Pull an all-nighter" message
     pins: list = field(default_factory=list)   # `talknext.pin_events`, filled only while the switch `pins` is on
@@ -202,6 +205,8 @@ def href_of(kind: str, item: str) -> str:
         return "#/event"
     if kind == "TalkTurn":
         return f"#/talk/{item}"
+    if kind == "ResearchReport":
+        return f"#/research/{item}"
     return ""
 
 
@@ -359,6 +364,9 @@ def turn_messages(t: dict, person: str | None) -> list:
     asked = t.get("asked") or ""
     if asked and kind in ("asked", "reply"):
         out.append(msg(f"{tid}:asked", "me" if by == person else "person", asked, at, by=by, to=to))
+        q = t.get("quote")
+        if isinstance(q, dict) and q.get("text"):
+            out[-1]["quote"] = {"text": q["text"], "by": q.get("by") or ""}   # the report passage the person quoted, shown above their words
     if kind == "reply":
         return out
     status = t.get("status") or "ready"
@@ -385,7 +393,34 @@ def turn_messages(t: dict, person: str | None) -> list:
             _join_note(last, HELD_BACK)
         if t.get("shared") is False and t.get("status") == "ready":
             _join_note(last, KEPT + (": " + t["shared_reason"] if t.get("shared_reason") else "."))
-    out += _drafted(t, person) + _handout(t, person) + _message(t, person) + _whose(t, person)
+        if isinstance(t.get("research_problem"), str) and t["research_problem"]:
+            _join_note(last, t["research_problem"])
+    out += _drafted(t, person) + _handout(t, person) + _message(t, person) + _whose(t, person) + _research(t, person)
+    return out
+
+
+KEPT_VIEW = "Kept as {who}’s view"   # the final mock's words
+READ_REPORTS = "Read {both} reports; no new research needed"   # the final mock's words, "both" for two
+WRITE_UP = "Write this up as a report on the shelf"   # the final mock's words
+WRITE_UP_TEXT = "I can write this comparison up for the shelf."   # stand-in words (picks page)
+
+
+def _research(t: dict, person) -> list:
+    """What a turn did with the shelf besides sending researchers (those come from `talkacts.research_messages`): a judgment of
+    a quoted passage kept as the person's view, and a comparison answered from the reports read, with the offer to write it up."""
+    out, at = [], t.get("at")
+    q, r = t.get("quote"), t.get("research")
+    if isinstance(q, dict) and q.get("words") and not (isinstance(r, dict) and r.get("kind") == "ask"):
+        name = who(q.get("by") or t.get("by"))
+        line = KEPT_VIEW.format(who=name)
+        out.append(msg(f"{t['id']}:view", "agent", line, at,
+                       act=talkacts.make("kept", line, [name], detail="“" + str(q["words"]) + "”", phrase=line)))
+    if isinstance(r, dict) and r.get("kind") == "compare":
+        n = len(r.get("reports") or [])
+        line = READ_REPORTS.format(both="both" if n == 2 else f"all {n}")
+        out.append(msg(f"{t['id']}:read", "agent", line, at, act=talkacts.make("read", line, phrase=line)))
+        if t.get("mine") and not t.get("writeup"):
+            out.append(msg(f"{t['id']}:compare", "agent", WRITE_UP_TEXT, at, buttons=[button("writeup", WRITE_UP)]))
     return out
 
 
@@ -677,18 +712,45 @@ def with_stop(text: str) -> str:
     return text if text and text[-1] in ".?!" else text + "."
 
 
+JUDGE_CALL = "Your view on "   # stand-in words (picks page)
+
+
+def judge_item(found: dict, item: dict) -> Item:
+    """A scoring line that needs this person's view (docs/judgment.md, "Where a person answers"): the line, the crew's
+    check with its proof when there is one, Yes / No / Unsure and their own words. The message carries the line as `judge`;
+    the answer is signed by the same route as ever (`POST /api/judgments/drafts`), not by a button here."""
+    line = item["line"]
+    more = found["more"]
+    tail = MORE_WAIT.format(n=more, s="" if more == 1 else "s", es="s" if more == 1 else "") if more else ""
+    why = str(item.get("why") or "")
+    note = " ".join(x for x in ((with_stop(why) if why else ""), tail) if x)
+    name = str(line.get("name") or item.get("title") or "")
+    return Item(id="next:" + item["key"], text=JUDGE_CALL + name + ": " + str(item.get("title") or ""),   # stand-in words (picks page)
+                buttons=[button("notyet", NOT_YET)], note=note, happened=plain_times(found.get("happened") or ""),
+                for_people=found.get("for") or [], subject=with_stop(str(item.get("title") or "")), after=more, judge=line)
+
+
+SHARE_NOTE = "Share with the team"   # stand-in words (picks page)
+KEEP_NOTE = "Keep it here"   # stand-in words (picks page)
+
+
 def queue_item(inp: Inputs) -> Item | None:
     found = inp.found
     if not found or not found["item"]:
         return None
     item = found["item"]
+    if item.get("kind") == "judgment" and isinstance(item.get("line"), dict):
+        return judge_item(found, item)
     q = item.get("question")
     buttons = []
-    if q and q.get("options"):
+    if item.get("kind") == "local-note" and item.get("note"):   # a note kept on this laptop: shared or kept here, in Talk
+        buttons += [button("share", SHARE_NOTE), button("keep", KEEP_NOTE)]
+    elif q and q.get("options"):
         buttons += [button("opt:" + o["id"], o["title"]) for o in q["options"]]
     elif isinstance(item.get("opens"), str) and item["opens"].startswith("#/"):
         buttons.append(button("open", "Open", "open", item["opens"]))
-    buttons.append(button("notyet", NOT_YET))
+    if item.get("kind") != "local-note" or not item.get("note"):
+        buttons.append(button("notyet", NOT_YET))
     more = found["more"]
     why = str(item.get("why") or "")
     tail = MORE_WAIT.format(n=more, s="" if more == 1 else "s", es="s" if more == 1 else "") if more else ""
@@ -827,6 +889,8 @@ def _live_news(news: dict | None, later: list) -> list:
         if l["id"] in later:
             continue
         buttons = [button("demo", OPEN_DEMO, "open", "#/demo"), button("later", LATER)] if l.get("shown") else []
+        if l["id"].startswith("productlive:live:"):   # the live frame's line: a link to the Product screen
+            buttons = [button("product", OPEN_PRODUCT, "open", "#/product"), button("later", LATER)]
         if l.get("report"):   # a part report's line opens the full report in the chat (talk-chat.js reads GET /api/reports/<id>)
             buttons = [button("report", partreport.OPEN_REPORT, "report"), *buttons]
         out.append(msg(f"news:{l['id']}", "agent", plain_times(l["line"]), l.get("at") or "", note=plain_times(l.get("check") or ""),
@@ -974,7 +1038,11 @@ def build(inp: Inputs) -> dict:
     convs["team"] = merge_by_time(convs["team"], [m for i, m in handed.items() if i not in placed])   # a hand-off no tap of this person's caused goes by its own time
     convs["team"] = merge_by_time(convs["team"], helper_messages(inp.asks, person))   # an AI helper's question and its answer go by their own times
     for source in talkacts.SOURCES:   # what other builds did, by their own times
-        convs["team"] = merge_by_time(convs["team"], source(inp))
+        made = source(inp)
+        for c in CONVERSATIONS:   # a message may say which conversation it is for; Team otherwise
+            convs[c] = merge_by_time(convs[c], [m for m in made if m.get("conv", "team") == c])
+        for m in made:
+            m.pop("conv", None)
     convs["team"] = merge_by_time(convs["team"], pin_messages(inp.pins))   # so does each pin line
     convs["team"] = merge_by_time(convs["team"], designtalk.messages(inp.design, person))   # and each design round line
     convs["you"] = merge_by_time(convs["you"], news_messages(inp.news, inp.state["later"], inp.state["news"]))   # and so does each news line
@@ -989,8 +1057,10 @@ def build(inp: Inputs) -> dict:
             else:
                 if item.happened:
                     convs[conv].append(msg(item.id + ":happened", "agent", item.happened, "", to=to))
-                convs[conv].append(msg(item.id + ":q", "agent", item.text, "", to=to, note=item.note, buttons=item.buttons,
-                                       edit=item.edit))
+                question = msg(item.id + ":q", "agent", item.text, "", to=to, note=item.note, buttons=item.buttons, edit=item.edit)
+                if item.judge is not None:
+                    question["judge"] = item.judge   # the screen draws the line's answer form under the words
+                convs[conv].append(question)
     # the answer's first line, shown at the tap, goes once the run's own line (read by then) says the same; so does the
     # answer to the typed start words (a word command's one answer), as the run's own line was recorded before it
     own = [m["text"] for m in convs["team"] if not m["id"].startswith("said:pull-")]

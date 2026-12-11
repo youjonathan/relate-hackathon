@@ -136,6 +136,10 @@ TEAM_KINDS = {
     "Dependency": ["name"],
     "Room": ["tool", "reading", "left", "at"],
     "Taking": ["at", "until", "helpers", "free"],
+    "ReportWriting": ["at", "title", "short"],
+    "ReportSection": ["at", "order", "heading", "text"],
+    "Quote": ["at", "by", "text", "start", "end", "words"],
+    "Reading": ["at", "by", "until"],
     "RunChange": ["at", "setting", "value", "laptop", "by", "why"],
     "Picture": ["at", "by", "hash", "ext", "width", "height", "source", "seconds", "address"],
     "Pin": ["at", "by", "n", "x", "y", "w", "h", "words", "drawn"],
@@ -160,7 +164,7 @@ TEAM_LINKS = {
            ("Picture", "DemoStep"), ("PinReply", "Pin"), ("PinState", "Pin"), ("Heard", "Pin")},
     "REPLACES": {("Version", "Version"), ("Demo", "Demo"), ("ResearchNote", "ResearchNote"),
                  ("Handout", "Handout")},
-    "PART_OF": {("Choice", "Version"), ("Choice", "Choice")},
+    "PART_OF": {("Choice", "Version"), ("Choice", "Choice"), ("ReportSection", "ReportWriting")},
     "DROPS": {("Version", "Choice")},
     "NEEDS": {("Choice", "Choice")},
     "SERVES": {("Work", "Choice"), ("Work", "Option")},
@@ -206,7 +210,7 @@ TEAM_LINKS = {
     "OVERTURNS": {("Overturn", "Decided"), ("Overturn", "SaidBack")},
     "ASKED": {("Agent", "Ask"), ("Person", "TalkTurn")},
     "RESTS_ON": {("TalkTurn", t) for t in ("Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem",
-                                           "TalkTurn")},
+                                           "TalkTurn", "ResearchReport")},
     "HANDS": {("Handout", "Choice")},
     "SENT_TO": {("Message", "Agent"), ("Pin", "Agent")},
     "PINNED_ON": {("Pin", "Picture")},
@@ -222,7 +226,7 @@ TEAM_LINKS = {
     "ADVICE_OF": {("DesignAdvice", "DesignRound")},
     "ADVISED": {("Agent", "DesignAdvice")},
     "PICK_IN": {("DesignPick", "DesignRound")},
-    "ASKED_IN": {("Message", "TalkTurn")},
+    "ASKED_IN": {("Message", "TalkTurn"), ("ResearchReport", "TalkTurn"), ("ResearchRun", "TalkTurn")},
     "FOR": {("TalkTurn", "Person")},
     "MENTIONS": {("TalkTurn", "Choice")},
     "DECIDED_IN": {("Decided", "TalkTurn")},
@@ -245,6 +249,13 @@ TEAM_LINKS = {
     "CREATED": {("Work", "File")},
     "READ_ROOM": {("Agent", "Room"), ("SignIn", "Room")},
     "TAKES": {("Agent", "Taking")},
+    "WRITES_UP": {("ReportWriting", "ResearchReport")},
+    "CITES": {("ReportSection", "ResearchNote")},
+    "FOLLOWS_UP": {("ResearchReport", "ResearchReport")},
+    "COMPARES": {("ResearchReport", "ResearchReport")},
+    "QUOTES": {("Quote", "ReportSection")},
+    "QUOTED_IN": {("Quote", "TalkTurn")},
+    "READS": {("Reading", "ResearchReport")},
     "CHANGES_RUN": {("Agent", "RunChange")},
     "RUNS_UNDER": {("Agent", "SignIn")},
     "TO_SIGNIN": {("Handout", "SignIn")},
@@ -269,7 +280,7 @@ def test_team_content():
         "File": "path", "Person": "name", "Dependency": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 58 and len(data["links"]) == 96
+    assert len(data["kinds"]) == 62 and len(data["links"]) == 103
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
                      "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn", "Rights",

@@ -42,6 +42,11 @@ SUGGESTIONS_MAX = 3
 SENTENCE_MAX = 300
 REASON_MAX = 400
 WHY_MAX = 200
+TITLE_MAX = 100          # a report's title, and a section's heading
+SHORT_MAX = 1000         # a report's short version
+SECTION_MAX = 2000       # one section's text (a longer one is trimmed at a word, never split)
+SECTION_HEADINGS = ("What we found", "What it means for the product", "What we suggest")   # stand-in words (picks page)
+COMPARE_HEADINGS = ("What they agree on", "Where they differ", "What we suggest")   # stand-in words (picks page)
 FAILS_MAX = 2  # calls in a row without the closing JSON line before a job is given up on
 CHECK_FOUND_MAX = 300   # a Check's `found` and `proof`, and a Card's question, as `docs/judgment.md` limits them
 CHECK_PROOF_MAX = 500
@@ -204,6 +209,48 @@ def read_run_notes(reader, run_id: str) -> dict:
     return notes
 
 
+_TURN = "MATCH (t:TalkTurn {id: $t}) RETURN t.id AS id"
+_QUOTE = "MATCH (q:Quote {id: $q}) RETURN q.by AS by, q.text AS text, q.words AS words"
+_REPORT_HEAD = ("MATCH (x:ResearchReport {id: $r}) OPTIONAL MATCH (w:ReportWriting)-[:WRITES_UP]->(x) "
+                "RETURN x.id AS id, x.at AS at, x.text AS text, w.title AS title, w.short AS short")
+
+
+def read_asked(reader, opts: dict) -> dict | None:
+    """What a run started from Talk was asked: `{"question", "turn", "follows_up": {"id", "title", "short"} | None,
+    "quote": {"by", "text", "words"} | None}`, each id checked in the graph; None for a run started from the button.
+    Raises CrewError when the turn, the report or the quote is not there."""
+    if not opts.get("asked_in"):
+        return None
+    if not reader(_TURN, {"t": opts["asked_in"]}):
+        raise CrewError(f"{opts['asked_in']} is not a talk turn here, so a run cannot be asked in it")
+    follows, quote = None, None
+    if opts.get("follows_up"):
+        rows = reader(_REPORT_HEAD, {"r": opts["follows_up"]})
+        if not rows:
+            raise CrewError(f"{opts['follows_up']} is not a research report here, so a run cannot follow it up")
+        r = rows[0]
+        follows = {"id": r["id"], "title": r["title"] or old_title(r["at"]), "short": r["short"] or r["text"] or ""}
+    if opts.get("quote_id"):
+        rows = reader(_QUOTE, {"q": opts["quote_id"]})
+        if not rows:
+            raise CrewError(f"{opts['quote_id']} is not a quote here, so a run cannot start from it")
+        quote = {"by": rows[0]["by"], "text": rows[0]["text"], "words": rows[0]["words"] or ""}
+    return {"question": opts["question"], "turn": opts["asked_in"], "follows_up": follows, "quote": quote}
+
+
+def asked_words(asked: dict) -> str:
+    """The question a run was started with, as the prompts tell it."""
+    lines = [f"The team asked this, so answer it first: {asked['question']}"]
+    if asked["follows_up"]:
+        lines.append(f"It follows up the earlier report \"{asked['follows_up']['title']}\", whose short version said: "
+                     f"{asked['follows_up']['short']}")
+    if asked["quote"]:
+        by = asked["quote"]["by"]
+        lines.append(f"{by} quoted this passage of it: \"{asked['quote']['text']}\"" +
+                     (f" and said: \"{asked['quote']['words']}\"" if asked["quote"]["words"] else ""))
+    return "\n".join(lines)
+
+
 # ---- the stop rules and the jobs ------------------------------------------------------------------
 
 def rules_of(opts: dict) -> dict:
@@ -339,8 +386,77 @@ def valid_mark(m, ctx: dict) -> dict | None:
     return {"thing": m["thing"], "target": m["target"], "why": why[:WHY_MAX]} if ok else None
 
 
+_MARK = re.compile(r"\[\^([^\]\s]+)\]")
+
+
+def paragraphs(text) -> str:
+    """The text with each paragraph cleaned to one line (`clean`), the paragraphs kept apart by one blank line."""
+    if not isinstance(text, str):
+        return ""
+    return "\n\n".join(p for p in (clean(x) for x in re.split(r"\n\s*\n", text)) if p)
+
+
+def trim_to(text: str, limit: int) -> tuple[str, bool]:
+    """`text` cut to at most `limit` characters at a word, ending in "…", never inside a footnote mark; (text, whether cut)."""
+    if len(text) <= limit:
+        return text, False
+    cut = text[:limit - 1]
+    at = cut.rfind("[^")
+    if at != -1 and "]" not in cut[at:]:
+        cut = cut[:at]
+    elif text[limit - 1:limit] not in (" ", "\n") and " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.rstrip() + "…", True
+
+
+def old_title(at) -> str:
+    return researchstate.old_title(at)
+
+
+def build_prose(obj: dict, note_ids: set, body: str, at: str | None = None, headings=SECTION_HEADINGS, usable: bool = True) -> tuple[dict, int]:
+    """The prose of a report from the editor's object (`title`, `short`, `sections`): the title and short version, and
+    one section for each of `headings` (matched by its heading, else by place), each text at most SECTION_MAX characters
+    (longer is trimmed at a word, never split), with only the footnote marks `[^<id>]` of notes in `note_ids` (any
+    other mark is taken out). `body` is the short version when the editor gave none. Returns (`{"title", "short",
+    "sections": [{"heading", "text"}]}`, how many marks were taken out and texts trimmed)."""
+    dropped = 0
+    title = clean(obj.get("title"))
+    title = (trim_to(title, TITLE_MAX)[0] if title else old_title(at))
+    short = paragraphs(obj.get("short")) or paragraphs(body)
+
+    def marked(text: str) -> str:
+        nonlocal dropped
+
+        def keep(m):
+            nonlocal dropped
+            if m.group(1) in note_ids:
+                return m.group(0)
+            dropped += 1
+            return ""
+        return re.sub(r" {2,}", " ", _MARK.sub(keep, text)).strip()
+
+    short = marked(short)
+    short, cut = trim_to(short, SHORT_MAX)
+    dropped += cut
+    raw = [x for x in (obj.get("sections") if isinstance(obj.get("sections"), list) else []) if isinstance(x, dict)]
+    sections = []
+    for i, heading in enumerate(headings):
+        found = next((x for x in raw if clean(x.get("heading")).lower() == heading.lower()), None)
+        if found is None and i < len(raw) and clean(raw[i].get("heading")).lower() not in {h.lower() for h in headings}:
+            found = raw[i]
+        text = marked(paragraphs(found.get("text"))) if found else ""
+        if not text:
+            continue
+        text, cut = trim_to(text, SECTION_MAX)
+        dropped += cut
+        sections.append({"heading": heading, "text": text})
+    if not usable:   # the editor gave no usable answer: one plain section says so, so the shelf shows it with no new kind
+        sections = [{"heading": research.UNWRITTEN_HEADING, "text": research.UNWRITTEN_TEXT}]
+    return {"title": title, "short": short, "sections": sections, "unwritten": not usable}, dropped
+
+
 def build_report(editor, ctx: dict, notes: dict, judge_marks: list, stopped_by: str, judged: dict | None = None,
-                 capped: bool = False) -> dict:
+                 capped: bool = False, at: str | None = None) -> dict:
     """What the report holds, from the editor's object: `{"text", "suggestions", "marks"}` where the two
     lists are JSON texts, every id checked. What does not check out is dropped and counted in the
     text's last line. `editor` is None when the editor gave nothing usable. `judged` is `Runner.write_judged`'s
@@ -367,7 +483,7 @@ def build_report(editor, ctx: dict, notes: dict, judge_marks: list, stopped_by: 
     marks_json, lost = fit_json(marks)
     dropped += lost
     kept_s, kept_m = len(json.loads(suggestions_json)), len(json.loads(marks_json))
-    body = clean(obj.get("text")) if isinstance(obj.get("text"), str) else ""
+    body = clean(obj.get("text")) if isinstance(obj.get("text"), str) else clean(obj.get("short"))
     if capped:  # no editor ran: the runner's own counts, never an AI summary
         n_checks, n_cards = (len(judged["checked"]), len(judged["waiting"])) if judged else (0, 0)
         counts = ", ".join(f"{n} {word}{'s' if n != 1 else ''}" for n, word in ((len(notes), "note"), (n_checks, "check")))
@@ -384,7 +500,9 @@ def build_report(editor, ctx: dict, notes: dict, judge_marks: list, stopped_by: 
     room = MAX_TEXT - len(last) - 1
     if len(body) > room:
         body = body[:room - 1].rsplit(" ", 1)[0].rstrip() + "…"
-    return {"text": f"{body}\n{last}", "suggestions": suggestions_json, "marks": marks_json, "dropped": dropped}
+    prose, lost = build_prose(obj if not capped else {}, note_ids, body, at, usable=capped or isinstance(editor, dict))   # a capped run never ran the editor: the runner's own line is the short version, no sections, no warning; an editor that ran and gave nothing usable gets the plain section and the warning
+    return {"text": f"{body}\n{last}", "suggestions": suggestions_json, "marks": marks_json, "dropped": dropped + lost,
+            "prose": prose}
 
 
 # ---- one job's folder, prompt and call ------------------------------------------------------------
@@ -428,6 +546,8 @@ def context_text(ctx: dict, pages: dict, tags: bool = False) -> str:
     """The idea, the event and the ids a job may link to, as the prompt shows them; with `tags` (the judge's) each
     scoring line also says how the team tagged it."""
     lines = [f"The idea: {ctx['idea']['title']}"]
+    if ctx.get("asked"):
+        lines.append(asked_words(ctx["asked"]))
     if ctx["idea"]["text"]:
         lines.append(f"About it: {ctx['idea']['text']}")
     lines += [f"Its one sentence: {ctx['version']['sentence']}",
@@ -736,6 +856,11 @@ def preflight(copy_dir, opts: dict) -> dict:
             raise CrewError(f"{person} has confirmed nothing on this team yet, so a run cannot be for that person")
         return ctx
     ctx = _read(copy, read)
+    shelf, why_not = research.may_write_shelf(copy)
+    if opts.get("asked_in"):
+        if not shelf:
+            raise CrewError(why_not)
+        ctx["asked"] = _read(copy, lambda reader: read_asked(reader, opts))
     already = running_run(copy)
     if already is not None:
         raise CrewError(f"a crew run of this copy is already running ({already[0].name}, process id {already[1].get('pid')}); "
@@ -754,7 +879,7 @@ def preflight(copy_dir, opts: dict) -> dict:
         raise CrewError("no job is left to run")
     if not opts.get("standin"):
         check_claude(opts["claude"])
-    return {"copy": copy, "name": name, "helper": helper, "person": person, "ctx": ctx, "jobs": names}
+    return {"copy": copy, "name": name, "helper": helper, "person": person, "ctx": ctx, "jobs": names, "shelf": shelf}
 
 
 # ---- the runner -----------------------------------------------------------------------------------
@@ -781,6 +906,36 @@ class Job:
         pid = self.call.proc.pid if self.call and self.call.proc and self.call.proc.poll() is None else None
         return {"status": self.status, "round": self.round, "session": self.session, "pid": pid, "cost_usd": round(self.cost, 4),
                 "checklist": [{"item": c["item"], "done": d} for c, d in zip(self.checklist, self.done)]}
+
+
+def submit(gate, request: dict, what: str) -> None:
+    outcome = gate.submit(request, note=False)
+    if outcome is None:
+        raise CrewError(f"All-Nighter stopped answering, so the {what} was not written")
+    if outcome.get("outcome") != "accepted":
+        raise CrewError(f"All-Nighter did not take the {what}: {outcome.get('headline')}: {outcome.get('reason')}")
+
+
+def call_editor(claude: str, model: str, budget: float, folder: Path, prompt: str, seconds: float, stopped, on_timeout=None) -> Call:
+    """The editor's one read-only call in `folder`: waits for it, gives up when `stopped()` says so or after `seconds`
+    (`on_timeout` is told), and stops it by its own process id when it is still running. Returns the finished `Call`."""
+    argv = tools_argv(claude, model=model, session="", resume=False, budget=budget, read_only=True)
+    call = Call(argv, prompt, folder, folder / "transcript.jsonl", folder / "stderr")
+    limit = time.monotonic() + seconds
+    call.start()
+    while not call.finished():
+        if stopped():
+            break
+        if time.monotonic() >= limit:
+            if on_timeout:
+                on_timeout()
+            break
+        time.sleep(POLL)
+    if not call.finished():
+        stop_processes([call.proc], KILL_AFTER)
+    elif call.thread:
+        call.thread.join(timeout=5)
+    return call
 
 
 class Runner:
@@ -816,11 +971,7 @@ class Runner:
         self.stop_flag.set()
 
     def submit(self, request: dict, what: str) -> None:
-        outcome = self.gate.submit(request, note=False)
-        if outcome is None:
-            raise CrewError(f"All-Nighter stopped answering, so the {what} was not written")
-        if outcome.get("outcome") != "accepted":
-            raise CrewError(f"All-Nighter did not take the {what}: {outcome.get('headline')}: {outcome.get('reason')}")
+        submit(self.gate, request, what)
 
     def write_run(self) -> None:
         ctx, plan = self.ctx, self.plan
@@ -836,6 +987,9 @@ class Runner:
                      "fields": {"rules": rules_json, "jobs": jobs_json}}, "research run")
         for link, target in (("RUN_OF", ctx["idea"]["id"]), ("RUN_OF", ctx["version"]["id"]), ("STARTED_BY", person_id)):
             self.submit({"action": "add_link", "link": link, "from_id": self.run_id, "to_id": target}, f"{link} link of the run")
+        if ctx.get("asked"):   # a run started from Talk: asked in that turn
+            self.submit({"action": "add_link", "link": "ASKED_IN", "from_id": self.run_id, "to_id": ctx["asked"]["turn"]},
+                        "ASKED_IN link of the run")
 
     def register_agents(self) -> None:
         """Each job's Agent is made here, before its job starts: its id is the one the job's hooks work out from its
@@ -1083,7 +1237,7 @@ class Runner:
         jobs_of = {hooks.agent_item_id(self.plan["name"], j.session): j.name for j in self.jobs}
         judge_marks = next((j.marks for j in self.jobs if j.name == "judge"), [])
         ev = self.ctx["event"]
-        data = {"idea": self.ctx["idea"], "version": self.ctx["version"], "parts": self.ctx["parts"], "demo_steps": self.ctx["steps"],
+        data = {"asked": self.ctx.get("asked"), "idea": self.ctx["idea"], "version": self.ctx["version"], "parts": self.ctx["parts"], "demo_steps": self.ctx["steps"],
                 "event": ev and {"name": ev["name"], "deadline": ev["deadline_words"] or ev["deadline"], "scoring_lines": ev["lines"],
                                  "required_items": ev["items"]},
                 "top_level_parts": self.ctx["top_parts"], "stopped_by": self.reason, "rounds_run": self.round,
@@ -1093,43 +1247,55 @@ class Runner:
                 "judge_marks": judge_marks,
                 "judge_results": judged and {"checked_with_proof": judged["checked"], "waiting_for_the_team": judged["waiting"]}}
         input_path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+        asked = self.ctx.get("asked")
         prompt = (PROMPTS / "editor.md").read_text(encoding="utf-8").replace("{{STOPPED}}", str(self.reason)).replace(
-            "{{INPUT_FILE}}", str(input_path))
+            "{{INPUT_FILE}}", str(input_path)).replace("{{ASKED}}", asked_words(asked) if asked else "")
         prompt = f"Job: editor\nRound: 1 of 1\n\n{AT_NOTE}\n\n{prompt}"
         left = round(editor_reserve(self.rules["cap_usd"]) + max(self.jobs_cap - self.cost, 0.0), 4)  # the reserve plus what the jobs left
         capped = left < MIN_CALL_USD  # nothing (or under a cent) is left: the runner writes the report itself
-        argv = tools_argv(self.opts["claude"], model=self.rules["model"], session="", resume=False, budget=left, read_only=True)
-        call = Call(argv, prompt, input_path.parent, input_path.parent / "transcript.jsonl", input_path.parent / "stderr")
         editor, stops_before = None, self.stops
-        limit = time.monotonic() + self.opts.get("editor_seconds", EDITOR_SECONDS)
         try:
             if capped:
                 raise OSError("the cap was used up")
-            call.start()
-            while not call.finished():
-                if self.stops > stops_before:
-                    break  # a stop while the editor is writing: give up on it
-                if time.monotonic() >= limit:
-                    self.state.update(lambda d: d.update(editor_timed_out=True))  # stopped by its pid below
-                    break
-                time.sleep(POLL)
-            if not call.finished():
-                stop_processes([call.proc], KILL_AFTER)
-            elif call.thread:
-                call.thread.join(timeout=5)
+            call = call_editor(self.opts["claude"], self.rules["model"], left, input_path.parent, prompt,
+                               self.opts.get("editor_seconds", EDITOR_SECONDS), lambda: self.stops > stops_before,
+                               lambda: self.state.update(lambda d: d.update(editor_timed_out=True)))
             self.count_cost_only(call, left)
             from . import claudecode  # not at the top: claudecode imports this module
             editor = claudecode.restored(object_in(call.text()))
         except OSError:
             editor = None
-        report = build_report(editor, self.ctx, notes, judge_marks, str(self.reason), judged, capped=capped)
+        report = build_report(editor, self.ctx, notes, judge_marks, str(self.reason), judged, capped=capped, at=now_iso())
         (self.dir / "report.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
         report_id = actions.new_item_id("ResearchReport", self.plan["name"])
         self.submit({"action": "add_item", "kind": "ResearchReport", "item_id": report_id,
                      "fields": {"stopped_by": str(self.reason), "text": report["text"], "suggestions": report["suggestions"],
                                 "marks": report["marks"]}}, "research report")
         self.submit({"action": "add_link", "link": "REPORTS_ON", "from_id": report_id, "to_id": self.run_id}, "REPORTS_ON link of the report")
+        self.write_shelf_records(report_id, report["prose"], asked)
         return report_id
+
+    def write_shelf_records(self, report_id: str, prose: dict, asked: dict | None) -> None:
+        """What the shelf shows of the report: where it was asked, what it follows up, and its prose. The report is
+        written already, so a refusal here is printed and kept in the state file (`report_warning`), never fatal."""
+        problems = []
+        if asked:
+            for link, target in (("ASKED_IN", asked["turn"]), *((("FOLLOWS_UP", asked["follows_up"]["id"]),) if asked.get("follows_up") else ())):
+                try:
+                    self.submit({"action": "add_link", "link": link, "from_id": report_id, "to_id": target}, f"{link} link of the report")
+                except CrewError as e:
+                    problems.append(str(e))
+        if self.plan.get("shelf"):
+            try:
+                research.write_report_prose(self.copy, report_id, prose["title"], prose["short"], prose["sections"])
+            except research.ResearchError as e:
+                problems.append(str(e))
+        if prose.get("unwritten") and self.plan.get("shelf"):   # with the shelf off no write-up was ever going to be written
+            problems.append(research.UNWRITTEN_WARNING.format(what="report"))
+        if problems:
+            print("warning: " + "; ".join(problems), flush=True)
+            if self.state:  # a Runner whose folders are not made yet has no state file: the warning is only printed
+                self.state.update(lambda d: d.update(report_warning="; ".join(problems)))
 
     def count_cost_only(self, call: Call, share: float) -> None:
         """The editor's call: its reported figure, else the whole of what it was allowed (`share`)."""
@@ -1219,9 +1385,12 @@ def detach(args, copy: Path) -> int:
             "--rounds", str(args.rounds), "--model", args.model, "--claude", args.claude,
             "--editor-seconds", f"{args.editor_seconds:g}"]
     for flag, value in (("--idea", args.idea), ("--person", args.person), ("--project", args.project),
-                        ("--jobs", ",".join(args.jobs) if args.jobs else None)):
+                        ("--jobs", ",".join(args.jobs) if args.jobs else None), ("--asked-in", args.asked_in),
+                        ("--follows-up", args.follows_up), ("--quote-id", args.quote_id)):
         if value:
             argv += [flag, str(value)]
+    if args.question:
+        argv += [f"--question={args.question}"]
     logs = runs_dir(copy)
     logs.mkdir(parents=True, exist_ok=True)
     log = logs / f"runner-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.log"
@@ -1242,6 +1411,95 @@ def detach(args, copy: Path) -> int:
     raise CrewError(f"the runner (process id {child.pid}) did not start a run in two minutes; see {log}")
 
 
+_COMPARE_SECTIONS = ("MATCH (s:ReportSection)-[:PART_OF]->(:ReportWriting)-[:WRITES_UP]->(:ResearchReport {id: $r}) "
+                     "RETURN s.order AS n, s.heading AS heading, s.text AS text")
+_COMPARE_NOTES = ("MATCH (n:ResearchNote) WHERE n.id IN $ids RETURN n.id AS id, n.title AS title, n.summary AS summary, "
+                  "n.address AS address ORDER BY id")
+
+
+def compare_input(reader, report_ids: list[str]) -> tuple[dict, dict]:
+    """What the comparing editor reads: each report's prose (the old kind's text as its short version) and the notes its
+    footnotes name. Returns (the input's object, the notes by id). Raises CrewError for a report that is not here."""
+    reports, marks = [], []
+    for rid in report_ids:
+        head = reader(_REPORT_HEAD, {"r": rid})
+        if not head:
+            raise CrewError(f"{rid} is not a research report here, so nothing can be compared")
+        h = head[0]
+        found = sorted(reader(_COMPARE_SECTIONS, {"r": rid}), key=lambda r: int(r["n"]) if str(r["n"]).isdigit() else 0)
+        sections = [{"heading": r["heading"], "text": r["text"]} for r in found]
+        marks += [m for sec in sections for m in _MARK.findall(sec["text"])]
+        reports.append({"id": rid, "title": h["title"] or old_title(h["at"]), "short": h["short"] or h["text"] or "", "sections": sections})
+    notes = {r["id"]: {"id": r["id"], "title": r["title"], "summary": r["summary"], "address": r["address"]}
+             for r in reader(_COMPARE_NOTES, {"ids": sorted(set(marks))})} if marks else {}
+    return {"reports": reports, "notes": list(notes.values())}, notes
+
+
+def run_compare(args) -> int:
+    """`crew DIR --compare a,b --asked-in TURN`: no research job; the editor reads the named reports' prose and writes
+    one new report that `COMPARES` each and is `ASKED_IN` the turn. Prints the new report's id. Raises CrewError."""
+    copy = Path(args.dir).resolve()
+    ids = list(dict.fromkeys(args.compare))
+    if len(ids) < 2:
+        raise CrewError("--compare needs two or more different reports")
+    if not args.asked_in:
+        raise CrewError("--compare needs --asked-in: the talk turn that held the question")
+    name = client.copy_name(copy)
+    if name is None:
+        raise CrewError(f"{args.dir} is not a copy folder")
+    gate = hooks.Gate(copy)
+    try:
+        answer = gate.call({"op": "ping"})
+    except hooks.Abandon:
+        answer = None
+    if gate.down or not answer or not answer.get("ok"):
+        raise CrewError("All-Nighter is not running for this copy, so nothing was compared; start it first (`./start`).")
+    shelf, why_not = research.may_write_shelf(copy)
+    if not shelf:
+        raise CrewError(why_not)
+    person_of(copy, args.person)
+    if "crew_standin" not in args.claude:
+        check_claude(args.claude)
+
+    def read(reader):
+        if not reader(_TURN, {"t": args.asked_in}):
+            raise CrewError(f"{args.asked_in} is not a talk turn here, so nothing was compared")
+        return compare_input(reader, ids)
+    data, notes = _read(copy, read)
+    folder = runs_dir(copy) / f"compare-{uuid.uuid4().hex[:8]}" / "editor"
+    folder.mkdir(parents=True)
+    input_path = folder / "input.json"
+    input_path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    prompt = (PROMPTS / "compare.md").read_text(encoding="utf-8").replace("{{INPUT_FILE}}", str(input_path))
+    prompt = f"Job: editor\nRound: 1 of 1\n\n{AT_NOTE}\n\n{prompt}"
+    editor = None
+    try:
+        call = call_editor(args.claude, args.model, editor_reserve(args.cap_usd), folder, prompt, args.editor_seconds, lambda: False)
+        from . import claudecode
+        editor = claudecode.restored(object_in(call.text()))
+    except OSError:
+        editor = None
+    obj = editor if isinstance(editor, dict) else {}
+    titles = " and ".join(f"\"{r['title']}\"" for r in data["reports"])
+    prose, _ = build_prose(obj, set(notes), f"This compares {titles}. The editor gave no comparison, so read the reports side by side.",
+                           now_iso(), headings=COMPARE_HEADINGS, usable=isinstance(editor, dict))
+    report_id = actions.new_item_id("ResearchReport", name)
+    submit(gate, {"action": "add_item", "kind": "ResearchReport", "item_id": report_id,
+                  "fields": {"stopped_by": "compared", "text": prose["short"], "suggestions": "[]", "marks": "[]"}}, "comparing report")
+    for link, target in (("ASKED_IN", args.asked_in), *(("COMPARES", r) for r in ids)):
+        submit(gate, {"action": "add_link", "link": link, "from_id": report_id, "to_id": target}, f"{link} link of the report")
+    try:
+        research.write_report_prose(copy, report_id, prose["title"], prose["short"], prose["sections"])
+    except research.ResearchError as e:
+        print(f"warning: {e}", flush=True)
+    if prose.get("unwritten"):
+        print("warning: " + research.UNWRITTEN_WARNING.format(what="comparison"), flush=True)   # stand-in words (picks page)
+        print(f"crew compare report {report_id}: written without its write-up", flush=True)
+    else:
+        print(f"crew compare report {report_id}: {len(ids)} reports compared", flush=True)
+    return 0
+
+
 def run(args) -> int:
     """`crew DIR [...]`, `crew DIR --stop`, `crew DIR --status`. Returns the exit code; raises CrewError."""
     copy = Path(args.dir).resolve()
@@ -1259,7 +1517,14 @@ def run(args) -> int:
             raise CrewError(f"{name} must be above 0")
     if args.rounds < 1:
         raise CrewError("--rounds must be at least 1")
-    opts = {"idea": args.idea, "person": args.person, "minutes": args.minutes, "cap_usd": args.cap_usd, "rounds": args.rounds,
+    if args.compare:
+        return run_compare(args)
+    if args.asked_in and not args.question:
+        raise CrewError("--asked-in needs --question: the words that were asked")
+    if (args.follows_up or args.quote_id) and not args.asked_in:
+        raise CrewError("--follows-up and --quote-id need --asked-in: the talk turn that held the question")
+    opts = {"asked_in": args.asked_in, "question": args.question, "follows_up": args.follows_up, "quote_id": args.quote_id,
+            "idea": args.idea, "person": args.person, "minutes": args.minutes, "cap_usd": args.cap_usd, "rounds": args.rounds,
             "model": args.model, "jobs": args.jobs, "project": args.project, "claude": args.claude,
             "standin": "crew_standin" in args.claude, "editor_seconds": args.editor_seconds}
     if args.project and not Path(args.project).is_dir():
@@ -1283,6 +1548,12 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--editor-seconds", type=float, default=EDITOR_SECONDS, metavar="N",
                    help=f"the editor's time limit; after it the editor is stopped by its process id (default {EDITOR_SECONDS:g})")
     p.add_argument("--claude", default="claude", metavar="CMD")
+    p.add_argument("--question", metavar="WORDS", help="the question this run was asked in Talk (with --asked-in)")
+    p.add_argument("--asked-in", metavar="TURN", help="the talk turn that held the question: the run and its report are ASKED_IN it")
+    p.add_argument("--follows-up", metavar="REPORT", help="the report this run follows up (with --asked-in)")
+    p.add_argument("--quote-id", metavar="QUOTE", help="the quote the question came from (with --asked-in)")
+    p.add_argument("--compare", type=lambda s: [x for x in s.split(",") if x], metavar="a,b,...",
+                   help="no research: write one report that compares these reports, from their own prose (with --asked-in)")
     p.add_argument("--detach", action="store_true", help="run in the background and print its process id")
     p.add_argument("--stop", action="store_true", help="stop this copy's running crew run, by the stop rule")
     p.add_argument("--status", action="store_true", help="print the newest run's state")

@@ -177,6 +177,9 @@ da708aa76dbe749884e5e64583c12907dbd79025:web/sessions/example/replay.json:generi
 f7abd44bd6c8472437b1a05adc90cdb812f61247:web/sessions/try/story.json:generic-api-key:1
 67b63d705c2a57cfc2e4985f85f1a55b31366390:web/sessions/example/replay.json:generic-api-key:1
 67b63d705c2a57cfc2e4985f85f1a55b31366390:web/sessions/try/story.json:generic-api-key:1
+# the vendored xterm.js 6.0.0 (MIT, unchanged): minified identifiers FourKeyMap and SequencerByKey, not keys
+f62845a0e4b45fb8f9591d2a6192fb5be06b19e8:src/gatekeeper/app/vendor/xterm/xterm.js:generic-api-key:1
+# the example passkey's made-up authenticator_data and credential fields in the remade example replay and Try story (027561f7, e709bd14)
 027561f75e5c25d80791dcceacad0311ace034fc:web/sessions/example/replay.json:generic-api-key:1
 027561f75e5c25d80791dcceacad0311ace034fc:web/sessions/try/story.json:generic-api-key:1
 ab853e859124c8f4891c072d0b4ebdeba8e01d31:web/sessions/example/replay.json:generic-api-key:1
@@ -196,6 +199,29 @@ e709bd14ec86b8af382887f0eaa9aed15dafddca:web/sessions/try/story.json:generic-api
 67b63d705c2a57cfc2e4985f85f1a55b31366390:web/sessions/example/replay.json:generic-api-key:1
 67b63d705c2a57cfc2e4985f85f1a55b31366390:web/sessions/try/story.json:generic-api-key:1
 d6551d451e164570a80931dc2ca3ddbf480dc078:web/sessions/try/story.json:generic-api-key:1
+dfbec21933db1fc97e947f89a07d34844cd53ff1:web/sessions/example/replay.json:generic-api-key:1
+dfbec21933db1fc97e947f89a07d34844cd53ff1:web/sessions/try/story.json:generic-api-key:1
+417c792bf91562950dc9c27994aeec929d2ea893:demo/sessions/example/records/jonathan.jsonl:generic-api-key:101
+417c792bf91562950dc9c27994aeec929d2ea893:demo/sessions/example/records/jonathan.jsonl:generic-api-key:102
+417c792bf91562950dc9c27994aeec929d2ea893:demo/sessions/example/records/jonathan.jsonl:generic-api-key:103
+417c792bf91562950dc9c27994aeec929d2ea893:demo/sessions/example/records/jonathan.jsonl:generic-api-key:104
+417c792bf91562950dc9c27994aeec929d2ea893:demo/sessions/example/records/jonathan.jsonl:generic-api-key:92
+417c792bf91562950dc9c27994aeec929d2ea893:web/sessions/example/replay.json:generic-api-key:1
+417c792bf91562950dc9c27994aeec929d2ea893:web/sessions/try/story.json:generic-api-key:1
+9302c2a06dae64f9fe05aa6ffc8e6512763aeb9b:demo/sessions/example/records/jonathan.jsonl:generic-api-key:126
+9302c2a06dae64f9fe05aa6ffc8e6512763aeb9b:demo/sessions/example/records/jonathan.jsonl:generic-api-key:135
+9302c2a06dae64f9fe05aa6ffc8e6512763aeb9b:demo/sessions/example/records/jonathan.jsonl:generic-api-key:136
+9302c2a06dae64f9fe05aa6ffc8e6512763aeb9b:demo/sessions/example/records/jonathan.jsonl:generic-api-key:137
+9302c2a06dae64f9fe05aa6ffc8e6512763aeb9b:demo/sessions/example/records/jonathan.jsonl:generic-api-key:138
+9302c2a06dae64f9fe05aa6ffc8e6512763aeb9b:web/sessions/example/replay.json:generic-api-key:1
+a38fab966929699f5b579ece7c6c0fc816b1dc5e:demo/sessions/example/records/jonathan.jsonl:generic-api-key:130
+a38fab966929699f5b579ece7c6c0fc816b1dc5e:demo/sessions/example/records/jonathan.jsonl:generic-api-key:139
+a38fab966929699f5b579ece7c6c0fc816b1dc5e:demo/sessions/example/records/jonathan.jsonl:generic-api-key:140
+a38fab966929699f5b579ece7c6c0fc816b1dc5e:demo/sessions/example/records/jonathan.jsonl:generic-api-key:141
+a38fab966929699f5b579ece7c6c0fc816b1dc5e:demo/sessions/example/records/jonathan.jsonl:generic-api-key:142
+a38fab966929699f5b579ece7c6c0fc816b1dc5e:web/sessions/example/replay.json:generic-api-key:1
+a38fab966929699f5b579ece7c6c0fc816b1dc5e:web/sessions/try/story.json:generic-api-key:1
+f2de48e937589bb7f41bc873ffebdd6ee2b4a6ee:web/sessions/try/story.json:generic-api-key:1
 b3702f045083b5d1d90bbd88978cf600b3b42c2f:tests/js/bloom_shapes.test.cjs:generic-api-key:13
 dfbec21933db1fc97e947f89a07d34844cd53ff1:web/sessions/example/replay.json:generic-api-key:1
 dfbec21933db1fc97e947f89a07d34844cd53ff1:web/sessions/try/story.json:generic-api-key:1

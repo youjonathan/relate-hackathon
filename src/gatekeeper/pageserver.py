@@ -15,6 +15,7 @@ import argparse
 import html
 import json
 import os
+import secrets
 import signal
 import sys
 import threading
@@ -22,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import agentroutes, assistant, claudecode, design, designroutes, drawingroutes, judgepath, pinroutes, pins, productsketch, queuestate, slips
+from . import agentroutes, assistant, claudecode, design, designroutes, drawingroutes, judgepath, liveroutes, liveterm, pinroutes, pins, productsketch, queuestate, slips
 from . import switches as switch_file
 from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
@@ -49,7 +50,7 @@ ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers",
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/asks/drafts", "/api/rights/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/notes/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/<id>/answer", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
+                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/asks/drafts", "/api/rights/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/research/reading", "/api/queue/seen", "/api/notes/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/<id>/answer", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
                    "/api/questions/drafts", "/api/questions/<id>/build", "/api/invite", "/api/judge/tour-seen",
                    "/api/agents/start", "/api/agents/overnight", "/api/agents/weekly", "/api/agents/<run>/<n>/merge"]
 APP_DIR = Path(__file__).resolve().parent / "app"
@@ -61,7 +62,11 @@ FRAME_FILES = {"talk-record.js": "text/javascript", "talk-record.css": "text/css
                "pin-layer.js": "text/javascript", "pin-layer.css": "text/css",
                "compare-view.js": "text/javascript", "compare-view.css": "text/css",
                "screen-product-drawn.js": "text/javascript", "screen-product-drawn.css": "text/css",
-               "product-kit.js": "text/javascript", "product-kit.css": "text/css"}   # the talk box (docs/app-screens.md)
+               "product-kit.js": "text/javascript", "product-kit.css": "text/css",
+               "people.js": "text/javascript", "people.css": "text/css", "judge-cards.css": "text/css",   # the people's colours and the judgment cards' lines (docs/research-shelf.md)
+               "product-live.js": "text/javascript", "product-live.css": "text/css",
+               "vendor/xterm/xterm.js": "text/javascript", "vendor/xterm/xterm.css": "text/css",
+               "vendor/xterm/LICENSE": "text/plain", "vendor/xterm/SOURCE.md": "text/plain"}   # the talk box (docs/app-screens.md)
 CONNECTION_FILES = {"connection.js": "text/javascript", "connection.css": "text/css"}   # how the laptops are connected (docs/app-screens.md)
 SKY_FILES = {"sky.js": "text/javascript", "sky.css": "text/css"}   # the night sky behind the app (docs/app-screens.md)
 FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-screens.md, "The type")
@@ -79,6 +84,15 @@ APP_FILES = {"index.html": "text/html", "look.css": "text/css", "invite.js": "te
 PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
                "font-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self'; "
                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+def page_policy(port: int, live: bool = False) -> str:
+    """The page's Content-Security-Policy. With the live frame on it also lets the page frame the team's product on 127.0.0.1
+    (any port) and open the terminal's WebSocket back to its own address (`ws://localhost:<port>`); nothing else is loosened."""
+    if not live:
+        return PAGE_POLICY
+    return (PAGE_POLICY.replace("connect-src 'self';", f"connect-src 'self' ws://localhost:{port};")
+            + "; frame-src http://127.0.0.1:*")
 
 
 def switches(copy_dir=None) -> dict:
@@ -161,6 +175,13 @@ def product_drawn_on(copy_dir=None) -> bool:
     return switches(copy_dir).get("product_drawn") is True
 
 
+def product_live_on(copy_dir=None) -> bool:
+    """Whether the live frame is switched on: `product_live` and the `product_drawn` it needs. While either is off every live
+    address answers exactly as an address the server does not know."""
+    on = switches(copy_dir)
+    return on.get("product_live") is True and on.get("product_drawn") is True
+
+
 def log(text: str) -> None:
     print(text, flush=True)
 
@@ -202,7 +223,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if name == "index.html":   # the display name comes from name.py, the one place it lives
             body = body.replace(b"{{DISPLAY_NAME}}", html.escape(DISPLAY_NAME).encode("utf-8"))
-        self._send(200, body, kind, extra={"Content-Security-Policy": PAGE_POLICY})
+        self._send(200, body, kind, extra={"Content-Security-Policy": page_policy(
+            self.server.server_address[1], product_live_on(self.server.data.root))})
 
     def _json(self, code: int, obj, extra: dict | None = None) -> None:
         self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), extra=extra)
@@ -275,6 +297,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("crew_stop", None)
         if path == "/api/research/share":
             return ("research_share", None)
+        if path == "/api/research/reading":
+            return ("research_reading", None)
         if path == "/api/queue/seen":
             return ("queue_seen", None)
         if path == "/api/notes/seen":
@@ -289,6 +313,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("design", path)
         if product_drawn_on(self.server.data.root) and drawingroutes.match_post(path):
             return ("drawing", path)
+        if product_live_on(self.server.data.root) and liveroutes.match_post(path):
+            return ("live", path)
         parts = path.split("/")
         if len(parts) == 5 and parts[:3] == ["", "api", "talk"] and parts[4] == "handout" and talk_on(self.server.data.root):
             return ("talk_handout", parts[3])
@@ -416,6 +442,9 @@ class Handler(BaseHTTPRequestHandler):
         if name == "drawing":
             self._drawing_post(draft_id)
             return
+        if name == "live":
+            self._live_post(draft_id)
+            return
         body = self._body()
         if body is None:
             return
@@ -432,6 +461,7 @@ class Handler(BaseHTTPRequestHandler):
                  "rights_draft": lambda: w.make_rights_draft(body),
                  "crew_start": lambda: self.server.crew.start(body), "crew_stop": lambda: self.server.crew.stop(body),
                  "research_share": lambda: self.server.crew.share(body),
+                 "research_reading": lambda: self.server.crew.reading(body),
                  "queue_seen": lambda: self.server.queue.seen(body),
                  "notes_seen": lambda: self.server.notes.seen(body),
                  "talk_ask": lambda: self.server.talk.ask(body),
@@ -499,6 +529,60 @@ class Handler(BaseHTTPRequestHandler):
         body = self._body()
         if body is not None:
             self._answer(lambda: routes.post(route, argument, body, self.server.data))
+
+    def _live_post(self, path: str) -> None:
+        """A live frame POST (run, stop, touch, measure): the page's own Origin, a JSON body, and a page with a person."""
+        route, argument = liveroutes.match_post(path)
+        routes: liveroutes.LiveRoutes = self.server.live
+        body = self._body()
+        if body is None:
+            return
+        if not self.server.person:
+            self._json(503, {"ok": False, "reason": drawingroutes.NO_PERSON})
+            return
+        self._answer(lambda: routes.post(route, argument, body))
+
+    def _live_get(self, url) -> bool:
+        """Answer a live frame GET address; False when it is not one. A dict or list answer is JSON; bytes go out with their
+        content type and the headers a picture needs."""
+        found = liveroutes.match_get(url.path.rstrip("/"))
+        if found is None:
+            return False
+        name, argument = found
+        query = {k: v[0] for k, v in parse_qs(url.query).items()}
+        try:
+            status, body, kind = self.server.live.get(name, argument, query)
+        except WriteError as e:
+            self._json(e.status, {"ok": False, "reason": e.reason})
+            return True
+        except Exception as e:  # never leave a request without an answer
+            log(f"{self.command} {url.path} failed: {type(e).__name__}")
+            self._json(500, {"ok": False, "reason": "the server hit an unexpected error; see its output"})
+            return True
+        if isinstance(body, (bytes, bytearray)):
+            log(f"{self.command} {url.path} -> {status}")
+            self.send_response(status)
+            for k, v in (("Content-Type", kind or "application/octet-stream"), ("Content-Length", str(len(body))),
+                         *liveroutes.PICTURE_HEADERS):
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(bytes(body))
+        else:
+            self._json(status, body)
+        return True
+
+    def _live_term(self, url) -> None:
+        """`GET /api/product/live/term`: with `Upgrade: websocket` the terminal takes the connection over (the token travels
+        in the Sec-WebSocket-Protocol header, never the address, and the log line shows only the path); else 404."""
+        if (self.headers.get("Upgrade") or "").lower() != "websocket":
+            self._json(404, {"ok": False, "reason": "not found"})
+            return
+        log(f"{self.command} {url.path} -> websocket")
+        try:
+            liveterm.handle(self, self.server.live.runner, self.server.live_token)   # returns at once; the session has its own thread
+        finally:
+            self.close_connection = True
 
     def _drawing_get(self, url) -> bool:
         """Answer a product drawing GET address; False when it is not one."""
@@ -644,6 +728,10 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             elif product_drawn_on(data.root) and self._drawing_get(url):
                 pass
+            elif product_live_on(data.root) and path == "/api/product/live/term":
+                self._live_term(url)
+            elif product_live_on(data.root) and self._live_get(url):
+                pass
             elif path == "/api/room" and room_on(self.server.data.root):
                 self._json(200, {"rooms": data.rooms()})
             elif path == "/api/connection":
@@ -733,7 +821,8 @@ class DrawingWatch:
 
 
 class PageServer(HTTPServer):
-    """The page server; closing it also stops the talk box's background heads-up check and the Notes writer."""
+    """The page server, one request at a time (the live frame's terminal socket runs in a thread of its own); closing it also
+    stops the talk box's background heads-up check, the Notes writer and what the live frame started."""
 
     def server_close(self):
         notes = getattr(self, "notes", None)
@@ -748,6 +837,10 @@ class PageServer(HTTPServer):
         watch = getattr(self, "drawing_watch", None)
         if watch is not None:
             watch.stop()
+        live = getattr(self, "live", None)
+        if live is not None:
+            liveterm.stop_all(live.runner)   # this server's open terminals end before the live frame's own stop
+            live.close()
         super().server_close()
 
 
@@ -768,10 +861,11 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
     server.data = data
     server.crew = CrewWrites(copy_dir, person, project)
     server.queue = queuestate.QueueWrites(copy_dir, person, data.queue)
-    server.talk = TalkWrites(copy_dir, person, data, server.writes)
+    server.talk = TalkWrites(copy_dir, person, data, server.writes, crew=server.crew)
     server.notes = NotesWrites(copy_dir, person, data, log)
     server.talk.notes = server.notes
     server.notes.start()   # the thread that writes Notes from the Team's turns (while the switch `notes_writer` is on)
+
     server.talk_next = TalkNextWrites(copy_dir, person, data, project)
     server.talk_chat = TalkChatWrites(copy_dir, person, data, server.talk, server.talk_next, server.writes, project)
     server.talk_chat.server = server   # the tap on "Pull an all-nighter" starts its run through this server and clears its cache
@@ -780,6 +874,8 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
     server.pins = pinroutes.PinRoutes(copy_dir, person, project)
     server.design = designroutes.DesignRoutes(copy_dir, person, project)
     server.drawing = drawingroutes.DrawingRoutes(copy_dir, person, project)
+    server.live_token = secrets.token_urlsafe(32)   # for the terminal socket; never printed or logged
+    server.live = liveroutes.LiveRoutes(copy_dir, person, project, data, server.live_token)
     server.person = person
     server.headsup = TalkHeadsUp(copy_dir, person, lambda: talk_on(copy_dir), log)   # checks every 30 seconds while the talk switch is on
     server.headsup.start()
