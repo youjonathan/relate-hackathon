@@ -1785,12 +1785,13 @@
       el.textContent = it.text;   // always text, never markup
       wrap.appendChild(el); els.push(el);
     });
-    var out = { count: L.count, overlaps: L.overlaps }, box = null;
+    var out = { count: L.count, overlaps: L.overlaps }, box = null;   // `box`: what the boxes hold, in layout px, for the screen's fit
     L.items.forEach(function (it) {
       if (!box) box = { x0: it.x, y0: it.y, x1: it.x + it.w, y1: it.y + it.h };
       else { box.x0 = Math.min(box.x0, it.x); box.y0 = Math.min(box.y0, it.y); box.x1 = Math.max(box.x1, it.x + it.w); box.y1 = Math.max(box.y1, it.y + it.h); }
     });
-    qstates.set(wrap, { lay: lay, key: key, els: els, out: out, box: box });
+    if (box) out.box = { x: box.x0, y: box.y0, w: box.x1 - box.x0, h: box.y1 - box.y0 };
+    qstates.set(wrap, { lay: lay, key: key, els: els, out: out });
     return out;
   }
 
@@ -1916,8 +1917,12 @@
   function fitInRoom(out, size, keepClear) {
     var sc = out.scale > 0 ? out.scale : 1;
     var left = Math.max(0, Math.round((size.w - out.size.w * sc) / 2)), top = Math.max(0, Math.round((size.h - out.size.h * sc) / 2));
-    var c = out.content, bottom = keepClear && (keepClear.bottom != null ? keepClear.bottom : keepClear.y + keepClear.h);
+    var c = out.content, qb = out.questions && out.questions.box, bottom = keepClear && (keepClear.bottom != null ? keepClear.bottom : keepClear.y + keepClear.h);
     if (!c || !(bottom >= 0)) return { left: left, top: top, scale: sc };
+    if (qb) {   // the question boxes are part of what is drawn
+      var qx = Math.min(c.x, qb.x), qy = Math.min(c.y, qb.y);
+      c = { x: qx, y: qy, w: Math.max(c.x + c.w, qb.x + qb.w) - qx, h: Math.max(c.y + c.h, qb.y + qb.h) - qy };
+    }
     var need = bottom + CLEAR_GAP, floor = size.h - SAFE.bottom;
     var r = Math.round(sc * 1000) / 1000;   // the screen sets the scale to three places
     var y0 = top + c.y * r, y1 = top + (c.y + c.h) * r;
@@ -2120,16 +2125,8 @@
     // z-order: the card, marks and labels stay above the lines (they are appended after the layers)
     st.kinds = kinds;
     var result = { size: { w: size.w, h: size.h }, scale: size.scale, overlaps: m.overlaps, lit: litN, dark: darkN, late: lateN, labels: labels };
-    var c = lay.content;
-    if (data.questions != null || qstates.has(wrap)) {
-      result.questions = renderQuestions(wrap, lay, data.questions, size);
-      var qb = qstates.has(wrap) && qstates.get(wrap).box;   // the question boxes are part of what is drawn
-      if (qb) {
-        var cx0 = Math.min(c.x, qb.x0), cy0 = Math.min(c.y, qb.y0);
-        c = { x: cx0, y: cy0, w: Math.max(c.x + c.w, qb.x1) - cx0, h: Math.max(c.y + c.h, qb.y1) - cy0 };
-      }
-    }
-    result.content = c;
+    result.content = lay.content;
+    if (data.questions != null || qstates.has(wrap)) result.questions = renderQuestions(wrap, lay, data.questions, size);
     return result;
   }
 

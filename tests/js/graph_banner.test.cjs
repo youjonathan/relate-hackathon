@@ -82,3 +82,10 @@ test('a banner too tall to move below shrinks the drawing by the least, inside t
   assert.ok(top >= 308 - 0.01, `content top ${top}`);
   assert.ok(bottom <= room.h - 56 + 0.01 && bottom > room.h - 56 - 3, `content bottom ${bottom}`);
 });
+
+test('question boxes above the content are kept clear of the banner too', () => {
+  const room = ROOMS['dock closed'], size = Bloom.areaSize(room), L = S.layoutOf(Bloom, S.fixtures()[0], size);
+  const out = { size: { w: size.w, h: size.h }, scale: size.scale, content: L.content, questions: { count: 1, overlaps: 0, box: { x: 100, y: 20, w: 100, h: 30 } } };
+  const fit = Bloom.fitInRoom(out, room, { bottom: 44 }), r = Math.round(fit.scale * 1000) / 1000;
+  assert.ok(fit.top + 20 * r >= 52 - 0.01, `the question boxes start at ${fit.top + 20 * r}`);
+});
