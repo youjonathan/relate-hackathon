@@ -249,7 +249,7 @@ def test_the_permission_layer_is_in_step_0_once_and_not_remade(story):
 
 
 def test_the_file_is_small(story):
-    assert STORY.stat().st_size < 550_000   # the first step sets up every kind and slip line; the cap covers those of the work list, pins and the product drawing
+    assert STORY.stat().st_size < 600_000   # the first step sets up every kind and slip line; the cap covers those of the work list, pins, the product drawing and the design options
 
 
 # ---- 4. no private key, and only 127.0.0.1 ------------------------------------------------------------
