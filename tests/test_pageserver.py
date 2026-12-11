@@ -210,8 +210,8 @@ def test_a_route_that_sorts_answers_its_last_good_answer_when_the_store_keeps_ch
 
 
 APP = ROOT / "src" / "gatekeeper" / "app"
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "review", "rights", "work", "research", "talk", "question", "video", "pins", "compare")
-STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript", "invite.js": "text/javascript", "invite.css": "text/css", "tour.js": "text/javascript", "talk-next.js": "text/javascript", "talk-next.css": "text/css",
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "review", "rights", "work", "research", "question", "video", "pins", "compare")
+STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript", "invite.js": "text/javascript", "invite.css": "text/css", "tour.js": "text/javascript",
           "talk-record.js": "text/javascript", "talk-record.css": "text/css",
           "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css",
           "connection.js": "text/javascript", "connection.css": "text/css",
@@ -282,6 +282,14 @@ def test_the_static_addresses_keep_the_server_rules(server):
         for method in ("POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "TRACE", "CONNECT", "FOO"):
             assert call_full(port, path, method=method)[0] == 405, (path, method)
         assert call_full(port, path, method="POST", host="evil.example")[0] == 403, path
+
+
+def test_the_removed_talk_screen_files_are_not_served_and_the_dock_files_are(server):
+    _, port, _ = server
+    for name in ("screen-talk.js", "screen-talk.css", "talk-next.js", "talk-next.css"):
+        assert call_full(port, f"/app/{name}")[0] == 404, name
+    for name in ("talk-chat.js", "talk-dock.js"):
+        assert call_full(port, f"/app/{name}")[0] == 200, name
 
 
 def test_every_app_file_is_in_the_table_and_is_on_disk(server):

@@ -111,8 +111,6 @@ def test_every_other_screen_with_a_side_column_puts_it_under_the_main_column(nam
 
 def test_every_new_rule_needs_the_class_and_the_base_layout_is_as_before():
     for p in sorted(APP.glob("screen-*.css")):
-        if p.name == "screen-talk.css":
-            continue
         for sel, decl in rules(p.name):
             if "td-open" in sel:
                 assert all(x.strip().startswith("body.td-open") for x in split_selectors(sel)), (p.name, sel)
