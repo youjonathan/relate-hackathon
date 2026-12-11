@@ -6,30 +6,6 @@ socket `gatekeeper.sock` in the copy folder (every call goes through the gatekee
 writer thread), and keeps `state.json` current for anything that wants to look without asking.
 """
 
-import faulthandler as _fh  # DIAG
-import sys as _sys, time as _t  # DIAG
-def _diag(what): print(f"DIAG {_t.time():.3f} {what}", file=_sys.stderr, flush=True)  # DIAG
-_diag("always_on import begins")  # DIAG
-_stats = {"n": 0, "total": 0.0, "slow": []}  # DIAG
-def _wrap_execute():  # DIAG
-    from relate import connection as _c  # DIAG
-    orig = _c.Connection.execute  # DIAG
-    def timed(self, *a, **k):  # DIAG
-        t = _t.time()  # DIAG
-        try: return orig(self, *a, **k)  # DIAG
-        finally:  # DIAG
-            d = _t.time() - t; _stats["n"] += 1; _stats["total"] += d  # DIAG
-            if d > 0.4: _diag(f"slow execute {d:.2f}s: {str(a[0])[:100]!r}")  # DIAG
-    _c.Connection.execute = timed  # DIAG
-def _disk_probe(where):  # DIAG
-    import os as _o, tempfile as _tf  # DIAG
-    ds = []  # DIAG
-    for _i in range(15):  # DIAG
-        t = _t.time(); fd, pth = _tf.mkstemp(dir=where); _o.write(fd, b"x"); _o.fsync(fd); _o.close(fd); _o.unlink(pth); ds.append(_t.time() - t)  # DIAG
-    _diag(f"disk probe {where}: avg {sum(ds)/len(ds)*1000:.0f} ms max {max(ds)*1000:.0f} ms")  # DIAG
-try: _wrap_execute()  # DIAG
-except Exception as _e: _diag(f"wrap failed {_e!r}")  # DIAG
-_fh.dump_traceback_later(12, repeat=True, file=_sys.stderr)  # DIAG
 import contextlib
 import json
 import os
@@ -49,7 +25,6 @@ from . import sync as sync_mod
 from .client import MAX_LINE, PENDING_LOCK_NAME, socket_address
 from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
 
-_diag("always_on imports done")  # DIAG
 LETGO_ENDED_BACK = 3600  # a session the record says ended up to this long before `up` started is still given back
 IDLE_SECONDS = 300  # a connection that sends nothing for this long is closed
 MARKER_PACE = 2.0  # seconds: a burst of accepted records asks the bridge for at most one push in this time
@@ -872,12 +847,9 @@ class AlwaysOn:
 
     def start(self) -> None:
         """Take in notes, open the socket, write the state file, start the threads."""
-        _diag("start: take_in_notes begins")  # DIAG
         with self._sync_lock:
             self.take_in_notes()
-        _diag("start: bind begins")  # DIAG
         self.bind()
-        _diag("start: bind done")  # DIAG
         from . import teamrelease
         # The release this laptop runs, for the team to read. It asks git (two calls, each allowed 20 s), so it never holds
         # up the start: the pipe is already made, and a caller would wait on it until the accept thread runs.
@@ -1227,11 +1199,7 @@ def reexec() -> None:
 def run(copy_dir, shared, helper: str, every: float, project=None, push_marker=None) -> int:
     """Run `up` until SIGTERM or Ctrl-C; returns 0 after a clean close."""
     root = Path(copy_dir).resolve()
-    _diag("run: Gatekeeper.open begins")  # DIAG
-    import tempfile as _tf2  # DIAG
-    _disk_probe(str(root)); _disk_probe(_tf2.gettempdir())  # DIAG
     gk = Gatekeeper.open(root, lock_attempts=4)
-    _diag(f"run: Gatekeeper.open done; {_stats['n']} executes, {_stats['total']:.2f}s inside them")  # DIAG
     up = AlwaysOn(gk, shared, helper, every, project, push_marker)
     for signum in (signal.SIGTERM, signal.SIGINT, *([signal.SIGBREAK] if hasattr(signal, "SIGBREAK") else [])):  # Windows: Ctrl-Break is its SIGTERM
         signal.signal(signum, lambda *_: up.stop_event.set())
@@ -1245,7 +1213,6 @@ def run(copy_dir, shared, helper: str, every: float, project=None, push_marker=N
         with contextlib.suppress(Exception):
             gk.close()
         raise
-    _fh.cancel_dump_traceback_later()  # DIAG
     print(f"up: copy {gk.copy.name}, helper {helper}, socket {gk.copy.socket_path}, syncing "
           f"every {every:g} s with {up.shared}, process id {os.getpid()}",
           file=sys.stderr, flush=True)
