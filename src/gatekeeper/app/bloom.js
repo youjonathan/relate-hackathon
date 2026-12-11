@@ -1667,7 +1667,7 @@
       var qbox = qp.box, qc = boxCentre(qbox);
       var out = Math.atan2(qc.y - anchor.y, qc.x - anchor.x) * 180 / Math.PI;
       items.push({ key: 'q:' + q.id, type: 'q', id: q.id, text: qcut(q.title, Q_CUT.q), full: q.title, state: q.state, x: qbox.x, y: qbox.y, w: qbox.w, h: qbox.h, go: '#/question/' + encodeURIComponent(q.id) });
-      var from = leaveBox(qbox, anchor), to = onCard ? leaveBox({ x: lay.card.x, y: lay.card.y, w: lay.card.w, h: lay.card.h }, qc) : shortenTo(from, anchor, 12);
+      var from = leaveBox(qbox, anchor), to = onCard ? shortenTo(from, leaveBox({ x: lay.card.x, y: lay.card.y, w: lay.card.w, h: lay.card.h }, qc), 0.2) : shortenTo(from, anchor, 12);   // stops 0.2 px short of the card's edge, so the rounded end is not inside it
       ob.segs.push([from, to]);
       lines.push({ key: 'ask:' + q.id, role: 'ask', d: 'M' + f1(from.x) + ' ' + f1(from.y) + 'L' + f1(to.x) + ' ' + f1(to.y), state: q.state });
       var opts = (q.options || []).slice(0, Q_OPTIONS), placed = {};
