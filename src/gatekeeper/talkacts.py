@@ -20,6 +20,9 @@ KINDS = {
     "decided": ("made {n} call", "made {n} calls"),
     "pin": ("passed on {n} pin", "passed on {n} pins"),
     "did": ("did {n} thing", "did {n} things"),
+    "researched": ("sent {n} researcher", "sent {n} researchers"),   # stand-in words (picks page), with " on <topic>" after
+    "kept": ("kept {n} view", "kept {n} views"),   # a kind that carries a `phrase` says its own words in the summary
+    "read": ("read {n} report", "read {n} reports"),
 }
 
 # id to kind for a message with no `act` of its own: a key is an id prefix, or an id suffix when it starts with "*"
@@ -28,16 +31,24 @@ PREFIXES = {
 }
 
 # functions `f(inputs) -> list of messages` (each built with talkchat.msg and carrying an `act`), called by
-# talkchat.build for the Team conversation and merged by time before folding; the orchestrator build appends its own
+# talkchat.build for the Team conversation and merged by time before folding; the orchestrator build appends its own.
+# A message of a source may carry `conv: "you"`, and goes to You instead (research asked in a kept turn)
 SOURCES: list = []
 
 SAYS = re.compile(r"“(?P<a>.*)” \((?P<na>.*)\) and “(?P<b>.*)” \((?P<nb>.*)\) both change (?P<path>.*)\.\Z", re.S)
 
 
-def make(kind: str, line: str, names=(), detail: str = "", brief: str = "", reassign: str = "") -> dict:
-    """An act; `names` that the line does not hold are left out, since the screen shows them brighter by finding them."""
-    return {"kind": kind if kind in KINDS else "did", "line": line, "names": [n for n in names if n and n in line],
-            "detail": detail, "brief": brief, "reassign": reassign}
+def make(kind: str, line: str, names=(), detail: str = "", brief: str = "", reassign: str = "", topic: str = "",
+         phrase: str = "") -> dict:
+    """An act; `names` that the line does not hold are left out, since the screen shows them brighter by finding them.
+    `topic` (what researchers look into) and `phrase` (the act's own summary words) are only there when given."""
+    out = {"kind": kind if kind in KINDS else "did", "line": line, "names": [n for n in names if n and n in line],
+           "detail": detail, "brief": brief, "reassign": reassign}
+    if topic:
+        out["topic"] = topic
+    if phrase:
+        out["phrase"] = phrase
+    return out
 
 
 def warned(says: str) -> dict:
@@ -76,10 +87,20 @@ def act_of(m: dict) -> dict | None:
 def summary(acts: list) -> str:
     """"Handed out 2 parts, warned 1 helper": each kind once, in order of first appearance, with its count."""
     counts: dict = {}
+    said: dict = {}   # kind -> the acts' own phrases and topics, in order, each once
     for a in acts:
-        k = (a.get("act") or a)["kind"]
+        act = a.get("act") or a
+        k = act["kind"]
         counts[k] = counts.get(k, 0) + 1
-    words = [KINDS[k][0 if n == 1 else 1].format(n=n) for k, n in counts.items()]
+        for key in ("phrase", "topic"):
+            if act.get(key) and act[key] not in said.setdefault((k, key), []):
+                said[(k, key)].append(act[key])
+    words = []
+    for k, n in counts.items():
+        if said.get((k, "phrase")):
+            words.append(", ".join(p[:1].lower() + p[1:] for p in said[(k, "phrase")]))
+        else:
+            words.append(KINDS[k][0 if n == 1 else 1].format(n=n) + (" on " + said[(k, "topic")][0] if said.get((k, "topic")) else ""))
     return (words[0][:1].upper() + words[0][1:] + "".join(", " + w for w in words[1:])) if words else ""
 
 
@@ -91,9 +112,17 @@ def _group(acts: list) -> dict:
 
 
 def _turn(m: dict) -> str:
-    """The turn a message belongs to: the part of its id before the first ":". A design round's line is a turn of its own."""
+    """The turn a message belongs to: its `turn` when the maker names it (research messages, whose ids start `research:`),
+    else the part of its id before the first ":". A design round's line is a turn of its own."""
+    if m.get("turn"):
+        return str(m["turn"])
     i = str(m.get("id") or "")
     return i if i.startswith("design:") else i.split(":", 1)[0]
+
+
+def _bare(m: dict) -> dict:
+    """The message without its `turn` (only `fold` reads it)."""
+    return {k: v for k, v in m.items() if k != "turn"} if "turn" in m else m
 
 
 def fold(messages: list) -> list:
@@ -107,7 +136,7 @@ def fold(messages: list) -> list:
     kept: dict = {}      # turn -> its actions, for the turns that have a reply
     for m, a in zip(messages, found):
         if a is not None and _turn(m) in replying:
-            kept.setdefault(_turn(m), []).append(m if m.get("act") == a else {**m, "act": a})
+            kept.setdefault(_turn(m), []).append(_bare(m) if m.get("act") == a else {**_bare(m), "act": a})
     out, loose, given = [], [], set()
 
     def close():
@@ -118,14 +147,14 @@ def fold(messages: list) -> list:
     for m, a in zip(messages, found):
         if a is not None:
             if _turn(m) not in replying:
-                loose.append(m if m.get("act") == a else {**m, "act": a})
+                loose.append(_bare(m) if m.get("act") == a else {**_bare(m), "act": a})
             continue
         close()
         t = _turn(m)
         if m.get("from") not in ("me", "person") and t in kept and t not in given:
             given.add(t)
             out.append(_group(kept[t]))
-        out.append(m)
+        out.append(_bare(m))
     close()
     return messages if len(out) == len(messages) and all(a is b for a, b in zip(out, messages)) else out
 
@@ -133,3 +162,131 @@ def fold(messages: list) -> list:
 def flat(messages: list) -> list:
     """The messages with each group replaced by its actions: what a read or a tap looks through."""
     return [x for m in messages for x in (m["acts"] if m.get("kind") == "acts" else [m])]
+
+
+# ---- research asked in Talk (docs/talk.md, "Research in Talk") ----------------------------------------------------------
+
+BACK_FOLLOW_UP = "They're back. I wrote it up as its own report, under the first one on the shelf."   # the final mock's words
+BACK_FIRST = "Here's the report."   # the final mock's words
+CARD_OPEN = "Open"   # the final mock's words
+TOPIC_MAX = 60
+NOT_STARTED = "Research didn't start: {why}"   # stand-in words (picks page)
+
+
+def _topic(asked: str, said: str = "") -> str:
+    words = " ".join((said or asked or "").split())
+    return words if len(words) <= TOPIC_MAX else words[:TOPIC_MAX - 1].rstrip() + "…"
+
+
+# what each of the crew's jobs looks into, in plain words (the job names themselves are never shown)
+LOOKS_INTO = {   # stand-in words (picks page)
+    "rules": "the event's rules and judges",
+    "field": "the closest entries and the ideas nobody took",
+    "problem": "first-hand accounts of the problem",
+    "judge": "evidence for each scoring line",
+}
+LOOKS_INTO_REVIEW = "the case for the idea"   # stand-in words (picks page)
+
+
+def looks_into(job: dict) -> str:
+    """What one researcher looks into: the job's own `topic` when the run record gives one, else words for its kind of job
+    (a review job's words come from its checklist's part title), else the first checklist item; never the job's name."""
+    own = " ".join(str(job.get("topic") or "").split())
+    if own:
+        return own
+    name = str(job.get("name") or "")
+    if name in LOOKS_INTO:
+        return LOOKS_INTO[name]
+    items = [str(i) for i in job.get("items") or [] if i]
+    if name.startswith("review"):
+        titles = [m.group(1) for m in (re.search(r"\((.*)\)\Z", i) for i in items) if m]
+        return "the case for " + " and ".join(titles[:2]) if titles else LOOKS_INTO_REVIEW
+    return items[0] if items else "the question"   # stand-in words (picks page)
+
+
+def _row(job: dict, running: bool) -> str:
+    """One researcher's row: what it is looking into and, while the run goes, how far along."""
+    name = looks_into(job)
+    done, total, status = job.get("done") or 0, job.get("total") or 0, job.get("status")
+    if status in ("failed", "stopped"):
+        return f"{name}: {status}"   # stand-in words (picks page)
+    if running and status != "done" and total:
+        return f"{name}: {done} of {total} checked"   # stand-in words (picks page)
+    return f"{name}: " + ("finished" if status == "done" or not running else "starting")   # stand-in words (picks page)
+
+
+def stops_line(rules: dict | None) -> str:
+    """The quiet line of a running run: when it stops by itself, from the run's own rules; "" when they are not known."""
+    r = rules if isinstance(rules, dict) else {}
+    minutes, cap = r.get("minutes"), r.get("cap_usd")
+    if not isinstance(minutes, (int, float)) or not isinstance(cap, (int, float)) or isinstance(minutes, bool) or isinstance(cap, bool):
+        return ""
+    return f"Stops by itself at {minutes:g} min or ${cap:g}."   # stand-in words (picks page)
+
+
+def research_messages(inp) -> list:
+    """The turns that sent researchers, as one act for each researcher ("Sent 3 researchers on <topic>", opened to one row
+    each: what it looks into and, while it runs, how far along), and the report that came back, as a message with a card
+    (`card`: title, meta, href, open) that opens its place on the shelf. They are read from `inp.research`
+    (`talkrecords.read_research` with each run's jobs); a turn kept in You keeps its research there."""
+    from . import talkchat
+    found = getattr(inp, "research", None)
+    if not found:
+        return []
+    turns = {t["id"]: t for t in inp.turns}
+    out = []
+
+    def conv_of(t):
+        return talkchat.conversation_of(t.get("for") or [], inp.person)
+
+    for run in found.get("runs") or []:
+        t = turns.get(run.get("turn"))
+        conv = conv_of(t) if t else None
+        if conv is None:
+            continue
+        topic = _topic(t.get("asked") or "", (t.get("research") or {}).get("question") or "")
+        jobs = run.get("jobs") or [{"topic": topic, "status": "done" if run.get("report") else None}]
+        running = bool(run.get("running"))
+        for n, job in enumerate(jobs):
+            line = _row(job, running)
+            act = make("researched", line, [], detail=stops_line(run.get("rules")) if running else "", topic=topic)
+            if running:
+                act["stop"] = True   # the screen draws a "Stop" link that calls POST /api/research/crew/stop
+            m = talkchat.msg(f"research:{run['id']}:row{n}", "agent", line, run.get("at") or t.get("at") or "", act=act)
+            m["conv"], m["turn"] = conv, t["id"]
+            out.append(m)
+    for turn_id, why in sorted((found.get("refused") or {}).items()):   # a run asked in a turn that never started
+        t = turns.get(turn_id)
+        conv = conv_of(t) if t else None
+        if conv is None:
+            continue
+        line = NOT_STARTED.format(why=why)
+        m = talkchat.msg(f"research:{turn_id}:refused", "agent", line, t.get("at") or "", act=make("did", line, phrase=line))
+        m["conv"], m["turn"] = conv, t["id"]
+        out.append(m)
+    rows, out = out, []   # the rows and refusals so far; `out` now holds the report cards
+    for rep in found.get("reports") or []:
+        t = turns.get(rep.get("turn"))
+        conv = conv_of(t) if t else None
+        if conv is None:
+            continue
+        first = not rep.get("follows_up")
+        meta = ("report" if first else "follow-up") + " · " + talkchat.clock(rep.get("at") or "")   # "follow-up · 11:52" is the final mock's; "report" is stand-in words (picks page)
+        words = BACK_FIRST if first else BACK_FOLLOW_UP
+        if rep.get("unwritten"):
+            from . import research
+            words += " " + research.UNWRITTEN_TEXT   # the same plain words the shelf's report carries
+        m = talkchat.msg(f"research:{rep['id']}:back", "agent", words, rep.get("at") or "")
+        m["card"] = {"title": rep.get("title") or "", "meta": meta, "open": CARD_OPEN,
+                     "href": talkchat.href_of("ResearchReport", rep["id"])}
+        m["conv"], m["turn"] = conv, t["id"]
+        out.append(m)
+    merged = []   # the rows and the cards by time, each kept in its own order: `talkchat.merge_by_time` sets a source's lines in by their order
+    for m in out:
+        while rows and m["at"] and (not rows[0]["at"] or rows[0]["at"] <= m["at"]):
+            merged.append(rows.pop(0))
+        merged.append(m)
+    return merged + rows
+
+
+SOURCES.append(research_messages)

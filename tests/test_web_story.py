@@ -147,7 +147,7 @@ def test_every_says_id_is_in_its_feed_and_every_held_text_in_an_answer(story):
     for beat in story["beats"]:
         for part in beat.get("choices", [beat]):
             walk([a["body"] for a in part["answers"].values()])
-    for h in story["held"]:   # empty while no line of talkchat.py carries a stand-in mark
+    for h in story["held"]:   # the stand-in lines of talkchat.py that the story's answers show
         assert set(h) == {"text", "source", "where"} and h["source"].startswith("src/gatekeeper/talkchat.py ")
         assert any(h["text"] in s for s in strings), h
 

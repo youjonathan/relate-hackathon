@@ -1,0 +1,23 @@
+Chosen test files on Modal, 2026-12-10 21:06:04 UTC
+Commit tested: 49376974ec8ffa4a8e8dcba25f43f6d60ac6642c (tracked files clean)
+Machine per group: 2 CPUs, 2048 MB, Linux 4.19.0-gvisor x86_64; parts run: 1 of 1
+Totals: 155 passed across 6 of 6 test files (all 1 part)
+Whole run: 87 s wall clock
+CPU-seconds: 162 reserved (container seconds x 2 CPUs), 71 used by setup and pytest
+Per part:
+  part 1 of 1: estimate 5 CPU-minutes, reserved 2.7 CPU-minutes, used 1.2, 1 containers, 87 s wall clock
+Per group:
+  part 1 group 1: 6 files, setup 4 s, tests 77 s, container 81 s, CPU used 71 s: 155 passed in 75.30s (0:01:15)
+
+===== part 1 group 1 files: tests/test_kinds.py tests/test_kinds_files.py tests/test_people_colours.py tests/test_research_notes.py tests/test_talk_records.py tests/test_webreplay.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 4 s. Run ./try
+--- pytest output
+...........................................................................................................................................................                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              [100%]
+155 passed in 75.30s (0:01:15)
+

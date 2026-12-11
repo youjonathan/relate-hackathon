@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 591,
-  "next_rel_id": 1098,
-  "checkpoint_lsn": 297,
-  "commit_ts": 297,
+  "next_node_id": 693,
+  "next_rel_id": 1384,
+  "checkpoint_lsn": 389,
+  "commit_ts": 389,
   "node_parts": [
     {
-      "path": "nodes/0-262144-1f3fce06b674f810b0cb23bd524bd3ca.parquet",
+      "path": "nodes/0-262144-654cc44b6a235f907aeca35b06c7fd9e.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 591,
-      "bytes": 32906
+      "rows": 693,
+      "bytes": 40845
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-aa550c4042b2c06355f930d65d17d10e.parquet",
+      "path": "relationships/0-262144-baaa6456906d9e01f41f7ffcc8669745.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 1098,
-      "bytes": 14349
+      "rows": 1384,
+      "bytes": 17298
     }
   ],
-  "bytes_per_node": 55.67851099830795,
-  "bytes_per_rel": 13.068306010928962,
+  "bytes_per_node": 58.93939393939394,
+  "bytes_per_rel": 12.498554913294798,
   "codec": "parquet",
   "indexes": [
     {
@@ -242,13 +242,33 @@
       "property": "id"
     },
     {
+      "name": "item_id_Quote",
+      "label": "Quote",
+      "property": "id"
+    },
+    {
       "name": "item_id_Raised",
       "label": "Raised",
       "property": "id"
     },
     {
+      "name": "item_id_Reading",
+      "label": "Reading",
+      "property": "id"
+    },
+    {
       "name": "item_id_Refusal",
       "label": "Refusal",
+      "property": "id"
+    },
+    {
+      "name": "item_id_ReportSection",
+      "label": "ReportSection",
+      "property": "id"
+    },
+    {
+      "name": "item_id_ReportWriting",
+      "label": "ReportWriting",
       "property": "id"
     },
     {
@@ -847,6 +867,17 @@
         ],
         "with_properties": []
       },
+      "item_id_Quote": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Quote"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Raised": {
         "kind": "Range",
         "relationship": false,
@@ -858,11 +889,44 @@
         ],
         "with_properties": []
       },
+      "item_id_Reading": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Reading"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Refusal": {
         "kind": "Range",
         "relationship": false,
         "labels": [
           "Refusal"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_ReportSection": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "ReportSection"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_ReportWriting": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "ReportWriting"
         ],
         "properties": [
           "id"
@@ -1145,8 +1209,12 @@
       "item_id_PinState": {},
       "item_id_ProductDrawing": {},
       "item_id_Question": {},
+      "item_id_Quote": {},
       "item_id_Raised": {},
+      "item_id_Reading": {},
       "item_id_Refusal": {},
+      "item_id_ReportSection": {},
+      "item_id_ReportWriting": {},
       "item_id_RequiredItem": {},
       "item_id_ResearchNote": {},
       "item_id_ResearchReport": {},

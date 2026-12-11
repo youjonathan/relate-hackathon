@@ -30,8 +30,8 @@
     return { ans: null, loaded: false, idea: null, watch: null, ctx: null, mode: 'read', key: false,
       ed: null, mk: null, seeOpen: false, nextKey: 1,
       cd: null, cdTimer: null,   // the countdown's anchor ({left, at}: the server's seconds_left and the monotonic reading it came with) and its pending tick
-      jc: null,   // the judgment cards of "Before the write-up" (App.judgeCards), made when first needed
       research: null, rw: null,   // GET /api/research's last answer and its watch (only with the research switch on)
+      queue: null, qw: null,      // GET /api/queue's last answer and its watch: this person's own waiting scoring lines (with the research switch on)
       cm: { off: {}, busy: false, foot: null, passkey: false, done: false } };   // the crew's drafted marks: the unticked, a call running, a plain line
   }
 
@@ -118,13 +118,39 @@
     });
     return [(by.length === 1 ? 'A demo step' : by.length + ' demo steps') + (seen.length ? ', ' + andList(seen) : ''), false];
   }
+  // The crew's check and each person's answer beside a scoring line (research switch on): found, proof and points for a
+  // checked line, the facts the crew listed for a mixed one, then every person's own answer in their colour with their words.
+  // The colour is never alone: the name and the answer word sit beside it.
+  function besideHtml(l) {
+    var sc = S.research && S.research.scorecard, w = null;
+    if (!App.switchOn('research') || !sc || !Array.isArray(sc.lines)) return '';
+    sc.lines.forEach(function (x) { if (x && x.id === l.id) w = x; });
+    if (!w) return '';
+    var h = '', c = w.check, f = w.facts;
+    if (c) {
+      h += '<div class="ev-ck s12"><b>The crew checked it.</b> ' + (c.unreadable ? 'The check could not be read.' : esc(c.given) + ' of ' + esc(w.points) + ' points.') +
+        (c.found ? ' Found: ' + esc(c.found) : '') + '</div>' + (c.proof ? U.proofHtml('evck:' + l.id, [['Proof', esc(c.proof)]]) : '');
+    } else if (w.kind === 'checkable') h += '<div class="ev-ck s12 t3">The crew has not checked this line yet.</div>';
+    else if (f) h += '<div class="ev-ck s12"><b>The crew listed the facts.</b> ' + esc(f.summary || f.title || '') + '</div>';
+    if (w.kind !== 'checkable') {
+      var list = Array.isArray(w.answers) ? w.answers : (w.judgment ? [w.judgment] : []);
+      list.forEach(function (a) {
+        var who = a.by ? personName(a.by) : 'A person', n = a.by ? App.personColour(a.by) : null;
+        h += '<div class="ev-pa s12">' + (n == null ? '' : '<span class="ev-pc" style="background:var(--person-' + n + ')"></span>') + '<b>' + esc(who) + '</b> ' +
+          '<span class="ev-pw"><span aria-hidden="true">' + esc(U.ANSWER_MARK[a.answer] || '') + '</span> ' + esc(U.ANSWER_WORD[a.answer] || a.answer) + '</span>' +
+          (a.words ? ': ' + esc(a.words) : '') + '</div>';
+      });
+      if (!list.length) h += '<div class="ev-pa s12 t3">No one has answered yet.</div>';
+    }
+    return h ? '<div class="ev-beside">' + h + '</div>' : '';
+  }
   function lineHtml(l) {
     var parts = (l.answered_by || []).map(function (p) { return esc(p.title); });
     var ans = parts.length ? '<div class="ev-ans">' + andList(parts) + (parts.length === 1 ? ' answers it.' : ' answer it.') + '</div>'
       : '<div class="ev-ans ev-none">Nothing answers it.</div>';
     return '<div class="ev-row" data-line="' + esc(l.id) + '"><span class="ev-big">' + esc(l.points) + '</span><div class="ev-b">' +
       '<div class="ev-top"><span class="ev-text">' + esc(l.name) + '</span></div>' + ans +
-      notCounting(l) +   // a mark that does not count is said in the row, under what answers it; the fold holds the contest's words only
+      besideHtml(l) + notCounting(l) +   // a mark that does not count is said in the row, under what answers it; the fold holds the contest's words only
       U.foldHtml('evw:' + l.id, 'The contest’s words', '<div class="ev-words">' + esc(l.words) + '</div>') + '</div></div>';
   }
   function itemHtml(it, i) {
@@ -662,16 +688,18 @@
   }
 
 
-  // ---- "Before the write-up": one pointer line to Research (research switch on) ----
-  function writeUpHtml() {   // one line pointing to Research; nothing at all while the research switch is off
+  // ---- "Before the write-up": where the questions wait (research switch on) ----
+  function writeUpHtml() {   // one line saying where the waiting questions are; nothing at all while the research switch is off
     var sc = S.research && S.research.scorecard;
     if (!App.switchOn('research') || S.mode !== 'read' || !sc || !Array.isArray(sc.lines)) return '';
     var asked = U.askedLines(sc);
     if (!asked.length) return '';
-    var waiting = asked.filter(function (l) { return l.waiting; }).length;
-    return '<div class="ev-sec" id="ev-write">Before the write-up</div><div class="ev-ptr">' +
-      (waiting ? esc(plural(waiting, 'question waits', 'questions wait')) + ' for the team. <span class="lk ev-link" data-go="#/research">' + (waiting === 1 ? 'Answer it' : 'Answer them') + ' on Research</span>'
-        : 'Every question is answered. <span class="lk ev-link" data-go="#/research">See them on Research</span>') + '</div>';
+    var mine = S.queue && Array.isArray(S.queue.items) ? S.queue.items.filter(function (i) { return i.kind === 'judgment' && i.line; }) : null;   // this person's own waiting things
+    var waiting = mine ? mine.length : asked.filter(function (l) { return l.waiting; }).length;
+    var first = mine && mine.length ? mine[0].line.id : (asked.filter(function (l) { return l.waiting; })[0] || {}).id;
+    var link = App.switchOn('talk') && first ? ' <span class="lk ev-link" data-go="#/talk/ask/' + esc(encodeURIComponent(first)) + '">' + (waiting === 1 ? 'Answer it' : 'Answer them') + '</span>' : '';
+    return '<div class="ev-sec" id="ev-write">Before the write-up</div><div class="ev-ptr">' +   // stand-in words (picks page)
+      (waiting ? esc(plural(waiting, 'question waits', 'questions wait')) + ' for you in Talk\u2019s waiting things.' + link : 'Nothing is waiting for you. Every answer is above, beside its line.') + '</div>';
   }
 
   // ---- the crew judge's drafted marks (docs/app-screens.md): unsigned, shown with the research switch on ----
@@ -954,6 +982,8 @@
         var owner = S;
         S.rw = App.watch('/api/research', EVERY_MS, function (j) { if (S === owner) S.research = j; });
         S.research = S.rw.last();
+        S.qw = App.watch('/api/queue', EVERY_MS, function (j) { if (S === owner) S.queue = j; });
+        S.queue = S.qw.last();
       }
       var out = html();
       if (el._html === out) { syncTimer(el); return; }
@@ -980,6 +1010,7 @@
       stopTimer();
       if (S && S.watch) S.watch.stop();
       if (S && S.rw) S.rw.stop();
+      if (S && S.qw) S.qw.stop();
       S = null;
     },
     // the plain functions, so tests can call them

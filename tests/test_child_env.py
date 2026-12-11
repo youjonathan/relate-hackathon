@@ -21,7 +21,7 @@ from gatekeeper import assistant, crew, demotests
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_assistant import PASTED, ROOT, clean_env
 from test_assistant_claudecode import STANDIN
-from test_crew_routes import SMALL, Page, a_report, free_port, page, world  # noqa: F401  (fixtures and helpers)
+from test_crew_routes import Page, a_report, free_port, page, world  # noqa: F401  (fixtures and helpers)
 from test_crew import CLAUDE, V1
 from test_crew_run import FULL, calls, stand_in_env
 from test_research_command import ready
@@ -47,7 +47,7 @@ def environment_of(pid: int) -> str:
 def test_key_path_the_crew_runner_and_every_job_get_no_sign_in_name(world, ups, page):  # noqa: F811
     ready(world, ups)
     p = page(FULL, env={"ANTHROPIC_API_KEY": CANARY, **OTHERS, "RELATE_ANTHROPIC_URL": "http://127.0.0.1:9/never"})
-    status, answer = p.call("POST", "/api/research/crew", SMALL)
+    status, answer = p.call("POST", "/api/research/crew", {})
     assert status == 202, answer
     runner = answer["pid"]
     seen = environment_of(runner)
@@ -71,7 +71,7 @@ def test_claude_code_path_the_crew_and_the_answer_run_get_no_sign_in_name(world,
     p = CCPage(world, FULL, extra)
     try:
         wait_for(lambda: p.call("GET", "/api/assistant")[1]["source"] == "claude", "source claude")
-        status, answer = p.call("POST", "/api/research/crew", SMALL)
+        status, answer = p.call("POST", "/api/research/crew", {})
         assert status == 202, answer
         assert CANARY not in environment_of(answer["pid"])
         a_report(p)

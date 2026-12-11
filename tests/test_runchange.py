@@ -68,8 +68,8 @@ def test_the_switch_is_shipped_on_and_the_off_fixture_turns_it_off(orchestrator_
 def test_the_newer_team_file_only_adds_run_changes_the_notes_edit_and_the_pins_and_product_drawing_kinds_to_the_one_before():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == {"RunChange", "NotesEdit", "Picture", "Pin", "PinState", "PinReply", "ProductDrawing", "PartReport", "DesignRound", "DesignVersion", "DesignAdvice", "DesignPick"}   # the Notes page's, the Pins page's and the product drawing's kinds came after
-    assert set(new.links) - set(old.links) == {"CHANGES_RUN", "WROTE_NOTES", "NOTES_FROM", "PINNED_ON", "REPLIED", "DRAWS", "DRAWN_ON", "REPORTED", "REPORT_OF", "ROUND_ON", "ROUND_FOR", "ROUND_AFTER", "VERSION_OF", "SHOWN_AS", "MADE_VERSION", "ADVICE_OF", "ADVISED", "PICK_IN"}
+    assert set(new.fields) - set(old.fields) == {"RunChange", "NotesEdit", "Picture", "Pin", "PinState", "PinReply", "ProductDrawing", "PartReport", "DesignRound", "DesignVersion", "DesignAdvice", "DesignPick", "ReportWriting", "ReportSection", "Quote", "Reading"}   # the Notes page's, the Pins page's, the product drawing's and the research shelf's kinds came after
+    assert set(new.links) - set(old.links) == {"CHANGES_RUN", "WROTE_NOTES", "NOTES_FROM", "PINNED_ON", "REPLIED", "DRAWS", "DRAWN_ON", "REPORTED", "REPORT_OF", "ROUND_ON", "ROUND_FOR", "ROUND_AFTER", "VERSION_OF", "SHOWN_AS", "MADE_VERSION", "ADVICE_OF", "ADVISED", "PICK_IN", "WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS"}
     assert new.links["CHANGES_RUN"] == {("Agent", "RunChange")}
 
 
@@ -211,8 +211,8 @@ def old_world(tmp_path, monkeypatch):
     assert b"RunChange" not in OLD_FILE.read_bytes()
     monkeypatch.setattr(test_changes, "TEAM_FILE", OLD_FILE)
     w = World(tmp_path)
-    from gatekeeper import design, notesrecords, partreport, pins, productdrawing   # the Notes, the Pins, the product drawing, the part report and the design options lines came after, so this copy lists none of them
-    lines = [x for x in hooks.SLIP_LINES if x not in runchange.SLIP_LINES + notesrecords.SLIP_LINES + pins.SLIP_LINES + productdrawing.SLIP_LINES + partreport.SLIP_LINES + design.SLIP_LINES]
+    from gatekeeper import design, notesrecords, partreport, pins, productdrawing, research   # the Notes, the Pins, the product drawing, the part report, the design options and the research shelf's lines came after, so this copy lists none of them
+    lines = [x for x in hooks.SLIP_LINES if x not in runchange.SLIP_LINES + notesrecords.SLIP_LINES + pins.SLIP_LINES + productdrawing.SLIP_LINES + partreport.SLIP_LINES + design.SLIP_LINES + research.SHELF_SLIP_LINES]
     data = helper_slip_text(L, "laptop", w.helper_keys[L][1], lines, 2)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
     yield w

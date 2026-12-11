@@ -1,0 +1,205 @@
+{
+ "reports": [
+  {
+   "id": "report-compare",
+   "title": "Clipboard and keyboards, side by side",
+   "at": "2026-12-08T12:30:00Z",
+   "asked_by": "jonathan",
+   "asked_words": "Research the difference between these two reports.",
+   "follows_up": null,
+   "compares": [
+    "report-clip",
+    "report-keys"
+   ],
+   "short": "The first report named switching keyboards as a risk. The second measured it.",
+   "sections": [],
+   "sources": [],
+   "quotes": [],
+   "readers": []
+  },
+  {
+   "id": "report-keys",
+   "title": "Switching keyboards: what it really costs",
+   "at": "2026-12-08T11:52:00Z",
+   "asked_by": "jonathan",
+   "asked_words": "How much does it really cost people?",
+   "follows_up": {
+    "id": "report-clip",
+    "title": "Clipboard: what the research found",
+    "quote": "every paste means switching keyboards and back",
+    "words": "Switching sounds like it could kill it."
+   },
+   "compares": [],
+   "short": "Two taps a paste: the globe key to reach Clipboard, and again to get back.",
+   "sections": [
+    {
+     "id": "sec-k1",
+     "heading": "What we found",
+     "text": "A custom keyboard stays chosen until you switch back, so pasting several copies in a row costs the two taps only once.[^note-a] For one quick paste, the iPhone's own paste button wins.[^note-b]",
+     "order": "1"
+    }
+   ],
+   "sources": [
+    {
+     "n": 1,
+     "note_id": "note-a",
+     "title": "Apple's keyboard guide",
+     "address": "https://support.apple.com/keyboards"
+    },
+    {
+     "n": 2,
+     "note_id": "note-b",
+     "title": "App Store reviews, clipboard keyboards",
+     "address": "https://apps.apple.com/reviews"
+    }
+   ],
+   "quotes": [
+    {
+     "id": "quote-emma-2",
+     "by": "emma",
+     "section": "sec-k1",
+     "start": 128,
+     "end": 184,
+     "text": "For one quick paste, the iPhone's own paste button wins.",
+     "words": "Agreed. One paste is quicker with the normal paste button.",
+     "at": "2026-12-08T12:05:00Z",
+     "turn": "turn-3"
+    }
+   ],
+   "readers": []
+  },
+  {
+   "id": "report-clip",
+   "title": "Clipboard: what the research found",
+   "at": "2026-12-08T11:18:00Z",
+   "asked_by": "jonathan",
+   "asked_words": "Can you send researchers out on Clipboard?",
+   "follows_up": null,
+   "compares": [],
+   "short": "People who move to iPhone miss clipboard history, so the idea is wanted. It isn't new: PastePal already sells a clipboard keyboard.",
+   "sections": [
+    {
+     "id": "sec-c1",
+     "heading": "What we found",
+     "text": "The need is real: someone new to iPhone listed \"no clipboard history\" among the things that shocked them.[^note-a] PastePal already has a keyboard that reaches your saved copies.[^note-b]\n\nTwo worries came up in review. A password you copy would sit in the history and show up in the row. And every paste means switching keyboards and back.[^note-c]",
+     "order": "1"
+    },
+    {
+     "id": "sec-c2",
+     "heading": "What it means for the product",
+     "text": "To beat PastePal, Clipboard wins on no account, and what you copy on your laptop showing up on your phone.",
+     "order": "2"
+    }
+   ],
+   "sources": [
+    {
+     "n": 1,
+     "note_id": "note-a",
+     "title": "Apple's keyboard guide",
+     "address": "https://support.apple.com/keyboards"
+    },
+    {
+     "n": 2,
+     "note_id": "note-b",
+     "title": "PastePal on the App Store",
+     "address": "https://apps.apple.com/pastepal"
+    },
+    {
+     "n": 3,
+     "note_id": "note-c",
+     "title": "Reviews of clipboard keyboards",
+     "address": "crew:judge"
+    }
+   ],
+   "quotes": [
+    {
+     "id": "quote-emma-1",
+     "by": "emma",
+     "section": "sec-c1",
+     "start": 115,
+     "end": 178,
+     "text": "PastePal already has a keyboard that reaches your saved copies.",
+     "words": "The keyboard row feels overhyped next to PastePal.",
+     "at": "2026-12-08T11:40:00Z",
+     "turn": "turn-2"
+    },
+    {
+     "id": "quote-jon-1",
+     "by": "jonathan",
+     "section": "sec-c1",
+     "start": 293,
+     "end": 339,
+     "text": "every paste means switching keyboards and back",
+     "words": "Switching sounds like it could kill it. How much does it really cost people?",
+     "at": "2026-12-08T11:45:00Z",
+     "turn": "turn-3"
+    },
+    {
+     "id": "quote-jon-2",
+     "by": "jonathan",
+     "section": "sec-c2",
+     "start": 36,
+     "end": 105,
+     "text": "no account, and what you copy on your laptop showing up on your phone",
+     "words": "",
+     "at": "2026-12-08T11:50:00Z",
+     "turn": "turn-4"
+    }
+   ],
+   "readers": [
+    {
+     "by": "emma",
+     "open": true,
+     "at": "2026-12-08T12:31:00Z"
+    },
+    {
+     "by": "matthew",
+     "open": false,
+     "at": "2026-12-08T12:00:00Z"
+    }
+   ]
+  },
+  {
+   "id": "report-gallery",
+   "title": "Gallery check",
+   "at": "2026-12-04T09:00:00Z",
+   "asked_by": "matthew",
+   "asked_words": "",
+   "follows_up": null,
+   "compares": [],
+   "short": "The gallery has nine entries.",
+   "sections": [],
+   "sources": [],
+   "quotes": [],
+   "readers": []
+  },
+  {
+   "id": "report-ideas",
+   "title": "The organizers' idea list",
+   "at": "2026-12-02T09:00:00Z",
+   "asked_by": "emma",
+   "asked_words": "",
+   "follows_up": null,
+   "compares": [],
+   "short": "The organizers listed twelve ideas.",
+   "sections": [],
+   "sources": [],
+   "quotes": [],
+   "readers": []
+  }
+ ],
+ "people": [
+  {
+   "name": "jonathan",
+   "colour": 4
+  },
+  {
+   "name": "emma",
+   "colour": 5
+  },
+  {
+   "name": "matthew",
+   "colour": 1
+  }
+ ]
+}

@@ -114,6 +114,12 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | Handout | at, laptop, by, why, brief | one part of the plan handed to one laptop: when (UTC), `laptop` (the copy name it goes to, or empty for "taken back from every laptop"), `by` (the person who asked for it through the talk box, or empty when the program chose it), `why` (one plain line, at most 300 characters) and `brief` (the helper's brief, at most 2000 characters, empty when none); a helper's record, signed by the laptop's helper identity: the team's word, not a person's signature |
 | Room | tool, reading, left, at | how much room one laptop's own sign-in to one tool has left, a coarse reading (`docs/room.md`): `tool` (`claude` or `codex`), `reading` (`room`, `near` or `unknown`), `left` (0 to 100 in steps of 10, or empty when not known) and `at` (UTC, set by the gatekeeper when it is written, so the time of the reading); it never holds a sign-in, token, key, path or file content; a helper's record, signed by the laptop's helper identity: the team's word, not a person's signature |
 | Taking | at, until, helpers, free | one laptop saying it is taking work until a time (`until`, UTC; `at` is set by the gatekeeper when it is written) with how many helpers its run may run at once (`helpers`, digits as text) and how many of those slots are free now (`free`, digits as text). A laptop is taking work while its newest one's `until` is later than now. A helper's record: the team's word, not a signature; never a sign-in, token, key or path |
+| SignIn | tool, label, at | one sign-in to one tool on one laptop (switch `work_list`): `tool` (`claude`, `codex` or `opencode`), the `label` the person gave it (at most 40 characters) and `at` (UTC, set by the gatekeeper); never a token, key or path; a helper's record, written through the gatekeeper by the laptop's helper identity |
+| GiveBack | at, reason, why, note, branch, commit, tests, by | a part given back to the open list by a helper that could not finish it (switch `work_list`): why (`near`, `ended` or `cap`), one plain line, the state note's path, the branch and its last commit, the last test results line, and who wrote the note (`helper` or `program`); a helper's record |
+| ReportWriting | at, title, short | the prose head of a research report (`docs/research-shelf.md`): when (UTC), its `title` and `short` (the short version); one per report; a helper's record, signed by the laptop's helper identity: the team's word, not a person's signature |
+| ReportSection | at, order, heading, text | one section of a report's prose: `order` (digits as text, from 1), `heading` and `text` (at most 2000 characters; a footnote mark in it is `[^<ResearchNote id>]`); a helper's record, not signed |
+| Quote | at, by, text, start, end, words | a passage a person quoted from a report's section into the talk: who (`by`), the passage (`text`), `start` and `end` (character offsets in the section's text, digits as text) and `words` (their reaction, may be empty); a helper's record, written after the person's click: the team's word, not a person's signature |
+| Reading | at, by, until | a person having a report open until a time (`until`, UTC); the newest one per person wins, as a `Taking` does; no selection is recorded; a helper's record, not signed |
 | RunChange | at, setting, value, laptop, by, why | a person's change to one setting of tonight's run, said in Talk: `at` (UTC, set by the gatekeeper when it is written), `setting` (`until`, `keep`, `helpers`, `codex` or `test`), `value` (text; `until` a UTC stamp like `2026-12-11T14:00:00Z`, `keep` a whole percent 0 to 90, `helpers` 1 to 4, `codex` `on` or `off`, `test` a command of at most 500 characters or empty for none), `laptop` (a copy name, or empty for every laptop), `by` (the person who asked, at most 100 characters) and `why` (one plain line, at most 300 characters). A helper's record, signed by the laptop's helper identity: the team's word, not a person's signature; never a sign-in, token, key or path  |
 | Picture | at, by, hash, ext, width, height, source, seconds, address | one image the team can pin on: `hash` (the sha256 hex of the file, also its name in the copy's `pictures` folder), `ext` (`png` or `jpg`), `width` and `height` (pixels, digits as text), `source` (`demo-step`, `pasted`, `video-frame` or `capture`), `seconds` (a video frame's time, else empty) and `address` (a capture's page address, else empty); a helper's record, not signed (`docs/pins.md`) |
 | Pin | at, by, n, x, y, w, h, words, drawn | a person's note pinned on a picture: `n` (the number they saw on it), `x`, `y`, `w`, `h` (fractions 0 to 1 of the picture as decimal text; `w` and `h` are 0 for a point), `words` (1 to 500 characters) and `drawn` (the hash of the picture drawn with every pin's mark, or empty); a helper's record, not signed |
@@ -144,6 +150,7 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | REPLACES | Version | Version | the new version replaces an earlier one |
 | PART_OF | Choice | Version | the part is part of the version |
 | PART_OF | Choice | Choice | the part is nested under another part |
+| PART_OF | ReportSection | ReportWriting | the section is part of that report's prose |
 | DROPS | Version | Choice | the version drops the part |
 | NEEDS | Choice | Choice | the part needs another part |
 | SERVES | Work | Choice or Option | the work is done for the part, or for the option |
@@ -211,9 +218,16 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | RECORDED_BY | Overturn | Person | the person who signed the overturn (signed) |
 | OVERTURNS | Overturn | Decided, SaidBack | the decided or said-back line the person overturns (signed) |
 | ASKED | Person | TalkTurn | the person who asked (made only when that person is in the graph) |
-| RESTS_ON | TalkTurn | Version, Choice, Agent, Work, ScoringLine, RequiredItem or TalkTurn | a line of the plan the answer rests on |
+| RESTS_ON | TalkTurn | Version, Choice, Agent, Work, ScoringLine, RequiredItem, TalkTurn or ResearchReport | a line of the plan the answer rests on |
 | SENT_TO | Message | Agent | the agent the message is for (not `TO`: that name is the permission layer's) |
-| ASKED_IN | Message | TalkTurn | the talk turn the message was offered in (made only when that turn is in the graph) |
+| ASKED_IN | Message, ResearchReport or ResearchRun | TalkTurn | the talk turn the message was offered in, or the question a research pass answers was asked in (made only when that turn is in the graph) |
+| WRITES_UP | ReportWriting | ResearchReport | the prose is this report's |
+| CITES | ReportSection | ResearchNote | the section marks this note as a footnote |
+| FOLLOWS_UP | ResearchReport | ResearchReport | the new report follows up the older one |
+| COMPARES | ResearchReport | ResearchReport | the report compares this report (one link per compared report) |
+| QUOTES | Quote | ReportSection | the passage is in this section |
+| QUOTED_IN | Quote | TalkTurn | the talk turn that carries the quote |
+| READS | Reading | ResearchReport | the person has this report open |
 | FOR | TalkTurn | Person | a person the turn is for; a turn with no `FOR` link is for everyone |
 | MENTIONS | TalkTurn | Choice | a live part of the plan the turn's question or answer names |
 | LED_TO | TalkTurn | Version | the change a person confirmed from what the turn drafted (a helper's link, written by the laptop that recorded the turn) |
@@ -225,6 +239,12 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | REPLACES | Handout | Handout | the newer handout of a part replaces the earlier one it overrules or follows |
 | READ_ROOM | Agent | Room | the laptop's own helper wrote this reading of its laptop's room |
 | TAKES | Agent | Taking | the laptop's own helper said this laptop is taking work |
+| RUNS_UNDER | Agent | SignIn | the agent runs under this sign-in |
+| TO_SIGNIN | Handout | SignIn | the hand-off is for this sign-in |
+| GIVES_BACK | GiveBack | Choice | the part given back |
+| RETURNS | GiveBack | Handout | the hand-off it returns |
+| GAVE_BACK | Agent | GiveBack | the agent that gave the part back |
+| CARRIES | Handout | GiveBack | the hand-off carries this given-back note |
 | CHANGES_RUN | Agent | RunChange | the laptop's own helper recorded this change to the run  |
 | PINNED_ON | Pin | Picture | the picture the pin is on (not `ON`: that name is the permission layer's) |
 | REPLIED | Agent | PinReply | the helper that wrote the reply |

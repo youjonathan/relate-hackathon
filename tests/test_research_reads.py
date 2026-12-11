@@ -125,7 +125,7 @@ def by_id(answer):
 
 def test_a_copy_with_no_notes_answers_an_empty_list(empty):
     answer, _ = read(empty)
-    assert list(answer) == ["kinds", "command", "notes", "queries", "crew", "runs", "scorecard"]
+    assert list(answer) == ["kinds", "command", "notes", "queries", "crew", "runs", "scorecard", "shelf"]
     assert answer["kinds"] is True and answer["notes"] == []
     assert " -m gatekeeper.hooks note --copy " in answer["command"] and '"one-line summary"' in answer["command"]
     assert answer["queries"] == researchstate.QUERIES and all(q["cypher"].startswith("MATCH") for q in answer["queries"])
@@ -324,8 +324,8 @@ def test_try_prints_a_research_section_with_the_same_facts_and_queries(seeded):
 
 
 def test_try_prints_the_saved_examples_notes_and_whatif_prints_none():
-    out = "\n".join(trycmd.run([]))  # the saved example holds 28 notes (docs/example.md), so there is no "none" line
-    assert "RESEARCH (28 notes, newest first)" in out and "RESEARCH: none" not in out
+    out = "\n".join(trycmd.run([]))  # the saved example holds 30 notes (docs/example.md), so there is no "none" line
+    assert "RESEARCH (30 notes, newest first)" in out and "RESEARCH: none" not in out
     assert not [l for l in trycmd.run(["whatif", "--drop", "pins", "--sentence", "x"]) if "RESEARCH" in l]
 
 
@@ -351,25 +351,13 @@ def test_change_draft_based_on_writes_a_draft_that_holds_the_ids(seeded, tmp_pat
 
 # ---- the Research screen on a real copy's answer ----------------------------------------------
 
-def test_the_research_screen_draws_a_real_copys_answer(seeded):
+def test_the_research_screen_draws_the_shelf_of_a_real_copys_answer(seeded):
+    # the screen draws the shelf (docs/research-shelf.md); a copy with notes but no report shows the empty shelf, and the notes stay in the answer
     answer = json.loads(json.dumps(read(seeded)[0]))
+    assert len(answer["notes"]) == 4 and "One thing working perfectly" in [n["title"] for n in answer["notes"]]
+    assert answer["shelf"] == {"reports": [], "people": [], "notes_uncited": sorted(n["id"] for n in answer["notes"])}   # every note is uncited: no report cites one
     out = run_app({"hash": "#/research", "answers": {"/api/research": answer}}, "screen-research.js")
-    s = out["screen"]
-    t = screen_text(s)
-    assert s.count('class="rs-card') == 4
-    assert "One thing working perfectly" in t and "A thread: one feature done well beats many." in t
-    assert "page saved on this laptop" not in t and "Show proof" in t   # the page's state sits in the proof, behind Show proof
-    presses = [{"click": {"attrs": {"data-pf": "note:" + n["id"]}, "tag": "BUTTON"}} for n in answer["notes"] if n.get("sha256")]
-    opened = run_app({"hash": "#/research", "answers": {"/api/research": answer}, "steps": presses}, "screen-research.js")["steps"][-1]["screen"]
-    assert "saved on this laptop" in screen_text(opened) and "not on this laptop" in screen_text(opened)
-    assert "matthew-claude, Jonathan’s helper" in t
-    assert "Account sign-in, which this note supports, was dropped by Jonathan at" in t
-    assert "replaced by &quot;Sign-in costs a day, again&quot;" in s or 'replaced by "Sign-in costs a day, again"' in t
-    assert 'data-go="#/change/' + V2 + '"' in s and "rs-dropped" in s and "rs-contra" in s
-    assert "How this is read" in t
-    out = run_app({"hash": "#/research", "answers": {"/api/research": {"kinds": False, "notes": [], "command": "x", "queries": []}}},
-                  "screen-research.js")
-    assert "kinds have no research notes" in screen_text(out["screen"])
+    assert "No research reports yet" in screen_text(out["screen"])
 
 
 # ---- the draft route's based_on, against a running up -----------------------------------------

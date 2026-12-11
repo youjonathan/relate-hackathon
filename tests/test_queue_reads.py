@@ -79,8 +79,8 @@ def test_each_waiting_judgment_and_mixed_line_is_one_item_with_its_why_and_a_che
     assert set(names) == {"Is this actually usefulness?", "Is this actually creativity?", "Is this actually relate features?",
                           "Is this actually polish?"}
     use = names["Is this actually usefulness?"]
-    assert list(use) == ["id", "kind", "title", "why", "at", "opens", "parts", "helper_waiting"]
-    assert (use["kind"], use["opens"], use["helper_waiting"]) == ("judgment", "#/research", False)
+    assert list(use) == ["id", "kind", "title", "why", "at", "opens", "parts", "helper_waiting", "line"]
+    assert (use["kind"], use["opens"], use["helper_waiting"]) == ("judgment", "#/talk/ask/" + USE, False)
     assert use["id"] == f"judgment:{USE}:{N['for']}" and use["at"].endswith("Z")   # the newest evidence note names the ask
     assert use["why"] == "Taste: whether it is usefulness is the team's call"
     assert names["Is this actually relate features?"]["why"] == ("Judgment: the AI listed the facts; whether it is relate "
@@ -145,7 +145,7 @@ def test_a_note_kept_on_this_laptop_is_an_item_until_it_is_shared(world):
     kept_note(world)
     [n] = by_kind(ask(world))["local-note"]
     assert n["id"] == "local-note:researchnote-laptop-loc" and n["why"] == "It names people: shared only if you say so"
-    assert n["title"] == "Share “What a judge praised” with the team, or keep it here" and n["opens"] == "#/research"
+    assert n["title"] == "Share “What a judge praised” with the team, or keep it here" and n["opens"] == "" and n["note"] == "researchnote-laptop-loc"   # Talk draws its own two actions
     (world.laptop / "local-notes" / "researchnote-laptop-loc.json").unlink()   # shared: the file is gone
     assert "local-note" not in by_kind(ask(world))
 
