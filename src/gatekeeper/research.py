@@ -539,7 +539,7 @@ SHELF_NO_SLIP = "This laptop's helper slip does not allow report writing, quotes
 HEADING_MAX = 100
 UNWRITTEN_HEADING = "The write-up is missing"   # stand-in words (picks page)
 UNWRITTEN_TEXT = ("The write-up could not be written, so this report has only its title and short version. "
-                  "Ask Talk to write it up again.")   # stand-in words (picks page)
+                  "Ask Talk to research it again.")   # stand-in words (picks page)
 UNWRITTEN_WARNING = "the write-up could not be written; the {what} has only its title and short version"   # stand-in words (picks page)
 SHORT_MAX = 1000
 SECTION_MAX = 2000

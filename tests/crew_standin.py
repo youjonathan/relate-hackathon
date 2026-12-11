@@ -16,7 +16,7 @@ Behaviour comes from a JSON script named by `CREW_STANDIN_SCRIPT`:
                                                 "checks": [...], "facts": [...], "questions": [...],   (the judge's closing lists, as given)
                                                 "cost": 0.5, "no_cost": true, "sleep": seconds, "ignore_term": true, "fail": true}}},
    "editor": {"text" (the short version), "valid": N, "nested_part": N, "bad_note": N, "bad_part": N, "bad_mark": N, "no_marks_key": true,
-              "no_sections": true, "long_section": true, "bad_footnote": true, "title", "fail": true}}
+              "no_sections": true, "long_section": true, "bad_footnote": true, "title", "fail": true, "empty_object": true (the reply is `{}`)}}
 The editor's report is the shelf's prose: a title, a short version, the three sections (each ends with footnote marks for the run's
 first notes) and the suggestions and marks. A call with `reports` in its input file (the comparing editor) gets the compare sections.
 Every call is appended to the file named by `CREW_STANDIN_LOG` (its arguments, folder, process id and
@@ -177,7 +177,7 @@ def main(argv=None) -> int:
         slept += 0.1
     if job == "editor":
         input_path = (re.search(r"(\S+input\.json)", args.prompt) or [None, ""])[1]
-        reply = editor_report(entry, input_path)
+        reply = "{}" if entry.get("empty_object") else editor_report(entry, input_path)
     else:
         for note in entry.get("notes", []):
             s.tool_call("Bash", {"command": note_command(note), "description": "Save a research note"}, 0)

@@ -112,8 +112,14 @@ def _group(acts: list) -> dict:
 
 
 def _turn(m: dict) -> str:
-    """The turn a message belongs to: the part of its id before the first ":"."""
-    return str(m.get("id") or "").split(":", 1)[0]
+    """The turn a message belongs to: its `turn` when the maker names it (research messages, whose ids start `research:`),
+    else the part of its id before the first ":"."""
+    return str(m.get("turn") or str(m.get("id") or "").split(":", 1)[0])
+
+
+def _bare(m: dict) -> dict:
+    """The message without its `turn` (only `fold` reads it)."""
+    return {k: v for k, v in m.items() if k != "turn"} if "turn" in m else m
 
 
 def fold(messages: list) -> list:
@@ -127,7 +133,7 @@ def fold(messages: list) -> list:
     kept: dict = {}      # turn -> its actions, for the turns that have a reply
     for m, a in zip(messages, found):
         if a is not None and _turn(m) in replying:
-            kept.setdefault(_turn(m), []).append(m if m.get("act") == a else {**m, "act": a})
+            kept.setdefault(_turn(m), []).append(_bare(m) if m.get("act") == a else {**_bare(m), "act": a})
     out, loose, given = [], [], set()
 
     def close():
@@ -138,14 +144,14 @@ def fold(messages: list) -> list:
     for m, a in zip(messages, found):
         if a is not None:
             if _turn(m) not in replying:
-                loose.append(m if m.get("act") == a else {**m, "act": a})
+                loose.append(_bare(m) if m.get("act") == a else {**_bare(m), "act": a})
             continue
         close()
         t = _turn(m)
         if m.get("from") not in ("me", "person") and t in kept and t not in given:
             given.add(t)
             out.append(_group(kept[t]))
-        out.append(m)
+        out.append(_bare(m))
     close()
     return messages if len(out) == len(messages) and all(a is b for a, b in zip(out, messages)) else out
 
@@ -244,7 +250,7 @@ def research_messages(inp) -> list:
             if running:
                 act["stop"] = True   # the screen draws a "Stop" link that calls POST /api/research/crew/stop
             m = talkchat.msg(f"research:{run['id']}:row{n}", "agent", line, run.get("at") or t.get("at") or "", act=act)
-            m["conv"] = conv
+            m["conv"], m["turn"] = conv, t["id"]
             out.append(m)
     for turn_id, why in sorted((found.get("refused") or {}).items()):   # a run asked in a turn that never started
         t = turns.get(turn_id)
@@ -253,7 +259,7 @@ def research_messages(inp) -> list:
             continue
         line = NOT_STARTED.format(why=why)
         m = talkchat.msg(f"research:{turn_id}:refused", "agent", line, t.get("at") or "", act=make("did", line, phrase=line))
-        m["conv"] = conv
+        m["conv"], m["turn"] = conv, t["id"]
         out.append(m)
     for rep in found.get("reports") or []:
         t = turns.get(rep.get("turn"))
@@ -269,7 +275,7 @@ def research_messages(inp) -> list:
         m = talkchat.msg(f"research:{rep['id']}:back", "agent", words, rep.get("at") or "")
         m["card"] = {"title": rep.get("title") or "", "meta": meta, "open": CARD_OPEN,
                      "href": talkchat.href_of("ResearchReport", rep["id"])}
-        m["conv"] = conv
+        m["conv"], m["turn"] = conv, t["id"]
         out.append(m)
     return out
 

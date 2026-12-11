@@ -500,7 +500,7 @@ def build_report(editor, ctx: dict, notes: dict, judge_marks: list, stopped_by: 
     room = MAX_TEXT - len(last) - 1
     if len(body) > room:
         body = body[:room - 1].rsplit(" ", 1)[0].rstrip() + "…"
-    prose, lost = build_prose(obj if not capped else {}, note_ids, body, at, usable=isinstance(editor, dict) and not capped)   # no editor: the runner's own line is the short version, no sections
+    prose, lost = build_prose(obj if not capped else {}, note_ids, body, at, usable=capped or isinstance(editor, dict))   # a capped run never ran the editor: the runner's own line is the short version, no sections, no warning; an editor that ran and gave nothing usable gets the plain section and the warning
     return {"text": f"{body}\n{last}", "suggestions": suggestions_json, "marks": marks_json, "dropped": dropped + lost,
             "prose": prose}
 
@@ -1294,7 +1294,7 @@ class Runner:
                 research.write_report_prose(self.copy, report_id, prose["title"], prose["short"], prose["sections"])
             except research.ResearchError as e:
                 problems.append(str(e))
-        if prose.get("unwritten"):
+        if prose.get("unwritten") and self.plan.get("shelf"):   # with the shelf off no write-up was ever going to be written
             problems.append(research.UNWRITTEN_WARNING.format(what="report"))
         if problems:
             print("warning: " + "; ".join(problems), flush=True)
@@ -1486,7 +1486,7 @@ def run_compare(args) -> int:
     obj = editor if isinstance(editor, dict) else {}
     titles = " and ".join(f"\"{r['title']}\"" for r in data["reports"])
     prose, _ = build_prose(obj, set(notes), f"This compares {titles}. The editor gave no comparison, so read the reports side by side.",
-                           now_iso(), headings=COMPARE_HEADINGS, usable=bool(obj))
+                           now_iso(), headings=COMPARE_HEADINGS, usable=isinstance(editor, dict))
     report_id = actions.new_item_id("ResearchReport", name)
     submit(gate, {"action": "add_item", "kind": "ResearchReport", "item_id": report_id,
                   "fields": {"stopped_by": "compared", "text": prose["short"], "suggestions": "[]", "marks": "[]"}}, "comparing report")

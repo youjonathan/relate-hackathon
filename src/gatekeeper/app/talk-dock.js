@@ -23,7 +23,8 @@
   var KEY = 'td-open';      // localStorage: '0' when the person hid the panel
   var TAB_KEY = 'td-tab-';  // localStorage: the tab the person picked by hand on a screen (this plus the screen's name)
   var DAY_KEY = 'td-day';   // localStorage: the local date of the last day the dock opened
-  var HINT = 'Ask the team, or ask for research…';   // the final mock's words
+  var HINT = 'Ask about the plan, or ask for a change';
+  var HINT_RESEARCH = 'Ask the team, or ask for research…';   // the final mock's words, with the switch `research` on
   var HINT_PICKED = 'Reply, or pick more reports…';   // the final mock's words, while report chips are in the box
   var QUOTE_GONE = 'Remove the quote';   // stand-in words (picks page)
   var CHIP_GONE = 'Leave this report out';   // stand-in words (picks page)
@@ -247,7 +248,7 @@
     if (!f) return '';
     var who = f[ui.tab] && f[ui.tab].who ? '<div class="td-who">' + esc(f[ui.tab].who) + '</div>' : '';   // who sees the open conversation, small and grey under the box
     if (f.can_ask === false) return '<div class="td-cant">' + esc(f.cannot_ask || '') + '</div>' + who;
-    var hint = ui.picked.length ? HINT_PICKED : HINT;
+    var hint = ui.picked.length ? HINT_PICKED : App.switchOn('research') ? HINT_RESEARCH : HINT;
     return '<div class="td-box">' + quoteHtml() + chipsHtml() + '<div class="td-line"><textarea id="td-in" class="td-in" rows="1" data-td="in" placeholder="' + esc(hint) +
       '" aria-label="' + esc(hint) + '">' + esc(ui.text) + '</textarea><button class="td-ask' + (ui.busy ? ' off' : '') +
       '" data-td="ask" aria-label="' + (ui.busy ? 'Asking…' : 'Ask') + '">' + SEND + '</button></div></div>' + who +

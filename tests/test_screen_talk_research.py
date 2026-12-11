@@ -17,6 +17,9 @@ SHELF = {"shelf": {"reports": [{"id": "report-1", "title": "Clipboard", "at": "2
                                {"id": "report-2", "title": "Pins", "at": "2026-12-10T11:40:00Z"}], "people": []}}
 
 
+ON = {"/api/switches": {"talk": True, "research": True}}   # the box only mentions research with its switch on
+
+
 def out_colour(out):   # what App.personColour says of the name, the number the server works out too
     got = run_app({"defaults": False, "hash": "", "answers": {"/api/switches": {}}, "steps": [{"eval": "App.personColour('Emma')"}]}, "people.js", "talk-chat.js")
     return got["steps"][0]["value"]
@@ -58,7 +61,7 @@ def test_a_pick_event_shows_one_chip_for_each_report_and_changes_the_placeholder
     chips = re.findall(r'<span class="td-chip">(.*?)<button', shown)
     assert len(chips) == 2 and re.fullmatch(r"Clipboard, \d\d:\d\d", chips[0]) and re.fullmatch(r"Pins, \d\d:\d\d", chips[1])
     assert "/api/research" in out["fetched"]
-    plain = go(tmp_path, feed())
+    plain = go(tmp_path, feed(), extra=ON)
     assert 'placeholder="Ask the team, or ask for research…"' in foot(plain) and "td-chip" not in foot(plain)
 
 
@@ -136,7 +139,7 @@ def test_every_change_of_the_chips_is_sent_to_the_shelf_and_an_unchanged_list_is
 
 def test_an_empty_pick_clears_the_chips_and_does_not_open_the_dock(tmp_path):
     steps = [send("relate:talk-pick", {"reports": ["report-1"]}), send("relate:talk-pick", {"reports": []})]
-    out = go(tmp_path, feed(), held=CATCH + DISPATCH, extra={"/api/research": SHELF}, stored=True, steps=steps)
+    out = go(tmp_path, feed(), held=CATCH + DISPATCH, extra={"/api/research": SHELF, **ON}, stored=True, steps=steps)
     assert "td-chip" not in foot(out) and 'placeholder="Ask the team, or ask for research…"' in foot(out)
     only_empty = go(tmp_path, feed(), held=CATCH + DISPATCH, stored=True, steps=[send("relate:talk-pick", {"reports": []}), {"eval": "[window.__store['td-open'], window.__sent]"}])
     assert only_empty["steps"][-1]["value"] == ["0", []]   # nothing was picked, so nothing opens and nothing is sent

@@ -122,7 +122,8 @@ def test_the_panel_has_both_tabs_hide_the_box_with_its_send_arrow_and_the_who_li
     assert 'class="td-tab act" role="tab" aria-selected="true" data-td="tab" data-tab="team"' in head
     assert "see this" not in head and 'data-td="hide">Hide</button>' in head   # the head has only the tabs and Hide
     assert '<div class="td-who">Jonathan, Emma and Matthew see this</div>' in foot and foot.index("</div><div class=\"td-who\"") > foot.index("td-box")
-    assert 'placeholder="Ask the team, or ask for research…"' in foot and 'data-td="ask" aria-label="Ask"><svg' in foot and ">Ask</button>" not in foot
+    assert 'placeholder="Ask about the plan, or ask for a change"' in foot and 'data-td="ask" aria-label="Ask"><svg' in foot and ">Ask</button>" not in foot
+    assert 'placeholder="Ask the team, or ask for research…"' in go(tmp_path, feed(), extra={"/api/switches": {"talk": True, "research": True}})["els"]["td-foot"]
     assert out["steps"][-1]["value"] == ["td-open"]
     assert "/api/talk/chat" in out["fetched"]
     assert "/api/talk" not in out["fetched"] and "/api/talk/next" not in out["fetched"]

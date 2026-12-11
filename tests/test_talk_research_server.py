@@ -365,6 +365,24 @@ def test_the_feed_has_the_researchers_the_card_and_the_asked_message_with_its_qu
     assert feed["you"]["messages"] == []
 
 
+def test_two_research_questions_group_each_runs_rows_under_their_own_question():
+    t1 = turn(id="talkturn-jonathan-1", at="2026-12-10T12:00:00Z", asked="look into images")
+    t2 = turn(id="talkturn-jonathan-2", at="2026-12-10T12:20:00Z", asked="look into pins")
+    run1 = {**run(JOBS[:2], report="report-1", running=False), "id": "run-1", "turn": t1["id"], "at": "2026-12-10T12:00:05Z"}
+    run2 = {**run(JOBS), "id": "run-2", "turn": t2["id"], "at": "2026-12-10T12:20:05Z"}
+    report = {**REPORTS[0], "turn": t1["id"], "at": "2026-12-10T12:10:00Z"}
+    feed = talkchat.build(talkchat.Inputs(person=JONATHAN, turns=[t1, t2], state=talkchat.empty_state(), found=None, news=None, take=None, handed=[],
+                                          people=[JONATHAN], decided={"count": 0}, research={"reports": [report], "runs": [run1, run2]}))
+    msgs = feed["team"]["messages"]
+    groups = [m for m in msgs if m.get("kind") == "acts"]
+    assert [g["summary"] for g in groups] == ["Sent 2 researchers on look into images", "Sent 3 researchers on look into pins"]
+    assert [[a["id"] for a in g["acts"]] for g in groups] == [["research:run-1:row0", "research:run-1:row1"], ["research:run-2:row0", "research:run-2:row1", "research:run-2:row2"]]
+    ids = [m["id"] for m in msgs]
+    assert ids.index(groups[0]["id"]) < ids.index("research:report-1:back") < ids.index(groups[1]["id"])   # the first report sits above the second question's rows
+    assert not any("turn" in m for m in msgs) and not any("turn" in a for g in groups for a in g["acts"])
+    assert sum(1 for g in groups for a in g["acts"] if a.get("stop")) == 3   # only the second run is still running
+
+
 def test_a_kept_turns_research_is_in_you_not_in_team():
     t = turn(**{"for": [JONATHAN], "everyone": False})
     feed = talkchat.build(talkchat.Inputs(person=JONATHAN, turns=[t], state=talkchat.empty_state(), found=None, news=None, take=None, handed=[],

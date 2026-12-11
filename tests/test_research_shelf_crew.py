@@ -14,7 +14,7 @@ import pytest
 from gatekeeper import crew, crewwrites, hooks, research, researchstate, talkrecords
 from gatekeeper.appwrites import WriteError
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
-from test_crew import CLAUDE, crew_cli, make_world
+from test_crew import CLAUDE, crew_cli, make_world, notes_of, sample_context
 from test_crew_run import FULL, calls, run_ok, stand_in_env
 from test_hooks import rows
 from test_research_command import ready
@@ -248,6 +248,39 @@ def test_a_comparison_whose_editor_gives_nothing_usable_warns_and_prints_no_comp
     finally:
         data.close()
     assert read[third["id"]] is True and read[first] is False
+
+
+def test_a_comparison_whose_editor_gives_an_empty_object_is_usable_as_a_run_is_with_no_warning_and_no_plain_section(world, ups):
+    ready(world, ups)
+    run_ok(world, FULL)
+    run_ok(world, FULL)
+    first, second = [r["id"] for r in reports(world)]
+    turn = a_talk_turn(world, "Compare them.")
+    done = crew_cli(world, "--compare", f"{first},{second}", "--asked-in", turn, env=stand_in_env(world, {**FULL, "editor": {"empty_object": True}}))
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    assert "could not be written" not in done.stdout
+    [third] = rows(world, "MATCH (x:ResearchReport)-[:COMPARES]->(:ResearchReport) RETURN DISTINCT x.id AS id")
+    assert prose_of(world, third["id"])[1] == []
+
+
+def test_a_capped_run_has_no_sections_and_no_unwritten_flag_while_an_editor_that_gave_nothing_has_the_plain_section():
+    ctx, notes = sample_context(), notes_of("n1")
+    capped = crew.build_report(None, ctx, notes, [], "usage cap", capped=True)["prose"]
+    assert capped["sections"] == [] and capped["unwritten"] is False
+    failed = crew.build_report(None, ctx, notes, [], "usage cap")["prose"]
+    assert failed["unwritten"] is True and [s["heading"] for s in failed["sections"]] == [research.UNWRITTEN_HEADING]
+    assert research.UNWRITTEN_TEXT.endswith("Ask Talk to research it again.")
+    empty = crew.build_report({}, ctx, notes, [], "usage cap")["prose"]
+    assert empty["unwritten"] is False and empty["sections"] == []   # a dict is usable, in a run and in a comparison
+
+
+@pytest.mark.parametrize("shelf, warned", [(True, True), (False, False)])
+def test_the_unwritten_warning_is_made_only_when_the_shelf_is_on(shelf, warned, monkeypatch, capsys):
+    runner = object.__new__(crew.Runner)
+    runner.plan, runner.state, runner.copy = {"shelf": shelf}, None, None
+    monkeypatch.setattr(research, "write_report_prose", lambda *a, **k: None)
+    runner.write_shelf_records("report-1", {"title": "T", "short": "S", "sections": [], "unwritten": True}, None)
+    assert (research.UNWRITTEN_WARNING.format(what="report") in capsys.readouterr().out) is warned
 
 
 def prose_of_or_none(world, report_id):
