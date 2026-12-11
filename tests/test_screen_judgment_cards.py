@@ -1,5 +1,4 @@
-"""The judgment cards (src/gatekeeper/app/app.js `App.judgeCards`) in the places they appear: a scoring line's waiting item in Talk
-(src/gatekeeper/app/talk-chat.js, a message with `judge`), New change's "Before the cut" and the Event screen's "Before the
+"""The judgment cards (src/gatekeeper/app/app.js `App.judgeCards`) in the places they appear: New change's "Before the cut" and the Event screen's "Before the
 write-up" (docs/app-screens.md, docs/talk.md). Run in node through tests/js/app_harness.cjs on made-up answers in the shape of
 GET /api/research's `scorecard` and of GET /api/talk/chat."""
 
@@ -44,31 +43,6 @@ def research(lines, runs=(RUN,), **kw):
     return ans(lines, runs=list(runs), **kw)
 
 
-CHAT = "talk-chat.js"
-
-
-def waiting_message(l):   # the chat's own message for a scoring line (talkchat.judge_item): the words, the line as `judge`, "Not yet"
-    return {"id": "next:judgment:" + l["id"] + ":q", "from": "agent", "by": "", "at": "", "text": "Your view on " + str(l["name"]), "to": "", "status": "ready", "note": "",
-            "rests_on": [], "buttons": [{"id": "notyet", "label": "Not yet", "kind": "reply", "href": ""}], "edit": None, "judge": l}
-
-
-def go(a, steps=(), on=True, extra=None, files=(), feed_after=None):
-    """Draw Talk's chat with one waiting item for each judgment or mixed line of the research answer `a` that waits, run the steps.
-    The returned answer's `screen` is the chat after the first draw and each step's own `screen` is the chat after it."""
-    lines = [l for l in a["scorecard"]["lines"] if l["kind"] != "checkable" and l["waiting"]]
-    f = {"person": "jonathan", "can_ask": True, "cannot_ask": "", "team": {"who": "x", "unread": 0, "messages": [waiting_message(l) for l in lines]},
-         "you": {"who": "x", "unread": 0, "messages": []}, "decided": {"count": 0, "line": "", "link": ""}}
-    first = ("window.__feed = %s; App.talkChat(document.getElementById('scr'), 'team', window.__feed, function () { return new Promise(function () {}); }); 1" % json.dumps(f))
-    answers = {"/api/switches": {"research": on, "talk": True}, "/api/talk/chat": feed_after if feed_after is not None else f}
-    answers.update(extra or {})
-    out = run_app({"defaults": False, "hash": "", "answers": answers, "steps": [{"eval": first}, *steps], "person": "jonathan"}, *files, CHAT)
-    for st in out["steps"]:
-        st["screen"] = st["els"]["scr"]
-    out["screen"] = out["steps"][0]["screen"]
-    out["steps"] = out["steps"][1:]
-    return out
-
-
 def pick(line_id, answer):
     return {"click": {"attrs": {"data-jc": "pick", "data-line": line_id, "data-answer": answer}}}
 
@@ -92,110 +66,6 @@ def drafted(**kw):
 
 def posts(out):
     return [(p["path"], json.loads(p["body"])) for p in out["posted"]]
-
-
-# ---- moment 1: Talk's waiting item ----
-
-def test_a_card_has_the_line_its_words_the_evidence_in_four_groups_the_question_the_choices_a_box_and_confirm():
-    s = go(research([USE]))["screen"]
-    t = text(s)
-    assert "Usefulness" in t and "20 points" in t and "Usefulness (20 points): the contest's words." in t
-    for group in ("For", "Against", "About", "Rival entries"):
-        assert group in t   # the evidence sits behind its own fold, so its groups are in the markup
-    for nid in ("n1", "n2", "n3", "n4"):
-        assert 'data-go="#/research/' + nid + '"' in s
-    assert "History win" in t and "Closest rival." in t and "Would people use this?" in t
-    for a in ("Yes", "No", "Unsure"):
-        assert 'data-answer="' + a.lower() + '"' in s
-    assert 'data-jf="l-use"' in s and 'data-jc="confirm"' in s and 'class="btn pri off"' in s
-    assert "Not yet" in t   # the waiting item keeps its own "Not yet"
-
-
-def test_a_question_with_none_from_the_server_is_the_default():
-    bare = line("l-use", "Usefulness", "judgment", waiting=True, question=None)
-    assert "Is this actually usefulness?" in text(go(research([bare]))["screen"])
-
-
-def test_confirm_needs_an_answer_and_words_and_posts_nothing_without_them(stub):
-    out = go(research([USE]), [confirm("l-use"), pick("l-use", "yes"), confirm("l-use")], files=[stub])
-    assert out["posted"] == []
-    out = go(research([USE]), [words("l-use", "   "), pick("l-use", "yes"), confirm("l-use")], files=[stub])
-    assert out["posted"] == []
-    assert 'class="btn pri off"' in out["steps"][1]["screen"] and 'class="btn pri"' not in out["steps"][1]["screen"]
-
-
-def test_confirm_posts_the_draft_with_all_the_evidence_sorted_and_the_card_then_signs_it_through_app_signdraft(stub):
-    out = go(research([USE]), [pick("l-use", "yes"), words("l-use", "Yes, they would."), confirm("l-use"), {"eval": "window.signCalls"}],
-             extra=drafted(), files=[stub])
-    assert posts(out) == [("/api/judgments/drafts", {"line": "l-use", "answer": "yes", "words": "Yes, they would.", "evidence": ["n1", "n2", "n3", "n4"], "card": "card-1"})]
-    assert out["values"][-1] == [["judgment-laptop-abc", statement()]]
-    s = out["steps"][-2]["screen"]
-    assert "Yes, they would." in text(s) and 'data-jc="confirm"' not in s   # folded to the answer, until the feed is read again
-
-
-def test_a_current_judgment_is_replaced_and_a_line_with_no_card_sends_no_card_key(stub):
-    cur = dict(YES, id="judgment-old", answer="no")
-    stale = line("l-cre", "Creativity", "judgment", points=10, waiting=True, judgment=cur, evidence={"for": [], "against": [], "about": [], "rivals": []})
-    out = go(research([stale]), [pick("l-cre", "unsure"), words("l-cre", "Not sure."), confirm("l-cre")],
-             extra=drafted(line_id="l-cre", answer="unsure", w="Not sure.", evidence=(), replaces="judgment-old"), files=[stub])
-    assert posts(out) == [("/api/judgments/drafts", {"line": "l-cre", "answer": "unsure", "words": "Not sure.", "evidence": [], "replaces": "judgment-old"})]
-
-
-def test_a_refusal_is_shown_and_nothing_is_signed(stub):
-    extra = {"/api/judgments/drafts": {"$status": 422, "$body": {"ok": False, "reason": "that line is not in the event"}}}
-    out = go(research([USE]), [pick("l-use", "yes"), words("l-use", "ok"), confirm("l-use"), {"eval": "window.signCalls"}], extra=extra, files=[stub])
-    assert "that line is not in the event" in text(out["steps"][2]["screen"]) and out["values"][-1] == []
-
-
-def test_a_draft_that_is_not_the_answer_shown_is_not_signed(stub):
-    out = go(research([USE]), [pick("l-use", "yes"), words("l-use", "Yes, they would."), confirm("l-use"), {"eval": "window.signCalls"}],
-             extra=drafted(answer="no"), files=[stub])
-    assert "the server’s draft is not the answer shown" in text(out["steps"][2]["screen"]) and out["values"][-1] == []
-
-
-def test_a_person_without_a_passkey_is_told_so(stub):
-    steps = [{"eval": "window.signAnswer = { ok: false, passkey: true, reason: 'person slip missing' }"}, pick("l-use", "yes"), words("l-use", "Yes, they would."), confirm("l-use")]
-    out = go(research([USE]), steps, extra=drafted(), files=[stub])
-    assert "You have no admitted passkey on this page" in text(out["steps"][-1]["screen"])
-
-
-def test_after_a_signed_no_the_card_offers_open_in_new_change_once_the_server_reads_it_back(stub):
-    no = dict(YES, id="judgment-laptop-abc", answer="no", words="Nobody would.", evidence=[{"id": "n1", "title": "Nobody asked"}])
-    before = research([USE])
-    pending = go(before, [pick("l-use", "no"), words("l-use", "Nobody would."), confirm("l-use")], extra=drafted(answer="no", w="Nobody would."), files=[stub])
-    assert "Open in New change" not in pending["steps"][-1]["screen"] and "Confirmed. This page reads it back" in text(pending["steps"][-1]["screen"])
-
-
-def test_a_signed_answer_reads_the_feed_again_so_the_answered_item_leaves(stub):
-    emptied = {"person": "jonathan", "can_ask": True, "cannot_ask": "", "team": {"who": "x", "unread": 0, "messages": []},
-               "you": {"who": "x", "unread": 0, "messages": []}, "decided": {"count": 0, "line": "", "link": ""}}
-    out = go(research([USE]), [pick("l-use", "yes"), words("l-use", "Yes, they would."), confirm("l-use"), {"fire": 3000}], extra=drafted(), files=[stub], feed_after=emptied)
-    assert "/api/talk/chat" in out["fetched"] and 'data-jc="confirm"' not in out["steps"][-1]["screen"] and "Your view on" not in out["steps"][-1]["screen"]
-
-
-def old_answer(answer="yes", words_="People would use it.", **kw):
-    return line("l-use", "Usefulness", "judgment", judgment=dict(YES, id="judgment-old", answer=answer, words=words_), evidence=EVIDENCE, **kw)
-
-
-def test_a_line_waiting_on_newer_evidence_has_its_card_and_says_the_old_answer_is_replaced():
-    s = go(research([old_answer(waiting=True)]))["screen"]
-    assert 'data-jf="l-use"' in s and s.count('data-jc="reopen"') == 0 and "Confirm replaces it" in text(s)
-
-
-def test_everything_from_the_server_is_escaped_in_the_cards():
-    evil = line("l-use", BAD, "judgment", waiting=True, question=BAD, words=BAD,
-                evidence={"for": [{"id": "n1", "title": BAD, "summary": BAD}], "against": [], "about": [], "rivals": []})
-    s = go(research([evil]))["screen"]
-    assert "<img" not in s and s.count("&lt;img src=x onerror=alert(1)&gt;") >= 4
-
-
-def test_the_crews_check_and_its_proof_show_above_the_card_and_the_proof_is_closed_until_pressed():
-    checked = line("l-use", "Usefulness", "judgment", waiting=True, check=CHECK)
-    s = go(research([checked]))["screen"]
-    t = text(s)
-    assert "The crew checked it. 15 of 20 points. Found: The demo runs end to end." in t and "Show proof" in t and "x.example/run/1" not in t
-    facts = line("l-rel", "Relate", "mixed", waiting=True, facts={"note": "n9", "title": "Features", "summary": "Three of five features are used."})
-    assert "The crew listed the facts. Three of five features are used." in text(go(research([facts]))["screen"])
 
 
 # ---- moment 2: New change's review ----
@@ -275,15 +145,15 @@ def event_run(lines, steps=(), on=True, extra=None, files=()):
     return run_app({"hash": "#/event", "person": "jonathan", "answers": answers, "steps": list(steps)}, *files, "screen-event.js")
 
 
-def test_before_the_write_up_is_one_line_that_says_where_the_waiting_questions_are_and_counts_them():
+def test_before_the_write_up_is_one_line_that_counts_the_lines_with_no_answer_and_points_nowhere():
     done = line("l-cre", "Creativity", "judgment", points=10, judgment=YES)
     s = event_run([USE, done, REL, FN])["screen"]
     t = text(s)
-    assert "Before the write-up 2 questions wait for you in Talk\u2019s waiting things." in t
+    assert "Before the write-up 2 lines have no answer from you yet." in t and "Talk" not in t and "data-go=\"#/talk" not in s
     assert "Research" not in t and 'data-go="#/research"' not in s and s.count('id="ev-write"') == 1   # no pointer to Research any more
     assert 'class="jc-card' not in s and "Evidence" not in t[t.index("Before the write-up"):]
     one = text(event_run([USE, done])["screen"])
-    assert "1 question waits for you in Talk\u2019s waiting things." in one
+    assert "1 line has no answer from you yet." in one
     every = text(event_run([done])["screen"])
     assert "Nothing is waiting for you. Every answer is above, beside its line." in every
 
