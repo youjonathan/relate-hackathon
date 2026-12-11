@@ -1,7 +1,7 @@
 // The chat's turns (switch `talk`): App.talkChat(el, conversation, feed, onReply) draws one conversation of
 // GET /api/talk/chat (feed[conversation].messages, oldest first) into el, then, in Team, the choice log line.
-// The look is Claude's chat: the person's own message and another person's are bubbles on the right (another person's with
-// their name above in small grey); All-Nighter's replies are plain text with no bubble and no mark. The sentences of one
+// The look is Claude's chat: the person's own message is a bubble on the right; another person's is a bubble on the left
+// with their name above in small grey; All-Nighter's replies are plain text with no bubble and no mark. The sentences of one
 // answer (ids ending :s0, :s1) read as one paragraph, and their "What this rests on" rows merge into one fold under it.
 // A message of kind "acts" (what All-Nighter did in the turn) is one grey summary line with a chevron, folded; opened, it is a
 // box of rows, one per act (its `line` with each of `names` brighter); a row opens in place to its detail, "Brief: ...",
