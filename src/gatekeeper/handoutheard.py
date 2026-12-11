@@ -95,14 +95,20 @@ def _helpers(conn, laptop: str, copy_dir) -> list[dict]:
             for r in sorting.run(conn, pagedata.AGENTS) if laptops.get(r["id"]) == laptop]
 
 
-def handouts_to(conn, agent_id: str, copy_dir) -> list[dict]:
+_UNKNOWN = object()
+
+
+def handouts_to(conn, agent_id: str, copy_dir, tired=_UNKNOWN) -> list[dict]:
     """The hand-offs this Agent has not heard, oldest first and at most 200, each `{"id", "at", "by", "part",
     "title", "version"}` (`version` is the id of the version that holds the part now). Only a hand-off in force
     counts (`handout.in_force`: a newer one replaces it); a take-back (no laptop) and a hand-off of a part no
     current version holds are heard by nobody. It is heard on the Agent's own laptop (the Agent's id carries the
     copy's name; the helpers of that laptop are the Team page's, listed helpers included). When the hand-off was
     a tap on "Who takes <part>?" (the program's own reason line, `talkchat.TAKE_WHY_RE`) only the helper the tap named hears it; any other hand-off is heard by each helper of
-    the laptop, only while no helper of the laptop has claimed the part since (`talkchat.unclaimed_laptops`).
+    the laptop, only while no helper of the laptop has claimed the part since (`talkchat.unclaimed_laptops`). With the
+    switch `fresh_helper` on a tired helper (`freshhelper.tired`) hears no hand-off a person's tap did not name it for;
+    another helper of the laptop (and of the hand-off's sign-in) hears it, with `fresh` naming the tired helper's last
+    note when there is one (`_fresh`). `tired` is this Agent's `freshhelper.tired` answer when the caller already has it.
     An inner helper never hears one: the hook asks for none (`Run.handout_news`). Reads only; a copy whose kinds
     lack Handout gives []."""
     from . import handout, sessions, sorting, talkchat
@@ -135,6 +141,7 @@ def handouts_to(conn, agent_id: str, copy_dir) -> list[dict]:
         for r in sorting.live_choices(conn):
             live.setdefault(r["id"], r)
         helpers = _helpers(conn, laptop, copy_dir)
+        tired_me, tired_others = _tired_here(conn, agent_id, helpers, copy_dir, tired, with_signins)
     except Exception:   # a copy that cannot answer tells the helper nothing, and the rest of its view stands
         return []
     out = []
@@ -149,12 +156,101 @@ def handouts_to(conn, agent_id: str, copy_dir) -> list[dict]:
                 continue   # the tap named another helper on this laptop
         elif not talkchat.unclaimed_laptops(helpers, {part: h}, set(live)):
             continue   # a helper of this laptop has claimed the part since
+        elif tired_me:
+            continue   # a tired helper gets no new part (switch `fresh_helper`); a person's tap is the one case it still hears
         entry = {"id": h["handout"], "at": h["at"], "by": h["by"], "part": part, "title": live[part]["title"] or part,
                  "version": live[part]["version"]}
         if h["handout"] in carried:
             entry["carries"] = carried[h["handout"]]
+        elif tired_others and not tapped:
+            fresh = _fresh(conn, tired_others, to_signin.get(h["handout"]) if with_signins else None, helpers,
+                           h["handout"])
+            if fresh:
+                entry["fresh"] = fresh
         out.append(entry)
     return sorted(out, key=lambda h: (h["at"], h["id"]))[:200]
+
+
+_RUNS_UNDER_ALL = "MATCH (a:Agent)-[:RUNS_UNDER]->(s:SignIn) RETURN a.id AS agent, s.id AS id"
+_REGISTERED = "MATCH (a:Agent)-[:REGISTERED]->(:Session) RETURN a.id AS agent"
+_HEARD_ALL = "MATCH (a:Agent)-[:HEARD]->(:Heard)-[:OF]->(h:Handout) RETURN a.id AS agent, h.id AS id"
+
+
+def _tired_here(conn, agent_id: str, helpers: list[dict], copy_dir, mine=_UNKNOWN, with_signins=False):
+    """(this Agent's `freshhelper.tired` answer or None, {id: {"name", "under", "heard"}} of the other helpers of the laptop
+    that are tired and still live: a helper with an `Ended` record, an ended listing or a program no longer running
+    (`holders.gone_reason`), and an inner helper, is passed over for nobody). Both empty
+    with the switch `fresh_helper` off. One query counts the parts of every helper; `mine` is this Agent's answer when the
+    caller has it."""
+    from . import freshhelper, holders, sessions, sorting, switches
+    if not switches.is_on("fresh_helper", copy_dir):
+        return None, {}
+
+    def read(statement, key="agent"):   # a read that fails is an empty set, never an error that silences hearing
+        try:
+            return {r[key] for r in sorting.run(conn, statement)}
+        except Exception:
+            return set()
+
+    registered, listed = read(_REGISTERED), read(holders.LISTED)
+    # an inner helper (no session record, no listing: `holders.holders`) never hears a hand-off, so it is passed over for nobody
+    ids = [h["id"] for h in helpers if h["id"] != agent_id and (h["id"] in registered or h["id"] in listed or not registered)]
+    if mine is _UNKNOWN:
+        verdicts = freshhelper.tired_all(conn, copy_dir, [agent_id, *ids])
+        mine = verdicts.pop(agent_id)
+    else:
+        verdicts = freshhelper.tired_all(conn, copy_dir, ids)
+    weary = [i for i in ids if verdicts.get(i)]
+    if not weary:
+        return mine, {}
+    # live as `holders` reads it: no `Ended` record, no listing a person ended, and a program still running (`gone_reason`)
+    gone = read(holders.ENDED) | read(holders.LISTING_ENDED)
+    laptop = sessions.laptop_of(agent_id) or ""
+    weary = [i for i in weary if i not in gone and holders.gone_reason(
+        copy_dir, laptop, {"ended": False, "laptop": sessions.laptop_of(i), "listed": i in listed, "agent": i}) is None]
+    if not weary:
+        return mine, {}
+    under: dict = {}
+    heard: dict = {}
+    if with_signins:   # the SignIn kind is in this copy (`signins.kinds_allow`)
+        try:
+            for r in sorting.run(conn, _RUNS_UNDER_ALL):
+                under.setdefault(r["agent"], set()).add(r["id"])
+        except Exception:
+            pass
+    try:
+        for r in sorting.run(conn, _HEARD_ALL):
+            heard.setdefault(r["agent"], set()).add(r["id"])
+    except Exception:
+        pass
+    others = {}
+    for i in weary:
+        named = sorting.run(conn, _AGENT, {"a": i})
+        others[i] = {"name": str((named[0].get("name") if named else "") or i), "under": under.get(i, set()),
+                     "heard": heard.get(i, set())}
+    return mine, others
+
+
+def _fresh(conn, tired_others: dict, signin, helpers: list[dict], handout_id: str):
+    """`{"helper", "path", "branch"}` of the tired helper this hand-off was passed over for and has a note
+    (`freshhelper.last_report`), else None. Only a tired helper that is live and would otherwise have heard the hand-off
+    counts (`_tired_here` keeps the live ones): one that has not heard it yet, and, when it names a sign-in, one under that
+    sign-in or under none. When several, the one with the newest Work."""
+    from . import freshhelper
+    best = []
+    for helper in helpers:
+        got = tired_others.get(helper["id"])
+        if got is None or handout_id in got["heard"]:
+            continue
+        if signin and got["under"] and signin not in got["under"]:
+            continue
+        best.append((max((w["at"] or "" for w in helper["works"]), default=""), helper["id"]))
+    for _, hid in sorted(best, reverse=True):
+        note = freshhelper.last_report(conn, hid)
+        if note:
+            return {"helper": tired_others[hid]["name"], **note}
+        break   # the newest Work's helper has no note: the usual line only
+    return None
 
 
 def in_force_for(rows: list, replaced: set, laptop: str, returned=frozenset()) -> dict:
@@ -176,4 +272,9 @@ def line_text(h: dict) -> str:
         agent = back.get("agent") or ""
         helper = "The program" if not agent or agent.endswith("-talkbox") else hooks.plain(back.get("helper") or "a helper")
         return giveback.carry_line(who, part, helper, hooks.plain(back.get("note"), 200), hooks.plain(back.get("branch"), 200))
-    return f"{who} handed you {part}."
+    line = f"{who} handed you {part}."
+    fresh = h.get("fresh")
+    if fresh:   # passed over a tired helper (switch `fresh_helper`): the usual line, then the one fixed sentence about its note
+        from . import freshhelper
+        line += " " + freshhelper.fresh_line(fresh.get("helper"), fresh.get("path"), fresh.get("branch"))
+    return line
