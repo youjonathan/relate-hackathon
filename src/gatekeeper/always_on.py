@@ -7,7 +7,6 @@ writer thread), and keeps `state.json` current for anything that wants to look w
 """
 
 import contextlib
-import fcntl
 import json
 import os
 import signal
@@ -21,6 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import changes, codexwake, demo, demostate, demotests, handoutauto, handoutheard, room, switches
+from . import oscompat, setupkit
 from . import sync as sync_mod
 from .client import MAX_LINE, PENDING_LOCK_NAME, socket_address
 from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
@@ -61,7 +61,7 @@ def _atomic_write(path: Path, text: str) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp, 0o644)
-        os.replace(tmp, path)
+        oscompat.replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
@@ -202,7 +202,7 @@ class AlwaysOn:
             if not working.exists():
                 lock = os.open(root / PENDING_LOCK_NAME, os.O_RDWR | os.O_CREAT, 0o600)
                 try:
-                    fcntl.flock(lock, fcntl.LOCK_EX)  # `client.note` appends under this lock
+                    oscompat.flock(lock, oscompat.LOCK_EX)  # `client.note` appends under this lock
                     if not self.copy.pending_path.exists():
                         break
                     if self.copy.pending_path.stat().st_size == 0:
@@ -545,11 +545,19 @@ class AlwaysOn:
             mode = os.lstat(path).st_mode
         except FileNotFoundError:
             mode = None
-        if mode is not None:
+        if mode is not None and oscompat.IS_WINDOWS:
+            os.unlink(path)  # left by a run that was killed: we hold the copy lock
+        elif mode is not None:
             if not stat.S_ISSOCK(mode):
                 raise GatekeeperError(f"{path.name} in the copy folder is not a socket; "
                                       "not starting")
             os.unlink(path)  # left by a run that was killed: we hold the copy lock
+        if oscompat.IS_WINDOWS:
+            # a named pipe, open to this user alone (`oscompat.IpcServer`); an empty file at the socket's path says "up"
+            # to the callers that look for `gatekeeper.sock`
+            self._listener = oscompat.IpcServer(oscompat.ipc_address(path))
+            path.write_text("")
+            return
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         old = os.umask(0o177)
         try:
@@ -564,7 +572,9 @@ class AlwaysOn:
     def _accept_loop(self) -> None:
         while True:
             try:
-                conn, _ = self._listener.accept()
+                conn = self._listener.accept()
+                if not oscompat.IS_WINDOWS:
+                    conn = conn[0]
             except OSError:
                 return  # closed by stop
             threading.Thread(target=self._serve_connection, args=(conn,), daemon=True,
@@ -573,14 +583,14 @@ class AlwaysOn:
     def _serve_connection(self, conn: socket.socket) -> None:
         with conn:
             conn.settimeout(IDLE_SECONDS)
-            reader = conn.makefile("rb")
+            reader = conn if oscompat.IS_WINDOWS else conn.makefile("rb")  # an `IpcConn` reads lines itself
             try:
                 while True:
                     raw = reader.readline(MAX_LINE + 1)
                     if raw == b"":
                         return
                     if not raw.endswith(b"\n") and len(raw) > MAX_LINE:
-                        while True:  # throw the rest of the long line away
+                        while not oscompat.IS_WINDOWS:  # throw the rest of the long line away (a pipe message comes whole: nothing more follows)
                             rest = reader.readline(65536)
                             if rest == b"" or rest.endswith(b"\n"):
                                 break
@@ -1155,7 +1165,7 @@ def kit_ready(kit: Path, timeout: float = 30.0) -> bool:
     `.venv/.requirements-sha256` that `setup` writes is the sha256 of that file). False while an update has the kit half
     installed (no `.venv`, or packages not yet put in)."""
     import hashlib
-    py = kit / ".venv" / "bin" / "python"
+    py = setupkit.venv_python(kit)
     try:
         want = hashlib.sha256((kit / "requirements.txt").read_bytes()).hexdigest()
         if (kit / ".venv" / ".requirements-sha256").read_text().strip() != want:
@@ -1196,7 +1206,7 @@ def run(copy_dir, shared, helper: str, every: float, project=None, push_marker=N
     root = Path(copy_dir).resolve()
     gk = Gatekeeper.open(root, lock_attempts=4)
     up = AlwaysOn(gk, shared, helper, every, project, push_marker)
-    for signum in (signal.SIGTERM, signal.SIGINT):
+    for signum in (signal.SIGTERM, signal.SIGINT, *([signal.SIGBREAK] if hasattr(signal, "SIGBREAK") else [])):  # Windows: Ctrl-Break is its SIGTERM
         signal.signal(signum, lambda *_: up.stop_event.set())
     try:
         for line in gk.recovery_lines():

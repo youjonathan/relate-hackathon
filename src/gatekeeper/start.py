@@ -14,6 +14,7 @@ everything in place asks nothing and changes nothing.
 import argparse
 import base64
 import contextlib
+import errno
 import hashlib
 import io
 import json
@@ -35,9 +36,9 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from . import copy as copy_mod, githubadmit, githubkeys, hooks, invitecodes, keys, kindsupgrade, launcher, ownerkeyio, passkeys, slips, teamrelease
+from . import copy as copy_mod, githubadmit, githubkeys, hooks, invitecodes, keys, kindsupgrade, launcher, launcher_win, oscompat, ownerkeyio, passkeys, secretstore, setupkit, slips, teamrelease
 from .cli import (CliError, _ask_passphrase, _make_owner_key,
-                  _new_passphrase, default_key_path, new_key_example)
+                  _new_passphrase, cd_then, default_key_path, new_key_example, script_command, shell_quote)
 from .copy import Copy, CopyError
 from .gatekeeper import GatekeeperError
 from .invitecodes import (COPY_SUFFIX, DEFAULT_PREFIX, HELPER_SUFFIX, LEGACY_PREFIX, PERSON_MAX, Home, StartError, check_git_address,  # noqa: F401
@@ -216,6 +217,8 @@ def bridge_pid(home: Home) -> int | None:
 
 
 def pid_gone(pid: int) -> bool:
+    if oscompat.IS_WINDOWS:   # `os.kill(pid, 0)` would end the process there
+        return oscompat.pid_alive(pid) is False   # an ended process is not 'still active' even before it is collected
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -241,6 +244,32 @@ def log_tail(path: Path, offset: int = 0, lines: int = 6) -> str:
     except OSError:
         return ""
     return "\n".join(text.strip().splitlines()[-lines:])
+
+
+def is_started_up(pid, proc: subprocess.Popen) -> bool:
+    """Whether the process id an `up` wrote in its state file is the one `proc` started. On Windows the venv's
+    `python.exe` is a launcher that runs the real Python as its child, so the file holds the child's id."""
+    if pid == proc.pid:
+        return True
+    return bool(oscompat.IS_WINDOWS and isinstance(pid, int) and oscompat.parent_pid(pid) == proc.pid)
+
+
+def stop_process(pid: int) -> None:
+    """Ask the process with this recorded id to stop: SIGTERM on POSIX. On Windows the venv's `python.exe` is a launcher
+    that runs the real Python as its child, so the recorded id may be the launcher's: `taskkill /T` ends it and everything
+    it started. Raises what `os.kill` raises: `ProcessLookupError` when there is no such process, else `OSError`."""
+    if not oscompat.IS_WINDOWS:
+        os.kill(pid, 15)
+        return
+    try:
+        done = subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        raise OSError(errno.ETIMEDOUT, "taskkill did not finish in 30 seconds") from None
+    if done.returncode == 128:   # taskkill's code for 'no such process'
+        raise ProcessLookupError(pid)
+    if done.returncode != 0:
+        raise OSError(errno.EPERM, (done.stderr or done.stdout or b"taskkill failed").decode("utf-8", "replace").strip())
 
 
 def spawn(argv: list[str], log_path: Path, cwd: Path, drop: tuple = ()) -> subprocess.Popen:
@@ -425,7 +454,7 @@ def pending_upgrade(home: Home):
             f"The copy at {home.copy} was made with an older kinds file than this repo's kinds/team.toml, "
             "so the newer pieces would not work in it, and the newer file cannot be taken as an upgrade "
             f"because it does more than add: {'; '.join(wrong)}. Nothing was changed. To start a new copy, "
-            f"stop this one ({shlex.quote(str(START_SCRIPT))} --stop), then run again with a new --home.")
+            f"stop this one ({script_command(START_SCRIPT)} --stop), then run again with a new --home.")
     return copy, new, data
 
 
@@ -550,7 +579,7 @@ def start_up(home: Home, copy: Copy, helper: str, project: Path | None = None, p
             state = read_json(copy.state_path)
         except StartError:
             return False
-        return bool(state and state.get("up") is True and state.get("pid") == proc.pid
+        return bool(state and state.get("up") is True and is_started_up(state.get("pid"), proc)
                     and copy.socket_path.exists())
 
     try:
@@ -560,12 +589,13 @@ def start_up(home: Home, copy: Copy, helper: str, project: Path | None = None, p
             with contextlib.suppress(OSError):
                 proc.terminate()
         raise
-    if proc.poll() is not None or up_pid(home.copy) != proc.pid:
+    running = up_pid(home.copy)
+    if proc.poll() is not None or running is None or not is_started_up(running, proc):
         if proc.poll() is None:
             with contextlib.suppress(OSError):
                 proc.terminate()
         raise StartError(f"`up` did not start (log: {log_path}): {log_tail(log_path, offset)}")
-    return proc.pid
+    return running
 
 
 def open_in_browser(url: str) -> None:
@@ -592,7 +622,9 @@ def processes_in(folders: list[Path]) -> list[tuple[int, str, str]] | None:
     """(process id, program name, command) of every process whose working folder is inside one of
     `folders`, from `lsof` (no sudo, no package; its `c` field is the program name: whole on this Mac, but other
     systems may cut it, so `looks_like_helper` also takes a cut name); None when `lsof` is missing or fails. Best effort: it sees only what the person's own
-    account may see."""
+    account may see. Windows has no `lsof`: None, "cannot tell" (see `codex_found`, `check_helpers`)."""
+    if oscompat.IS_WINDOWS:
+        return None
     try:
         done = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fpcn"], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
@@ -647,22 +679,12 @@ def looks_like_helper(command: str, name: str = "") -> bool:
 
 
 def parent_of(pid: int) -> int | None:
-    try:
-        out = subprocess.run(["ps", "-p", str(pid), "-o", "ppid="], capture_output=True, text=True,
-                             timeout=10).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return int(out) if out.isdigit() else None
+    return oscompat.parent_pid(pid)
 
 
 def program_name_of(pid: int) -> str:
     """The program's base name from `ps -o comm=` (whole path, spaces kept)."""
-    try:
-        out = subprocess.run(["ps", "-p", str(pid), "-o", "comm="], capture_output=True, text=True,
-                             timeout=10).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return os.path.basename(out)
+    return oscompat.process_name(pid)
 
 
 def helper_parents(pid: int, stop_at: set[int], levels: int = PARENT_LEVELS) -> list[tuple[int, str]]:
@@ -689,7 +711,9 @@ def check_helpers(project: Path, skip: set[int]) -> None:
         folders += hooks.worktrees(project)
     seen = processes_in(folders)
     if seen is None:
-        say("The check for running helpers could not run (lsof did not work here); carrying on. The "
+        # stand-in words (picks page)
+        why = "Windows cannot list which programs work in a folder" if oscompat.IS_WINDOWS else "lsof did not work here"
+        say(f"The check for running helpers could not run ({why}); carrying on. The "
             "fingerprint comparison still protects the admission.")
         return
     mine = {os.getpid(), os.getppid(), *skip}
@@ -1062,6 +1086,7 @@ def project_git_config(project: Path) -> list[str]:
 CREDENTIAL_HELPER = BRIDGE_SCRIPT.with_name("github_credential.py")
 REAL_KEYCHAIN_PROGRAM = "/usr/bin/security"   # the Mac's own Keychain program
 KEYCHAIN_PROGRAM_VAR = "RELATE_TEST_KEYCHAIN_PROGRAM"   # tests only: the stand-in Keychain program (an absolute path to an executable file)
+WINDOWS_STORE_PROGRAM = "credential-manager"   # Windows: no program is run; the helper reads the key store (`secretstore`, item github)
 GITHUB_BASE_VAR = "RELATE_GITHUB_GIT"                   # tests only: replaces https://github.com (honoured here only with the stand-in Keychain)
 
 
@@ -1089,7 +1114,10 @@ def keychain_program() -> str | None:
     stand-in named by RELATE_TEST_KEYCHAIN_PROGRAM. When that variable is set but names no usable program (a path that is
     not absolute, missing, not executable, or the Mac's own `security` itself, a link to it or a copy of it: its real path and
     its contents are checked) there is no Keychain at all (None), never the real program. `desktop/keep.js` `securityProgram`
-    accepts any absolute path to a file and does not look at its real path or contents."""
+    accepts any absolute path to a file and does not look at its real path or contents. On Windows it is the marker
+    `credential-manager` (the key store is read through `secretstore`, not a program)."""
+    if oscompat.IS_WINDOWS:
+        return WINDOWS_STORE_PROGRAM
     test = os.environ.get(KEYCHAIN_PROGRAM_VAR)
     if test:
         if not (os.path.isabs(test) and os.path.isfile(test) and os.access(test, os.X_OK)):
@@ -1099,7 +1127,13 @@ def keychain_program() -> str | None:
 
 
 def using_test_keychain_program() -> bool:
-    """Whether the program in use is a test's stand-in (the variable names a usable one), never the real one."""
+    """Whether the program in use is a test's stand-in (the variable names a usable one), never the real one. On Windows:
+    whether the key store is a `RELATE_SECRETSTORE` stand-in."""
+    if oscompat.IS_WINDOWS:
+        try:
+            return secretstore._standin_path() is not None
+        except secretstore.StoreUnavailable:
+            return False
     return bool(os.environ.get(KEYCHAIN_PROGRAM_VAR)) and keychain_program() is not None
 
 
@@ -1131,7 +1165,10 @@ def app_git_config(https_url: str, protocol: str, host: str) -> list[str]:
     host: an empty helper (git's way to drop the helpers set earlier, so the laptop's own helpers neither answer first nor
     get a `store` of the token), then the helper. They hold paths only, never the token."""
     key = f"credential.{protocol}://{host}.helper"
-    return [f"{key}=", f"{key}=!{' '.join(shlex.quote(x) for x in credential_helper_argv(protocol, host))}"]
+    argv = credential_helper_argv(protocol, host)
+    if oscompat.IS_WINDOWS:   # git runs the `!` command with its own sh: forward slashes, single quotes
+        argv = [x.replace("\\", "/") for x in argv]
+    return [f"{key}=", f"{key}=!{' '.join(shlex.quote(x) for x in argv)}"]
 
 
 def new_home_id() -> str:
@@ -1139,7 +1176,7 @@ def new_home_id() -> str:
 
 
 def kit_python() -> Path:
-    py = REPO / ".venv" / "bin" / "python"
+    py = setupkit.venv_python(REPO)
     return py if py.exists() else Path(sys.executable)
 
 
@@ -1262,7 +1299,7 @@ def stop_bridge(home: Home, label: str = "The bridge") -> int:
             f"{home.plan}; stopped nothing of it. If it died, run the start or join command again.")
         return 1
     try:
-        os.kill(pid, 15)
+        stop_process(pid)
     except ProcessLookupError:
         pass
     except OSError as e:
@@ -1585,9 +1622,14 @@ def hook_rows(project: Path):
     return rows
 
 
-def shared_files(codex: bool = False, opencode: bool = False) -> list[Path]:
+def shared_files(codex: bool = False, opencode: bool = False, main: Path | None = None) -> list[Path]:
+    """The files `hooks install --shared` writes into the project. `.gitattributes` is there on every system (the
+    launchers' line ends, for a Windows teammate's checkout); `.relate-hook.cmd` where it is (and on Windows, where
+    the install writes it)."""
+    cmd = launcher_win.LAUNCHER_CMD_PATH
     return ([hooks.LAUNCHER_PATH, hooks.SHARED_SETTINGS] + ([hooks.CODEX_SETTINGS] if codex else [])
-            + ([hooks.OPENCODE_PLUGIN_PATH] if opencode else []))
+            + ([hooks.OPENCODE_PLUGIN_PATH] if opencode else []) + [launcher_win.ATTRIBUTES]
+            + ([cmd] if oscompat.IS_WINDOWS or (main is not None and (main / cmd).exists()) else []))
 
 
 def hooks_in_place(project: Path, copy_root: Path, person: str, mode: str, codex: bool = False,
@@ -1603,7 +1645,11 @@ def hooks_in_place(project: Path, copy_root: Path, person: str, mode: str, codex
         if not (main / hooks.LAUNCHER_PATH).is_file() or \
                 (main / hooks.LAUNCHER_PATH).read_bytes() != launcher.LAUNCHER.encode("utf-8"):
             return False
-    except OSError:
+        have = {line.strip() for line in (main / launcher_win.ATTRIBUTES).read_text(encoding="utf-8").splitlines()} \
+            if (main / launcher_win.ATTRIBUTES).exists() else set()
+        if not set(launcher_win.ATTRIBUTE_LINES) <= have:
+            return False   # the line-end rules for a Windows checkout are still to be written
+    except (OSError, ValueError):
         return False
     if not hooks.shared_current(main, hooks.SHARED_SETTINGS, False, copy_root) or \
             (codex and not hooks.shared_current(main, hooks.CODEX_SETTINGS, True, copy_root)):
@@ -1619,7 +1665,7 @@ def hooks_in_place(project: Path, copy_root: Path, person: str, mode: str, codex
 
 def shared_bytes(main: Path, codex: bool, opencode: bool = False) -> dict:
     out = {}
-    for rel in shared_files(codex, opencode):
+    for rel in shared_files(codex, opencode, main):
         try:
             out[rel] = (main / rel).read_bytes()
         except OSError:
@@ -1662,7 +1708,7 @@ def install_hooks(project: Path, copy_root: Path, person: str, mode: str, codex:
         if line.startswith("warning:") or ": left " in line:
             say(line)
     after = shared_bytes(main, codex, opencode)
-    return [rel for rel in after if after[rel] != before[rel]]
+    return [rel for rel in after if after[rel] != before.get(rel)]
 
 
 CODEX_PROGRAM = "codex"
@@ -1701,8 +1747,8 @@ def codex_hooks_wanted(project: Path, home: Home, state: dict, person: str, mode
         return False
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         say(f"Not asked (no terminal): Codex was found in this project ({why}). To install the hooks for "
-            f"Codex too, run: python -m gatekeeper.hooks install {shlex.quote(str(project))} --shared --copy "
-            f"{shlex.quote(str(home.copy))} --person {shlex.quote(person)} --mode {mode} --codex")
+            f"Codex too, run: python -m gatekeeper.hooks install {shell_quote(project)} --shared --copy "
+            f"{shell_quote(home.copy)} --person {shell_quote(person)} --mode {mode} --codex")
         return False
     answer = ask(f"Codex was found in this project ({why}). Install the hooks for Codex too, so Codex helpers "
                  "hear a signed change at their next step? (yes/no) ")
@@ -1752,7 +1798,7 @@ def opencode_hooks_wanted(project: Path, home: Home, state: dict, person: str, m
         # stand-in words (picks page)
         say(f"Not asked (no terminal): OpenCode was found in this project ({why}). To be asked, and to install the "
             f"plugin for OpenCode too, run this again in a terminal: "
-            f"cd {shlex.quote(str(project))} && {command_line(home, '--person ' + shlex.quote(person))}")
+            f"{cd_then(project, command_line(home, '--person ' + shell_quote(person)))}")
         return False
     # stand-in words (picks page)
     answer = ask(f"OpenCode was found in this project ({why}). Install the plugin for OpenCode too, so OpenCode "
@@ -1895,7 +1941,7 @@ def offer_say_back_sentence(project: Path, state: dict, filename: str = "CLAUDE.
 
 def command_line(home: Home, extra: str = "") -> str:
     """The start command with the home named, so it works pasted into a terminal in any folder."""
-    parts = [shlex.quote(str(START_SCRIPT)), "--home", shlex.quote(str(home.root))]
+    parts = [script_command(START_SCRIPT), "--home", shell_quote(home.root)]
     if extra:
         parts.append(extra)
     return " ".join(parts)
@@ -1984,7 +2030,7 @@ def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str
         "",
         f"To stop everything this started (from any folder): {command_line(home, '--stop')}",
         f"After a restart of this laptop, run the same command again (from any folder of {state['project']}): "
-        f"cd {shlex.quote(state['project'])} && {command_line(home)}",
+        f"{cd_then(state['project'], command_line(home))}",
     ]
 
 
@@ -2015,7 +2061,7 @@ def stop_everything(home: Home) -> int:
             problems += 1
             continue
         try:
-            os.kill(pid, 15)
+            stop_process(pid)
         except ProcessLookupError:
             pass   # it ended between the check and the stop: that is what was asked for
         except OSError as e:
@@ -2042,7 +2088,7 @@ def stop_up(home: Home) -> None:
     if pid is None:
         raise StartError(f"`up` is not the program its file says; its new slip is not in force until you {how}")
     try:
-        os.kill(pid, 15)
+        stop_process(pid)
     except ProcessLookupError:
         return
     except OSError as e:

@@ -1,4 +1,3 @@
-import fcntl
 import json
 import os
 import subprocess
@@ -370,12 +369,14 @@ def test_open_refuses_true_changed_to_one(copy_dir, gk):
 # ---- finding 3: the copy lock ------------------------------------------------------------
 
 def hold_copy_lock(copy_dir):
+    import fcntl   # POSIX only
     fd = os.open(copy_dir / ".gatekeeper.lock", os.O_RDWR | os.O_CREAT, 0o600)
     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     return fd
 
 
 def lock_is_free(copy_dir):
+    import fcntl   # POSIX only
     fd = os.open(copy_dir / ".gatekeeper.lock", os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

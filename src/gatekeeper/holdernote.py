@@ -12,13 +12,14 @@ Branches it never writes on: `main`, `master`, the remote's default branch, a de
 `<copy>/holders/notes/` on this laptop only, and the answer says so."""
 
 import contextlib
-import fcntl
 import json
 import os
 import subprocess
 import tempfile
 import time
 from pathlib import Path
+
+from . import oscompat
 
 NOTE_DIR = ".given-back"  # on the branch: `.given-back/<part id>.md`
 LOCAL_NOTES = "notes"  # under `<copy>/holders/`, for a note no branch could take
@@ -270,7 +271,7 @@ def _mark_done(copy_dir, key: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(keep), encoding="utf-8")
-        os.replace(tmp, path)
+        oscompat.replace(tmp, path)
     except OSError:
         pass
 
@@ -283,7 +284,7 @@ def _locked(copy_dir):
     folder.mkdir(parents=True, exist_ok=True)
     fd = os.open(folder / "given-back.lock", os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        oscompat.flock(fd, oscompat.LOCK_EX)
         yield
     finally:
         os.close(fd)

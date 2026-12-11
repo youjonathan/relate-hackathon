@@ -1,4 +1,5 @@
 import base64
+import os
 import stat
 
 import pytest
@@ -10,7 +11,8 @@ def test_private_key_round_trip_and_mode(tmp_path):
     priv, pub = keys.generate_keypair()
     p = tmp_path / "owner.key"
     keys.save_private_key(priv, p)
-    assert stat.S_IMODE(p.stat().st_mode) == 0o600
+    if os.name != "nt":   # Windows has no owner-only file mode to read back
+        assert stat.S_IMODE(p.stat().st_mode) == 0o600
     again = keys.load_private_key(p)
     sig = keys.sign(again, b"hello")
     assert keys.verify(pub, b"hello", sig)

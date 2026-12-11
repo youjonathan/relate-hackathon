@@ -8,6 +8,7 @@ real passkey protects anyone. The real Claude Code check is `tools/hooks-real-ch
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -155,7 +156,13 @@ def test_the_claim_command_in_the_session_context_runs_as_written(world, ups):
     up, out = started(world, ups)
     command = [l for l in context(out).splitlines() if "-m gatekeeper.hooks claim" in l][0]
     command = command.split("running: ", 1)[1].replace("PART_ID", CHOICE_MATCH).replace('"task title"', '"from the context"')
-    done = subprocess.run(command, shell=True, capture_output=True, text=True, cwd=folder_of(world),
+    if os.name == "nt":  # the line is for a POSIX shell (Claude Code runs hooks and commands through Git Bash on Windows)
+        git = shutil.which("git")
+        bash = Path(git).resolve().parents[1] / "bin" / "bash.exe" if git else None
+        if not (bash and bash.exists()):
+            pytest.skip("no Git Bash to run the line in")
+        command = [str(bash), "-c", command]
+    done = subprocess.run(command, shell=os.name != "nt", capture_output=True, text=True, cwd=folder_of(world),
                           env={**os.environ, SESSION_ENV: SESSION, "DO_NOT_TRACK": "1"}, timeout=120)
     assert done.returncode == 0, done.stderr
     assert work_of(world)["title"] == "from the context"
@@ -349,7 +356,7 @@ def test_stop_mode_guards_the_settings_and_the_copy(world, ups):
     allowed = [
         write_tool(work_dir / "src" / "clipboard.py"),
         {"tool_name": "Bash", "tool_input": {"command": "pytest -q"}},
-        {"tool_name": "Bash", "tool_input": {"command": f"python -m gatekeeper.hooks claim --copy {world.laptop} "
+        {"tool_name": "Bash", "tool_input": {"command": f"python -m gatekeeper.hooks claim --copy {world.laptop.as_posix()} "
                                                           f"--choice choice-laptop-copyalerts \"a task\""}},
     ]
     for extra in allowed:
