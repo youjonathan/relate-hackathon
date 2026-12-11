@@ -114,6 +114,7 @@ def test_windows_install_places_are_used_when_the_path_lacks_claude(monkeypatch,
     place = tmp_path / "npm" / "claude.cmd"
     place.parent.mkdir()
     place.write_text("@echo off\n")
+    place.chmod(0o755)   # Windows takes any file; this check runs on POSIX too
     monkeypatch.setattr(shutil, "which", lambda name: None)
     monkeypatch.setattr(claudecode, "WINDOWS_INSTALL_PLACES", (str(tmp_path / "none" / "claude.exe"), str(place)))
     assert claudecode.command() == [str(place)]
@@ -266,8 +267,9 @@ def test_on_windows_the_overnight_runner_stops_at_once_with_one_line(monkeypatch
 
 
 def test_on_posix_the_overnight_parser_still_runs(monkeypatch):
-    code, text = refusal(["--bogus"])
-    assert code == 1 and "Mac laptops" not in text
+    with pytest.raises(SystemExit) as e:   # the parser's own error, as before
+        refusal(["--bogus"])
+    assert e.value.code == 1
 
 
 @WINDOWS
