@@ -3798,7 +3798,7 @@ def handle(run: Run) -> dict | None:
         news = rights_news(run, ev in ("SessionStart", "UserPromptSubmit", "PostToolUse"))
         if news:
             text = "\n\n".join(filter(None, [text, *news]))
-    if not woken:
+    if not woken and ev != "Stop":   # at a Stop the text becomes the helper's reason to go on: the give-back line waits for the next hook
         line = signin_line_news(run)
         if line:
             text = "\n\n".join(filter(None, [text, line]))

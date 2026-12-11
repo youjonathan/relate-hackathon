@@ -73,6 +73,18 @@ def test_at_96_percent_the_helper_hears_the_line_once(world, ups, codex_folder):
     assert code == 0 and not said(third)
 
 
+def test_it_is_not_told_at_the_end_of_a_turn_and_is_told_at_the_next_hook(world, ups, codex_folder):
+    used(codex_folder, 96)
+    up = start(world, ups)
+    sign(world, up, first())
+    stop, code, err = chook(world, "Stop", "tell", CS, {}, env={"CODEX_HOME": str(codex_folder)})   # its text would be the helper's reason to go on
+    assert code == 0 and not said(stop)
+    out, code, err = prompt(world, codex_folder)   # the next hook that can add text tells it, once
+    assert code == 0 and said(out)
+    again, code, err = prompt(world, codex_folder)
+    assert code == 0 and not said(again)
+
+
 def test_at_90_percent_it_hears_nothing(world, ups, codex_folder):
     used(codex_folder, 90)
     out = opened(world, ups, codex_folder)
