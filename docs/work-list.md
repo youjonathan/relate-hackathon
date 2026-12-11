@@ -65,3 +65,5 @@ With `work_list` off: no `Work list` row, `#/work` opens what an unknown address
 
 `tests/test_giveback.py`, `tests/test_signins.py`, `tests/test_work_list_handout.py`, `tests/test_work_list_hooks.py`, `tests/test_work_list_room.py`, `tests/test_work_list_runner.py`, and `tests/test_work_list_e2e.py`: one laptop, two Claude sign-ins; one runs out with seven parts in progress, each is given back with a note, the other carries five on until it is full, and the first takes the last two back by files first when its room returns. Stand-in helpers and stand-in room readings only.
 `tests/test_work_state.py` (the five states, the sign-ins, the route with the switch off and on) and `tests/test_screen_work.py` (the screen in node through `tests/js/app_harness.cjs`, the switch-off case included).
+
+**A fresh helper for the next part.** With the switch `fresh_helper` on, a helper that has carried too many parts or whose conversation is too full hears no new hand-off, and a fresh helper of the same sign-in takes the part with the tired helper's last note named: see `docs/fresh-helper.md`.

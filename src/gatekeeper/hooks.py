@@ -1036,10 +1036,13 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
         if sent:
             view["messages"] = sent
     if handouts and talk_on(copy_dir):  # the hand-offs to the helper's laptop (docs/handout.md, "Hearing a hand-off"); nothing is read with the switch off
-        from . import handoutheard
-        handed = handoutheard.handouts_to(conn, agent_id, copy_dir)
+        from . import freshhelper, handoutheard  # a tired helper (switch `fresh_helper`) is told so once; nothing is read with the switch off
+        wearied = freshhelper.tired(conn, copy_dir, agent_id)
+        handed = handoutheard.handouts_to(conn, agent_id, copy_dir, wearied)
         if handed:
             view["handouts"] = handed
+        if wearied:
+            view["tired"] = wearied
     if pins and switches.is_on(PINS_SWITCH, copy_dir):  # the pins this helper is to hear (docs/pins.md, "The hook note"); nothing is read with the switch off
         pinned = pins_to(conn, agent_id, copy_dir)
         if pinned:
@@ -1790,6 +1793,7 @@ class Run:
             return None
         view.pop("messages", None)  # an `up` that old has no word on whether a message can be recorded heard
         view.pop("handouts", None)  # nor on a hand-off
+        view.pop("tired", None)
         view.pop("pins", None)  # nor on a pin
         view.update(last_change=status["status"].get("last_change"), all=all_versions, say_back=None, notes=None)
         ag["view"] = view
@@ -2000,6 +2004,10 @@ class Run:
         if line:
             parts.append(line)
             used += len(line) + 2
+        tired_note = self.tired_news(view)  # a tired helper's one line (switch `fresh_helper`)
+        if tired_note:
+            parts.append(tired_note)
+            used += len(tired_note) + 2
         pinned, pinned_again, note = self.pin_news(view, used)  # the pins on pictures of this helper's parts: one note a picture
         if note:
             parts.append(note)
@@ -2076,6 +2084,21 @@ class Run:
             if ag.get("woken_handouts"):
                 ag["woken_handouts"] = [i for i in ag["woken_handouts"] if i not in {h["id"] for h in shown}]
         return shown, again, ("\n\n".join(lines) if lines else None)
+
+    def tired_news(self, view: dict) -> str | None:
+        """The one line a tired helper sees (`freshhelper.tired_line`), once for its session: kept in the session state and
+        in the mark file `<copy>/context/<agent id>.told` (`freshhelper.mark_told`). None when the view says the helper is
+        not tired (the switch `fresh_helper` is off, or it is not tired), for an inner helper, or once it has been told."""
+        got = view.get("tired")
+        if not got or self.inner or not talk_on(self.copy):
+            return None
+        from . import freshhelper
+        ag = self.st.agent(self.key)
+        if ag.get("told_tired") or freshhelper.was_told(self.copy, self.agent_id):
+            return None
+        ag["told_tired"] = True
+        freshhelper.mark_told(self.copy, self.agent_id)
+        return freshhelper.tired_line(got)
 
     def record_handouts_heard(self, handed: list[dict]) -> None:
         """Mark each hand-off heard the way a message is (a Heard item the Agent HEARD that is OF it). Its id is
