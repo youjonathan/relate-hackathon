@@ -123,7 +123,7 @@ def run(args):
         if not r["canvas"] or not r["banner"]:
             ss.say("FAIL %s no %s on the screen" % (r["state"], "canvas" if not r["canvas"] else "banner"))
         elif r["overlaps"] or outside(r):
-            why = ["banner overlaps %s" % ", ".join("%s label (%s)" % (m["name"], m["text"] or m["cls"]) for m in r["overlaps"])] if r["overlaps"] else []
+            why = ["banner overlaps %s" % ", ".join("%s label (%s)" % (m["name"], (m["text"] or m["cls"]).replace("\n", " / ")) for m in r["overlaps"])] if r["overlaps"] else []
             if outside(r):
                 why.append("banner runs outside the canvas by %d px left, %d px right" % outside(r))
             ss.say("FAIL %s %s" % (r["state"], "; ".join(why)))
