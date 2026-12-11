@@ -88,6 +88,8 @@
   //         it sits in (a tag sits above or below the frame, in line with its own region); w and h are the tag's size
   // atoms:  [{x,y,w,h}]   the boxes of the content a tag must never cover (bubbles, keys, chips, fields, lines)
   // bounds: {x,y,w,h}     the box every tag stays inside (the frame's screen)
+  // item.avoid: [{x,y,w,h}]  the boxes of the other blocks (cards, lists, the keyboard, the chat) that tag must never cover either;
+  //         the boxes of the blocks the tag's own region sits in or holds are left out by the caller
   // Each tag tries above, then below, then beside (right, then left); within a side it tries in line with the region's start,
   // in line with its end, then next to the tags already placed, so two tags that want one gap sit side by side.
   // Answers [{id, x, y, w, h, side}] in the same order; a tag with no free place is {id, w, h, gap: true, side: 'gap'}: the
@@ -99,10 +101,11 @@
   function placeTags(items, atoms, bounds, gap) {
     var g = gap == null ? 4 : gap, placed = [], out = [];
     items.forEach(function (it) {
-      var r = it.region, f = it.frame || it.region, w = it.w, h = it.h, found = null;
+      var r = it.region, f = it.frame || it.region, w = it.w, h = it.h, found = null, avoid = it.avoid || [];
       function free(c) {
         if (c.x < bounds.x || c.y < bounds.y || c.x + c.w > bounds.x + bounds.w || c.y + c.h > bounds.y + bounds.h) return false;
         for (var i = 0; i < atoms.length; i++) if (overlap(c, atoms[i], 0)) return false;
+        for (var k = 0; k < avoid.length; k++) if (overlap(c, avoid[k], 0)) return false;
         for (var j = 0; j < placed.length; j++) if (overlap(c, placed[j], 2)) return false;
         return true;
       }
@@ -129,6 +132,16 @@
       if (found) { placed.push(found); out.push(found); } else out.push({ id: it.id, w: w, h: h, gap: true, side: 'gap' });
     });
     return out;
+  }
+
+  // fitThread: a chat thread that has to give up room drops whole oldest rows from the top, as Messages scrolls, and never clips one.
+  // rows [{h, before}] top to bottom (h the row's height, before the space above it), room the height the thread may fill, pad its own
+  // vertical padding. Answers how many rows to hide from the top: the fewest that make the rest fit; the newest row is always kept.
+  function fitThread(rows, room, pad) {
+    var total = pad || 0, drop = 0, i;
+    for (i = 0; i < rows.length; i++) total += rows[i].h + rows[i].before;
+    while (drop < rows.length - 1 && total > room) { total -= rows[drop].h + rows[drop].before; drop++; }
+    return drop;
   }
 
   // outsideSpot: the last resort when a tag has no free spot on the screen and no strip may be opened: a spot clear of the screen
@@ -159,11 +172,12 @@
   // nearestFree: when no strip may be opened (it would push content out of the frame), the closest free spot of the tag's size to its
   // region: scanned on a grid inside `bounds`, clear of every atom and every tag in `placed`. Null when the frame has none.
   function nearestFree(it, atoms, bounds, placed, step) {
-    var st = step || 4, best = null, bd = Infinity, r = it.region, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    var st = step || 4, best = null, bd = Infinity, r = it.region, cx = r.x + r.w / 2, cy = r.y + r.h / 2, avoid = it.avoid || [];
     for (var y = bounds.y + 2; y + it.h <= bounds.y + bounds.h - 2; y += st) {
       for (var x = bounds.x + 2; x + it.w <= bounds.x + bounds.w - 2; x += st) {
         var c = { x: x, y: y, w: it.w, h: it.h }, ok = true, i;
         for (i = 0; ok && i < atoms.length; i++) if (overlap(c, atoms[i], 0)) ok = false;
+        for (i = 0; ok && i < avoid.length; i++) if (overlap(c, avoid[i], 0)) ok = false;
         for (i = 0; ok && i < placed.length; i++) if (overlap(c, placed[i], 2)) ok = false;
         if (!ok) continue;
         var d = Math.pow(x + it.w / 2 - cx, 2) + Math.pow(y + it.h / 2 - cy, 2);
@@ -566,10 +580,27 @@
     function dropStrips() {
       Array.prototype.slice.call(h._stage.querySelectorAll ? h._stage.querySelectorAll('.pk-gapstrip') : []).forEach(function (s) { s.parentNode.removeChild(s); });
     }
+    function fitChats() {   // a chat thread that has lost room (a strip, a placeholder) hides its oldest rows whole, never clips one
+      var scrolls = h._stage.querySelectorAll ? h._stage.querySelectorAll('.pk-chat-scroll') : [];
+      var win = root.ownerDocument && root.ownerDocument.defaultView;
+      var style = function (e) { return win && win.getComputedStyle ? win.getComputedStyle(e) : null; };
+      Array.prototype.slice.call(scrolls).forEach(function (sc) {
+        var thread = sc.firstChild;
+        if (!thread) return;
+        var rows = Array.prototype.slice.call(thread.children);
+        rows.forEach(function (r) { r.style.display = ''; });
+        if (!sc.clientHeight) return;
+        var ts = style(thread), pad = ts ? (parseFloat(ts.paddingTop) || 0) + (parseFloat(ts.paddingBottom) || 0) : 0;
+        var info = rows.map(function (r) { var cs = style(r); return { h: r.offsetHeight, before: cs ? parseFloat(cs.marginTop) || 0 : 0 }; });
+        var drop = fitThread(info, sc.clientHeight, pad);
+        for (var i = 0; i < drop; i++) rows[i].style.display = 'none';
+      });
+    }
     function placeAll() {
       var o = h._opts, tagsEl = h._tags;
       while (tagsEl.firstChild) tagsEl.removeChild(tagsEl.firstChild);
       Array.prototype.slice.call(h._stage.querySelectorAll ? h._stage.querySelectorAll('.pk-gapstrip') : []).forEach(function (s) { s.parentNode.removeChild(s); });
+      fitChats();
       if (!o.tags) return;
       var rr = root.getBoundingClientRect();
       if (!rr || !rr.width) return;
@@ -592,13 +623,17 @@
           t.setAttribute('data-for', id);
           tagEls[id] = t;
         });
+        fitChats();
         var sr = h._screen.getBoundingClientRect();
         var bounds = { x: sr.left - rr.left, y: sr.top - rr.top, w: sr.width, h: sr.height };
         var atoms = [];
         Array.prototype.slice.call(h._stage.querySelectorAll('.pk-atom')).forEach(function (a) { atoms.push(relRect(a, rr)); });
+        var blocks = Array.prototype.slice.call(h._stage.querySelectorAll('.pk-b')).filter(function (b) { return !/(^| )pk-t-group( |$)/.test(b.className || ''); });
         lit.forEach(function (id) {
-          var e = regions[id], own = relRect(e, rr), outer = relRect(anchorOf(e), rr);
-          items.push({ id: id, region: own, frame: outer, w: tagEls[id].offsetWidth || 120, h: tagEls[id].offsetHeight || 20 });
+          var e = regions[id], anchor = anchorOf(e), own = relRect(e, rr), outer = relRect(anchor, rr);
+          // the other blocks' boxes: not the ones the part sits in (a tag may hang inside them) nor its own and what is inside it
+          var avoid = blocks.filter(function (b) { return !isIn(anchor, b) && !isIn(b, anchor) && !isIn(e, b) && !isIn(b, e); }).map(function (b) { return relRect(b, rr); });
+          items.push({ id: id, region: own, frame: outer, avoid: avoid, w: tagEls[id].offsetWidth || 120, h: tagEls[id].offsetHeight || 20 });
         });
         var res = placeTags(items, atoms, bounds, 6), open = false, placedNow = res.filter(function (r) { return !r.gap; });
         res.forEach(function (r) {
@@ -657,7 +692,13 @@
       // parts waiting to be drawn or placed, with no block of their own, get a quiet dashed placeholder
       var waiting = Object.keys(h._parts).filter(function (id) { return PENDING_WORD[h._parts[id].state] && !regions[id]; });
       if (waiting.length && def.family !== 'diagram') {
-        var pend = el('div', 'pk-pending', '', ctx.screen);
+        // in the frame's content area, in the flow before the bottom chrome (a phone's keyboard or tab bar, with the home bar under it),
+        // so it never sits over the home bar, the keyboard or any other block
+        var pend = el('div', 'pk-pending', '');
+        var bottom = null;
+        Array.prototype.slice.call(ctx.screen.children).forEach(function (c) { if (!bottom && /(^| )pk-(kb|tabs)( |$)/.test(c.className || '')) bottom = c; });
+        if (bottom) ctx.screen.insertBefore(pend, bottom);
+        else { ctx.screen.appendChild(pend); addClass(pend, 'pk-pending-end'); }
         waiting.forEach(function (id) {
           var p = h._parts[id];
           var b = el('div', 'pk-b pk-t-pending pk-region pk-s-pending', '', pend);
@@ -713,7 +754,7 @@
     return h;
   }
 
-  var kit = { FRAMES: FRAMES, TYPES: TYPES, render: render, placeTags: placeTags, nearestFree: nearestFree, outsideSpot: outsideSpot, clean: function (t) { return clean(t, 0, { n: 0 }); } };
+  var kit = { FRAMES: FRAMES, TYPES: TYPES, render: render, placeTags: placeTags, fitThread: fitThread, nearestFree: nearestFree, outsideSpot: outsideSpot, clean: function (t) { return clean(t, 0, { n: 0 }); } };
   if (typeof module !== 'undefined' && module.exports) module.exports = kit;
   if (root && typeof root === 'object') {
     root.App = root.App || {};

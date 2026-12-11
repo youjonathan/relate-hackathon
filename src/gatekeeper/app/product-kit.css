@@ -26,6 +26,7 @@
 .pk-s-pending::before{content:attr(data-word);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:500 13px var(--pk-ui);color:#9ca0ac;z-index:1}
 .pk-s-pending::after{display:none}
 .pk-pending{display:flex;flex-direction:column;gap:8px;margin:10px 16px;flex:none}
+.pk-device .pk-pending-end{margin-bottom:40px}   /* clear of the home bar when nothing sits below it */
 .pk-t-pending{display:flex;align-items:center;justify-content:center;padding:14px 16px;color:#cfd2da;font:500 15px var(--pk-ui)}
 .pk-gapstrip{flex:none}
 .pk-tags{position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:none;z-index:6}
@@ -97,8 +98,8 @@
 .pk-nav:not(:has(.pk-nav-av)) .pk-nav-l,.pk-nav:not(:has(.pk-nav-av)) .pk-nav-r{margin-top:0;align-self:center}
 
 .pk-chat{flex:1 1 auto !important;min-height:0;display:flex;flex-direction:column}
-.pk-chat-scroll{flex:1;min-height:0;overflow:hidden}
-.pk-chat-thread{padding:6px 16px 8px}
+.pk-chat-scroll{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}   /* the newest rows sit at the bottom, as in Messages */
+.pk-chat-thread{flex:none;padding:6px 16px 8px}
 .pk-stamp{text-align:center;font:500 12px/16px var(--pk-ui);color:#8e8e96;padding:10px 0 6px}
 .pk-msg{display:flex;margin-top:8px}
 .pk-msg.pk-run{margin-top:2px}
