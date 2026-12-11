@@ -331,12 +331,15 @@
     return screens.product && screens.product.built ? 'product' : 'graph';
   }
 
+  // What the Design row and #/design (and #/comments) open while the switch tabs_seven is on: today the Pins screen.
+  // The one place to change when Design gets a screen of its own.
+  function designScreen() { return 'pins'; }
   // The route from the hash: { name, params }. An empty or unknown hash opens Product when it is
   // built, otherwise Graph.
   // With the switch `tabs_seven` on, seven side bar rows stand for more screens: an address that no longer has a row opens the
   // screen that took its place (`section` says where on it). null when the address is not one of those.
   function sevenRoute(name, params) {
-    if (name === 'design' || name === 'comments') return { name: 'pins', params: params, section: null, needs: 'pins' };   // Design is the Pins screen
+    if (name === 'design' || name === 'comments') return { name: designScreen(), params: params, section: null, needs: 'pins' };   // Design is the Pins screen
     if (name === 'demo') return { name: 'event', params: [], section: 'demo' };
     if (name === 'notes') return { name: 'product', params: [], section: null };
     if (name === 'rights') return { name: 'settings', params: [], section: 'rights' };
@@ -798,7 +801,7 @@
       if (switchOn('talk')) h += navItem('talk', ICON.talk, 'Talk', '', nav === 'talk');
       h += navItem('event', ICON.event, 'Event', '', nav === 'event');
       h += navItem('product', ICON.product, 'Product', '', nav === 'product');
-      if (switchOn('pins')) h += navItem('design', ICON.pins, 'Design', '', nav === 'pins');
+      if (switchOn('pins')) h += navItem('design', ICON.pins, 'Design', '', nav === designScreen());
       if (switchOn('research')) h += navItem('research', ICON.research, 'Research', '', nav === 'research');
       h += navItem('agents', ICON.helpers, 'Agents', dot + (nHelpers == null ? '' : nHelpers), nav === 'helpers');
       h += navItem('graph', ICON.graph, 'Graph', '', nav === 'graph');
@@ -1015,6 +1018,7 @@
     overturns: overturns,
     cameFrom: function () { return cameFrom; },
     routeSection: function () { return resolveRoute().section; },   // 'demo' on Event opened from #/demo, 'rights' on Settings opened from #/rights, else null
+    designScreen: designScreen,
     reviewHref: function (run, n) { return '#/review/' + encodeURIComponent(run) + '/' + encodeURIComponent(n); },   // the review of one agent's part
     screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn, judgeCards: judgeCards, keepJudgeFocus: keepJudgeFocus,
     util: {
