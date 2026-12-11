@@ -174,8 +174,18 @@ def run(args):
     sport = free_port_from(8990)
     S.start("stand-in for Anthropic on port %d" % sport, [os.path.join(REPO, "tests", "talk_standin.py"), str(sport)])
     S.wait_until(lambda: _listening(sport), "the stand-in to listen", 20, 0.2)
+    # the chat is checked with "Who takes <part>?" asked: the shipped file has orchestrator_decides on, which takes that question away, so
+    # the on side runs from a switch file with it off (the same way the tests' orchestrator_decides_off fixture does), in the check's own folder
+    on_dir = tempfile.mkdtemp(prefix="talk-check-switches-on-", dir=os.environ.get("TMPDIR") or "/tmp")
+    S.folders.append(on_dir)
+    shipped_on = json.loads(open(os.path.join(REPO, "src", "gatekeeper", "app", "switches.json"), encoding="utf-8").read())
+    with open(os.path.join(on_dir, "switches.json"), "w", encoding="utf-8") as f:
+        json.dump(dict(shipped_on, orchestrator_decides=False), f)
+    with open(os.path.join(on_dir, "sitecustomize.py"), "w", encoding="utf-8") as f:
+        f.write("import pathlib\nfrom gatekeeper import switches\n"
+                "switches.FILE = pathlib.Path(%r)\n" % os.path.join(on_dir, "switches.json"))
     env_on = {"HOME": iso_home, "CFFIXED_USER_HOME": iso_home, "RELATE_NO_BROWSER": "1", "RELATE_SWITCHES_ON": "talk,questions",
-              "ANTHROPIC_API_KEY": FAKE_KEY, "RELATE_ANTHROPIC_URL": "http://127.0.0.1:%d/v1/messages" % sport}
+              "PYTHONPATH": on_dir + os.pathsep + "src", "ANTHROPIC_API_KEY": FAKE_KEY, "RELATE_ANTHROPIC_URL": "http://127.0.0.1:%d/v1/messages" % sport}
     port = free_port_from(8991 if sport == 8990 else 8990)
     play, server, folder = S.play_and_serve("talk", S.PACE_ALL, port, extra_env=env_on, clock=CLOCK)
     copy = os.path.join(folder, "jonathan")
@@ -229,6 +239,7 @@ def run(args):
                 page = context.new_page()
                 page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
                 page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
+                page.on("response", lambda r: errors.append("agents poll 409") if r.status == 409 and r.url.split("?")[0].endswith("/api/agents") else None)
                 page.goto("http://localhost:%d/#/product" % p)
                 return context, page
 
@@ -610,7 +621,14 @@ def main():
     code = 0
     try:
         errors = run(args)
+        # the Agents screen's own poll of GET /api/agents answers 409 when the page server has no --project (agentroutes.py), and this
+        # check's page servers have none: the browser logs each such answer as a console error, which is not a fault of the chat
         console = [e for e in errors if e.startswith(("console", "page error"))]
+        for _ in [e for e in errors if e == "agents poll 409"]:
+            for e in console:
+                if e.endswith("409 (Conflict)"):
+                    console.remove(e)
+                    break
         check(not console, "page console errors: %s" % ("none" if not console else "; ".join(console)))
     except S.Failure as e:
         S.say("Failed: %s" % e)
