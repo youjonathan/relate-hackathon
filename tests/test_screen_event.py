@@ -42,12 +42,13 @@ def answer(event_=EVENT, lines=LINES, items=ITEMS, marks=None, person="jonathan"
     return a
 
 
-def spec(ans=None, steps=(), key=False, person="jonathan", extra=None):
+def spec(ans=None, steps=(), key=False, person="jonathan", extra=None, talk=False):
     answers = {"/api/event": answer() if ans is None else ans,
                "/api/assistant": {"source": key if isinstance(key, str) else "key" if key else "none", "model": "m", "relay_host": None}}
     answers.update(extra or {})
-    answers.setdefault("/api/switches", {"talk": True})   # Talk on: the links go to Talk's change block
-    return {"hash": "#/event", "person": person, "answers": answers, "steps": list(steps), "talkScreen": True}
+    if talk:   # Talk on (a stand-in Talk screen): the links go to Talk's change block
+        answers.setdefault("/api/switches", {"talk": True})
+    return {"hash": "#/event", "person": person, "answers": answers, "steps": list(steps), "talkScreen": talk}
 
 
 def run(*a, **kw):
