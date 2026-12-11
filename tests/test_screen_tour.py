@@ -149,10 +149,21 @@ def test_the_last_card_says_plainly_that_building_needs_claude_code_with_the_one
     out = setup_tour(BAR_SEVEN, steps=[{"eval": "JudgeTour.current()[7]"}])   # /api/assistant not answered: no Claude Code
     last = out["values"][1]
     assert last["text"].startswith("Building on Clipboard needs your own Claude Code")
-    assert "curl -fsSL https://claude.ai/install.sh | bash" in last["text"] and "then run claude once to sign in" in last["text"]
+    assert last["text"] == "Building on Clipboard needs your own Claude Code."   # one short sentence
+    assert last["code"] == "curl -fsSL https://claude.ai/install.sh | bash" and last["after"] == "then run claude once to sign in"
     assert "dark mode" not in last["text"]
     out = setup_tour(BAR_SEVEN, assistant={"source": "none"}, steps=[{"eval": "JudgeTour.current()[7].last"}])
     assert out["values"][1] is True
+
+
+def test_the_install_line_is_its_own_code_line_and_a_card_with_claude_code_has_none():
+    out = setup_tour(BAR_SEVEN, steps=[{"eval": "for (var i = 0; i < 9; i++) JudgeTour.act('next'); JudgeTour.state().at"}])
+    assert out["values"][1] == 6   # the app draws its own side bar once a card moves on (no Design, no Agents): seven cards
+    html = out["steps"][1]["els"]["judge-tour"]
+    assert "7 of 7" in html and "Building on Clipboard needs your own Claude Code.</span>" in html
+    assert '<code class="tcode">curl -fsSL https://claude.ai/install.sh | bash</code><span class="tx">then run claude once to sign in</span>' in html
+    out = setup_tour(BAR_SEVEN, assistant={"source": "claude"}, steps=[{"eval": "JudgeTour.current()[7]"}])
+    assert out["values"][1].get("code") is None and out["values"][1].get("after") is None
 
 
 def test_the_seven_card_tour_opens_by_itself_rings_the_row_and_skips_at_any_card():

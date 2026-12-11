@@ -40,7 +40,9 @@
   var BUILD = {   // stand-in words (picks page): the last card, with Claude Code and without it
     title: 'Now build on it',
     withClaude: 'Talk is where you ask for the next thing. Try: add a dark mode. Talk hands that part to your own Claude Code helper.',
-    withoutClaude: 'Building on Clipboard needs your own Claude Code, and this laptop has none yet. Open Terminal, run curl -fsSL https://claude.ai/install.sh | bash, then run claude once to sign in. You can read everything here meanwhile.'
+    withoutClaude: 'Building on Clipboard needs your own Claude Code.',
+    installLine: 'curl -fsSL https://claude.ai/install.sh | bash',
+    signIn: 'then run claude once to sign in'
   };
   var RING_MS = 500;
 
@@ -90,7 +92,7 @@
       var go = c.routes.filter(function (r) { return routeThere(r, rows, on); })[0];
       if (go) out.push({ go: go, title: c.title, text: c.text, last: false });
     });
-    out.push({ go: routeThere('talk', rows, on) ? 'talk' : 'product', title: BUILD.title, text: claude ? BUILD.withClaude : BUILD.withoutClaude, last: true });
+    out.push({ go: routeThere('talk', rows, on) ? 'talk' : 'product', title: BUILD.title, text: claude ? BUILD.withClaude : BUILD.withoutClaude, code: claude ? undefined : BUILD.installLine, after: claude ? undefined : BUILD.signIn, last: true });
     return out;
   }
 
@@ -121,6 +123,7 @@
       '<div class="th2">' + esc(String(i + 1) + WORDS.of + String(list.length)) +
       '<span class="skip" role="button" tabindex="0" data-jt="skip" style="cursor:pointer">' + esc(WORDS.skip) + '</span></div>' +
       '<b>' + esc(c.title) + '</b><span class="tx">' + esc(c.text) + '</span>' +
+      (c.code ? '<code class="tcode">' + esc(c.code) + '</code><span class="tx">' + esc(c.after) + '</span>' : '') +
       '<div style="display:flex;gap:6px;justify-content:flex-end;margin-top:4px">' +
       (i > 0 ? '<span class="btn sm" role="button" tabindex="0" data-jt="back">' + esc(WORDS.back) + '</span>' : '') +
       '<span class="btn sm pri" role="button" tabindex="0" data-jt="' + (c.last ? 'done' : 'next') + '">' +
