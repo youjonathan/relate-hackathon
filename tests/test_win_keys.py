@@ -10,6 +10,7 @@ import importlib.util
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -216,3 +217,35 @@ def test_join_words_follow_the_system(monkeypatch):
     assert join.key_store_words() == "this Mac's Keychain"
     monkeypatch.setattr(oscompat, "IS_WINDOWS", True)
     assert "Credential Manager" in join.key_store_words()
+
+
+# ---- the invite pieces' Terminal lines: `join` and `install` ----------------------------------------------------------
+
+def test_invite_script_lines_on_windows_match_the_cli_command(monkeypatch, tmp_path):
+    from gatekeeper import cli, invitecodes
+    monkeypatch.setattr(oscompat, "IS_WINDOWS", True)
+    assert invitecodes.script_line(tmp_path) == cli.script_command(invitecodes.JOIN_SCRIPT)
+    assert "join.cmd" in invitecodes.script_line(tmp_path)
+    assert invitecodes.install_script_line(tmp_path) == cli.script_command(invitecodes.REPO / "install.ps1")
+    assert "install.ps1" in invitecodes.install_script_line(tmp_path)
+
+
+def test_invite_script_lines_on_windows_quote_a_path_with_a_space(monkeypatch, tmp_path):
+    from gatekeeper import cli, invitecodes
+    monkeypatch.setattr(oscompat, "IS_WINDOWS", True)
+    monkeypatch.setattr(invitecodes, "JOIN_SCRIPT", tmp_path / "My Kit" / "join")
+    line = invitecodes.script_line(tmp_path)
+    assert line == cli.script_command(tmp_path / "My Kit" / "join")
+    assert line.startswith("& \"") and line.endswith("join.cmd\"")
+
+
+def test_invite_script_lines_on_posix_are_the_old_text(monkeypatch, tmp_path):
+    from gatekeeper import invitecodes
+    monkeypatch.setattr(oscompat, "IS_WINDOWS", False)
+    repo = invitecodes.REPO
+    # a sample home that holds the repo: the `~/` form, as before
+    assert invitecodes.script_line(repo.parent) == "~/" + shlex.quote(f"{repo.name}/join")
+    assert invitecodes.install_script_line(repo.parent) == "~/" + shlex.quote(f"{repo.name}/install.sh")
+    # a sample home that does not: the full quoted path, as before
+    assert invitecodes.script_line(tmp_path) == shlex.quote(str(invitecodes.JOIN_SCRIPT))
+    assert invitecodes.install_script_line(tmp_path) == shlex.quote(str(invitecodes.REPO / "install.sh"))
