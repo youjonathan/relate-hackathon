@@ -22,7 +22,6 @@ of a helper) and removes each of its worktrees that has no uncommitted changes a
 listed, never removed."""
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import signal
@@ -31,6 +30,8 @@ import sys
 import threading
 import time
 from pathlib import Path
+
+from .. import oscompat
 
 SWITCH = "laptop_slots"
 FILE = "laptop.json"
@@ -196,7 +197,7 @@ class Held:
     def release(self) -> None:
         if self.fd is not None:
             try:
-                fcntl.flock(self.fd, fcntl.LOCK_UN)
+                oscompat.flock(self.fd, oscompat.LOCK_UN)
             finally:
                 os.close(self.fd)
                 self.fd = None
@@ -235,7 +236,7 @@ def take(home, kind: str, count: int | None = None, wake: threading.Event | None
         raise
     for k, fd in enumerate(fds):
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            oscompat.flock(fd, oscompat.LOCK_EX | oscompat.LOCK_NB)
         except BlockingIOError:
             continue
         for other in fds:
@@ -250,7 +251,7 @@ def take(home, kind: str, count: int | None = None, wake: threading.Event | None
 
     def wait_for(k: int, fd: int) -> None:  # each thread owns its file: it keeps it when it wins, else frees and closes it
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            oscompat.flock(fd, oscompat.LOCK_EX)
         except OSError:
             os.close(fd)
             return
@@ -259,7 +260,7 @@ def take(home, kind: str, count: int | None = None, wake: threading.Event | None
                 state["winner"] = (k, fd)
                 won.set()
                 return
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        oscompat.flock(fd, oscompat.LOCK_UN)
         os.close(fd)
 
     for k, fd in enumerate(fds):
@@ -404,7 +405,7 @@ def _stop_left_group(run_root: Path, data: dict, record: dict) -> tuple[bool, st
                        "that helper's folder, so it was not stopped")
     for sig, wait in ((signal.SIGTERM, 10.0), (signal.SIGKILL, 5.0)):
         try:
-            os.killpg(pid, sig)
+            oscompat.kill_group(pid, sig)
         except (ProcessLookupError, PermissionError):
             break
         end = time.monotonic() + wait

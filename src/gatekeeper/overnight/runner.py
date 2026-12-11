@@ -8,7 +8,6 @@ tick, so a helper started by `start_one` is seen by the loop."""
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import json
 import math
@@ -24,7 +23,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from gatekeeper import client, giveback, handout, hooks, signins, switches, taking
+from gatekeeper import client, giveback, handout, hooks, oscompat, signins, switches, taking
 from gatekeeper import start as gk_start
 from gatekeeper.launcher import LAUNCHER, LAUNCHER_PATH
 
@@ -180,11 +179,11 @@ def run_lock(run: RunPaths):
     itself is written without it."""
     run.root.mkdir(parents=True, exist_ok=True)
     with open(run.lock, "a") as held:
-        fcntl.flock(held, fcntl.LOCK_EX)
+        oscompat.flock(held, oscompat.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(held, fcntl.LOCK_UN)
+            oscompat.flock(held, oscompat.LOCK_UN)
 
 
 TAKING_RETRY = 10  # seconds before a Taking that could not be recorded is tried again
@@ -514,9 +513,8 @@ def _detach(root: Path) -> int:
     env["RELATE_NO_BROWSER"] = "1"
     env["PYTHONSAFEPATH"] = "1"  # the runner loads no module from its working folder
     with open(root / "runner.txt", "ab") as out:
-        proc = subprocess.Popen([sys.executable, "-P", "-m", "gatekeeper.overnight", "_run", str(root)],
-                                stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env,
-                                start_new_session=True)
+        proc = oscompat.popen_group([sys.executable, "-P", "-m", "gatekeeper.overnight", "_run", str(root)],
+                                    stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, outlive=True)
     end = time.monotonic() + START_WAIT
     while time.monotonic() < end:
         data = read_json(run.run_json) or {}
@@ -1062,7 +1060,7 @@ class Night:
                               "gone or is not this helper's wrapper, so it was not signalled")
                 return
             try:
-                os.killpg(pid, signal.SIGKILL)
+                oscompat.kill_group(pid, procs.KILL)
             except (ProcessLookupError, PermissionError):
                 pass
             end = time.monotonic() + 5
@@ -1110,7 +1108,7 @@ class Night:
         self.say(f"helper {n:02d}: left processes running in its group {pid}; stopping them")
         for sig, wait in ((signal.SIGTERM, 10.0), (signal.SIGKILL, 5.0)):
             try:
-                os.killpg(pid, sig)
+                oscompat.kill_group(pid, sig)
             except (ProcessLookupError, PermissionError):
                 return
             end = time.monotonic() + wait

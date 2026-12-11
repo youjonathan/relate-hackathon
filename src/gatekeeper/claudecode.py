@@ -22,10 +22,14 @@ import threading
 import time
 from pathlib import Path
 
-from . import assistant, crew, crewwrites
+from . import assistant, crew, crewwrites, oscompat
 
 COMMAND_ENV = "RELATE_ASSISTANT_CLAUDE"  # the command that runs `claude`, for tests (the stand-in); wins over the crew's
 INSTALL_PLACES = ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
+# Windows: the native installer's `claude.exe`, then the npm shim `claude.cmd` (`which` finds either on the PATH)
+WINDOWS_INSTALL_PLACES = ("~/.local/bin/claude.exe", "~/.claude/local/claude.exe", "~/AppData/Roaming/npm/claude.cmd",
+                          "~/AppData/Local/Programs/claude/claude.exe")
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)   # Windows has no SIGKILL; `kill_group` stops the whole job for any signal
 CHECK_EVERY = 60       # seconds before a page read asks `claude auth status` again (in the background)
 FIRST_CHECK_WAIT = 5   # seconds `enable` waits for the first check
 CHECK_LIMIT = 30       # seconds `claude auth status` may take
@@ -87,6 +91,13 @@ def _reset() -> None:
         _enabled, _signed, _checked_at, _checking, _closing = False, False, None, False, False
 
 
+def _split(value: str) -> list[str]:
+    """`shlex.split` of the override. On Windows the backslashes of a path stay and the quotes around a part go."""
+    if not oscompat.IS_WINDOWS:
+        return shlex.split(value)
+    return [p[1:-1] if len(p) > 1 and p[0] == p[-1] == '"' else p for p in shlex.split(value, posix=False)]
+
+
 def command() -> list[str] | None:
     """The command for `claude`: the tests' stand-ins, else `claude` on the PATH, else the usual install places
     (a page server started from the Dock has a short PATH). None when there is none."""
@@ -94,13 +105,13 @@ def command() -> list[str] | None:
         value = os.environ.get(name, "").strip()
         if value:
             with contextlib.suppress(ValueError):
-                parts = shlex.split(value)
+                parts = _split(value)
                 if parts:
                     return parts
-    found = shutil.which("claude")
+    found = shutil.which("claude")   # on Windows this adds PATHEXT: `claude.exe` and the npm `claude.cmd`
     if found:
         return [found]
-    for place in INSTALL_PLACES:
+    for place in WINDOWS_INSTALL_PLACES if oscompat.IS_WINDOWS else INSTALL_PLACES:
         path = Path(place).expanduser()
         if path.is_file() and os.access(path, os.X_OK):
             return [str(path)]
@@ -174,15 +185,15 @@ def argv_for(cmd: list[str], request: dict) -> list[str]:
 def _run(argv: list[str], env: dict, message: str, cwd: str, timeout: float) -> tuple[int, str] | None:
     """(exit code, stdout) of one run in its own process group, or None when it ran past `timeout`; the group is
     then stopped by the program's process id."""
-    proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, start_new_session=True)
+    proc = oscompat.popen_group(argv, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL)
     with _lock:
         closing = _closing
         if not closing:
             _running.add(proc.pid)
     if closing:   # the server is stopping: this run never starts
         with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
+            oscompat.kill_group(proc.pid, KILL)
         with contextlib.suppress(Exception):
             proc.communicate(timeout=10)
         raise assistant.SuggestionError(assistant.NOT_CONNECTED)
@@ -201,7 +212,7 @@ def stop_all() -> None:
         pids = list(_running)
     for pid in pids:
         with contextlib.suppress(OSError):
-            os.killpg(pid, signal.SIGKILL)
+            oscompat.kill_group(pid, KILL)
 
 
 def _wait(proc: subprocess.Popen, message: str, timeout: float) -> tuple[int, str] | None:
@@ -209,18 +220,18 @@ def _wait(proc: subprocess.Popen, message: str, timeout: float) -> tuple[int, st
         out, _ = proc.communicate(message.encode("utf-8"), timeout=timeout)
     except subprocess.TimeoutExpired:
         with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
+            oscompat.kill_group(proc.pid, KILL)
         with contextlib.suppress(Exception):
             proc.communicate(timeout=10)
         return None
     except BaseException:
         with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
+            oscompat.kill_group(proc.pid, KILL)
         with contextlib.suppress(Exception):
             proc.communicate(timeout=10)
         raise
     with contextlib.suppress(OSError):
-        os.killpg(proc.pid, signal.SIGKILL)   # nothing it started outlives it
+        oscompat.kill_group(proc.pid, KILL)   # nothing it started outlives it
     return proc.returncode, out[:OUTPUT_LIMIT].decode("utf-8", errors="replace")
 
 
