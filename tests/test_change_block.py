@@ -407,7 +407,7 @@ def test_a_second_hand_opened_change_starts_empty_after_the_first_is_confirmed(t
 
 
 def test_leaving_the_hand_opened_change_and_coming_back_starts_empty(tmp_path):
-    steps = [attach(), typ("sentence", "Half a sentence"), {"snap": True}, {"hash": "#/talk"}, {"snap": True}, {"hash": "#/talk/change"}, attach(), {"snap": True}]
+    steps = [attach(), typ("sentence", "Half a sentence"), attach(), {"snap": True}, {"hash": "#/talk"}, {"snap": True}, {"hash": "#/talk/change"}, attach(), {"snap": True}]
     out = run({"hash": "#/talk/change", "steps": steps}, tmp_path)
     a, b, c = out["steps"]
     assert "Half a sentence" in a["html"] and b["open"] is False and c["open"] is True and "Half a sentence" not in c["html"]
@@ -448,10 +448,10 @@ def test_links_and_toggles_answer_enter_and_space_and_can_be_reached_by_key(tmp_
     html = out["steps"][0]["html"]
     for tag in ('class="cb-link" role="link" tabindex="0" data-nw="cb-add"', 'class="cb-part" role="checkbox" tabindex="0"'):
         assert tag in html
-    out = run({"steps": base + [{"key_": "Enter", "attrs": {"data-nw": "cb-add"}}, {"snap": True},
-                                {"key_": " ", "attrs": {"data-nw": "cb-toggle", "data-id": "choice-bgs"}}, {"snap": True},
-                                {"key_": " ", "attrs": {"data-nw": "cb-toggle", "data-id": "choice-bgs"}}, {"snap": True},
-                                {"key_": "Enter", "attrs": {"data-nw": "cb-need-add"}}, {"snap": True}], "posts": posts}, tmp_path)
+    out = run({"steps": base + [{"key_": "Enter", "attrs": {"data-nw": "cb-add"}}, attach(), {"snap": True},
+                                {"key_": " ", "attrs": {"data-nw": "cb-toggle", "data-id": "choice-bgs"}}, attach(), {"snap": True},
+                                {"key_": " ", "attrs": {"data-nw": "cb-toggle", "data-id": "choice-bgs"}}, attach(), {"snap": True},
+                                {"key_": "Enter", "attrs": {"data-nw": "cb-need-add"}}, attach(), {"snap": True}], "posts": posts}, tmp_path)
     a, b, c, d = out["steps"]
     assert "Name of the part" in a["html"] and "cb-part cut" in b["html"] and "cb-part cut" not in c["html"] and "Pick the part that needs another." in d["html"]
     assert paths(out).count("prevented") == 4
@@ -459,8 +459,8 @@ def test_links_and_toggles_answer_enter_and_space_and_can_be_reached_by_key(tmp_
 
 
 def test_remove_close_and_the_settled_link_answer_the_keys_too(tmp_path):
-    out = run({"hash": "#/talk/change", "steps": [attach(), attach(), {"key_": "Enter", "attrs": {"data-nw": "cb-add"}}, {"snap": True},
-                                                   {"key_": " ", "attrs": {"data-nw": "cb-rm", "data-key": "1"}}, {"snap": True},
+    out = run({"hash": "#/talk/change", "steps": [attach(), attach(), {"key_": "Enter", "attrs": {"data-nw": "cb-add"}}, attach(), {"snap": True},
+                                                   {"key_": " ", "attrs": {"data-nw": "cb-rm", "data-key": "1"}}, attach(), {"snap": True},
                                                    {"key_": "Enter", "attrs": {"data-nw": "cb-close"}}]}, tmp_path)
     a, b = out["steps"]
     assert "Name of the part" in a["html"] and "Name of the part" not in b["html"]
@@ -482,13 +482,13 @@ def research(on=True, notes=NOTES):
 
 def test_the_plain_block_offers_the_research_notes_as_toggles_and_the_draft_cites_the_ticked_ones(tmp_path):
     text, posts = made()
-    steps = [attach(), attach(), {"snap": True}, nw("based", id="note-b"), {"snap": True}] + FILL + [{"blur": True}, attach(), attach()]
+    steps = [attach(), attach(), attach(), {"snap": True}, nw("based", id="note-b"), attach(), {"snap": True}] + FILL + [{"blur": True}, attach(), attach()]
     out = run({"answers": research(), "steps": steps, "posts": posts}, tmp_path)
     a, b = out["steps"]
     assert a["html"].count('data-nw="based"') == 2 and "Based on" in a["html"] and "First note" in a["html"]
     assert 'class="cb-bn" role="checkbox" tabindex="0" aria-checked="false"' in a["html"] and 'class="cb-bn on"' in b["html"] and 'aria-checked="true"' in b["html"]
     assert drafts(out)[0]["body"]["based_on"] == ["note-b"]
-    out2 = run({"answers": research(), "steps": [attach(), attach(), {"key_": "Enter", "attrs": {"data-nw": "based", "data-id": "note-a"}}, {"snap": True}], "posts": posts}, tmp_path)
+    out2 = run({"answers": research(), "steps": [attach(), attach(), attach(), {"key_": "Enter", "attrs": {"data-nw": "based", "data-id": "note-a"}}, attach(), {"snap": True}], "posts": posts}, tmp_path)
     assert 'class="cb-bn on"' in out2["steps"][0]["html"]
 
 
