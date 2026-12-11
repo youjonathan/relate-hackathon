@@ -886,7 +886,7 @@ def news_messages(news: dict | None, later: list, kept: list = (), notes: list =
     out += [m for m in _live_news(news, later) if m["id"] not in have]
     have |= {m["id"] for m in out}
     out += [m for m in notes if m["id"] not in have and m["id"][len("news:"):] not in later]   # the notes' lines, kept or set aside like any other
-    out = sorted(out, key=lambda m: (not m["at"], m["at"], m["id"] == "news:more"))   # "and N more" after the lines it follows
+    out = sorted(out, key=lambda m: (m["id"] == "news:more", not m["at"], m["at"]))   # "and N more" last: after the lines it follows, the notes' lines (placed by their own time) before it
     reports = [m for m in out if m["id"].startswith(REPORT_ID)]
     if reports:   # the part reports first, newest first, then the rest as they were
         hidden = (news or {}).get("reports_more") or 0
