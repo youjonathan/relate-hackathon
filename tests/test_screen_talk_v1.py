@@ -48,7 +48,7 @@ def test_the_summary_line_comes_before_the_paragraph_and_no_row_is_drawn_until_i
     first = scr(steps[1])
     assert "On emma&#39;s laptop." in first or "On emma's laptop." in first
     assert "Brief: Build Keyboard row. You are the only one on it." in first
-    assert ">Edit brief</button>" in first and ">Reassign</button>" in first
+    assert ">Edit brief<" not in first and ">Reassign</a>" in first
     assert first.count("tc-detail") == 1          # only the first row opened
 
 
