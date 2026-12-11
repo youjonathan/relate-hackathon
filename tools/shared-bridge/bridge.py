@@ -535,7 +535,7 @@ def look_env():
 def _group_kwargs():
     """What `Popen` needs to start a child that can be ended with what it starts: its own session on POSIX, its own process group on Windows."""
     if _IS_WINDOWS:
-        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+        return {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)}
     return {"start_new_session": True}
 
 

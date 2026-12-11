@@ -303,3 +303,69 @@ def test_the_second_key_example_is_the_whole_path_on_windows(monkeypatch, tmp_pa
     key.parent.mkdir()
     key.write_bytes(b"x")
     assert cli.new_key_example(key, "jonathan") == cli.shell_quote(key.parent / "jonathan" / "owner.key")
+
+
+# ---- stopping on Windows ends the launcher's whole tree --------------------------------------------------------------
+
+def test_stop_process_on_posix_sends_sigterm_as_before(monkeypatch):
+    monkeypatch.setattr(start.oscompat, "IS_WINDOWS", False)
+    sent = []
+    monkeypatch.setattr(start.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+    monkeypatch.setattr(start.subprocess, "run", lambda *a, **k: pytest.fail("taskkill is for Windows"))
+    start.stop_process(4242)
+    assert sent == [(4242, 15)]
+
+
+def test_stop_process_on_windows_calls_taskkill_for_the_whole_tree(monkeypatch):
+    monkeypatch.setattr(start.oscompat, "IS_WINDOWS", True)
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append((cmd, kw))
+        return subprocess.CompletedProcess(cmd, 0, b"", b"")
+    monkeypatch.setattr(start.subprocess, "run", run)
+    monkeypatch.setattr(start.os, "kill", lambda *a: pytest.fail("os.kill ends only the launcher"))
+    start.stop_process(4242)
+    (cmd, kw), = calls
+    assert cmd == ["taskkill", "/T", "/F", "/PID", "4242"] and kw["timeout"] > 0
+
+
+def test_stop_process_on_windows_maps_taskkill_answers_to_the_errors_os_kill_gives(monkeypatch):
+    monkeypatch.setattr(start.oscompat, "IS_WINDOWS", True)
+    answer = {}
+    monkeypatch.setattr(start.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, answer["code"], b"", b"denied"))
+    answer["code"] = 128
+    with pytest.raises(ProcessLookupError):
+        start.stop_process(1)
+    answer["code"] = 1
+    with pytest.raises(OSError, match="denied"):
+        start.stop_process(1)
+
+    def slow(cmd, **kw):
+        raise subprocess.TimeoutExpired(cmd, 30)
+    monkeypatch.setattr(start.subprocess, "run", slow)
+    with pytest.raises(OSError, match="taskkill"):
+        start.stop_process(1)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows only: a launcher starting the real program as its child")
+def test_stopping_a_launcher_ends_its_child_too(tmp_path):
+    child_pid_file = tmp_path / "child.pid"
+    launcher_code = (
+        "import subprocess, sys, time\n"
+        "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+        f"open({str(child_pid_file)!r}, 'w').write(str(c.pid))\n"
+        "time.sleep(120)\n")
+    launcher = subprocess.Popen([sys.executable, "-c", launcher_code], stdin=subprocess.DEVNULL)
+    try:
+        wait_for(child_pid_file.exists, "the stand-in launcher to start its child", timeout=30)
+        wait_for(lambda: child_pid_file.read_text() != "", "the child's id", timeout=30)
+        child = int(child_pid_file.read_text())
+        assert not start.pid_gone(child)
+        start.stop_process(launcher.pid)
+        wait_for(lambda: start.pid_gone(launcher.pid) and start.pid_gone(child), "the launcher and its child to end", timeout=30)
+    finally:
+        launcher.kill()
+        launcher.wait(timeout=30)
+        with contextlib.suppress(Exception):
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(launcher.pid)], capture_output=True, timeout=30)

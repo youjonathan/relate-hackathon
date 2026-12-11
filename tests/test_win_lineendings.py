@@ -73,6 +73,7 @@ def test_the_repos_gitattributes_keep_every_signed_byte_through_autocrlf_true(tm
     play(got / "demo/sessions/example", tmp_path / "root", out=lambda line: None)   # the failing step on Windows CI
 
 
+@pytest.mark.skipif(not (ROOT / ".git").exists(), reason="not a git checkout (the files were copied without a .git folder)")
 def test_every_tracked_signed_or_hashed_file_is_covered_by_a_no_conversion_rule():
     listed = git("ls-files", "--eol", "--", "demo", "kinds", "templates", cwd=ROOT).splitlines()
     assert listed and all("attr/-text" in line for line in listed), [l for l in listed if "attr/-text" not in l][:5]

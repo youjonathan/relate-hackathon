@@ -2,6 +2,7 @@
 imports, the lock helpers, `always_on` and `client` over the channel, recorded path text, and the Windows branches
 (monkeypatched where Linux can run them). The Windows-only tests run on the GitHub Windows machine."""
 
+import contextlib
 import errno
 import importlib
 import importlib.util
@@ -62,6 +63,9 @@ def _serve(tmp_path):
 
 
 def _stop(stub, t):
+    if isinstance(stub._listener, socket.socket):   # a socket: on Linux `close` alone leaves a blocked `accept` waiting; `shutdown` wakes it
+        with contextlib.suppress(OSError):
+            stub._listener.shutdown(socket.SHUT_RDWR)
     stub._listener.close()
     t.join(5)
     assert not t.is_alive()
