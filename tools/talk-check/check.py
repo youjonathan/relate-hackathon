@@ -109,6 +109,37 @@ PROBE = """() => {
 }"""
 
 # where the first message sits: the empty space above it, measured in the page (the body's own box, its padding, the first row, the scroll)
+# every visible text, button, link and input outside the closed Talk opener whose box the opener's box overlaps
+COVERED = """() => {
+  const op = document.querySelector('.td-opener');
+  if (!op) return {opener: false, hits: []};
+  const o = op.getBoundingClientRect(), hits = [];
+  const seen = (el, r) => {
+    if (r.width < 1 || r.height < 1) return false;
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) return false;
+      if (n !== el && cs.overflow !== 'visible') { const c = n.getBoundingClientRect(); if (r.right <= c.left || r.left >= c.right || r.bottom <= c.top || r.top >= c.bottom) return false; }
+    }
+    return true;
+  };
+  const hit = (name, r) => { if (Math.min(r.right, o.right) - Math.max(r.left, o.left) > 1 && Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top) > 1) hits.push(name); };
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let t = w.nextNode(); t; t = w.nextNode()) {
+    const el = t.parentElement;
+    if (!el || !t.nodeValue.trim() || op.contains(el) || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(el.tagName)) continue;
+    const rg = document.createRange(); rg.selectNodeContents(t);
+    const r = rg.getBoundingClientRect();
+    if (seen(el, r)) hit('text "' + t.nodeValue.trim().slice(0, 40) + '"', r);
+  }
+  document.querySelectorAll('button,a,input,textarea,select,[role=button],[data-go]').forEach(el => {
+    if (op.contains(el)) return;
+    const r = el.getBoundingClientRect();
+    if (seen(el, r)) hit(el.tagName.toLowerCase() + ' ' + (el.className && el.className.baseVal === undefined ? '.' + String(el.className).split(' ')[0] : '') + ' "' + (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 30) + '"', r);
+  });
+  return {opener: [o.left, o.top, o.right, o.bottom].map(Math.round), hits};
+}"""
+
 DOCK_BOX = """() => { const r = document.querySelector('.td').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }"""
 
 MOON = """() => {
@@ -367,6 +398,56 @@ def run(args):
             w_app = js(page, "() => document.body.getBoundingClientRect().width")   # the app is a stage of its own size (look.css, 1440 px wide) at any window size
             check(w_main > w_app - 40, "hidden: Product runs the full width of the app (right edge %d of %d)" % (w_main, w_app))
             shoot(page, out, "talk-hidden", "Product with the chat hidden")
+
+            # 5b. the closed opener covers nothing on any screen, at this window and at 1280 x 800
+            first_change = (S.get_json(port, "/api/changes").get("changes") or [{}])[0].get("id")
+            routes = [("graph", "#/graph"), ("product", "#/product"), ("change", "#/change/%s" % first_change if first_change else "#/change"), ("helpers", "#/helpers"),
+                      ("new", "#/new"), ("notes", "#/notes"), ("demo", "#/demo"), ("event", "#/event"), ("agents", "#/agents"), ("review", "#/review"),
+                      ("rights", "#/rights"), ("work", "#/work"), ("research", "#/research"), ("question", "#/question"), ("video", "#/video"), ("pins", "#/pins")]
+            for vw, vh in ((S.WIDTH, S.HEIGHT), (1280, 800)):
+                page.set_viewport_size({"width": vw, "height": vh})
+                for name, route in routes:
+                    page.evaluate("(h) => { location.hash = h; }", route)
+                    S.nap(1.2)
+                    c = js(page, COVERED)
+                    shown = js(page, "() => document.body.classList.contains('td-shut')")
+                    if not c["opener"]:
+                        S.say("   %s at %dx%d: no closed opener (screen not open with the shipped switches, or not drawn): skipped" % (name, vw, vh))
+                        continue
+                    check(shown and not c["hits"], "closed: the Talk opener covers nothing on %s at %dx%d (opener box %s; covered %s)" % (name, vw, vh, c["opener"], c["hits"][:3] or "nothing"))
+            page.set_viewport_size({"width": S.WIDTH, "height": S.HEIGHT})
+            page.evaluate("(h) => { location.hash = h; }", "#/product")
+            S.settled(page, {"sel": [".pd-rows"]}, "product")
+            S.nap(0.5)
+
+            # 5c. a teammate's message (seeded into the chat feed the page reads: the saved example admits only Jonathan) is a bubble on the left with the name above; his own are on the right
+            def seed_teammate(route):
+                if route.request.method != "GET":
+                    return route.continue_()
+                resp = route.fetch()
+                feed = resp.json()
+                feed["team"]["messages"].append({"id": "tm-seed", "from": "person", "by": "emma", "at": "2026-12-11T09:55:00Z", "text": "I would wait for the plan.", "to": "",
+                                                 "status": "ready", "note": "", "rests_on": [], "buttons": [], "edit": None})
+                route.fulfill(response=resp, json=feed)
+            page.route("**/api/talk/chat", seed_teammate)
+            page.click(".td-opener")
+            S.wait_until(lambda: js(page, PROBE)["open"], "the dock to open for the teammate check", 20, 0.2)
+            page.click('.td-tab[data-tab="team"]')
+            S.wait_until(lambda: js(page, "() => !!document.querySelector('[data-tc-conv] .tc-other .tc-b')"), "the teammate's bubble", 30, 0.2)
+            S.nap(0.5)
+            tm = js(page, "() => { const col = document.querySelector('[data-tc-conv]').getBoundingClientRect(), o = document.querySelector('[data-tc-conv] .tc-other .tc-b'),"
+                          " m = document.querySelector('[data-tc-conv] .tc-me .tc-b'), by = document.querySelector('[data-tc-conv] .tc-other .tc-by');"
+                          " const a = o.getBoundingClientRect(), b = m && m.getBoundingClientRect(), n = by && by.getBoundingClientRect();"
+                          " return {left: Math.round(a.left - col.left), mineRight: b ? Math.round(col.right - b.right) : null, name: by ? by.textContent : null, nameAbove: !!n && n.bottom <= a.top + 1,"
+                          " nameLeft: !!n && Math.abs(n.left - a.left) <= 1, side: Math.round(col.width)}; }")
+            check(tm["left"] <= 40 and tm["mineRight"] is not None and tm["mineRight"] <= 40,
+                  "team: a teammate's bubble starts at the column's left (%s px in) and his own ends at its right (%s px in) (column %s px wide)" % (tm["left"], tm["mineRight"], tm["side"]))
+            check(tm["name"] == "emma" and tm["nameAbove"] and tm["nameLeft"], "team: the teammate's name sits above her bubble, at its left edge (%s)" % (tm,))
+            shoot(page, out, "talk-teammate", "Product, Team: a teammate's bubble on the left, his own on the right")
+            page.unroute("**/api/talk/chat")
+            page.click(".td-hide")
+            S.wait_until(lambda: not js(page, PROBE)["open"], "the chat to fold away again", 20, 0.2)
+            S.nap(0.4)
 
             # 6. wide
             page.click(".td-opener")
