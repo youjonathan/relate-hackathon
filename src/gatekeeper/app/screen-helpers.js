@@ -297,6 +297,94 @@
     }, function () { busy[id] = false; said[id] = 'The listing could not be dropped.'; }).then(App.redraw);
   }
 
+  // ---- the side column: who heard the change, and the work over time ----
+  // Both panels are built from the frame's rows and the helpers' works only; a panel with nothing to say is not drawn.
+  var HEARD_KINDS = { stop: 1, warned: 1, go: 1 };
+  var WINDOW_MS = 24 * 3600 * 1000;
+  var MARK_PCT = 1.5;   // a work with no later time to run to is drawn as a short mark this wide (a share of the axis)
+
+  function heardHtml(ctx, list, ticks) {
+    var ver = ctx.ver;
+    if (!ver || !ctx.work || !ctx.work.rows.length) return '';
+    var items = [];
+    list.forEach(function (h) {
+      var row = rowOf(ctx, h);
+      if (!row || U.endedFor(h, ver)) return;
+      var rank = HEARD_KINDS[row.kind] ? 0 : noHooksRow(row) ? 2 : 1;
+      items.push({ h: h, row: row, rank: rank });
+    });
+    if (!items.length) return '';
+    items.sort(function (a, b) {
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      if (a.rank === 0) return (a.row.wait == null ? Infinity : a.row.wait) - (b.row.wait == null ? Infinity : b.row.wait);
+      return 0;
+    });
+    var slowest = 0;
+    items.forEach(function (it) { if (it.rank === 0 && it.row.wait != null && it.row.wait > slowest) slowest = it.row.wait; });
+    var out = '<div class="hp-card hp-heard"><div class="hd">Who heard the change</div>';   // stand-in words (picks page)
+    items.forEach(function (it, i) {
+      var row = it.row, secs = '', bar = '';
+      if (it.rank === 0 && row.wait != null) {
+        secs = '<span class="secs">' + esc(dur(row.wait)) + '</span>';
+        bar = '<span class="hp-bar"><i style="width:' + (slowest > 0 ? Math.max(2, Math.round(row.wait / slowest * 100)) : 2) + '%"></i></span>';
+      } else if (it.rank === 1 && row.wait != null) {
+        ticks.push(['hp-sw-' + i, dur(row.wait)]);
+        secs = '<span class="secs" id="hp-sw-' + i + '"></span>';
+      }
+      out += '<div class="hp-hrow"><span class="hp-hname lk" role="link" tabindex="0" title="' + esc(it.h.name) + '" data-go="#/helpers/' + encodeURIComponent(it.h.id) + '">' +
+        esc(it.h.name) + '</span>' + pillOf(row) + secs + bar + '</div>';
+    });
+    return out + '</div>';
+  }
+
+  function partsOf(w) {
+    return (w.choices || []).map(function (c) { return c && c.title; }).filter(Boolean);
+  }
+
+  function overTimeHtml(ctx, list) {
+    var now = ctx.now != null ? ctx.now : Date.now(), from = now - WINDOW_MS, rows = [], t0 = null;
+    list.forEach(function (h) {
+      var ws = (h.works || []).map(function (w) { return { w: w, at: typeof w.at === 'string' ? ms(w.at) : null }; })
+        .filter(function (x) { return x.at != null && x.at >= from && x.at <= now; })
+        .sort(function (a, b) { return a.at - b.at; });
+      if (!ws.length) return;
+      if (t0 == null || ws[0].at < t0) t0 = ws[0].at;
+      rows.push({ h: h, ws: ws });
+    });
+    if (!rows.length) return '';
+    var span = Math.max(now - t0, 60000);
+    function pct(t) { return Math.min(100, Math.max(0, (t - t0) / span * 100)); }
+    var out = '<div class="hp-card hp-over"><div class="hd">Work over time</div>' +   // stand-in words (picks page)
+      '<div class="hp-axis"><span class="secs">' + esc(clockTime(new Date(t0).toISOString())) + '</span><span class="secs">' + esc(clockTime(new Date(now).toISOString())) + '</span></div>';
+    rows.forEach(function (r) {
+      var seen = r.h.last_seen ? ms(r.h.last_seen) : null;
+      var track = '<div class="hp-track">';
+      r.ws.forEach(function (x, i) {
+        var left = pct(x.at), end = i + 1 < r.ws.length ? r.ws[i + 1].at : (seen != null && seen > x.at ? seen : null);
+        var width = end == null ? MARK_PCT : Math.max(MARK_PCT, pct(end) - left);
+        if (left + width > 100) left = Math.max(0, 100 - width);
+        var parts = partsOf(x.w);
+        var tip = String(x.w.title || '') + ', ' + clockTime(x.w.at) + (parts.length ? '. Parts: ' + parts.join(', ') : '');   // stand-in words (picks page)
+        track += '<span class="hp-seg" title="' + esc(tip) + '" style="left:' + left.toFixed(2) + '%;width:' + width.toFixed(2) + '%"></span>';
+      });
+      if (seen != null && seen >= t0) track += '<span class="hp-seen" title="' + esc('Last step ' + clockTime(r.h.last_seen)) + '" style="left:' + pct(seen).toFixed(2) + '%"></span>';   // stand-in words (picks page)
+      track += '</div>';
+      out += '<div class="hp-orow"><span class="hp-hname lk" role="link" tabindex="0" title="' + esc(r.h.name) + '" data-go="#/helpers/' + encodeURIComponent(r.h.id) + '">' + esc(r.h.name) + '</span>' + track;
+      r.ws.forEach(function (x) {
+        var parts = partsOf(x.w);
+        out += '<div class="tl"><span class="t">' + esc(clockTime(x.w.at)) + '</span><span class="hp-wt">' + esc(String(x.w.title || '')) +
+          (parts.length ? '<span class="hp-parts">' + esc('Parts: ' + parts.join(', ')) + '</span>' : '') + '</span></div>';   // stand-in words (picks page)
+      });
+      out += '</div>';
+    });
+    return out + '</div>';
+  }
+
+  function sideHtml(ctx, list, ticks) {
+    var inner = heardHtml(ctx, list, ticks) + overTimeHtml(ctx, list);
+    return inner ? '<aside class="hp-side">' + inner + '</aside>' : '';
+  }
+
   // ---- the table ----
   function groups(ctx, list) {   // this laptop's group first, then by name; no laptop last
     var by = {}, names = [], none = [];
@@ -357,7 +445,7 @@
     });
   }
 
-  function tableHtml(ctx, list, selectedId) {
+  function tableHtml(ctx, list, selectedId, ticks) {
     var built = list.some(function (h) { return !!builtOf(ctx, h); });   // the column shows only when something is in it
     var h = '<div class="tfull hp-table' + (built ? ' hp-hasbuilt' : '') + '"><div class="hp-col">' + (App.connection ? App.connection.html() : '') + leadHtml(ctx) + tonightHtml() + pendingHtml(ctx) +
       '<div class="th h6"><span>Helper</span><span>Task</span><span>What it heard</span>' + (built ? '<span>Built before it heard</span>' : '') + '</div>';
@@ -367,7 +455,7 @@
       g.list.forEach(function (x) { h += rowHtml(ctx, x, selectedId, built); });
     });
     if (!list.length && ctx.helpers) h += '<div class="hp-empty t3 s12">No ' + AIH(2) + ' here.</div>';
-    return h + '</div></div>';
+    return h + '</div>' + sideHtml(ctx, list, ticks) + '</div>';
   }
 
   // ---- the side panel ----
@@ -583,7 +671,7 @@
     var picked = null;   // the panel shows only for a helper in the table as filtered
     list.forEach(function (h) { if (h.id === selectedId) picked = h; });
     var ticks = [];
-    var html = '<div class="split">' + tableHtml(ctx, list, picked ? picked.id : null) +
+    var html = '<div class="split">' + tableHtml(ctx, list, picked ? picked.id : null, ticks) +
       (picked ? panelHtml(ctx, picked, ticks) : '') + '</div>';
     var scrolls = el._html !== html ? keepScroll(el, picked && lastPicked === picked.id) : null;
     App.keepJudgeFocus(el, function () { U.setHtml(el, html); });

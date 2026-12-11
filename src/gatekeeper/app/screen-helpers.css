@@ -2,8 +2,26 @@
 .hp-row{cursor:pointer}
 .hpanel .ib[data-go],.hpanel .btn[data-go],.tb .chip[data-hp-filter]{cursor:pointer}
 /* the table scrolls with its header held; its content sits 49 px in from the panel's edge and is up to 760 px wide */
-.hp-table{overflow-y:auto;overflow-x:hidden;padding:0 49px 24px}
-.hp-col{max-width:760px;min-width:0}
+.hp-table{overflow-y:auto;overflow-x:hidden;padding:0 49px 24px;display:flex;flex-wrap:wrap;align-content:flex-start;column-gap:40px}
+.hp-col{flex:1 1 560px;max-width:760px;min-width:0}
+/* the side column sits beside the table when the width allows and wraps under it when it does not (narrow window, the chat docked, a helper's panel open) */
+.hp-side{flex:1 1 280px;max-width:420px;min-width:0;align-self:flex-start;position:sticky;top:12px;margin-top:36px;display:flex;flex-direction:column;gap:16px}
+.hp-card{border:1px solid var(--line);border-radius:8px;padding:4px 14px 12px;min-width:0}
+.hp-card .hd{height:32px}
+.hp-hrow{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;row-gap:4px;padding:6px 0;font-size:13px;line-height:20px}
+.hp-hname{flex:1 1 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.hp-hrow .hp-hname{flex:1 1 90px}
+.hp-bar{flex:1 1 100%;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
+.hp-bar>i{display:block;height:100%;background:var(--text3)}
+.hp-axis{display:flex;justify-content:space-between;padding-bottom:4px}
+.hp-orow{padding:8px 0 6px;border-top:1px solid var(--line)}
+.hp-orow .hp-hname{display:block;font-size:13px;line-height:20px}
+.hp-track{position:relative;height:12px;margin:4px 0 8px;background:var(--line);border-radius:2px}
+.hp-seg{position:absolute;top:3px;height:6px;min-width:4px;border-radius:2px;background:var(--text3)}
+.hp-seg:nth-child(even){background:var(--text2)}
+.hp-seen{position:absolute;top:0;width:2px;height:12px;margin-left:-1px;background:var(--text)}
+.hp-wt{min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:18px;color:var(--text)}
+.hp-parts{display:block;font-size:12px;line-height:16px;color:var(--text3)}
 .hp-lead{padding:36px 0 22px;border-bottom:1px solid var(--line)}
 .hp-q{font:var(--weight-heading) 24px/31px var(--font-heading);letter-spacing:-.01em;color:var(--text);overflow-wrap:anywhere;text-wrap:pretty}
 .hp-sub{margin-top:8px;font-size:14px;line-height:20px;color:var(--text2);text-wrap:pretty}
