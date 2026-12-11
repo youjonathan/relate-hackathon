@@ -288,6 +288,28 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context
     if args.film:
         return
 
+    # ---- the Talk dock holds the round's versions message, its top in view ----
+    if page.locator("button.td-opener").count() and not page.locator("#td-body").count():
+        page.locator("button.td-opener").first.click()
+        S.wait_until(lambda: page.query_selector("#td-body") is not None, "the Talk dock to open", 20, 0.2)
+    was_tab = page.evaluate("() => { var t = document.querySelector('.td-tab.act'); return t ? t.getAttribute('data-tab') : ''; }")
+    page.locator('.td-tab[data-tab="team"]').click()   # the design round's lines are in the Team conversation
+    S.wait_until(lambda: page.query_selector("#td-body [data-tc-cmp]") is not None, "the versions message in the dock's list", 20, 0.2)
+    S.nap(1.0)
+    shot(page, out, "design-dock.png")
+    inside = page.evaluate("""() => {
+        var row = document.querySelector('#td-body [data-tc-cmp]'), list = document.querySelector('#td-body');
+        if (!row || !list) return null;
+        var r = row.getBoundingClientRect(), l = list.getBoundingClientRect();
+        return {top: r.top, listTop: l.top, listBottom: l.bottom, text: (row.innerText || '').slice(0, 80)};
+    }""")
+    S.say("Dock list: %s" % inside)
+    step(bool(inside) and inside["top"] >= inside["listTop"] - 1 and inside["top"] < inside["listBottom"],
+         "the versions message's top is inside the dock list's visible box, not cut at its top (%s)" % inside)
+    if was_tab and was_tab != "team":
+        page.locator('.td-tab[data-tab="%s"]' % was_tab).click()
+        S.nap(0.5)
+
     # ---- use the advised one ----
     S.nap(pause)
     page.locator('.dz-stage button.cv-pick[data-cv-pick="%d"]' % P.PICK).click()
