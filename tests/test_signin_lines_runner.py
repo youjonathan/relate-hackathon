@@ -144,7 +144,8 @@ def test_a_helper_stopped_for_near_gives_its_part_back_with_the_programs_note(wo
     assert night.give_back_part(record, "near") == "near"
     # the cap's program note is already on the branch and is not the carried one, so it counts as the branch's own note, as for the cap
     assert record["gave_back"]["reason"] == "near" and record["gave_back"]["by"] == "helper" and record["gave_back"]["note"] == giveback.note_path(part)
-    assert [g["reason"] for g in givebacks(kitchen.world.laptop) if g["part"] == part][-1] == "near"
+    # both give-backs can carry the same second in `at` (the plan orders by `at`, then a random id), so the order is not asserted
+    assert sorted(g["reason"] for g in givebacks(kitchen.world.laptop) if g["part"] == part) == ["cap", "near"]
 
 
 def test_with_room_off_the_no_reading_line_is_said_once_for_each_sign_in(work_on, kitchen, tmp_path, monkeypatch, spy):  # noqa: F811
