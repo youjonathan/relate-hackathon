@@ -26,9 +26,8 @@ TEAM = "window.__store['td-tab-product'] = 'team';"   # the person picked Team o
 STORED = "window.__store['td-open'] = '0';"
 CHAT = """
 window.__chat = [];
-App.talkChat = function (el, conv, feed, onReply) {
+App.talkChat = function (el, conv, feed) {
   window.__chat.push({ conv: conv, n: feed[conv].messages.length, person: feed.person });
-  window.__onReply = onReply;
   el.innerHTML = '<div class="tc-stand-in">' + conv + '</div>';
 };
 """
@@ -122,7 +121,7 @@ def test_the_panel_has_both_tabs_hide_the_box_with_its_send_arrow_and_the_who_li
     assert 'class="td-tab act" role="tab" aria-selected="true" data-td="tab" data-tab="team"' in head
     assert "see this" not in head and 'data-td="hide">Hide</button>' in head   # the head has only the tabs and Hide
     assert '<div class="td-who">Jonathan, Emma and Matthew see this</div>' in foot and foot.index("</div><div class=\"td-who\"") > foot.index("td-box")
-    assert 'placeholder="Ask about the plan, or ask for a change"' in foot and 'data-td="ask" aria-label="Ask"><svg' in foot and ">Ask</button>" not in foot
+    assert 'placeholder="Ask, ask for a change, or answer a question"' in foot and 'data-td="ask" aria-label="Ask"><svg' in foot and ">Ask</button>" not in foot
     assert 'placeholder="Ask the team, or ask for research…"' in go(tmp_path, feed(), extra={"/api/switches": {"talk": True, "research": True}})["els"]["td-foot"]
     assert out["steps"][-1]["value"] == ["td-open"]
     assert "/api/talk/chat" in out["fetched"]
@@ -134,21 +133,11 @@ def test_until_talk_chat_exists_a_list_of_each_messages_text_stands_in(tmp_path)
     assert body.count('class="td-ph"') == 2 and "Keyboard row answers 3 of the 5 scoring lines." in body and "Who takes Keyboard row?" in body
 
 
-def test_talk_chat_is_given_the_conversation_the_feed_and_a_reply_callback(tmp_path):
+def test_talk_chat_is_given_the_conversation_and_the_feed(tmp_path):
     out = go(tmp_path, feed(), chat=True, steps=[{"eval": "window.__chat"}, click("tab", tab="you"), {"eval": "window.__chat"}])
     assert out["steps"][0]["value"] == [{"conv": "team", "n": 2, "person": "jonathan"}]
     assert out["steps"][-1]["value"][-1] == {"conv": "you", "n": 1, "person": "jonathan"}
     assert "tc-stand-in" in out["els"]["td-body"] and ">you<" in out["els"]["td-body"]
-    # a reply button posts to /api/talk/reply, and the whole feed that comes back is shown
-    new = feed(team=[msg(1, "a"), msg(2, "b"), msg(4, "Drafted: emma-claude.")])
-    out = go(tmp_path, feed(), chat=True, extra={"/api/talk/reply": {"team": new["team"], "you": new["you"]}},
-             steps=[{"eval": "window.__onReply('m2', 'b1', 'brief').then(function (f) { return f.team.messages.length; })"},
-                    {"eval": "window.__chat[window.__chat.length - 1]"}])
-    assert posts(out) == [("/api/talk/reply", {"message": "m2", "button": "b1", "text": "brief"})]
-    assert out["steps"][0]["value"] == 3 and out["steps"][-1]["value"] == {"conv": "team", "n": 3, "person": "jonathan"}
-    out = go(tmp_path, feed(), chat=True, extra={"/api/talk/reply": {"$status": 422, "$body": {"ok": False, "reason": "No such button."}}},
-             steps=[{"eval": "window.__onReply('m2', 'zz').then(function () { return 'ok'; }, function (e) { return e.message; })"}])
-    assert out["steps"][0]["value"] == "No such button." and posts(out) == [("/api/talk/reply", {"message": "m2", "button": "zz"})]
 
 
 def test_the_dock_is_not_redrawn_while_nothing_changed(tmp_path):
@@ -333,9 +322,7 @@ def test_in_wide_talk_every_translucent_bubble_and_pill_sits_on_the_glass_colour
     css = (APP / "talk-dock.css").read_text(encoding="utf-8")
     glass = re.search(r"\.sky-on \.td::before\{[^}]*?(rgb\(\d+,\d+,\d+\))", css).group(1)
     for sel in (r"\.sky-on \.td-wide-wrap \.tc-b", r"\.sky-on \.td-wide-wrap :is\(\.tc-me,\.tc-other\) \.tc-b",
-                r"\.sky-on \.td-wide-wrap \.tc-pill:not\(\.tc-open\)", r"\.sky-on \.td-wide-wrap \.tc-pill:not\(\.tc-open\):hover",
-                r"\.sky-on \.td-wide-wrap \.tc-pill\.tc-open", r"\.sky-on \.td-wide-wrap \.tc-pill\.tc-open:hover",
-                r"\.sky-on \.td-wide-wrap \.tc-edit-t", r"\.sky-on \.td-wide-wrap \.td-ph"):
+                r"\.sky-on \.td-wide-wrap \.td-ph"):
         m = re.search(sel + r"\{background:linear-gradient\([^{}]*\),(rgb\(\d+,\d+,\d+\))\}", css)
         assert m, sel
         assert m.group(1) == glass

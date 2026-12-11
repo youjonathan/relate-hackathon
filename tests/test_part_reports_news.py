@@ -214,7 +214,7 @@ REPORT = {"ok": True, "id": "partreport-laptop-aaaaaaaaaaaaaaaa", "at": "2026-12
 # ---- the dock's chat (talk-chat.js) -----------------------------------------------------------------
 
 def report_msg(rid=REPORT["id"]):
-    return msg(f"news:report:{rid}", REPORT["line"], buttons=[{"id": "report", "label": "Open the report", "kind": "report", "href": ""}])
+    return msg(f"news:report:{rid}", REPORT["line"], link={"label": "Open the report", "href": "", "report": rid})
 
 
 def test_the_chat_opens_a_report_under_its_line_with_plain_text_and_closes_it():

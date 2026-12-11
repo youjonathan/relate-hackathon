@@ -173,7 +173,7 @@ def test_a_running_researcher_row_says_when_it_stops_and_has_a_stop_link_that_as
     out = run_app({"defaults": False, "hash": "", "answers": {"/api/switches": {}, "/api/research/crew/stop": {"stopped": True}, "/api/talk/chat": chat_feed(g)},
                    "steps": [{"eval": first}] + steps}, "talk-chat.js")
     opened = out["steps"][2]["els"]["scr"]
-    assert "Stops by itself at 20 min or $5." in opened and 'data-tc-stop="research:run-1:row0">Stop</button>' in opened
+    assert "Stops by itself at 20 min or $5." in opened and '<a class="tc-link" href="#" data-tc-stop="research:run-1:row0">Stop</a>' in opened
     assert [(p["path"], json.loads(p["body"])) for p in out["posted"]] == [("/api/research/crew/stop", {})]
     done = chat_msg("research:run-1:row0", "", act={"kind": "researched", "line": "x: finished", "names": [], "detail": "", "brief": "", "reassign": ""})
     _, later, _ = draw(chat_feed(chat_msg("acts:r", "", kind="acts", summary="Sent 1 researcher", acts=[done])),
