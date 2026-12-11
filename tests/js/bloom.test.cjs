@@ -637,9 +637,17 @@ test('adding a helper with its own path keeps the order of the existing marks on
     for (const size of [SIZE, { w: 700, h: 840 }, { w: 1280, h: 840 }]) {
       const L = S.layoutOf(Bloom, g, size);
       for (const seed of [1, 2, 3]) {
-        const more = S.layoutOf(Bloom, S.withExtraHelper(g, seed), size);
+        const graphMore = S.withExtraHelper(g, seed), more = S.layoutOf(Bloom, graphMore, size);
         assert.ok(more.marks.length > L.marks.length, `${name}: the extra helper was not added`);
-        for (const [ring, ids] of Object.entries(S.orderOnRings(L))) {
+        // a mark that was on no helper's path and is on the new helper's path moves to its path's place, and so do its descendants
+        const was = new Set((g.paths || []).flatMap((p) => p.path.items.map((i) => i.id)));
+        const moved = new Set(graphMore.paths.slice(-1)[0].path.items.map((i) => i.id).filter((id) => !was.has(id)));
+        for (let grew = true; grew;) {
+          grew = false;
+          for (const l of graphMore.links) if (moved.has(l.to) && !moved.has(l.from) && !was.has(l.from) && l.link !== 'TOOK') { moved.add(l.from); grew = true; }
+        }
+        for (const [ring, all] of Object.entries(S.orderOnRings(L))) {
+          const ids = S.orderOf(L, all.filter((id) => !moved.has(id)));
           if (ids.length < 3) continue;
           const after = S.orderOf(more, ids);
           if (after.join() !== ids.join()) bad.push(`${name} ${size.w}x${size.h} seed ${seed} ring ${ring}: ${ids.join(' ')} became ${after.join(' ')}`);
