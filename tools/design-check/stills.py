@@ -273,10 +273,9 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context
     was_tab = page.evaluate("() => { var t = document.querySelector('.td-tab.act'); return t ? t.getAttribute('data-tab') : ''; }")
     page.locator('.td-tab[data-tab="team"]').click()   # the design round's lines are in the Team conversation
     S.wait_until(lambda: page.query_selector("#td-body [data-tc-cmp]") is not None, "the versions message in the dock's list", 20, 0.2)
-    S.nap(1.0)
-    S.say("DOCK IMGS: %s" % page.evaluate("""() => [...document.querySelectorAll('#td-body img.cv-img')].map(i => ({src: i.getAttribute('src'), complete: i.complete, nw: i.naturalWidth, w: i.getBoundingClientRect().width, h: i.getBoundingClientRect().height}))"""))
-    S.nap(12)
-    S.say("DOCK IMGS LATER: %s" % page.evaluate("""() => [...document.querySelectorAll('#td-body img.cv-img')].map(i => ({complete: i.complete, nw: i.naturalWidth, res: performance.getEntriesByName(new URL(i.getAttribute('src'), location.href).href).map(e => [Math.round(e.startTime), Math.round(e.responseEnd), e.transferSize])}))"""))
+    S.wait_until(lambda: page.evaluate("() => { var a = [...document.querySelectorAll('#td-body img.cv-img')]; return a.length > 0 && a.every(i => i.complete && i.naturalWidth > 0); }"),
+                 "the dock's version pictures to load", 40, 0.3)   # the page server is slow on a loaded machine: the shot waits for them
+    S.nap(0.5)
     shot(page, out, "design-dock.png")
     inside = page.evaluate("""() => {
         var row = document.querySelector('#td-body [data-tc-cmp]'), list = document.querySelector('#td-body');
