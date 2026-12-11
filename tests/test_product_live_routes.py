@@ -40,7 +40,7 @@ class FakeRunner:
                        "since": since if running else None}
         self.url, self.since = url, since
 
-    def found(self):
+    def found(self, fresh=False):
         return self._found
 
     def state(self):

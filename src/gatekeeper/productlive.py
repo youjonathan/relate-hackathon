@@ -26,8 +26,8 @@ from urllib.parse import unquote, urlsplit
 
 from . import demotests
 
-GROUP_GRACE = 3.0   # seconds a group gets after SIGTERM before SIGKILL
-GROUP_HARD = 5.0   # the most a stop waits for the group to be gone after SIGKILL
+GROUP_GRACE = 3.0   # seconds a group gets after SIGTERM before SIGKILL (the whole wait, not per step)
+GROUP_HARD = 5.0   # the most a stop waits for the group to be gone after SIGKILL (the whole wait)
 
 SWITCH = "product_live"
 KINDS = ("website", "cli", "phone-web", "desktop-web")
@@ -220,6 +220,21 @@ def _scan_native(root: Path, static_dir: str = "") -> bool:
     return built is not None and built.is_dir() and _scan_tree(built, budget, False)
 
 
+def base_sha(top: Path) -> str:
+    """The commit of the project's main branch, or "". The ONE place that decides which branch that is, for `find` and the
+    checkout alike: `main`, else `master`, else the branch `origin/HEAD` names, else `HEAD`."""
+    refs = ["refs/heads/main", "refs/heads/master"]
+    out = demotests._git(top, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", timeout=20)
+    if out is not None and out.returncode == 0 and out.stdout.strip():
+        refs.append(out.stdout.strip())
+    refs.append("HEAD")
+    for ref in refs:
+        out = demotests._git(top, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", timeout=20)
+        if out is not None and out.returncode == 0 and out.stdout.strip():
+            return out.stdout.strip()
+    return ""
+
+
 class _Ctx:
     """What `find` knows about the project folder."""
 
@@ -235,6 +250,7 @@ class _Ctx:
         self.deps = deps
         name = self.pkg.get("name")
         self.name = name.split("/")[-1] if isinstance(name, str) and name else project.name
+        self._base = None   # the base commit, looked up once per `find`
 
     def file(self, rel: str) -> Path:
         return self.dir / rel
@@ -247,26 +263,42 @@ class _Ctx:
         return self.has(rel) and self.on_main(rel)
 
     def on_main(self, rel: str) -> bool:
-        """Whether `rel` (in the project folder) is in the project's main branch; true outside git (the checkout refuses it later)."""
+        """Whether `rel` (in the project folder) is in the project's main branch, the one `base_sha` decides; true outside git
+        (the checkout refuses it later)."""
         top = self.top
         if not (top / ".git").exists():
             return True
+        if self._base is None:
+            self._base = base_sha(top) or ""
+        if not self._base:
+            return False
         path = (Path(self.subdir) / rel).as_posix() if self.subdir else rel
-        for ref in ("refs/heads/main", "refs/heads/master", "HEAD"):
-            out = demotests._git(top, "cat-file", "-e", f"{ref}:{path}", timeout=20)
-            if out is not None and out.returncode == 0:
-                return True
-            if out is not None and ref != "HEAD":
-                have = demotests._git(top, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", timeout=20)
-                if have is not None and have.returncode == 0:
-                    return False   # the branch exists and does not hold the file
-        return False
+        out = demotests._git(top, "cat-file", "-e", f"{self._base}:{path}", timeout=20)
+        return out is not None and out.returncode == 0
 
     def script(self, *names) -> str:
         for n in names:
             if isinstance(self.scripts.get(n), str) and self.scripts[n].strip():
                 return n
         return ""
+
+
+def _simple_vite_tool(text: str) -> str:
+    """"vite" or "astro" when the script is ONE simple command that starts with that program (after any `NAME=value` words
+    and `npx`); "" for anything else (`&&`, `;`, a pipe, `concurrently`, a subshell...): the flags appended after
+    `npm run <script>` would land on the script's last command, so such a script runs as it is, with PORT and HOST."""
+    if re.search(r"[;&|<>()`$\n\\]", text):
+        return ""
+    try:
+        words = shlex.split(text)
+    except ValueError:
+        return ""
+    while words and (re.fullmatch(r"[A-Za-z_]\w*=\S*", words[0]) or words[0] == "npx"):
+        words.pop(0)
+    if not words:
+        return ""
+    name = Path(words[0]).name
+    return name if name in ("vite", "astro") else ""
 
 
 def _first_word(argv) -> str:
@@ -678,28 +710,31 @@ def _wait_group_gone(pgid: int, seconds: float) -> bool:
 
 
 def _stop_group_confirmed(proc) -> None:
-    """SIGTERM to the whole group, SIGKILL after `GROUP_GRACE` seconds, then returns only once no process of the
-    group is left (or `GROUP_HARD` seconds have passed, so a stop can never hang the page server). The leader, the
-    shell, can exit while the program it started is still shutting down; waiting for the leader alone is not enough."""
+    """SIGTERM to the whole group, waits up to `GROUP_GRACE` (3 s) for the group to be gone, SIGKILL, waits up to `GROUP_HARD`
+    (5 s) more, then returns: at most about 8 s, so a stop cannot hang forever. The leader, the shell, can exit while the
+    program it started is still shutting down; waiting for the leader alone is not enough. It blocks, so it runs on a
+    worker (`LiveRunner._reap`), never on a request thread."""
     pgid = proc.pid
     try:
         os.killpg(pgid, signal.SIGTERM)
     except (ProcessLookupError, PermissionError):
         pass
+    end = time.monotonic() + GROUP_GRACE
     try:
         proc.wait(timeout=GROUP_GRACE)   # reaps the leader, so it is not a zombie holding the group
     except subprocess.TimeoutExpired:
         pass
-    _wait_group_gone(pgid, max(0.0, GROUP_GRACE))
+    _wait_group_gone(pgid, max(0.0, end - time.monotonic()))
     try:
         os.killpg(pgid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass
+    end = time.monotonic() + GROUP_HARD
     try:
         proc.wait(timeout=GROUP_HARD)
     except subprocess.TimeoutExpired:
         pass
-    _wait_group_gone(pgid, GROUP_HARD)
+    _wait_group_gone(pgid, max(0.0, end - time.monotonic()))
 
 
 class LiveRunner:
@@ -730,6 +765,9 @@ class LiveRunner:
         self._watch = None
         self._buf = bytearray()
         self._checkout_mu = threading.Lock()
+        self._cv = threading.Condition(self._mu)   # a start waits on it for an earlier run's teardown to finish
+        self._reaping = 0                          # teardowns still going on (under `_mu`)
+        self._reapers = []
 
     # ---- finding
 
@@ -745,11 +783,13 @@ class LiveRunner:
                 pass
         return head, tuple(stats)
 
-    def found(self):
+    def found(self, fresh: bool = False):
         """What `find` says, kept: git's HEAD and the manifest files (`KEY_FILES`) are looked at again at most every
-        `KEY_SECONDS`, outside the lock, so a read that polls this never waits on git while it holds the runner."""
+        `KEY_SECONDS`, or at once with `fresh=True` (Run and the terminal's ready step ask for it). The git call is made
+        outside the runner's lock, and no caller may hold the lock when it calls this, so nothing waits on git while it
+        holds the runner."""
         with self._mu:
-            if self._found_key is not None and time.monotonic() - self._key_at < KEY_SECONDS:
+            if not fresh and self._found_key is not None and time.monotonic() - self._key_at < KEY_SECONDS:
                 return self._found
         if self.project is None:
             return None
@@ -796,8 +836,8 @@ class LiveRunner:
 
     def mark_live(self) -> None:
         """A tool's first run has started (the terminal calls it): `live_at` is set in state.json."""
+        f = self.found()   # asks git, so before the lock
         with self._mu:
-            f = self.found()
             if f is not None and self._live_at is None:
                 self._live_at = _now()
                 self._live_shows = SHOWS[f.kind]
@@ -806,16 +846,10 @@ class LiveRunner:
     # ---- the throwaway checkout
 
     def _base_sha(self, top: Path) -> str:
-        refs = ["refs/heads/main", "refs/heads/master"]
-        out = demotests._git(top, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", timeout=20)
-        if out is not None and out.returncode == 0 and out.stdout.strip():
-            refs.append(out.stdout.strip())
-        refs.append("HEAD")
-        for ref in refs:
-            out = demotests._git(top, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", timeout=20)
-            if out is not None and out.returncode == 0 and out.stdout.strip():
-                return out.stdout.strip()
-        raise LiveError("the project has no commit to run yet")   # stand-in words (picks page)
+        sha = base_sha(top)
+        if not sha:
+            raise LiveError("the project has no commit to run yet")   # stand-in words (picks page)
+        return sha
 
     def checkout(self) -> Path:
         """The throwaway worktree of the project's main branch (made on demand, detached); returns worktree/subdir."""
@@ -876,13 +910,14 @@ class LiveRunner:
     # ---- running
 
     def state(self) -> dict:
+        """Answers at once: a product found dead is handed to a worker to tear down, never torn down here."""
         with self._mu:
             self._check_alive()
             return {"running": self._running, "starting": self._starting, "url": self._url, "error": self._error,
                     "elsewhere": self._elsewhere(), "since": self._since}
 
     def _elsewhere(self) -> bool:
-        if self._lock_fd is not None or self._running or self._starting:
+        if self._lock_fd is not None or self._running or self._starting or self._reaping:
             return False
         try:
             fd = os.open(live_root() / "running.lock", os.O_RDWR | os.O_CREAT, 0o600)
@@ -918,11 +953,18 @@ class LiveRunner:
             self._lock_fd = None
 
     def start(self) -> dict:
+        """Returns at once. Everything slow (waiting for an earlier run's teardown, the checkout, a build, the start of the
+        product) is done by a worker thread; the answer is `starting: True` and the page polls `state()`. What is wrong
+        for certain from the files alone (nothing found, `missing`, another page server running one) is answered in the call."""
         with self._mu:
             if self._running or self._starting:
                 self._last = time.monotonic()
                 return self.state()
-            found = self.found()
+        found = self.found(fresh=True)   # a find result up to `KEY_SECONDS` old is not trusted for a run; asks git, outside the lock
+        with self._mu:
+            if self._running or self._starting:
+                self._last = time.monotonic()
+                return self.state()
             self._error = ""
             if found is None:
                 self._error = "no product was found in the project"   # stand-in words (picks page)
@@ -930,7 +972,7 @@ class LiveRunner:
             if found.missing:
                 self._error = found.missing[0].upper() + found.missing[1:]   # stand-in words (picks page)
                 return self.state()
-            if found.how != "tool" and not self._take_lock():
+            if found.how != "tool" and not self._reaping and not self._take_lock():
                 return self.state()   # `elsewhere` says another page server runs a product
             self._starting = True
             self._last = time.monotonic()
@@ -942,12 +984,17 @@ class LiveRunner:
             if self._watch is None and found.how != "tool":
                 self._watch = threading.Thread(target=self._watchdog, daemon=True)
                 self._watch.start()
-        if found.how == "tool" or (found.how == "static" and not found.build):
-            thread.join(60)
-        return self.state()
+            return self.state()
 
     def _launch(self, found: Found, cancel: threading.Event) -> None:
         try:
+            with self._cv:   # an earlier run's group is gone (and its lock let go) before this one starts anything
+                self._cv.wait_for(lambda: not self._reaping or cancel.is_set())
+                if cancel.is_set() or cancel is not self._cancel:
+                    return
+                if found.how != "tool" and self._lock_fd is None and not self._take_lock():
+                    self._starting = False   # `elsewhere` says another page server runs a product
+                    return
             product = self.checkout()
             if cancel.is_set():
                 return
@@ -965,7 +1012,7 @@ class LiveRunner:
         except LiveError as e:
             self._fail(str(e), cancel)
         except Exception as e:   # one plain line, never a trace on the page
-            self._fail(f"the product could not be started: {type(e).__name__}", cancel)
+            self._fail(f"the product could not be started: {type(e).__name__}", cancel)   # stand-in words (picks page)
 
     def _spawn(self, argv, cwd, env):
         proc = subprocess.Popen(list(argv), cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -1038,16 +1085,22 @@ class LiveRunner:
     def _command_argv(self, found: Found, product: Path, port: int) -> tuple:
         argv = tuple(found.argv)
         words = " ".join(argv)
+        script_text = None
         if argv[:2] == ("npm", "run") and len(argv) >= 3:
             script = _json(product / "package.json").get("scripts")
-            text = script.get(argv[2]) if isinstance(script, dict) else None
-            words += " " + (text if isinstance(text, str) else "")
+            script_text = script.get(argv[2]) if isinstance(script, dict) else None
+            script_text = script_text if isinstance(script_text, str) else ""
+            words += " " + script_text
         expo = "expo" in words
-        vite = VITE_WORDS.search(words)
-        if (expo or vite) and argv[0] != "/bin/sh":
+        if script_text is None:
+            vite = VITE_WORDS.search(words)
+            tool = vite.group(1) if vite else ""
+        else:
+            tool = _simple_vite_tool(script_text)   # flags only reach the one command of a script that is one command
+        if (expo or tool) and argv[0] != "/bin/sh":
             flags = ("--port", str(port))
-            if vite:   # Vite ignores `PORT`: the port, the address and "no other port" go by flag; `astro` has no strict-port flag
-                flags += ("--host", "127.0.0.1") + (("--strictPort",) if vite.group(1) == "vite" else ())
+            if tool:   # Vite ignores `PORT`: the port, the address and "no other port" go by flag; `astro` has no strict-port flag
+                flags += ("--host", "127.0.0.1") + (("--strictPort",) if tool == "vite" else ())
             argv += (("--",) if argv[0] == "npm" else ()) + flags
         return argv
 
@@ -1097,42 +1150,73 @@ class LiveRunner:
 
     def _fail(self, message: str, cancel) -> None:
         with self._mu:
-            if cancel.is_set():
+            if cancel.is_set() or cancel is not self._cancel:
                 return
-            self._teardown(from_thread=True)
+            cancel.set()
+            bundle = self._detach()
             self._error = message   # stand-in words (picks page)
+        self._reap_async(bundle)
 
-    def _teardown(self, from_thread=False) -> None:
-        """Everything the runner started goes; the state is 'not running'. The caller holds `_mu`."""
-        proc, server = self._proc, self._server
+    def _detach(self):
+        """Everything the runner started is let go of in the books: the state is 'not running' at once. Returns what must
+        still be stopped (None when there is nothing); `_reap_async` does that on a worker. The caller holds `_mu`."""
+        proc, server, lock_fd = self._proc, self._server, self._lock_fd
         self._proc = self._server = None
+        self._lock_fd = None
         self._running = self._starting = False
         self._url = None
         self._since = None
         self._live_at = None
         self._live_shows = None
-        if proc is not None:
-            try:
-                _stop_group_confirmed(proc)
-            finally:
-                demotests._kill_group(proc)
-                try:
-                    proc.stdout.close()
-                except OSError:
-                    pass
-        if server is not None:
-            server.shutdown()
-            server.server_close()
-        self._release_lock()
         if self._found_key is not None:
             self._write_state()
+        if proc is None and server is None and lock_fd is None:
+            return None
+        self._reaping += 1
+        return proc, server, lock_fd
+
+    def _reap_async(self, bundle) -> None:
+        if bundle is None:
+            return
+        thread = threading.Thread(target=self._reap, args=(bundle,), daemon=True)
+        with self._mu:
+            self._reapers = [t for t in self._reapers if t.is_alive()] + [thread]
+        thread.start()
+
+    def _reap(self, bundle) -> None:
+        """The slow half of a stop, on a worker: the group goes (confirmed), the static server shuts, then the lock is let go."""
+        proc, server, lock_fd = bundle
+        try:
+            if proc is not None:
+                try:
+                    _stop_group_confirmed(proc)
+                finally:
+                    demotests._kill_group(proc)
+                    try:
+                        proc.stdout.close()
+                    except OSError:
+                        pass
+            if server is not None:
+                server.shutdown()
+                server.server_close()
+        finally:
+            if lock_fd is not None:
+                try:
+                    os.close(lock_fd)   # closing the file lets the lock go
+                except OSError:
+                    pass
+            with self._cv:
+                self._reaping -= 1
+                self._cv.notify_all()
 
     def _check_alive(self) -> None:
+        """A product that died by itself is noticed. The caller holds `_mu`; the clean-up is handed to a worker."""
         if self._running and self._proc is not None and self._proc.poll() is not None:
             tail = _tail(self._buf)
             self._cancel.set()
-            self._teardown()
+            bundle = self._detach()
             self._error = "the product stopped by itself" + (": " + tail if tail else "")   # stand-in words (picks page)
+            self._reap_async(bundle)
 
     def touch(self) -> None:
         self._last = time.monotonic()
@@ -1150,23 +1234,25 @@ class LiveRunner:
                 self.stop("idle")
 
     def stop(self, why: str = "") -> None:
-        """Everything the runner started stops: the whole process group (SIGTERM, then SIGKILL after 5 s), the static server, the lock."""
+        """Returns at once. The run is marked stopped (`state()` says not running from this call on) and its launch is
+        cancelled; the whole process group is then stopped on a worker: SIGTERM, up to `GROUP_GRACE` (3 s) for the group to
+        go, SIGKILL, up to `GROUP_HARD` (5 s) more, then the static server shuts and the lock is let go. A run started
+        meanwhile waits for that on its own worker, never on the caller's thread. Nothing of the team's is removed."""
         with self._mu:
             self._cancel.set()
-            thread = self._thread
-            proc = self._proc
-        if proc is not None:   # lets a launch thread that waits on it go at once
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-            except (ProcessLookupError, PermissionError):
-                pass
-        if thread is not None and thread is not threading.current_thread():
-            thread.join(15)
-        with self._mu:
-            self._teardown()
+            bundle = self._detach()
             self._error = ""
+        self._reap_async(bundle)
 
     def close(self) -> None:
-        """The page server shuts down: everything this runner started stops. Nothing of the team's is removed."""
+        """The page server shuts down: everything this runner started stops, and this call waits (bounded, about
+        `GROUP_GRACE` + `GROUP_HARD` + 2 seconds for each teardown, 15 for a launch) until it has. Nothing of the team's is removed."""
         self._closed = True
         self.stop("closed")
+        with self._mu:
+            thread, reapers = self._thread, list(self._reapers)
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(15)
+        for t in reapers:
+            if t is not threading.current_thread():
+                t.join(GROUP_GRACE + GROUP_HARD + 2)

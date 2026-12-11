@@ -231,7 +231,7 @@ class LiveRoutes:
             self.runner.stop("stopped")
             return 200, {"ok": True}
         if name == "run":
-            found = self.runner.found()
+            found = self.runner.found(fresh=True)   # Run never goes by a find result up to 10 seconds old
             if found is None:
                 return 409, {"ok": False, "reason": NO_PRODUCT}
             if found.missing:

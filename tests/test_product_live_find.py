@@ -177,6 +177,25 @@ def test_a_built_folder_that_main_does_not_hold_is_not_found_as_static(tmp_path)
     assert pl.find(other) is None                     # main has none, whatever branch is checked out
 
 
+def test_a_clone_whose_default_branch_is_trunk_agrees_between_find_and_the_checkout(tmp_path):
+    # the reviewer's case: `dist/index.html` is committed on `trunk` (the clone's default), the checked-out branch is `feat`
+    origin = tmp_path / "origin"
+    make(origin, {"dist/index.html": "<p>built", "README": "x"})
+    _git(origin, "branch", "-m", "main", "trunk")
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True, capture_output=True)
+    _git(clone, "checkout", "-q", "-b", "feat")
+    (clone / "dist" / "index.html").unlink()
+    _git(clone, "add", "-A")
+    _git(clone, "commit", "-q", "-m", "drop the build on the branch")
+    found = pl.find(clone)
+    assert found is not None and (found.how, found.static_dir) == ("static", "dist")
+    sha = pl.base_sha(clone)
+    assert sha == subprocess.run(["git", "-C", str(clone), "rev-parse", "origin/trunk"], check=True, capture_output=True,
+                                 text=True).stdout.strip()
+    assert pl.LiveRunner(tmp_path / "copy", clone)._base_sha(clone) == sha     # the checkout starts from the same commit
+
+
 def test_procfile_makefile_and_plain_index(tmp_path):
     f = pl.find(make(tmp_path / "a", {"Procfile": "release: x\nweb: python3 app.py\n", "index.html": "<p>"}))
     assert (f.how, f.argv, f.source) == ("command", ("/bin/sh", "-c", "python3 app.py"), "Procfile web: line")

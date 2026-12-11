@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 import socket
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -83,6 +84,11 @@ def wait(cond, seconds=20.0, what="the condition"):
             return
         time.sleep(0.05)
     raise AssertionError(f"timed out waiting for {what}")
+
+
+def settle(r, seconds=20.0):
+    """Stop answers at once and tears down on a worker: wait for that worker."""
+    wait(lambda: r._reaping == 0, seconds, "the teardown to end")
 
 
 def get(url, path="/", method="GET"):
@@ -219,7 +225,9 @@ def test_static_serves_files_the_fallback_and_refuses_escapes(tmp_path, runner):
     _git(top, "add", "-A")
     _git(top, "commit", "-q", "-m", "x")
     r = runner(top)
-    st = r.start()
+    assert r.start()["starting"] is True
+    wait(lambda: r.state()["running"], what="the static server")
+    st = r.state()
     assert st["running"] and st["url"].startswith("http://127.0.0.1:") and st["error"] == "" and st["since"]
     url = st["url"]
     status, headers, body = get(url)
@@ -254,7 +262,9 @@ def test_static_serves_the_committed_clipboard_build(tmp_path, runner):
     _git(top, "commit", "-q", "-m", "x")
     r = runner(top)
     assert r.found().how == "static"
-    st = r.start()
+    r.start()
+    wait(lambda: r.state()["running"], what="the static server")
+    st = r.state()
     assert st["running"]
     status, _, body = get(st["url"])
     assert status == 200 and b"<html" in body.lower()
@@ -273,6 +283,7 @@ def test_command_comes_up_answers_and_stops_leaving_nothing(tmp_path, runner):
     assert get(st["url"])[2] == b"hello from the product"
     pgid = r._proc.pid
     r.stop("test")
+    settle(r)
     assert r.state() == {"running": False, "starting": False, "url": None, "error": "", "elsewhere": False, "since": None}
     assert group_gone(pgid)
     with pytest.raises(OSError):
@@ -286,6 +297,7 @@ def test_stop_leaves_no_group_behind_twenty_times(tmp_path, runner):
         wait(lambda: r._proc is not None, 10, "the command to start")
         pgid = r._proc.pid
         r.stop("loop")
+        settle(r)
         assert group_gone(pgid), f"group still there after stop {i}"
         assert r.state()["running"] is False
 
@@ -323,7 +335,8 @@ def test_command_that_never_answers_fails_with_the_reason(tmp_path, runner, monk
     st = r.state()
     assert not st["running"] and not st["starting"] and st["url"] is None
     assert "didn't answer within 1.5 seconds" in st["error"] and "warming up" in st["error"]
-    assert not st["elsewhere"]   # the lock was let go
+    settle(r)
+    assert not r.state()["elsewhere"]   # the lock was let go
 
 
 def test_command_that_exits_early_shows_its_last_lines_with_secrets_hidden(tmp_path, runner):
@@ -344,6 +357,7 @@ def test_a_product_that_dies_later_is_noticed(tmp_path, runner):
     os.killpg(os_pid, signal.SIGKILL)
     wait(lambda: not r.state()["running"], 10, "the stop to be noticed")
     assert "stopped by itself" in r.state()["error"]
+    settle(r)
     assert not r.state()["elsewhere"]
 
 
@@ -366,9 +380,10 @@ def test_one_running_product_per_laptop(tmp_path, runner):
     wait(lambda: a.state()["running"])
     assert b.state()["elsewhere"] is True
     st = b.start()
-    assert st["elsewhere"] is True and not st["running"] and not st["starting"] and b._proc is None
+    assert st["elsewhere"] is True and not st["running"] and not st["starting"] and b._proc is None   # answered in the call
     assert a.state()["elsewhere"] is False
     a.stop()
+    settle(a)
     assert b.state()["elsewhere"] is False
     b.start()
     wait(lambda: b.state()["running"])
@@ -389,6 +404,7 @@ def test_idle_stops_a_web_product_and_touch_keeps_it(tmp_path, runner, monkeypat
         time.sleep(0.2)
     assert r.state()["running"]
     wait(lambda: not r.state()["running"], 8, "the idle stop")
+    settle(r)
     assert group_gone(pgid)
     assert r.state()["error"] == ""
 
@@ -397,9 +413,12 @@ def test_idle_stops_a_static_product(tmp_path, runner, monkeypatch):
     monkeypatch.setattr(pl, "IDLE_SECONDS", 0.5)
     top = make(tmp_path / "s", {"index.html": "<p>"})
     r = runner(top)
-    url = r.start()["url"]
+    r.start()
+    wait(lambda: r.state()["running"], what="the static server")
+    url = r.state()["url"]
     assert get(url)[0] == 200
     wait(lambda: not r.state()["running"], 8, "the idle stop")
+    settle(r)
     with pytest.raises(OSError):
         get(url)
 
@@ -411,7 +430,9 @@ def test_tool_start_only_prepares_the_checkout(tmp_path, runner):
     r = runner(top)
     f = r.found()
     assert f.how == "tool"
-    st = r.start()
+    r.start()
+    wait(lambda: r.state()["running"], what="the tool's checkout")
+    st = r.state()
     assert st["running"] and st["url"] is None and st["error"] == ""
     out = r.checkout()
     assert (out / "bin" / "clip").is_file()
@@ -459,6 +480,7 @@ def test_state_json_for_nothing_found_and_the_tool_first_run(tmp_path, runner):
     t = make(tmp_path / "t", {"Makefile": "run:\n\techo hi\n"})
     r2 = runner(t, "copy2")
     r2.start()
+    wait(lambda: r2.state()["running"], what="the tool's checkout")
     r2.mark_live()
     body = json.loads((pl.state_dir(tmp_path / "copy2") / "state.json").read_text())
     assert body["live_shows"] == "live-cli" and body["live_at"].endswith("Z")
@@ -575,7 +597,10 @@ def test_stop_then_run_again_comes_up_with_the_new_url_only(tmp_path, runner):
 
 @pytest.mark.parametrize("scripts, deps, extra", [
     ({"dev": "vite"}, {}, ("--", "--port", "4567", "--host", "127.0.0.1", "--strictPort")),
-    ({"dev": "vite --open && echo ok"}, {}, ("--", "--port", "4567", "--host", "127.0.0.1", "--strictPort")),
+    ({"dev": "vite --open && echo ok"}, {}, ()),   # the flags would land on `echo`: the script runs as it is, PORT and HOST in the environment
+    ({"dev": "concurrently \"vite\" \"node api.js\""}, {}, ()),
+    ({"dev": "vite | cat"}, {}, ()),
+    ({"dev": "PORT=1 vite --open"}, {}, ("--", "--port", "4567", "--host", "127.0.0.1", "--strictPort")),
     ({"dev": "astro dev"}, {}, ("--", "--port", "4567", "--host", "127.0.0.1")),
     ({"dev": "next dev"}, {}, ()),
     ({"dev": "nodemon --watch invite.js"}, {}, ()),
@@ -600,3 +625,90 @@ def test_a_runner_with_no_project_finds_nothing_and_says_why(tmp_path, runner):
     assert r.start()["error"] == "no product was found in the project"
     with pytest.raises(pl.LiveError, match="no project folder"):
         r.checkout()
+
+
+# ---- find and start agree, and Run never goes by an old find
+
+def test_run_looks_at_the_files_again_at_once(tmp_path, runner):
+    top = make(tmp_path / "w", {"index.html": "<p>home"})
+    r = runner(top)
+    assert r.found().static_dir == "." and pl.KEY_SECONDS == 10.0
+    _git(top, "mv", "index.html", "site_index.html")
+    (top / "site").mkdir()
+    _git(top, "mv", "site_index.html", "site/index.html")
+    _git(top, "commit", "-q", "-m", "move the page")
+    assert r.found().static_dir == "."                   # the cached one, up to 10 seconds old
+    assert r.found(fresh=True).static_dir == "site"
+    r2 = runner(top, "copy2")
+    r2.found()
+    _git(top, "mv", "site/index.html", "site/home.html")
+    _git(top, "commit", "-q", "-m", "no page left")
+    r2.start()                                           # not the cached find: nothing is there now
+    assert r2.state()["error"] == "no product was found in the project" and not r2.state()["starting"]
+
+
+# ---- the page server answers at once
+
+SLOW_GIT = """#!/bin/sh
+for a in "$@"; do
+  if [ "$a" = "worktree" ]; then sleep 4; fi
+done
+exec {git} "$@"
+"""
+
+
+def test_start_stop_and_state_return_at_once_and_the_group_goes_soon_after(tmp_path, runner, monkeypatch):
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    (stubs / "git").write_text(SLOW_GIT.format(git=shutil.which("git")))
+    (stubs / "git").chmod(0o755)
+    monkeypatch.setattr(pl, "GROUP_GRACE", 1.0)
+    stub_server = SERVER.replace("import http.server, os", "import http.server, os, signal\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)")
+    r = runner(make(tmp_path / "web", {"Procfile": "web: python3 server.py\n", "server.py": stub_server}))
+    r.found()                                            # looked at with the real git first
+    monkeypatch.setenv("PATH", f"{stubs}{os.pathsep}{os.environ['PATH']}")
+
+    def quick(call):
+        t0 = time.monotonic()
+        out = call()
+        assert time.monotonic() - t0 < 0.5, f"{call} took {time.monotonic() - t0:.2f}s"
+        return out
+
+    # a slow checkout: start answers at once with `starting`, stop answers at once with nothing running
+    st = quick(r.start)
+    assert st["starting"] is True
+    quick(lambda: r.stop("stopped"))
+    assert r.state()["running"] is False and quick(r.state)["starting"] is False
+    # a start straight after the stop waits for the old teardown on its worker, not on this thread
+    assert quick(r.start)["starting"] is True
+    monkeypatch.setenv("PATH", os.environ["PATH"].split(os.pathsep, 1)[1])   # the checkout is quick again from now on
+    wait(lambda: r.state()["running"], 40, "the product after a slow checkout")
+    pgid = r._proc.pid
+    # a product that ignores SIGTERM
+    quick(lambda: r.stop("stopped"))
+    assert quick(r.state)["running"] is False
+    wait(lambda: group_gone(pgid), 15, "the group to be gone")
+    wait(lambda: r._reaping == 0, 15, "the teardown to end")
+    assert r.state()["elsewhere"] is False
+
+
+def test_state_hands_a_dead_product_to_a_worker_and_answers_at_once(tmp_path, runner, monkeypatch):
+    import signal
+    monkeypatch.setattr(pl, "GROUP_GRACE", 0.5)
+    r = runner(web_project(tmp_path))
+    r.start()
+    wait(lambda: r.state()["running"], what="the product")
+    pgid = r._proc.pid
+    real = pl._stop_group_confirmed
+
+    def slow(proc):
+        time.sleep(2)
+        real(proc)
+
+    monkeypatch.setattr(pl, "_stop_group_confirmed", slow)
+    os.killpg(pgid, signal.SIGKILL)
+    wait(lambda: r._proc.poll() is not None, 5, "the product to die")
+    t0 = time.monotonic()
+    st = r.state()
+    assert time.monotonic() - t0 < 0.5 and not st["running"] and "stopped by itself" in st["error"]
+    wait(lambda: r._reaping == 0, 10, "the teardown")
