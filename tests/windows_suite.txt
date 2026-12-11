@@ -12,6 +12,7 @@ tests/test_win_hooks.py
 tests/test_win_procs.py
 tests/test_win_procinfo.py
 tests/test_win_keys.py
+tests/test_win_startjoin.py
 
 # the store
 tests/test_store.py
@@ -35,7 +36,7 @@ tests/test_talk_claudecode.py
 tests/test_talk_chat.py
 tests/test_talk_routes.py
 
-# start, join and the always-on loop
+# start, join and the always-on loop (the pty tests of start and join skip themselves on Windows; test_win_startjoin.py above runs them there)
 tests/test_start.py
 tests/test_join.py
 tests/test_join_git.py
