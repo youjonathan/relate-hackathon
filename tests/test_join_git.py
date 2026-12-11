@@ -296,7 +296,7 @@ def test_each_sign_in_stop_line_appears_once_exit_1_and_nothing_is_made(world, c
     flat = " ".join(out.split())
     assert code_ == 1 and out.strip().count("\n") == 0 and repo in flat and flat.endswith("Nothing was made"), out
     if case == "no-sign-in":
-        assert "cannot reach" in flat and "`gh auth login`" in flat and "https://cli.github.com" in flat and "https://desktop.github.com" in flat and "run the same join line again" in flat
+        assert "cannot reach" in flat and "`gh auth login`" in flat and "https://cli.github.com" in flat and "GitHub Desktop" not in flat and "desktop.github.com" not in flat and "run the same join line again" in flat
         assert "Ask the owner to add you on GitHub" in flat and "Collaborators" in flat
     else:
         assert "is signed in, but" in flat and "Ask the owner to add you on GitHub" in flat and "run the same join line again" in flat

@@ -139,10 +139,10 @@ const writeJson = (file, data) => { fs.writeFileSync(file + '.tmp', JSON.stringi
 // "Continue without GitHub" is remembered in the data folder (`{"skipped": true}`, no secret) until a sign-in finishes or the person
 // chooses Sign in with GitHub (File menu, or a sign-in button). A self-test never reads or writes it.
 const SKIP_FILE = path.join(DATA, 'signin-skip.json');
-function setSkipped(on) {
+function setSkipped(on, remember = true) {   // remember false: this run only, nothing written
   skipped = on;
   if (selfTestPath) return;
-  try { if (on) writeJson(SKIP_FILE, { skipped: true }); else fs.rmSync(SKIP_FILE, { force: true }); } catch {}
+  try { if (on && remember) writeJson(SKIP_FILE, { skipped: true }); else if (!on) fs.rmSync(SKIP_FILE, { force: true }); } catch {}
   if (win) buildMenu();
 }
 if (!selfTestPath && (readJson(SKIP_FILE) || {}).skipped === true) skipped = true;
@@ -403,7 +403,15 @@ ipcMain.handle('relate:setup-open', (e) => {
   if (selfTestPath) process.stderr.write(`selftest: would open ${setup.verification}\n`);
   else shell.openExternal(setup.verification);
 });
-ipcMain.handle('relate:setup-skip', (e, stay) => { if (!fromBundledPage(e)) return; signIn.cancel(); setSkipped(true); if (stay !== true) show(); });   // stay: the judge's button on the sign-in page runs there
+// opts {remember, stay, forget}: only the sign-in page's presses are remembered (not-admitted's "Open the team page as before" is for this run only);
+// stay: the judge's button on the sign-in page runs there; forget: the judge's run failed and the GitHub steps are back.
+const fromSignInPage = (e) => fromBundledPage(e) && e.senderFrame.url.startsWith(PAGES_URL + 'signin.html');
+ipcMain.handle('relate:setup-skip', (e, opts) => {
+  if (!fromBundledPage(e)) return;
+  const o = opts && typeof opts === 'object' ? opts : {};
+  if (o.forget === true) { if (fromSignInPage(e)) setSkipped(false); return; }
+  signIn.cancel(); setSkipped(true, o.remember === true && fromSignInPage(e)); if (o.stay !== true) show();
+});
 ipcMain.handle('relate:setup-recheck', (e) => { if (fromBundledPage(e)) show(); });
 // Sign out of GitHub (only with a kept permission): the page gets {ok, message} and nothing else.
 ipcMain.handle('relate:setup-signout', async (e) => {

@@ -76,7 +76,7 @@ for (const setup of [false, true]) {
     await done; await settle();
     const seq = names(page).filter((n) => n === 'continueWithout' || n === 'judgeStart');
     assert.deepEqual(seq, ['continueWithout', 'judgeStart']);
-    assert.deepEqual(page.calls.find((c) => c[0] === 'continueWithout'), ['continueWithout', true]);   // stay on this page
+    assert.equal(JSON.stringify(page.calls.find((c) => c[0] === 'continueWithout')), JSON.stringify(['continueWithout', { remember: true, stay: true }]));   // stay on this page
     assert.equal(page.els.judgemsg.hidden, true);
     assert.equal(page.els.github.hidden, true);   // main shows the project's page
   });
@@ -103,7 +103,7 @@ test('signin.html: a problem is said as text with its one fix; a closed picker o
 });
 
 // ---- main.js: the remembered skip ----------------------------------------------------------------------------
-const SET_SKIPPED = /function setSkipped\(on\) \{[\s\S]*?\n\}\n/;
+const SET_SKIPPED = /function setSkipped\(on, remember = true\) \{[\s\S]*?\n\}\n/;
 function setSkippedIn(dir, { selfTest = false } = {}) {
   const SKIP_FILE = path.join(dir, 'signin-skip.json');
   const writeJson = (file, data) => { fs.writeFileSync(file + '.tmp', JSON.stringify(data) + '\n'); fs.renameSync(file + '.tmp', file); };
@@ -127,6 +127,19 @@ test('setSkipped: a skip is one small file with only {"skipped": true} in the da
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('setSkipped: with remember false the skip holds for this run only and nothing is written; a sign-in still removes an older file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skip-'));
+  try {
+    const t = setSkippedIn(dir);
+    t.ctx.setSkipped(true, false);
+    assert.equal(t.ctx.skipped, true);
+    assert.deepEqual(fs.readdirSync(dir), []);
+    t.ctx.setSkipped(true);
+    t.ctx.setSkipped(false);
+    assert.deepEqual(fs.readdirSync(dir), []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('setSkipped: a self-test never writes the file', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skip-'));
   try {
@@ -141,19 +154,69 @@ test('main.js: the skip file lives in the data folder, is read once at start (ne
   assert.match(MAIN, /if \(!selfTestPath && \(readJson\(SKIP_FILE\) \|\| \{\}\)\.skipped === true\) skipped = true;/);
   assert.match(MAIN, /onSignedIn: async \(id\) => \{ identity = id; setSkipped\(false\);/);
   assert.match(MAIN, /ipcMain\.handle\('relate:join-signin', \(e\) => \{ if \(fromBundledPage\(e\)\) \{ setSkipped\(false\); show\(\); \} \}\);/);
-  assert.match(MAIN, /ipcMain\.handle\('relate:setup-skip', \(e, stay\) => \{ if \(!fromBundledPage\(e\)\) return; signIn\.cancel\(\); setSkipped\(true\); if \(stay !== true\) show\(\); \}\);/);
   const rest = MAIN.replace(SET_SKIPPED, '').replace(/^let skipped = .*$/m, '').replace(/^if \(!selfTestPath && .*$/m, '');
   assert.ok(!/\bskipped\s*=\s*(true|false)/.test(rest), 'every other change of skipped goes through setSkipped');
   assert.ok(!/Keychain|safeStorage|store\./.test(SET_SKIPPED.exec(MAIN)[0]));
+});
+
+// ---- main.js: who may make the skip stay (the handler is cut out of main.js and run against stand-ins) ----------
+function skipHandler(senderUrl) {
+  const code = /const fromSignInPage = [^\n]*\nipcMain\.handle\('relate:setup-skip'[\s\S]*?\n\}\);\n/.exec(MAIN)[0];
+  const log = [];
+  let handler = null;
+  const PAGES_URL = 'file:///app/pages/';
+  vm.runInContext(code, vm.createContext({
+    ipcMain: { handle: (name, fn) => { handler = fn; } }, PAGES_URL,
+    fromBundledPage: (e) => e.senderFrame.url.startsWith(PAGES_URL),
+    signIn: { cancel: () => log.push('cancel') }, setSkipped: (on, remember) => log.push(['skip', on, remember]), show: () => log.push('show'),
+  }));
+  return { run: (opts) => { log.length = 0; handler({ senderFrame: { url: senderUrl } }, opts); return JSON.parse(JSON.stringify(log)); } };
+}
+const SIGNIN = 'file:///app/pages/signin.html', NOTADMITTED = 'file:///app/pages/notadmitted.html';
+
+test('setup-skip: the sign-in page\'s "Continue without GitHub" is remembered; its judge button is remembered and stays on the page', () => {
+  assert.deepEqual(skipHandler(SIGNIN).run({ remember: true }), ['cancel', ['skip', true, true], 'show']);
+  assert.deepEqual(skipHandler(SIGNIN).run({ remember: true, stay: true }), ['cancel', ['skip', true, true]]);
+});
+
+test('setup-skip: not-admitted\'s "Open the team page as before" (no flags) is for this run only, even if it asks to be remembered', () => {
+  assert.deepEqual(skipHandler(NOTADMITTED).run({ remember: false, stay: false, forget: false }), ['cancel', ['skip', true, false], 'show']);
+  assert.deepEqual(skipHandler(NOTADMITTED).run({ remember: true }), ['cancel', ['skip', true, false], 'show']);
+  assert.deepEqual(skipHandler(NOTADMITTED).run(undefined), ['cancel', ['skip', true, false], 'show']);
+});
+
+test('setup-skip: forget takes the skip back from the sign-in page only, and leaves the page alone', () => {
+  assert.deepEqual(skipHandler(SIGNIN).run({ forget: true }), [['skip', false, null]]);
+  assert.deepEqual(skipHandler(NOTADMITTED).run({ forget: true }), []);
+  assert.deepEqual(skipHandler('https://x.test/signin.html').run({ remember: true }), []);   // not a bundled page
+});
+
+test('notadmitted.html: its button passes nothing to continueWithout', () => {
+  const html = fs.readFileSync(path.join(DESKTOP, 'pages', 'notadmitted.html'), 'utf8');
+  assert.match(html, /getElementById\('asbefore'\)\.onclick = \(\) => api\.continueWithout\(\);/);
+});
+
+test('signin.html: a failed or closed judge run takes the remembered skip back before the GitHub steps return; a good run does not', async () => {
+  for (const [answer, forgets] of [[{ ok: true, problems: [], notes: [] }, false], [{ cancelled: true }, true], [null, true]]) {
+    const page = makePage({ ...BASE, joinSwitches: async () => ({ judge_path: true }), judgeStart: async () => answer });
+    await settle();
+    await page.els.judgego.onclick(); await settle();
+    const cw = page.calls.filter((c) => c[0] === 'continueWithout').map((c) => c[1]);
+    assert.equal(JSON.stringify(cw), JSON.stringify(forgets ? [{ remember: true, stay: true }, { forget: true }] : [{ remember: true, stay: true }]));
+  }
+  const page = makePage({ ...BASE });
+  await settle();
+  page.els.skip.onclick();
+  assert.equal(JSON.stringify(page.calls.find((c) => c[0] === 'continueWithout').slice(1)), JSON.stringify([{ remember: true }]));
 });
 
 test('main.js: the File menu shows "Sign in with GitHub" while skipped, and it asks for the sign-in page', () => {
   assert.match(MAIN, /\.\.\.\(skipped && !selfTestPath \? \[\{ label: 'Sign in with GitHub…', click: \(\) => showSignInFromSetup\(\) \}\] : \[\]\),/);
 });
 
-test('preload: continueWithout passes only a boolean "stay"', () => {
+test('preload: continueWithout passes only three booleans', () => {
   const PRELOAD = fs.readFileSync(path.join(DESKTOP, 'preload.js'), 'utf8');
-  assert.match(PRELOAD, /continueWithout: \(stay\) => ipcRenderer\.invoke\('relate:setup-skip', stay === true\)/);
+  assert.match(PRELOAD, /continueWithout: \(o\) => ipcRenderer\.invoke\('relate:setup-skip', \{ remember: Boolean\(o\) && o\.remember === true, stay: Boolean\(o\) && o\.stay === true, forget: Boolean\(o\) && o\.forget === true \}\)/);
 });
 
 test('judge path with app_setup on and no identity (the skipped state): the owner copy is made with no GitHub login', async () => {
