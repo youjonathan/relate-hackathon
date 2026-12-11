@@ -11,7 +11,6 @@ record to `Gatekeeper.receive`, so every signature and slip is checked as on any
 """
 
 import argparse
-import fcntl
 import json
 import math
 import os
@@ -25,6 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import keys, pictures, productdrawing, records as records_mod
+from . import oscompat
 from .records import is_upgrade
 from .copy import COPY_NAME, Copy, CopyError, init_copy, install_slip
 from .gatekeeper import ArrivalOutcome, Gatekeeper, GatekeeperError
@@ -723,7 +723,7 @@ def _in_use(root: Path) -> str | None:
         except OSError:
             continue
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            oscompat.flock(fd, oscompat.LOCK_EX | oscompat.LOCK_NB)
         except OSError:
             return lock.parent.name
         finally:

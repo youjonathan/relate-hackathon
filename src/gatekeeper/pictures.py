@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 
 from . import pins
+from . import oscompat
 
 DIR_NAME = "pictures"
 NAME = re.compile(r"([0-9a-f]{64})\.(png|jpg)")
@@ -110,7 +111,8 @@ def _plain_dir(folder: Path) -> bool:
 def read_plain(path: Path, cap: int = pins.MAX_PICTURE_BYTES) -> bytes | None:
     """The bytes of a plain file of at most `cap` bytes, never through a link; None otherwise."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        oscompat.refuse_link(path)
+        fd = os.open(path, os.O_RDONLY | oscompat.O_NONBLOCK | oscompat.O_NOFOLLOW | getattr(os, "O_BINARY", 0))
     except OSError:
         return None
     try:
@@ -133,7 +135,7 @@ def write_new(path: Path, data: bytes) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp, 0o644)
-        os.replace(tmp, path)
+        oscompat.replace(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)

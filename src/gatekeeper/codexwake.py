@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import handoutheard, hooks, sessions, sorting
+from . import oscompat
 
 
 def _seconds(name: str, default: float) -> float:
@@ -54,7 +55,8 @@ def read_json_file(path) -> dict | None:
     try:
         if not stat.S_ISREG(os.lstat(path).st_mode):
             return None
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        oscompat.refuse_link(path)
+        fd = os.open(path, os.O_RDONLY | oscompat.O_NONBLOCK | oscompat.O_NOFOLLOW | getattr(os, "O_BINARY", 0))
     except OSError:
         return None
     try:
@@ -184,7 +186,7 @@ class Waker:
     def _save(self) -> None:
         tmp = self.path.with_name(f".{self.path.name}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps({"woken": self.woken}, indent=1) + "\n", encoding="utf-8")
-        os.replace(tmp, self.path)
+        oscompat.replace(tmp, self.path)
 
     def run(self, read, kinds, copy_name: str, stop=lambda: False) -> None:
         """One round: `read(fn)` runs `fn(conn, last)` on the gatekeeper's writer thread (only the graph is read
