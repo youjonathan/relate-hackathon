@@ -228,7 +228,7 @@ cut" with each picture's pin count and a link to `#/pins/<picture id>`; the pick
 
 ## Design rounds
 
-A pin that asks for options (the pin card's "Show me options" box, or "show me options" in its words) starts a design round with the pin's helper as its owner: the helper makes three or four clearly different versions as real changes to the team's own code, each version gets a picture taken by the demo check, and Talk, `#/compare/<id>` and the Pins screen show them side by side with the helper's pick. A person picks one or mixes them in words, and the brief goes to the helper. Behind the switch `pins_options` (off in the shipped file, and only with `pins` on); `docs/pins-options.md` has the whole of it.
+A pin that asks for options (the pin card's "Show me options" box, or "show me options" in its words) starts a design round with the pin's helper as its owner: the helper makes three or four clearly different versions as real changes to the team's own code, each version gets a picture taken by the demo check, and Talk, `#/compare/<id>` and the Pins screen show them side by side with the helper's pick. A person picks one or mixes them in words, and the brief goes to the helper. Behind the switch `pins_options` (on in the shipped file, and only with `pins` on); `docs/pins-options.md` has the whole of it.
 
 ## Hearing
 

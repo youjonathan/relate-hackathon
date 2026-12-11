@@ -51,8 +51,7 @@ def no_origin_post(page, path, body):
     return status
 
 
-def test_switched_off_every_design_address_answers_like_an_unknown_one(world, running, monkeypatch):
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "pins")
+def test_switched_off_every_design_address_answers_like_an_unknown_one(world, running, options_off):
     rnd = ready_round(world)
     page = Live(world.laptop)
     try:

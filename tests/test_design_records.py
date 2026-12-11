@@ -71,11 +71,17 @@ def test_the_constants_ids_and_slip_lines():
 
 def test_switched_on_needs_pins_and_pins_options(monkeypatch, tmp_path):
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
-    assert design.switched_on(tmp_path) is False
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "pins_options")
-    assert design.switched_on(tmp_path) is True   # the shipped file has pins on
+    assert design.switched_on(tmp_path) is True   # the shipped file has both on
     monkeypatch.setenv("RELATE_SWITCHES_ON", "pins,pins_options")
     assert design.switched_on(tmp_path) is True
+
+
+def test_switched_off_when_the_file_has_pins_options_off(options_off, monkeypatch, tmp_path):
+    assert design.switched_on(tmp_path) is False
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "pins")
+    assert design.switched_on(tmp_path) is False
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "pins_options")
+    assert design.switched_on(tmp_path) is True   # the environment turns it on for a run
 
 
 def test_wants_options_reads_whole_words_in_any_case():
@@ -204,7 +210,7 @@ def test_every_refusal_is_one_plain_line_and_records_nothing(world, ups):  # noq
 
 # ---- a pin starts a round ---------------------------------------------------------------------------
 
-def test_on_pin_starts_a_round_only_with_the_switch_on_and_a_pin_that_asks(world, running, on, monkeypatch):
+def test_on_pin_starts_a_round_only_with_the_switch_on_and_a_pin_that_asks(world, running, on, options_off_later):
     pic = a_picture(world)
     asked = make(world, pin_body(pic, words="move it up"))
     plain = make(world, pin_body(pic, words="move it up"))
@@ -232,7 +238,7 @@ def test_on_pin_starts_a_round_only_with_the_switch_on_and_a_pin_that_asks(world
         design.on_pin(world.laptop, data, JONATHAN, other["pin"], {"words": "show me options"}, answer)
     assert query(world.laptop, "MATCH (r:DesignRound {id: $i})-[:ROUND_FOR]->(a) RETURN count(a) AS n", i=answer["round"]) == [{"n": 0}]
     # switched off: nothing, whatever the pin says
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "pins")
+    options_off_later()
     off = make(world, pin_body(pic, words="move it up"))
     answer = {"to": off["to"]}
     with PageData(world.laptop) as data:
@@ -307,8 +313,7 @@ def test_a_round_with_no_owner_is_unowned_until_advice_arrives_and_read_round_fi
         assert [r["id"] for r in design.read(world.laptop, data, JONATHAN)["rounds"]] == sorted(rounds, key=lambda i: (rounds[i]["at"], i), reverse=True)
 
 
-def test_read_says_when_the_switch_is_off_but_still_gives_the_records(world, running, monkeypatch):
-    monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
+def test_read_says_when_the_switch_is_off_but_still_gives_the_records(world, running, options_off):
     rnd = a_round(world)
     answer = read(world)
     assert answer["switched_on"] is False and answer["can_record"] is True and answer["why"] == ""

@@ -84,9 +84,9 @@ def refused(done, *words):
     return err
 
 
-def switch_off(world, monkeypatch):
-    """`pins_options` off for the commands: `up` wrote the run's names into the copy folder, and the environment gives none."""
-    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "pins")
+def switch_off(world, monkeypatch, options_off_later):
+    """`pins_options` off for the commands: `up` wrote the run's names into the copy folder, the file has it off and the environment gives none."""
+    options_off_later()
     (world.laptop / "switches-on.json").write_text('{"on": ["pins"]}', encoding="utf-8")
 
 
@@ -116,7 +116,7 @@ def group_of(pin_id, agent, words="ugly, show me options", by="Emma", count="4")
              "round": {"id": "designround-laptop-0123456789abcdef", "count": count, "owner": agent}}]
 
 
-def test_the_note_carries_the_job_only_for_the_owner_and_only_with_the_switch_on(world, tmp_path, monkeypatch):
+def test_the_note_carries_the_job_only_for_the_owner_and_only_with_the_switch_on(world, tmp_path, options_off_later):
     agent = hooks.agent_item_id("laptop", SESSION)
     group = group_of("pin-laptop-aaaaaaaaaaaaaaaa", agent)
     base = hooks.pin_note(group, world.laptop, SESSION)
@@ -139,7 +139,7 @@ def test_the_note_carries_the_job_only_for_the_owner_and_only_with_the_switch_on
     plain[0]["round"] = None
     assert hooks.pin_note(plain, world.laptop, SESSION, agent) == hooks.pin_note(plain, world.laptop, SESSION)
     # the switch off: byte for byte the note it was
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "pins")
+    options_off_later()
     assert hooks.pin_note(group, world.laptop, SESSION, agent) == base
 
 
@@ -163,7 +163,7 @@ def test_design_start_makes_the_folders_and_branches_and_running_it_twice_is_onc
     assert git(repo, "branch", "--list", "design/*").count("\n") == 3
 
 
-def test_design_start_refuses_in_one_plain_line(world, ups, tmp_path, monkeypatch):
+def test_design_start_refuses_in_one_plain_line(world, ups, tmp_path, monkeypatch, options_off_later):
     up, pin, rnd = ready(world, ups)
     repo = project(tmp_path)
     args = ("--repo", str(repo))
@@ -173,7 +173,7 @@ def test_design_start_refuses_in_one_plain_line(world, ups, tmp_path, monkeypatc
     lonely.mkdir()
     refused(run(world, "design-start", "--round", rnd, "--repo", str(lonely), cwd=lonely), "not a git checkout")
     assert not (repo.parent / "proj-design").exists()
-    switch_off(world, monkeypatch)
+    switch_off(world, monkeypatch, options_off_later)
     refused(run(world, "design-start", "--round", rnd, *args), designhooks.SWITCH_OFF)
     assert not (repo.parent / "proj-design").exists()
 
@@ -193,7 +193,7 @@ def done_args(count=4, pick="2", **skip):
     return out
 
 
-def test_design_done_refuses_before_recording_anything(world, ups, tmp_path, monkeypatch):
+def test_design_done_refuses_before_recording_anything(world, ups, tmp_path, monkeypatch, options_off_later):
     up, pin, rnd = ready(world, ups)
     repo = project(tmp_path)
     go = ("--round", rnd, "--repo", str(repo))
@@ -211,7 +211,7 @@ def test_design_done_refuses_before_recording_anything(world, ups, tmp_path, mon
     refused(run(world, "design-done", *go, *done_args(), session=OTHER_SESSION), "belongs to")
     refused(run(world, "design-done", "--round", "designround-laptop-0000000000000000", *done_args()), "no such round")
     nothing_recorded(world)
-    switch_off(world, monkeypatch)
+    switch_off(world, monkeypatch, options_off_later)
     refused(run(world, "design-done", *go, *done_args()), designhooks.SWITCH_OFF)
     nothing_recorded(world)
 
