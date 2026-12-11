@@ -20,16 +20,18 @@ def load_bridge():
     return mod
 
 
-def bare_bridge(mod):
-    """A GitBridge with only what `run` and `request_stop` use."""
-    b = object.__new__(mod.GitBridge)
-    b.stop, b.stop_at, b.child, b.env = mod.StopFlag(), None, None, dict(os.environ)
+def bare_bridge(mod, tmp_path):
+    """A real GitBridge, built as `main` builds it (nothing is run: no `check_start`)."""
+    args = mod.parse_args([str(tmp_path), "git:file:///nowhere.git", "--mine", "alpha", "--git-store", str(tmp_path / "plan.git"),
+                           "--home-id", "home-alpha-0001", "--owner-pub", str(tmp_path / "owner.pub")])
+    b = mod.GitBridge(args, mod.Logger(None))
+    assert isinstance(b.stop, mod.StopFlag)   # a bridge's stop must be the one that is safe in a signal handler
     return b
 
 
-def test_a_stop_that_arrives_while_the_child_is_being_started_still_ends_it(monkeypatch):
+def test_a_stop_that_arrives_while_the_child_is_being_started_still_ends_it(monkeypatch, tmp_path):
     mod = load_bridge()
-    b = bare_bridge(mod)
+    b = bare_bridge(mod, tmp_path)
     real_popen = subprocess.Popen
 
     def popen_then_stop(*a, **kw):
@@ -45,9 +47,9 @@ def test_a_stop_that_arrives_while_the_child_is_being_started_still_ends_it(monk
     assert b.child is None
 
 
-def test_a_stop_while_a_child_runs_ends_it_within_seconds():
+def test_a_stop_while_a_child_runs_ends_it_within_seconds(tmp_path):
     mod = load_bridge()
-    b = bare_bridge(mod)
+    b = bare_bridge(mod, tmp_path)
     threading.Timer(0.5, b.request_stop).start()
     started = time.monotonic()
     with pytest.raises(mod.Stopped):
@@ -60,8 +62,8 @@ import importlib.util, signal, sys
 spec = importlib.util.spec_from_file_location("relate_bridge_stop_child", sys.argv[1])
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
-b = object.__new__(mod.GitBridge)
-b.stop, b.stop_at, b.child = mod.StopFlag(), None, None
+b = mod.GitBridge(mod.parse_args([sys.argv[2], "git:file:///nowhere.git", "--mine", "alpha", "--git-store", sys.argv[2] + "/plan.git",
+                                  "--home-id", "home-alpha-0001", "--owner-pub", sys.argv[2] + "/owner.pub"]), mod.Logger(None))
 for sig in (signal.SIGTERM, signal.SIGINT):
     signal.signal(sig, lambda *_: b.request_stop())
 print("ready", flush=True)
@@ -70,12 +72,12 @@ while not b.stop.is_set():
 """
 
 
-def test_a_stop_signal_that_lands_inside_the_wait_never_leaves_the_bridge_hanging():
+def test_a_stop_signal_that_lands_inside_the_wait_never_leaves_the_bridge_hanging(tmp_path):
     """`threading.Event.set` takes the Event's lock; a signal handler that calls it while the same thread is inside `Event.wait`
     waits for a lock that thread holds, forever. The stop flag takes no lock, so the process always ends."""
     stuck = []
     for trial in range(30):
-        p = subprocess.Popen([sys.executable, "-c", CHILD, str(BRIDGE)], stdout=subprocess.PIPE, text=True)
+        p = subprocess.Popen([sys.executable, "-c", CHILD, str(BRIDGE), str(tmp_path)], stdout=subprocess.PIPE, text=True)
         try:
             assert p.stdout.readline().strip() == "ready"
             time.sleep(0.02 + 0.01 * (trial % 7))

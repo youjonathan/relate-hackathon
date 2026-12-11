@@ -18,7 +18,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 
 COPY_NAME = re.compile(r"[a-z][a-z0-9-]{0,63}")
@@ -422,6 +421,7 @@ MAX_INVITE = HASH_LIMIT  # an invites/ file over this is not carried (the folder
 MAX_INVITES = 400  # invite files read from one branch, and carried from the local folder
 IDLE_EVERY = 30.0  # git mode: seconds between looks at the remote when no record was sent or received for ACTIVE_WINDOW
 ACTIVE_WINDOW = 600.0  # git mode: the team is active for this many seconds after a record was sent or received (10 minutes)
+KILL_AFTER = 3.0  # seconds from a stop request to the SIGKILL of a child that is still there
 MARKER_POLL = 0.25  # git mode: how often the wait between rounds looks for a new push marker
 MAX_PICTURES = 1000  # picture files read from one branch, and put into one of this home's branches
 PUSH_PACE = 10.0  # seconds a laptop waits between its pushes, times the number of laptops (GitHub recommends at most 6 pushes a minute)
@@ -688,28 +688,30 @@ class GitBridge:
                     break
                 except subprocess.TimeoutExpired:
                     if time.monotonic() >= end:
-                        self.end_child(p, wait=0)
+                        self.end_child(p, kill=True)
                         p.communicate()
                         raise
-                    if self.stop_at is not None and time.monotonic() - self.stop_at >= 3.0:
-                        self.end_child(p, wait=0)
+                    if self.stop_at is not None and time.monotonic() - self.stop_at >= KILL_AFTER:
+                        self.end_child(p, kill=True)
                 input = None
         finally:
             self.child = None
+            if self.stop.is_set():   # whatever of the group ignored the SIGTERM and kept no pipe open does not outlive the stop
+                self.end_child(p, kill=True)
         if self.stop.is_set():
             raise Stopped()
         return subprocess.CompletedProcess(cmd, p.returncode, out, err)
 
     @staticmethod
-    def end_child(p, wait=3.0):
-        """SIGTERM to the child's group (git then removes its own lock files); with `wait=0`, SIGKILL to it."""
+    def end_child(p, kill=False):
+        """SIGTERM to the child's group (git then removes its own lock files); with `kill`, SIGKILL to it."""
         try:
-            os.killpg(p.pid, signal.SIGTERM if wait else signal.SIGKILL)
+            os.killpg(p.pid, signal.SIGKILL if kill else signal.SIGTERM)
         except OSError:
             pass
 
     def request_stop(self):
-        """On SIGTERM or SIGINT: stop between steps, and end any running child now (`run` kills it for good 3 seconds on, if it is still
+        """On SIGTERM or SIGINT: stop between steps, and end any running child now (`run` kills it for good KILL_AFTER seconds on, if it is still
         there). Runs inside a signal handler: it takes no lock and starts no thread."""
         self.stop.set()
         if self.stop_at is None:
