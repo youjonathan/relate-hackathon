@@ -60,6 +60,7 @@
     { grow: 0, turn: 20, relaxed: true, hw: 1.2 },
     { grow: 0, turn: -20, relaxed: true, hw: 1.2 }
   ];
+  var PIN_VARIANT = { grow: -30, turn: -8, relaxed: true, hw: 1.8 };
   var TAG_LINE = 13, TAG_CARD = 17;   // a link tag stands this far (px) from every other line and from the card
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
   var MIN_SIZE = { w: 700, h: 840 }, STEP = 40;   // the smallest size the layout is made for; below it the screen scales the drawing down
@@ -571,10 +572,14 @@
       return m.cross === 0 && lacks(m) === 0 && knots(m) < knots(best);   // among clean arrangements, the one with the fewest knots beside the card
     }
     function clean() { return best.cross === 0 && lacks(best) === 0 && knots(best) === 0; }
-    for (var v = 0; v < VARIANTS.length; v++) {
+    var vs = VARIANTS;
+    for (var v = 0; v < vs.length; v++) {
       LIMIT = Math.min(cap, WORK + WORK_EACH);
-      var m = buildVariant(graph, version, measure, size, VARIANTS[v], siblings, pins);
-      if (!siblings) siblings = m.siblings;
+      var m = buildVariant(graph, version, measure, size, vs[v], siblings, pins);
+      if (!siblings) {
+        siblings = m.siblings;
+        if (m.list.some(function (n) { return n.label.pinText; })) vs = [VARIANTS[0], PIN_VARIANT].concat(VARIANTS.slice(1));   // wider labels: the arrangement that most often found room for them goes second
+      }
       if (better(m)) best = m;
       cap = m.list.length <= WORK_MARKS ? WORK_SMALL : Math.round(WORK_LIMIT * Math.pow(WORK_MARKS / m.list.length, 2));   // a step costs more the more marks there are
       if (clean() || WORK >= cap) break;
@@ -589,8 +594,8 @@
   // another that stood clear without the tags. Each label that still covers another label takes the place (nudge, offset, side) that
   // covers fewer (pairs that overlap in the plan without tags are left: `allowed`), as long as its own overlap cost does not rise; one pass, a few places each. Only runs when some part has pins.
   function plainPairs(graph, version, measure, size) {   // the label pairs that overlap in the same plan with no tags, as `a|b` ids
-    var keep = WORK, keepLimit = LIMIT, m = build(graph, version, measure, size, null), out = {}, sh = labelledOf(m);
-    WORK += keep; LIMIT = keepLimit;   // the steps of this second layout count in WORK too
+    var keep = WORK, keepLimit = LIMIT, keepApart = TASKS_APART, m = build(graph, version, measure, size, null), out = {}, sh = labelledOf(m);
+    WORK += keep; LIMIT = keepLimit; TASKS_APART = keepApart;   // the steps of this second layout count in WORK too
     for (var i = 0; i < sh.length; i++) for (var j = i + 1; j < sh.length; j++) if (hit(sh[i].label.box, sh[j].label.box, 0)) out[sh[i].id + '|' + sh[j].id] = 1;
     return out;
   }
