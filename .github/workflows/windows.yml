@@ -18,6 +18,7 @@ on:
       - tests/conftest.py
       - tests/test_win_*.py
       - tests/windows_suite.txt
+      - tests/ps/**
       - checks/crossplatform_records.py
   schedule:
     - cron: "17 6 * * *"
