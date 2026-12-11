@@ -291,26 +291,36 @@
     return false;
   }
 
+  // stand-in words (picks page): the Graph's helper second line shows an hour or more as whole hours, rounded down,
+  // so its label never needs more than "59 min"'s room; the Helpers screen keeps dur's hours and minutes
+  function durHours(seconds) {
+    var s = Math.max(0, Math.round(seconds));
+    if (s < 3600) return dur(s);
+    var h = Math.floor(s / 3600);
+    return h > 99 ? '>99 h' : h + ' h';
+  }
+
   function worked(ver, graph, now) {
     var verAt = ms(ver.at);
     var elapsed = (now != null && verAt != null) ? Math.max(0, (now - verAt) / 1000) : null;
     var views = {}, rows = [];
     (graph.paths || []).forEach(function (p) {
-      var kind, line, wait = null;
+      var kind, line, gline, wait = null;
       var heardAt = ms(p.heard_at);
       if (p.lit && KIND_OF[p.answer]) {
         kind = KIND_OF[p.answer];
         var after = (heardAt != null && verAt != null) ? Math.max(0, (heardAt - verAt) / 1000) : null;
         line = after == null ? BARE_OF[kind] : LINE_OF[kind] + dur(after);
+        gline = after == null ? line : LINE_OF[kind] + durHours(after);
         wait = after;
       } else if (cannotHearId(p.helper)) {
         kind = 'nohooks'; line = 'Not heard yet'; wait = elapsed;   // waiting will not help: never late
       } else if (elapsed != null && elapsed >= LATE_AFTER_S) {
-        kind = 'late'; line = 'Not heard for ' + dur(elapsed); wait = elapsed;
+        kind = 'late'; line = 'Not heard for ' + dur(elapsed); gline = 'Not heard for ' + durHours(elapsed); wait = elapsed;
       } else {
         kind = 'soon'; line = 'Not heard yet'; wait = elapsed;
       }
-      views[p.helper] = kind === 'nohooks' ? { kind: 'soon', line: 'Cannot hear' } : { kind: kind, line: line };   // the Graph draws it as one that has not heard
+      views[p.helper] = kind === 'nohooks' ? { kind: 'soon', line: 'Cannot hear' } : { kind: kind, line: gline == null ? line : gline };   // the Graph draws it as one that has not heard
       rows.push({ helper: p.helper, path: p, kind: kind, wait: wait, line: line, tool: toolOf(p.helper), listed_by: listedOf(p.helper) });
     });
     return { views: views, rows: rows, elapsed: elapsed, lateAfterS: LATE_AFTER_S };
