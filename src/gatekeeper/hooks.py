@@ -1401,7 +1401,8 @@ def pins_hash_ok(value) -> bool:
 def pin_note(group: list[dict], copy_dir, session: str = "SESSION_ID", agent: str | None = None) -> str:
     """One picture's unheard pins as one note in a person's words: who pinned, on what picture and which part, each pin
     numbered as it is on the picture with its spot in words, the path to the picture to open, and the command that
-    replies. With design options on, each pin whose design round this `agent` owns adds the round's job lines."""
+    replies. With design options on, each pin whose design round this `agent` owns, or that has no owner yet (the pin's
+    own reading gave it to this agent), adds the round's job lines."""
     group = sorted(group, key=lambda p: (int(p["n"]) if p["n"].isdigit() else 0, p["at"], p["id"]))
     who = list(dict.fromkeys(person_name(p["by"]) if plain(p["by"]) else "Someone" for p in group))
     many = len(group) > 1
@@ -1425,7 +1426,7 @@ def pin_note(group: list[dict], copy_dir, session: str = "SESSION_ID", agent: st
     if agent:
         from . import design, designhooks
         if design.switched_on(copy_dir):
-            jobs = [line for p in group if (p.get("round") or {}).get("owner") == agent
+            jobs = [line for p in group if p.get("round") and p["round"].get("owner") in (agent, None)
                     for line in designhooks.job_lines(copy_dir, p["round"], agent, session, p)]
     return "\n".join([head, *lines, seen, ask, *jobs])
 

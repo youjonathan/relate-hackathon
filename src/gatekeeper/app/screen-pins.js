@@ -137,7 +137,7 @@
     return App.get('/api/design').then(function (d) {
       if (S !== mounted) return null;
       mounted.design = d;
-      var rs = list(d && d.rounds).filter(function (r) { return r.pin && r.pin.picture === mounted.bigId && r.state !== 'waiting'; });
+      var rs = list(d && d.rounds).filter(function (r) { return r.pin && r.pin.picture === mounted.bigId && (r.state === 'ready' || r.state === 'picked'); });
       return Promise.all(rs.map(function (r) {
         return App.get('/api/design/' + encodeURIComponent(r.id)).then(function (a) { if (S === mounted && a && a.compare) mounted.compares[r.id] = a.compare; }, function () { /* the next read tries again */ });
       }));
@@ -376,7 +376,7 @@
     rs.forEach(function (r) {
       var cmp = S.compares[r.id];
       h += '<div class="pn-round" data-round="' + esc(r.id) + '"><div class="pn-roundtop s12 t2">' + esc(W.optionsFor + r.pin.n + ': “' + r.pin.words + '”') + '</div>' +
-        (cmp ? App.compare.html(cmp, { compact: true }) : '<div class="note">' + esc(r.owner ? W.optionsWaiting : W.optionsUnowned) + '</div>') + '</div>';
+        ((cmp && (r.state === 'ready' || r.state === 'picked')) ? App.compare.html(cmp, { compact: true }) : '<div class="note">' + esc(r.state === 'unowned' ? W.optionsUnowned : W.optionsWaiting) + '</div>') + '</div>';
     });
     return h + '</div>';
   }
@@ -552,6 +552,7 @@
       if (r.status === 200) {
         mounted.mark = null; mounted.vals.words = ''; mounted.vals.helper = ''; delete mounted.vals.cardPart; delete mounted.vals.options;
         if (r.body && r.body.pin && (r.body.unrouted === true || part === NONE)) mounted.unrouted[r.body.pin] = true;
+        if (r.body && r.body.pin && r.body.round_error) mounted.foot[r.body.pin] = String(r.body.round_error);   // the server's own words: the pin stands, the round was not started
         return read(mounted);
       }
       mounted.err = W.notSaved + reason(r);

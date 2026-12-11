@@ -65,8 +65,8 @@ def test_a_helper_that_owns_a_round_hears_the_job_makes_four_versions_and_the_ro
     assert "Make 4 clearly different versions" in jobs and "never a mock-up" in jobs
     assert "Your own branch stays as it is until a person picks" in jobs
     start_cmd = re.search(r"First make a branch and a folder for each version: (.+)$", jobs, re.M).group(1)
-    finish = re.search(r"with a short title for each version: (.+)$", jobs, re.M).group(1)
-    print("\nUSAGE:\n" + start_cmd + "\n" + finish)
+    assert len(jobs) - len(start_cmd) <= 330, len(jobs)
+    print("\nUSAGE:\n" + start_cmd)
 
     repo = project(tmp_path, STEP)
     started_out = shell(start_cmd, repo)
@@ -78,6 +78,7 @@ def test_a_helper_that_owns_a_round_hears_the_job_makes_four_versions_and_the_ro
         assert where.is_dir() and f"folder {where}, branch design/{hexed}-v{n}" in started_out.stdout
         (where / "colour.txt").write_text(colour, encoding="utf-8")
         git(where, "commit", "-q", "-am", f"version {n}")
+    finish = re.search(r"with a short title for each version: (.+)$", started_out.stdout, re.M).group(1)   # design-start prints it
     finish = finish.replace("--pick N", "--pick 2").replace('"one line of why"', '"the clearest row"')
     for n in range(1, 5):
         finish = finish.replace(f'--title {n} "title"', f'--title {n} "Version {n} colour"')
@@ -98,5 +99,5 @@ def test_a_helper_that_owns_a_round_hears_the_job_makes_four_versions_and_the_ro
     assert git(repo, "branch", "--list", "design/*").count("design/") == 4   # the scratch branches stay
     # recorded once: a second design-done is refused
     again = shell(finish, repo)
-    assert again.returncode == 1 and "already has its versions" in again.stderr
+    assert again.returncode == 1 and "already has its advice" in again.stderr
     up.stop()

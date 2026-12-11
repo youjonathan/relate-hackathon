@@ -127,13 +127,13 @@ def test_the_note_carries_the_job_only_for_the_owner_and_only_with_the_switch_on
     assert "Emma asked for options on this picture: “ugly, show me options”. Make 4 clearly different versions" in extra
     assert "real change to the team's own code, never a mock-up" in extra
     assert "design-start --copy" in extra and "--round designround-laptop-0123456789abcdef" in extra
-    assert f"--session {SESSION}" in extra and extra.count("--title ") == 4 and "design-done --copy" in extra
+    assert f"--session {SESSION}" in extra and "design-done" not in extra   # design-start prints the design-done command
     assert "Your own branch stays as it is until a person picks" in extra
     # another helper, or no agent given: the note is the note it was
     assert hooks.pin_note(group, world.laptop, SESSION, hooks.agent_item_id("laptop", OTHER_SESSION)) == base
     assert hooks.pin_note(group, world.laptop, SESSION, None) == base
     three = hooks.pin_note(group_of("pin-laptop-aaaaaaaaaaaaaaaa", agent, count="3"), world.laptop, SESSION, agent)
-    assert three.count("--title ") == 3 and "Make 3 clearly" in three
+    assert "Make 3 clearly" in three
     # a pin with no round
     plain = group_of("pin-laptop-bbbbbbbbbbbbbbbb", agent)
     plain[0]["round"] = None
@@ -157,6 +157,9 @@ def test_design_start_makes_the_folders_and_branches_and_running_it_twice_is_onc
         assert f"version {n}: folder {folder}, branch design/{hexed}-v{n}" in first.stdout
     second = run(world, "design-start", "--round", rnd, "--repo", str(repo))
     assert second.returncode == 0 and second.stdout == first.stdout
+    finish = first.stdout.strip().splitlines()[-1]   # the last line gives the design-done command, filled in
+    assert "design-done --copy" in finish and f"--round {rnd}" in finish and f"--session {SESSION}" in finish
+    assert finish.count("--title ") == 4 and hooks.DESIGN_DONE_FORM.match(finish[finish.index("PYTHONPATH="):])
     assert git(repo, "branch", "--list", "design/*").count("\n") == 3
 
 
@@ -175,9 +178,9 @@ def test_design_start_refuses_in_one_plain_line(world, ups, tmp_path, monkeypatc
     assert not (repo.parent / "proj-design").exists()
 
 
-def test_a_round_with_no_owner_is_refused(world, ups, tmp_path):
+def test_a_round_with_no_owner_is_refused_by_design_done_only(world, ups, tmp_path):
     up, pin, rnd = ready(world, ups, to_owner=False)
-    refused(run(world, "design-start", "--round", rnd, "--repo", str(project(tmp_path))), "no helper owns")
+    refused(run(world, "design-done", "--round", rnd, "--repo", str(project(tmp_path)), *done_args()), "no helper owns")
 
 
 # ---- design-done --------------------------------------------------------------------------------------
