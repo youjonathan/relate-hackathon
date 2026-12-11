@@ -9,6 +9,7 @@
 
   var selection = null;   // null (automatic), {type: 'card'} or {type: 'helper', id}
   var els = {};
+  var hoverId = null;   // the node (data-node) the pointer or keyboard focus is on, or null
   var QUESTIONS_EVERY_MS = 10000;   // GET /api/questions, only while the `questions` switch is on
   var PINS_EVERY_MS = 10000;        // GET /api/pins, only while the `pins` switch is on
   var pwatch = null;   // the pins read (its `counts` are the open pins on each part), started and stopped by the switch
@@ -228,6 +229,62 @@
     App.redraw();
   }
 
+  // ---- neighbour lighting (docs/app-screens.md, The Graph) ----
+  // Bloom marks each mark group and label with data-node="<item id>" (the change card is "card") and each line and its tag
+  // with data-ends="<id a> <id b>". With class g-focus on the wrapper, look.css dims every one of them that lacks g-near.
+  // Only classes change here, never positions. The node lit is the one under the pointer, else the selected one.
+  function litNode() {
+    if (hoverId) return hoverId;
+    if (selection && selection.type === 'card') return 'card';
+    if (selection && selection.type === 'helper') return selection.id;
+    return null;
+  }
+  function setClass(el, name, on) {
+    var has = el.classList.contains(name);
+    if (on && !has) el.classList.add(name);
+    else if (!on && has) el.classList.remove(name);
+  }
+  function applyFocus() {
+    var g = els.gwrap;
+    if (!g || !g.classList || typeof g.querySelectorAll !== 'function') return;
+    var id = litNode();
+    var all = g.querySelectorAll('[data-node],[data-ends]');
+    var near = {}, i, ends;
+    if (id) {
+      near[id] = true;
+      for (i = 0; i < all.length; i++) {
+        ends = all[i].getAttribute('data-ends');
+        if (ends == null) continue;
+        ends = String(ends).split(/\s+/);
+        if (ends.indexOf(id) >= 0) ends.forEach(function (e) { if (e) near[e] = true; });
+      }
+    }
+    for (i = 0; i < all.length; i++) {
+      var node = all[i].getAttribute('data-node');
+      var e2 = all[i].getAttribute('data-ends');
+      var lit = false;
+      if (id) {
+        if (node != null) lit = !!near[node];
+        else if (e2 != null) lit = String(e2).split(/\s+/).indexOf(id) >= 0;
+      }
+      setClass(all[i], 'g-near', lit);
+    }
+    setClass(g, 'g-focus', !!id);
+  }
+  function setHover(id) {
+    if (id === hoverId) return;
+    hoverId = id;
+    applyFocus();
+  }
+  function nodeOf(e) {
+    var t = e && e.target;
+    var n = t && typeof t.closest === 'function' ? t.closest('[data-node]') : null;
+    return n ? n.getAttribute('data-node') : null;
+  }
+  function onGraphOver(e) { if (!e || e.pointerType !== 'touch') setHover(nodeOf(e)); }
+  function onGraphFocus(e) { setHover(nodeOf(e)); }
+  function onGraphLeave() { setHover(null); }
+
   function topbar(ctx) {
     var h = '<div class="crumb"><span>Graph</span></div>';
     if (ctx.lateCount > 0) {
@@ -274,12 +331,17 @@
       '</div><aside class="props" id="props" style="width:288px"></aside></div>';
     ['canvas', 'gwrap', 'toastbox', 'props'].forEach(function (id) { els[id] = el.querySelector('#' + id); });
     els.canvas.addEventListener('click', onCanvasClick);
+    els.gwrap.addEventListener('pointerover', onGraphOver);   // delegated: one listener, whatever Bloom draws
+    els.gwrap.addEventListener('pointerleave', onGraphLeave);
+    els.gwrap.addEventListener('focusin', onGraphFocus);
+    els.gwrap.addEventListener('focusout', onGraphLeave);
     watchSize();
     if (el.firstChild) kept = { view: el.firstChild, els: els };
   }
 
   function unmount() {   // the drawing is not cleared: Bloom keeps what it drew, and the elements are kept for the next visit
     els = {};
+    hoverId = null;
     qwatch = null; pwatch = null; sortRead = null;   // the frame stops every watch on leaving
     if (resizer) { resizer.disconnect(); resizer = null; }
     if (onWin) { if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onWin); onWin = null; }
@@ -320,6 +382,7 @@
     if (ver && (!graph || !work)) return;   // the newest version's graph is on its way: the drawing stays as it is
     if (!ver) {   // no change signed: Bloom clears its own area
       try { window.Bloom.render(els.gwrap, null); } catch (e) { console.error('Bloom.render failed: ' + e); }
+      applyFocus();
       return;
     }
     var helpers = {};
@@ -344,6 +407,7 @@
     var out;
     try { out = window.Bloom.render(els.gwrap, data); } catch (e) { console.error('Bloom.render failed: ' + e); }
     fitDrawing(out, size);
+    applyFocus();   // a redraw makes new elements: the lighting is put back at once
   }
 
   // The drawing is as big as Bloom laid it out (look.css says 912 x 840); in a room smaller than that it is shrunk as a whole, in a bigger one centred.
