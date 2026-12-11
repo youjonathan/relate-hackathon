@@ -341,6 +341,9 @@ def flow(args, out, port, page, pid, rowbox, proj, work, copy, full_env, context
     S.wait_until(lambda: str((jget(port, "/api/design/" + rid)["round"]["pick"] or {}).get("n") or "") == str(P.PICK),
                  "the pick to be recorded", 30, 0.3)
     step(True, "Use this on version %d is recorded as Jonathan's pick" % P.PICK)
+    S.wait_until(lambda: page.query_selector(".dz-stage .cv-item.cv-picked") is not None and page.query_selector(".dz-stage .cv-state-kept") is not None,
+                 "the stage to show the picked version and Kept on the others", 30, 0.3)
+    step(True, "the stage marks version %d Picked and the others Kept" % P.PICK)
     shot(page, out, "design-used.png")
     if args.video:
         close_part(rec, page)

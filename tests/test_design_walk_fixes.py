@@ -4,7 +4,7 @@ keeps its pictures across a redraw (Talk's dock), and the Pins screen's card nev
 import json
 from pathlib import Path
 
-from test_compare_view import ROUND
+from test_compare_view import PICK_URL, ROUND, compare, item
 from test_pageserver import run_app
 from test_screen_design import FILES, SCREEN_DEF, design, nxt, pic, pin, pins_answer, press, rnd, run, staged, step_pic, text, words
 from test_screen_pins import HASH, KEYBOARD, PICTURE
@@ -101,7 +101,7 @@ def test_keep_pics_puts_the_pictures_already_drawn_back_in_place_of_the_fresh_on
 
 def test_talks_chat_redraws_through_keep_pics():
     src = (APP / "talk-chat.js").read_text()
-    assert "App.compare.keepPics(el, put)" in src
+    assert "App.compare.keepPics(el, function () { el.innerHTML = all; })" in src
 
 
 # ---- E: the pin card on the Pins screen never collapses ----
@@ -110,3 +110,27 @@ def test_the_big_picture_holder_has_the_pictures_width_before_it_loads_and_the_s
     assert 'id="pn-big" style="width:min(100%,800px)"' in s
     css = (APP / "screen-pins.css").read_text()
     assert ".pn-stage{" in css and "min-width:min(100%,288px)" in css.split(".pn-stage{")[1].split("}")[0]
+
+
+# ---- the stage after "Use this" ----
+def pick_run(compares):
+    picked = compare(items=[item(1, state="kept"), item(2, state="picked"), item(3, state="kept"), item(4, state="kept")],
+                     pick={"n": 2, "words": "", "by": "emma", "at": "x"}, can_pick=True)
+    click = {"click": {"attrs": {"data-cv-pick": "2", "data-cv-id": ROUND, "data-cv-url": PICK_URL}, "tag": "BUTTON"}}
+    kw = staged()
+    answers = {"ready": {"round": rnd("ready"), "compare": compare()}, "picked": {"round": rnd("picked"), "compare": picked}}
+    extra = {**kw["extra"], f"/api/design/{ROUND}": [answers[c] for c in compares], PICK_URL: {"pick": "designpick-x", "message": "m1"},
+             "/api/design": [design([rnd("ready")]), design([rnd("picked")])]}
+    return run([click], pins=kw["pins"], des=kw["des"], extra=extra)
+
+
+def test_after_a_pick_the_stage_marks_the_picked_version_and_dims_the_others():
+    s = pick_run(["ready", "picked"])["screen"]
+    assert s.count("cv-picked") >= 1 and s.count('class="cv-state cv-state-picked s12">Picked<') == 1 and s.count("cv-state-kept") == 3
+    assert "Sent to emma-claude to build" in text(s)
+
+
+def test_the_stage_does_not_say_sent_while_its_tiles_still_offer_use_this():
+    # the round is read as picked before the versions' own answer is: the old tiles must not sit under the "Sent to" line
+    s = pick_run(["ready", "ready"])["screen"]
+    assert "cv-picked" not in s and "Sent to emma-claude to build" not in text(s)

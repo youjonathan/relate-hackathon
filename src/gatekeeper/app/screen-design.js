@@ -286,7 +286,7 @@
     if (!have) return '<div class="dz-stage"><div class="dz-working s13 t2">' + esc(W.loadingVersions) + '</div></div>';
     var who = round.owner && (round.owner.name || round.owner.id) || '';
     var h = '<div class="dz-stage">' + inPhones(App.compare.html(have.spec, { stage: true, who: who }));
-    if (round.state === 'picked' && who) h += '<div class="dz-sent s13 t2" role="status">' + esc(W.sentTo + who + W.toBuild) + '</div>';
+    if (round.state === 'picked' && have.spec.pick && who) h += '<div class="dz-sent s13 t2" role="status">' + esc(W.sentTo + who + W.toBuild) + '</div>';
     h += '<div class="dz-next"><label class="dz-next-l s12 t2">' + esc(W.nextLabel) +
       '<textarea class="dz-next-t" data-dz-field="next" rows="2" maxlength="500" placeholder="' + esc(W.nextPh) + '" aria-label="' + esc(W.nextLabel) + '"' + (S.nextBusy ? ' disabled' : '') + '></textarea></label>' +
       '<button type="button" class="btn sm" data-dz="next"' + (S.nextBusy ? ' disabled' : '') + '>' + esc(W.send) + '</button></div>';
