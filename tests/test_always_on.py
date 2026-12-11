@@ -616,3 +616,50 @@ def test_a_missing_graph_without_the_marker_still_refuses(world, ups):
     refused = ups(world.laptop, world.shared, L)
     assert refused.proc.wait(timeout=60) == 1
     assert "graph folder is missing" in refused.stderr()
+
+
+# ---- 3. one time limit for the whole stop ---------------------------------------------------
+
+def test_a_stop_is_clean_and_fast_when_nothing_is_slow(world, capsys):
+    from gatekeeper import always_on
+    from gatekeeper.always_on import AlwaysOn
+    with Gatekeeper.open(world.laptop, lock_attempts=2, lock_wait=0.05) as gk:
+        on = AlwaysOn(gk, world.shared, L, 0.3)
+        on.start()
+        wait_for(lambda: on.state()["last_sync"], "a first sync round")
+        began = time.monotonic()
+        on.stop()
+        took = time.monotonic() - began
+    assert took < always_on.STOP_WAIT / 2, took
+    assert "did not finish" not in capsys.readouterr().err
+    assert json.loads((world.laptop / "state.json").read_text())["up"] is False
+
+
+def test_a_stop_ends_within_its_one_limit_and_names_the_thread_that_did_not_finish(world, capsys, monkeypatch):
+    """A thread that ignores the stop is waited for only as long as the one limit leaves, however many
+    threads are slow; one plain line names it, and the store still closes."""
+    from gatekeeper import always_on
+    from gatekeeper.always_on import AlwaysOn
+    monkeypatch.setattr(always_on, "STOP_WAIT", 1.5)
+    release = threading.Event()
+    with Gatekeeper.open(world.laptop, lock_attempts=2, lock_wait=0.05) as gk:
+        on = AlwaysOn(gk, world.shared, L, 0.3)
+        entered = threading.Event()
+
+        def stuck():  # a sync round that does not look at the stop
+            entered.set()
+            release.wait(30)
+        on._sync_loop = stuck
+        on.start()
+        try:
+            assert entered.wait(10)
+            began = time.monotonic()
+            on.stop()
+            took = time.monotonic() - began
+        finally:
+            release.set()
+    assert took < 1.5 + 3, took
+    err = capsys.readouterr().err
+    lines = [line for line in err.splitlines() if "did not finish within" in line]
+    assert len(lines) == 1 and "gatekeeper-sync" in lines[0] and "1.5 s" in lines[0], err
+    assert json.loads((world.laptop / "state.json").read_text())["up"] is False

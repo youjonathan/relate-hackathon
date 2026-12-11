@@ -27,7 +27,11 @@ from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
 
 LETGO_ENDED_BACK = 3600  # a session the record says ended up to this long before `up` started is still given back
 IDLE_SECONDS = 300  # a connection that sends nothing for this long is closed
-STOP_WAIT = 30.0  # how long a stop waits for the requests in hand
+# One time limit for the whole stop (requests in hand and every thread share it). Every thread is woken by an event at
+# the stop; what is left to wait for is a round in progress: a stopped demo test (about 6 s), a `codex queue` call
+# (`codexwake.LIMIT`, 15 s, which must be allowed to finish so a record is not nudged twice), a sync round. `join --stop`
+# waits 90 s for this, so it comfortably exceeds it.
+STOP_WAIT = 20.0
 WORKING_NAME = "pending.working.jsonl"
 PROGRESS_NAME = "pending.working.progress"
 # this laptop's own Agent's readings, newest first (the tick writes a tool again only when its newest differs)
@@ -993,11 +997,22 @@ class AlwaysOn:
                 self._listener.close()
             with contextlib.suppress(OSError):
                 os.unlink(self.copy.socket_path)
+        deadline = time.monotonic() + STOP_WAIT
         with self._cond:
-            self._cond.wait_for(lambda: self._busy == 0, STOP_WAIT)
+            self._cond.wait_for(lambda: self._busy == 0, max(0.0, deadline - time.monotonic()))
+            late = [f"{self._busy} request{'s' if self._busy != 1 else ''} in hand"] if self._busy else []
         for t in self._threads:
             if t.name in ("gatekeeper-sync", "gatekeeper-wake", "gatekeeper-room", "gatekeeper-demo-tests", "gatekeeper-letgo"):
-                t.join(STOP_WAIT)
+                t.join(max(0.0, deadline - time.monotonic()))
+                if t.is_alive():
+                    late.append(t.name)
+        if late:
+            # Nothing abandoned here is half done on disk: every record is written by the store's writer thread, which
+            # `gk.close()` below lets finish what it holds; files are written whole (`_atomic_write`, `os.replace`) and a
+            # stray temporary file is harmless; a note file half taken in carries on from its progress file next run;
+            # a later write of the state file is refused (`_closed`); a helper process a thread started runs on by itself.
+            print(f"up: stop: did not finish within {STOP_WAIT:g} s: {', '.join(late)}; closing anyway",
+                  file=sys.stderr, flush=True)
         error = None
         try:
             self.gk.close()
