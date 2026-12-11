@@ -5335,7 +5335,10 @@ def uninstall_shared(folder) -> list[str]:
             out.append(f"{f}: removed our status line from {SETTINGS}")
     launcher = folder / LAUNCHER_PATH
     if launcher.exists():
-        if launcher.read_bytes().replace(b"\r\n", b"\n") == LAUNCHER.encode("utf-8"):  # a Windows checkout may hold CRLF
+        text = launcher.read_bytes()
+        if oscompat.IS_WINDOWS:
+            text = text.replace(b"\r\n", b"\n")  # a Windows checkout may hold CRLF
+        if text == LAUNCHER.encode("utf-8"):
             launcher.unlink()
             out.append(f"{folder}: deleted {LAUNCHER_PATH}")
         else:
