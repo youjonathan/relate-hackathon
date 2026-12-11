@@ -104,7 +104,12 @@ WORDS = {
     # stand-in words (picks page)
     "bad_answer": "--answer takes publish=yes or publish=no, not {given}; nothing was made",
     # stand-in words (picks page)
-    "publish_question": "Do you want to push the team's plan to this repo?",
+    "publish_ask_public": ("{url} is a public repository: anyone on the internet can read what is pushed there, including every "
+                           "signed change with its words and reasons, and who signed it and when. Push the team's plan to this repo?"),
+    # stand-in words (picks page)
+    "publish_ask_unknown": ("{url} may be a public repository (it could not be checked). If it is, anyone on the internet can read "
+                            "what is pushed there, including every signed change with its words and reasons, and who signed it "
+                            "and when. Push the team's plan to this repo?"),
     # stand-in words (picks page)
     "check_skipped_app": "Could not check that {login} is a collaborator of {repo}. Going on; check it on GitHub if the team's copies cannot push.",
 }
@@ -1061,7 +1066,7 @@ def publish_step(url: str, kept: dict | None, blocked: bool = False, also=(), pr
     if EVENTS is not None:   # the app answers with `--answer publish=yes|no`; with none, it is asked and nothing is made
         given = GIVEN_ANSWERS.get("publish")
         if given is None:
-            event("ask", key="publish", text=f"{publish_paragraph(url, seen, prefix)} {WORDS['publish_question']}")
+            event("ask", key="publish", text=WORDS["publish_ask_public" if seen == "public" else "publish_ask_unknown"].format(url=url))
             raise Asked()
         answer = given
     else:

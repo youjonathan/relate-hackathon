@@ -439,13 +439,14 @@ def github_person_slip(copy: Copy, home: JoinHome, state: dict, name: str, data:
     if held:   # an earlier run signed her slip and stopped before the helper's: nothing new is signed for her
         say(f"The slip for {person} is already installed in this copy; nothing new is signed for {person}.")
         return None, None
+    from_app = answers is not None   # the app cannot ask; a terminal can
     if answers is None:
         need_terminal("check the key's fingerprint")
         answers = TerminalAnswers()
     try:
         user = githubkeys.read_user(data["github"])
         if git_url is not None:
-            start.admit_collaborator(user.login, git_url, answers is not None)   # git mode: a collaborator of the repo, or not admitted (the app cannot ask: it goes on and says so)
+            start.admit_collaborator(user.login, git_url, from_app)   # git mode: a collaborator of the repo, or not admitted (the app cannot ask: it goes on and says so)
         found = githubkeys.read_relate_keys(user.login)
         if not found:
             raise JoinError(f"{user.login} has no Relate key on GitHub; {person} signs in with GitHub in the "

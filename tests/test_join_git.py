@@ -427,3 +427,21 @@ def test_join_invite_from_the_app_goes_on_when_the_collaborator_check_cannot_be_
     with pytest.raises(join.StartError, match="noor is not a collaborator of team/pantry-weekend"):
         join.github_person_slip(None, SimpleNamespace(requests=Path("/x")), {"invites": {}}, NEW_COPY, data, None,
                                 "https://github.com/team/pantry-weekend", app)
+
+
+def test_join_invite_in_a_terminal_asks_to_carry_on_when_the_collaborator_check_cannot_be_made(monkeypatch):
+    monkeypatch.setattr(join, "need_terminal", lambda why: None)
+    monkeypatch.setattr(start, "need_terminal", lambda why: None)
+    monkeypatch.setattr(join, "person_slip_matches", lambda copy, name, data: False)
+    monkeypatch.setattr(join, "names_in_use", lambda home, copy, state: set())
+    monkeypatch.setattr(copy_mod, "load_slipbook", lambda copy: (SimpleNamespace(history=lambda person: []), []))
+    monkeypatch.setattr(githubkeys, "read_user", lambda login: SimpleNamespace(login=login, id=7))
+    monkeypatch.setattr(githubkeys, "check_repo_access", lambda login, repo: None)
+    monkeypatch.setattr(githubkeys, "read_relate_keys", lambda login: pytest.fail("a no must stop before the key is read"))
+    asked = []
+    monkeypatch.setattr(start, "ask", lambda prompt: asked.append(prompt) or "no")
+    data = {"person": "noor", "github": "noor", "person_key": "x"}
+    with pytest.raises(join.StartError, match="Not admitted: noor's place on team/pantry-weekend was not checked"):
+        join.github_person_slip(None, SimpleNamespace(requests=Path("/x")), {"invites": {}}, NEW_COPY, data, None,
+                                "https://github.com/team/pantry-weekend")   # no answers: a terminal
+    assert len(asked) == 1 and "Admit them without it?" in asked[0]

@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -283,3 +284,20 @@ def test_a_judge_owned_home_has_no_key_in_start_json_and_start_does_not_need_one
     args = start.build_parser().parse_args(["--home", str(kit), "--github", LOGIN, "--person", "judge"])
     with pytest.raises(_Reached):   # not a KeyError on saved["key"]
         start.run(args)
+
+
+def test_the_public_repo_ask_event_is_a_short_paragraph_with_no_terminal_flag(monkeypatch):
+    from gatekeeper import start
+    sent = []
+    monkeypatch.setattr(start, "EVENTS", SimpleNamespace(send=lambda name, **f: sent.append((name, f))))
+    monkeypatch.setattr(start, "GIVEN_ANSWERS", {})
+    url = "https://github.com/team/pantry-weekend"
+    for seen in ("public", "unknown"):
+        sent.clear()
+        monkeypatch.setattr(start, "repo_visibility", lambda u, also=(): seen)
+        with pytest.raises(start.Asked):
+            start.publish_step(url, None)
+        (name, fields), = sent
+        text = fields["text"]
+        assert name == "ask" and fields["key"] == "publish" and url in text
+        assert len(text) < 600 and "--" not in text and text.endswith("Push the team's plan to this repo?")
