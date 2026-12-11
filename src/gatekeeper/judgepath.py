@@ -407,6 +407,21 @@ def is_judge_copy(copy_dir) -> bool:
     return _read(copy_dir) is not None
 
 
+def is_owned_copy(copy_dir) -> bool:
+    """A judge's copy the judge owns (`make_owned`: judge.json says `owned`), not the played viewer copy."""
+    data = _read(copy_dir)
+    return data is not None and data.get("owned") is True
+
+
+def owned_person(copy_dir) -> str | None:
+    """The judge's person name in a copy they own and hold a GitHub person slip in (the page server runs as that person,
+    so the owner signs and asks as themselves); None for a viewer's copy and for an owned copy with no person slip."""
+    data = _read(copy_dir)
+    if data is None or data.get("owned") is not True or not isinstance(data.get("github"), str) or not data["github"]:
+        return None
+    return PERSON
+
+
 def tour_seen(copy_dir) -> dict:
     """Records that the tour was shown once (it opens by itself only the first time)."""
     from .start import write_json

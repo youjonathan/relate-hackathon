@@ -64,6 +64,7 @@ def test_the_app_finds_it_as_a_judge_home_apart_from_starts_own(made):
     home, answer, listed = made
     assert [h["kind"] for h in listed] == ["judge"]
     assert listed[0]["copy_dir"] == answer["copy_dir"] and listed[0]["person"] == "judge" and listed[0]["port"] is None
+    assert listed[0]["owned"] is False   # the viewer's copy: the app keeps starting it as before
     with pytest.MonkeyPatch.context() as mp:   # a later ./start in the same folder makes its own home, never this one
         mp.setenv("HOME", str(home))
         from gatekeeper.start import default_home
@@ -323,6 +324,19 @@ def test_the_page_says_it_is_owned_and_names_the_stories_copies(owned, monkeypat
     assert got["mark"] == "From the example's story" and got["judge"] is True and got["tour_seen"] is False
 
 
+def test_an_owned_copy_with_no_github_person_has_no_person_and_stays_a_viewer_to_talk(owned, monkeypatch):
+    _, _, answer, _ = owned
+    mine = [h for h in desktop.homes() if h["home"] == answer["home"]]
+    assert judgepath.is_owned_copy(answer["copy_dir"]) and judgepath.owned_person(answer["copy_dir"]) is None
+    assert [(h["owned"], h["person"]) for h in mine] == [(True, None)]
+    page = Live(Path(answer["copy_dir"]), person=judgepath.PERSON)   # a page server told a person anyway: the viewer's one-person team
+    try:
+        assert page.get("/api/copies")[1]["laptop"] == "judge-laptop"
+        assert page.server.talk_chat._team_people() == ["judge"]
+    finally:
+        page.stop()
+
+
 def test_the_saved_example_is_unchanged_by_the_maker_taking_a_key():
     import importlib.util
     spec = importlib.util.spec_from_file_location("make_example_check", judgepath.MAKE_EXAMPLE)
@@ -376,6 +390,20 @@ def test_with_github_the_judge_person_is_the_apps_key(tmp_path, monkeypatch):
         who = {p["person"]: p for p in desktop.people(answer["copy_dir"])}
         assert who["judge"]["form"] == "github" and who["judge"]["github"] == "Octo" and who["judge"]["github_key"] == text
         assert json.loads((Path(answer["home"]) / "judge.json").read_text())["github"] == "octo"
+        # the app asks `homes`: an owned copy with a GitHub person slip runs as that person
+        mine = [h for h in desktop.homes() if h["home"] == answer["home"]]
+        assert [(h["kind"], h["owned"], h["person"]) for h in mine] == [("judge", True, "judge")]
+        assert judgepath.owned_person(answer["copy_dir"]) == "judge" and judgepath.is_owned_copy(answer["copy_dir"])
+        # the page server as the real judge: the laptop is the real laptop copy, Talk lists the copy's own people and lets the owner ask
+        page = Live(Path(answer["copy_dir"]), person=judgepath.PERSON)
+        try:
+            assert page.get("/api/copies")[1]["laptop"] == "judge-laptop"
+            people = page.server.talk_chat._team_people()
+            assert "judge" in people and people != ["judge"]
+            monkeypatch.setattr(assistant, "connected", lambda: True)
+            assert page.get("/api/talk/chat")[1]["can_ask"] is True
+        finally:
+            page.stop()
     finally:
         if answer.get("ok"):
             judgepath.stop_team(Path(answer["home"]))

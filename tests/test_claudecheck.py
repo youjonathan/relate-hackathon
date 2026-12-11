@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import claudecheck, claudecode
+from gatekeeper import assistant, claudecheck, claudecode, talk, talkanswers, talkchat, talknext, talkwrites
 
 ROOT = Path(__file__).resolve().parent.parent
 SIGNED_IN = '#!/bin/sh\nif [ "$1 $2" = "auth status" ]; then echo \'{"loggedIn": true, "authMethod": "claude.ai"}\'; exit 0; fi\nexit 2\n'
@@ -48,8 +48,10 @@ def lone(monkeypatch, tmp_path):
     monkeypatch.setattr(claudecode, "INSTALL_PLACES", ("~/.local/bin/claude", "~/.claude/local/claude",
                                                        str(tmp_path / "opt-homebrew-bin" / "claude"), str(tmp_path / "usr-local-bin" / "claude")))
     claudecode._reset()
+    claudecheck._kept = None
     yield home
     claudecode._reset()
+    claudecheck._kept = None
 
 
 # ---- installed or not --------------------------------------------------------------------------------------------
@@ -204,3 +206,71 @@ def test_talk_and_the_screen_share_one_status_check(lone):
     assert claudecode.auth_signed_in(cmd) is True and claudecheck.check()["signed_in"] is True
     program(lone / ".local" / "bin" / "claude", NOT_SIGNED_IN)
     assert claudecode.auth_signed_in(cmd) is False and claudecheck.check()["signed_in"] is False
+
+
+# ---- Talk's "no Claude Code" words follow this check's answer ----------------------------------------------------
+
+INSTALL_LINE_WORDS = f"{INSTALL_WORDS}: {claudecheck.INSTALL_LINE}"
+
+
+@pytest.fixture
+def no_assistant(lone, monkeypatch):
+    """Nothing connected: no key, no relay (Claude Code is not enabled on the page server here)."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(assistant, "_HELD_KEY", "")
+    monkeypatch.setattr(assistant, "relay_url", lambda: "")
+    claudecheck._kept = None
+    yield lone
+    claudecheck._kept = None
+
+
+def talk_lines():
+    """The line each Talk place gives when nothing is connected: talk, talknext (ask and news), talkanswers."""
+    lines = []
+    for call in (lambda: talk.ask("Hello?", [], None), lambda: talknext.ask([], []), lambda: talknext.ask_news([]),
+                 lambda: talkanswers.ask_model("Q?", [], [])):
+        with pytest.raises((talk.TalkError, talknext.TalkNextError)) as e:
+            call()
+        lines.append(str(e.value))
+    return lines
+
+
+def test_talk_not_installed_gives_the_install_step_everywhere(no_assistant):
+    assert talk_lines() == [INSTALL_LINE_WORDS] * 4
+    assert claudecheck.not_connected_words(talkchat.NO_KEY) == INSTALL_LINE_WORDS
+    assert claudecheck.not_connected_words(talkwrites.NO_KEY) == INSTALL_LINE_WORDS
+    assert "sign in" not in INSTALL_LINE_WORDS
+
+
+def test_talk_installed_but_not_signed_in_gives_the_sign_in_step(no_assistant):
+    program(no_assistant / ".local" / "bin" / "claude", NOT_SIGNED_IN)
+    assert talk_lines() == [talk.NO_KEY, talknext.NO_KEY, talknext.NEWS_NO_KEY, talk.NO_KEY]
+    assert claudecheck.not_connected_words(talkchat.NO_KEY) == talkchat.NO_KEY
+    assert claudecheck.not_connected_words(talkwrites.NO_KEY) == talkwrites.NO_KEY
+
+
+def test_talk_signed_in_is_never_told_to_sign_in(no_assistant):
+    program(no_assistant / ".local" / "bin" / "claude", SIGNED_IN)
+    lines = talk_lines()
+    assert lines == [claudecheck.READY_NOT_USED] * 4
+    assert all("sign in" not in line.lower() and "installed" not in line.lower() for line in lines)
+
+
+def test_the_answer_is_kept_a_few_seconds_then_asked_again(no_assistant):
+    where = program(no_assistant / ".local" / "bin" / "claude", NOT_SIGNED_IN)
+    assert claudecheck.not_connected_words("sign in") == "sign in"
+    program(where, SIGNED_IN)
+    os.utime(where, ns=(1, 1))                        # a program put in its place is asked again at once
+    assert claudecheck.not_connected_words("sign in") == claudecheck.READY_NOT_USED
+
+
+def test_the_chat_and_the_turn_route_say_the_same_install_step(no_assistant, tmp_path):
+    from test_talk_routes import Live, WHO, played_until, AFTER_JONATHAN_BEFORE_MATTHEW
+    page = Live(played_until(tmp_path / "x", AFTER_JONATHAN_BEFORE_MATTHEW))
+    try:
+        status, chat = page.get("/api/talk/chat")
+        assert status == 200 and chat["can_ask"] is False and chat["cannot_ask"] == INSTALL_LINE_WORDS
+        status, body = page.post("/api/talk", {"asked": WHO})
+        assert status == 503 and body["reason"] == INSTALL_LINE_WORDS
+    finally:
+        page.stop()

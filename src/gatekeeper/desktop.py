@@ -9,6 +9,9 @@ prints one JSON list, ordered by home name, of each home under the folder `start
           of the saved example with no person and no port; the app opens it on Product and asks for no sign-in.
   "join": no `start.json` but a `join.json` whose role is "joiner" (a machine that ran `join CODE`); it has
           no person (the page server starts without --person) and no port.
+  A judge home also has `owned` (true when the judge owns the copy, `judgepath.is_owned_copy`) and, when owned, `person` is the
+  judge's person name only if they hold a GitHub person slip (`judgepath.owned_person`), else null: the app starts the page
+  server with `--person <person>` and runs the usual person check for an owned copy.
 A home whose file cannot be read is left out.
 
     PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.desktop people COPY_DIR
@@ -46,7 +49,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import invitecodes, share, sshkeys, switches, teamrelease
+from . import invitecodes, judgepath, share, sshkeys, switches, teamrelease
 from .copy import Copy, CopyError, load_slipbook
 from .start import TEAM_KINDS, StartError, default_home, read_json, Home, up_pid
 
@@ -72,9 +75,16 @@ def homes() -> list[dict]:
             continue
         if state:
             person = state.get("person")
-            found.append({"kind": "judge" if state.get("judge") is True else "start", "project": state.get("project"),
-                          "person": person if isinstance(person, str) and person else None,
-                          "copy_dir": str(home.copy), "home": str(home.root), "port": state.get("port")})
+            judge = state.get("judge") is True
+            owned = judge and judgepath.is_owned_copy(home.copy)
+            if owned:   # the judge owns it: the page server runs as their person when they hold a GitHub person slip, else with none
+                person = judgepath.owned_person(home.copy)
+            entry = {"kind": "judge" if judge else "start", "project": state.get("project"),
+                     "person": person if isinstance(person, str) and person else None,
+                     "copy_dir": str(home.copy), "home": str(home.root), "port": state.get("port")}
+            if judge:
+                entry["owned"] = owned
+            found.append(entry)
         elif joined and joined.get("role") == "joiner":
             found.append({"kind": "join", "project": joined.get("project"), "person": None,
                           "copy_dir": str(home.copy), "home": str(home.root), "port": None})

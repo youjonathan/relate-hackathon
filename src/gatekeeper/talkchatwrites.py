@@ -16,7 +16,7 @@ import types
 import time
 from datetime import datetime, timezone
 
-from . import assistant, client, decided, handout, handoutauto, invites, invitetalk, questiondraft, queuestate, switches, talknext, talkchat, talkrecords
+from . import assistant, claudecheck, client, decided, handout, handoutauto, invites, invitetalk, questiondraft, queuestate, switches, talknext, talkchat, talkrecords
 from .appwrites import WriteError
 from .pagedata import PageDataError
 
@@ -77,8 +77,9 @@ class TalkChatWrites:
 
     def _team_people(self) -> list:
         from . import judgepath
-        if self.person is not None and judgepath.is_judge_copy(self.root):
-            return [self.person]   # the judge's copy plays the example's people; the one who reads it is the judge
+        if self.person is not None and judgepath.is_judge_copy(self.root) and judgepath.owned_person(self.root) != self.person:
+            return [self.person]   # the viewer's copy plays the example's people; the one who reads it is the judge
+        # an owned copy whose page server runs as the judge's real person lists the slips like any copy: the judge asks as themselves
         from .copy import Copy, load_slipbook
         try:
             book, _ = load_slipbook(Copy.open(self.root))
@@ -223,7 +224,7 @@ class TalkChatWrites:
         if self.person is not None and assistant.connected():
             ask = {"can_ask": True, "cannot_ask": ""}
         else:
-            ask = {"can_ask": False, "cannot_ask": talkchat.NO_PERSON if self.person is None else talkchat.NO_KEY}
+            ask = {"can_ask": False, "cannot_ask": talkchat.NO_PERSON if self.person is None else claudecheck.not_connected_words(talkchat.NO_KEY)}
         return {"ok": True, "person": feed["person"], **ask, "team": feed["team"], "you": feed["you"],
                 "decided": feed["decided"]}
 
