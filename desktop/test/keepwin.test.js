@@ -51,7 +51,7 @@ test('the token is in no argv and no environment value of the child; the child g
     for (const secret of [TOKEN, REFRESH, encoded]) { assert.ok(!JSON.stringify(l.argv).includes(secret)); assert.ok(!l.envValues.includes(secret)); }
     assert.deepEqual(l.argv.slice(0, 2), ['-m', 'gatekeeper.secretstore']);
     assert.ok(['get', 'put', 'delete'].includes(l.argv[2]) && l.argv[3] === 'github' && l.argv.length === 4);
-    const extra = l.envKeys.filter((k) => !['PATH', 'HOME', 'LOGNAME', 'USERNAME', 'USERPROFILE', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'APPDATA', 'LOCALAPPDATA', 'HOMEDRIVE', 'HOMEPATH', 'TEMP', 'TMP', '__CF_USER_TEXT_ENCODING'].includes(k));
+    const extra = l.envKeys.filter((k) => !['PATH', 'HOME', 'LOGNAME', 'USERNAME', 'USERPROFILE', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'APPDATA', 'LOCALAPPDATA', 'HOMEDRIVE', 'HOMEPATH', 'TEMP', 'TMP', 'LOGONSERVER', 'SYSTEMDRIVE', 'USERDOMAIN', '__CF_USER_TEXT_ENCODING'].includes(k));
     assert.deepEqual(extra, ['DO_NOT_TRACK', 'ELECTRON_RUN_AS_NODE', 'PYTHONPATH', 'RELATE_SECRETSTORE']);
     assert.ok(l.envValues.includes(path.join(dir, 'src')));
   }

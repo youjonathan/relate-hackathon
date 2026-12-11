@@ -14,7 +14,7 @@ test('kitPython: .venv/bin/python on the Mac, .venv\\Scripts\\python.exe on Wind
 });
 
 test('dataDir: the Mac path is unchanged; Windows uses AppData\\Local', () => {
-  assert.equal(lib.dataDir('/h', 'x', 'darwin'), '/h/Library/Application Support/x-desktop');
+  assert.equal(lib.dataDir('/h', 'x', 'darwin'), path.join('/h', 'Library', 'Application Support', 'x-desktop'));
   assert.equal(lib.dataDir('/h', 'x', 'win32'), path.join('/h', 'AppData', 'Local', 'x-desktop'));
 });
 

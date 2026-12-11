@@ -127,12 +127,12 @@ test('runner: stop sends SIGINT to the child pid and the phase is stopped', asyn
   assert.deepEqual(signals, ['SIGINT']);
   const after = h.runner.state();
   assert.equal(after.phase, 'stopped');
-  assert.ok(after.lines.includes('stopped by Ctrl-C'));
+  if (process.platform !== 'win32') assert.ok(after.lines.includes('stopped by Ctrl-C'));   // Windows ends the child hard: it cannot say it
   assert.equal(isAlive(s.pid), false);
   await h.runner.stop();                         // nothing running: resolves
 });
 
-test('runner: a child that ignores SIGINT gets SIGTERM after the wait', async () => {
+test('runner: a child that ignores SIGINT gets SIGTERM after the wait', { skip: process.platform === 'win32' && 'Windows ends the child at once: there is no signal to ignore' }, async () => {
   const signals = [];
   const kill = (pid, sig) => { signals.push(sig); return process.kill(pid, sig); };
   const h = harness('stubborn', { kill, killAfterMs: 150 });

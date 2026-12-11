@@ -361,7 +361,7 @@ test('lib: a judge copy already on screen is not started again by a second show'
 });
 
 test('lib: the judge path’s pure parts', () => {
-  assert.equal(lib.judgeFolderDefault('/Users/emma', 'All-Nighter'), '/Users/emma/All-Nighter Clipboard');
+  assert.equal(lib.judgeFolderDefault('/Users/emma', 'All-Nighter'), path.join('/Users/emma', 'All-Nighter Clipboard'));
   assert.equal(lib.judgeFolderOk('/Users/emma/All-Nighter Clipboard'), true);
   for (const bad of ['', 'relative/folder', '/a\nb', '/a\0b', null, 3, '/' + 'x'.repeat(1100)]) assert.equal(lib.judgeFolderOk(bad), false, String(bad));
   assert.equal(lib.needsPersonCheck({ kind: 'judge' }, { login: 'emma' }, false), false);

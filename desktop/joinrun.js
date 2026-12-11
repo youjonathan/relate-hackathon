@@ -86,7 +86,8 @@ function freshState() {
 
 function createJoinRunner(deps) {
   const { spawn, python, repo, env, onChange } = deps;
-  const kill = deps.kill || process.kill.bind(process);
+  // Windows has no signal to a child: process.kill ends only that one process, hard, and not what it started. There the whole tree is ended.
+  const kill = deps.kill || (process.platform === 'win32' ? (pid) => { require('./winproc.js').killTree(pid); } : process.kill.bind(process));
   const killAfterMs = deps.killAfterMs === undefined ? KILL_AFTER_MS : deps.killAfterMs;
   let st = freshState();
   let child = null;
