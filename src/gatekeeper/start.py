@@ -124,7 +124,7 @@ def bridge_pid(home: Home) -> int | None:
 
 def pid_gone(pid: int) -> bool:
     if oscompat.IS_WINDOWS:   # `os.kill(pid, 0)` would end the process there
-        return oscompat.pid_alive(pid) is False or command_of(pid) is None
+        return oscompat.pid_alive(pid) is False   # an ended process is not 'still active' even before it is collected
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

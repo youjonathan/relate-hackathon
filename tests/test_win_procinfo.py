@@ -199,9 +199,7 @@ def test_start_pid_gone_on_windows_never_calls_os_kill(monkeypatch):
     assert start.pid_gone(41) is True
     fake_layer(monkeypatch, alive=True)
     assert start.pid_gone(41) is False
-    fake_layer(monkeypatch, alive=True, command=None)   # exited but not collected: gone for our purposes
-    assert start.pid_gone(41) is True
-    fake_layer(monkeypatch, alive=None)                 # could not be told: the command line decides
+    fake_layer(monkeypatch, alive=None)                 # could not be told: not gone
     assert start.pid_gone(41) is False
 
 
