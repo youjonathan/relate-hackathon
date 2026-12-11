@@ -316,8 +316,10 @@
     if (!items.length) return '';
     items.sort(function (a, b) {
       if (a.rank !== b.rank) return a.rank - b.rank;
-      if (a.rank === 0) return (a.row.wait == null ? Infinity : a.row.wait) - (b.row.wait == null ? Infinity : b.row.wait);
-      return 0;
+      var aw = a.row.wait == null ? Infinity : a.row.wait, bw = b.row.wait == null ? Infinity : b.row.wait;
+      if (a.rank === 0 && aw !== bw) return aw - bw;                                  // heard: shortest first
+      if (a.rank === 1 && aw !== bw) return aw === Infinity ? 1 : bw === Infinity ? -1 : bw - aw;   // waiting: longest first
+      return natural(a.h.name, b.h.name);
     });
     var slowest = 0;
     items.forEach(function (it) { if (it.rank === 0 && it.row.wait != null && it.row.wait > slowest) slowest = it.row.wait; });
@@ -342,20 +344,21 @@
   }
 
   function overTimeHtml(ctx, list) {
-    var now = ctx.now != null ? ctx.now : Date.now(), from = now - WINDOW_MS, rows = [], t0 = null;
+    var real = ctx.now != null ? ctx.now : Date.now(), now = Math.floor(real / 60000) * 60000, from = now - WINDOW_MS, rows = [], t0 = null;   // the axis end is the whole minute: the screen's html must not change every second
     list.forEach(function (h) {
       var ws = (h.works || []).map(function (w) { return { w: w, at: typeof w.at === 'string' ? ms(w.at) : null }; })
-        .filter(function (x) { return x.at != null && x.at >= from && x.at <= now; })
+        .filter(function (x) { return x.at != null && x.at >= from && x.at <= real; })
         .sort(function (a, b) { return a.at - b.at; });
       if (!ws.length) return;
       if (t0 == null || ws[0].at < t0) t0 = ws[0].at;
       rows.push({ h: h, ws: ws });
     });
     if (!rows.length) return '';
-    var span = Math.max(now - t0, 60000);
+    rows.sort(function (a, b) { return a.ws[0].at - b.ws[0].at || natural(a.h.name, b.h.name); });
+    var span = Math.max(now - t0, 60000), leftT = clockTime(new Date(t0).toISOString()), rightT = clockTime(new Date(t0 + span).toISOString());
     function pct(t) { return Math.min(100, Math.max(0, (t - t0) / span * 100)); }
     var out = '<div class="hp-card hp-over"><div class="hd">Work over time</div>' +   // stand-in words (picks page)
-      '<div class="hp-axis"><span class="secs">' + esc(clockTime(new Date(t0).toISOString())) + '</span><span class="secs">' + esc(clockTime(new Date(now).toISOString())) + '</span></div>';
+      '<div class="hp-axis"><span class="secs">' + esc(leftT) + '</span><span class="secs">' + esc(clockTime(new Date(now).toISOString())) + '</span></div>';
     rows.forEach(function (r) {
       var seen = r.h.last_seen ? ms(r.h.last_seen) : null;
       var track = '<div class="hp-track">';

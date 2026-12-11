@@ -1,6 +1,6 @@
 """Does the Graph screen's banner ("<name> made this change.", `#toastbox .toast`) cover a helper's label?
 
-    /opt/miniconda3/bin/python tools/graph-banner-check/stills.py OUT_DIR [--browser PATH] [--size WxH] [--scale N] [--route HASH]
+    /opt/miniconda3/bin/python tools/graph-banner-check/stills.py OUT_DIR [--browser PATH] [--size WxH] [--scale N] [--route HASH] [--ready SELECTOR]
 
 Plays the saved example (demo/sessions/example) as tools/screen-stills/stills.py does, opens `#/graph` at session time 11:02:10 (`--at`; the banner shows only in the 30 s after the
 signing at 11:02:00, so not at 11:02:48 where screen-stills takes `graph.png`), and takes two pictures there: Talk's docked chat closed (`graph-dock-closed.png`) and open
@@ -8,7 +8,7 @@ signing at 11:02:00, so not at 11:02:48 where screen-stills takes `graph.png`), 
 (`[data-node]`, `.bl`, `.bn`, `.bh`, `.gcard`, the link tags) and prints one line per state:
 `PASS graph-dock-closed canvas=WxH banner=x,y,w,h` or `FAIL graph-dock-closed banner overlaps <name> label` (a banner wider than the canvas is a FAIL too).
 With `--route HASH` (default `#/graph`) for any other route it takes the same two pictures there, named `<slug>-dock-closed.png` and `<slug>-dock-open.png` (the slug is the route
-without `#/`, slashes as hyphens: `#/helpers` gives `helpers`), skips the banner measurement and prints `PASS <name>` when the page drew with no console error. One size per run; call it again for another `--size`.
+without `#/`, slashes as hyphens: `#/helpers` gives `helpers`), skips the banner measurement and prints `PASS <name>` when the page drew with no console error. `--ready SELECTOR` is what the screen must show before its pictures (default `.hp-table .hp-row` for `#/helpers…`; any other route needs it). One size per run; call it again for another `--size`.
 Writes `stills.json` and `stills.log`. Exit 1 on a FAIL, a page console error or any failure. Uses screen-stills' own setup
 (imported, not copied); run it from the repo root with a Python that has Playwright (`modal_check.py` runs it on Modal).
 """
@@ -29,6 +29,15 @@ spec.loader.exec_module(ss)
 def slug_of(route):
     """`#/helpers/x` -> `helpers-x`: the picture names of a route."""
     return (route.lstrip("#").strip("/").replace("/", "-") or "route")
+
+
+def ready_of(args):
+    """The selector a route that is not the Graph must show before its pictures: --ready, else the Agents rows for `#/helpers…`; no other route has a default."""
+    if args.ready:
+        return args.ready
+    if args.route.startswith("#/helpers"):
+        return ".hp-table .hp-row"
+    raise ss.Failure("a route other than #/graph and #/helpers needs --ready SELECTOR (what the screen shows when it has drawn)")
 
 
 def states_of(route):
@@ -108,7 +117,9 @@ def run(args):
             ss.wait_until(at_moment, "the session clock to reach %s" % args.at, 150, 0.2)
             page.evaluate("(h) => { location.hash = h; }", args.route)
             graph = args.route == "#/graph"
-            want = {"sel": [".gwrap .gcard", "[data-helper]"]} if graph else {"sel": ["*"]}   # what screen-stills waits for before its graph.png; any other route: something drawn
+            want = {"sel": [".gwrap .gcard", "[data-helper]"]} if graph else {"sel": [ready_of(args)]}   # what screen-stills waits for before its graph.png; any other route: the --ready selector
+            if graph and args.ready:
+                want = {"sel": [args.ready]}
             for name, dock_open in states_of(args.route):
                 ss.talk_dock(page, dock_open)
                 try:
@@ -161,6 +172,7 @@ def main():
     ap.add_argument("--at", default="11:02:10", metavar="HH:MM:SS",
                     help="the session time of the pictures (default 11:02:10; the banner shows only in the 30 s after the signing at 11:02:00)")
     ap.add_argument("--route", default="#/graph", metavar="HASH", help="the screen to take (default #/graph, with the banner measured; any other route takes the two pictures only)")
+    ap.add_argument("--ready", metavar="SELECTOR", help="what the screen must show before its pictures are taken (default: `.hp-table .hp-row` for #/helpers routes; required for any other route except #/graph)")
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
     ss.add_size_args(ap)
     args = ap.parse_args()

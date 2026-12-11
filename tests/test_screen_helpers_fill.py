@@ -133,3 +133,97 @@ def test_the_mine_chip_applies_to_both_panels(tmp_path):
     assert "emma-claude" in side(everyone) and "jonathan-opencode" in side(everyone)
     mine = fill_side(go(dict(spec(helpers=with_works(HELPERS, works)), steps=[{"fire": 7001}]), f)["steps"][0])
     assert "jonathan-opencode" in side(mine) and "emma-claude" not in side(mine) and "Copy alerts" not in side(mine)
+
+
+# ---- the screen's html stays the same between the once-a-second draws; the edge cases ----
+
+def with_extra(works, extra=(), last_seen=None):
+    """The example helpers with `works`, then the `extra` helpers (id, name, tool, works) added."""
+    hs = with_works(HELPERS, works)
+    for hid, name, tool, ws in extra:
+        h = {"id": hid, "name": name, "tool": tool, "person": None, "laptop": "jonathan", "last_seen": None, "heard": [{"version": VER, "heard": False, "at": None}]}
+        hs.extend(with_works([h], {hid: ws}))
+    for h in hs:
+        if h["id"] in (last_seen or {}):
+            h["last_seen"] = last_seen[h["id"]]
+    return hs
+
+
+def over_text(out):
+    return text(re.search(r'class="hp-card hp-over">.*?</aside>', side(out), re.S).group(0))
+
+
+def test_two_draws_in_one_minute_give_the_same_html():
+    works = {"agent-emma-claude1": [("2026-11-28T10:30:00Z", "Copy alerts", ["Alerts"]), ("2026-11-28T11:02:30Z", "Later work", [])],
+             "agent-emma-claude2": [("2026-11-28T10:45:00Z", "Pins", [])]}
+    s = dict(spec(helpers=with_works(HELPERS, works)), steps=[{"clock": 3000}, {"interval": True}, {"clock": 11000}, {"interval": True}])   # 11:02:48, :51, :59
+    out = go(s)
+    assert "hp-over" in out["raw"] and "hp-heard" in out["raw"]
+    assert out["steps"][1]["raw"] == out["raw"] and out["steps"][3]["raw"] == out["raw"]
+    assert 'id="hp-sw-4"></span>' in out["steps"][3]["raw"]   # the waiting seconds tick in their own element, not in the html
+
+
+def test_a_new_minute_moves_the_axis_end_only():
+    works = {"agent-emma-claude1": [("2026-11-28T10:30:00Z", "Copy alerts", [])]}
+    out = go(dict(spec(helpers=with_works(HELPERS, works)), steps=[{"clock": 15000}, {"interval": True}]))   # 11:03:03
+    assert "10:30 11:03" in over_text(fill_side(out["steps"][1]))
+    assert "10:30 11:02" in over_text(fill_side(out))
+
+
+def test_the_not_heard_chip_filters_both_panels(tmp_path):
+    f = tmp_path / "chips.js"
+    f.write_text(CHIPS, encoding="utf-8")
+    works = {"agent-emma-claude1": [("2026-11-28T10:30:00Z", "Copy alerts", [])], "agent-matthew-codex1": [("2026-11-28T10:40:00Z", "Account work", [])]}
+    out = go(dict(spec(helpers=with_works(HELPERS, works)), steps=[{"fire": 7002}]), f)
+    nh = fill_side(out["steps"][0])
+    assert "matthew-codex-1" in side(nh) and "Account work" in side(nh)
+    assert "emma-claude" not in side(nh) and "Copy alerts" not in side(nh)
+
+
+def test_a_last_step_before_the_work_began_or_none_at_all_adds_no_length_and_no_tick():
+    works = {"agent-emma-claude1": [("2026-11-28T10:30:00Z", "Early", [])], "agent-emma-claude2": [("2026-11-28T10:40:00Z", "Never seen", [])]}
+    hs = with_works(HELPERS, works)
+    for h in hs:
+        if h["id"] == "agent-emma-claude1":
+            h["last_seen"] = "2026-11-28T10:00:00Z"
+        if h["id"] == "agent-emma-claude2":
+            h["last_seen"] = None
+    over = side(run(helpers=hs)).split("hp-over")[1]
+    assert re.search(r'title="Early, 10:30"[^>]*width:1\.50%', over) and re.search(r'title="Never seen, 10:40"[^>]*width:1\.50%', over)
+    assert "hp-seen" not in over
+
+
+def test_an_axis_shorter_than_a_minute_is_a_minute_long_and_the_right_label_is_its_end():
+    works = {"agent-emma-claude1": [("2026-11-28T11:02:30Z", "Just now", [])]}   # the screen's time is 11:02:48, the whole minute 11:02:00
+    out = run(helpers=with_works(HELPERS, works))
+    over = side(out).split("hp-over")[1]
+    t = over_text(out)
+    assert "11:02 11:03" in t, t
+    assert 'title="Just now, 11:02"' in over and "left:0.00%" in over
+
+
+def test_a_work_later_than_now_is_left_out_and_one_inside_the_minute_stays_on_the_axis():
+    works = {"agent-emma-claude1": [("2026-11-28T10:30:00Z", "Early", []), ("2026-11-28T11:05:00Z", "Future", [])],
+             "agent-emma-claude2": [("2026-11-28T11:02:30Z", "This minute", [])]}
+    over = side(run(helpers=with_works(HELPERS, works))).split("hp-over")[1]
+    assert "Future" not in over and "This minute" in over
+    for left, width in re.findall(r'class="hp-seg"[^>]*left:([\d.]+)%;width:([\d.]+)%', over):
+        assert float(left) + float(width) <= 100.001 and float(left) >= 0
+
+
+def test_waiting_rows_go_longest_wait_first_then_by_name_and_cannot_hear_rows_by_name():
+    extra = [("agent-aaa", "aaa-late", "claude-code", []), ("agent-zed", "zed-bare", "other-tool", []), ("agent-bee", "bee-bare", "other-tool", [])]
+    s = spec(helpers=with_extra({}, extra))
+    out = fill_side(go(s))
+    card = re.search(r'class="hp-card hp-heard">.*?(?=class="hp-card hp-over"|</aside>)', side(out), re.S).group(0)
+    names = re.findall(r'class="hp-hname lk"[^>]*>([^<]*)</span>', card)
+    assert names.index("aaa-late") < names.index("matthew-codex-1")          # the same wait: by name
+    assert names[-2:] == ["bee-bare", "zed-bare"]
+
+
+def test_work_over_time_rows_go_by_first_start_then_name():
+    works = {"agent-emma-claude1": [("2026-11-28T10:40:00Z", "B", [])], "agent-emma-claude2": [("2026-11-28T10:30:00Z", "A", [])],
+             "agent-jonathan-opencode": [("2026-11-28T10:40:00Z", "C", [])], "agent-matthew-codex2": [("2026-11-28T10:20:00Z", "D", [])]}
+    out = run(helpers=with_works(HELPERS, works))
+    over = side(out).split("hp-over")[1]
+    assert re.findall(r'class="hp-hname lk"[^>]*>([^<]*)</span>', over) == ["matthew-codex-2", "emma-claude-2", "emma-claude", "jonathan-opencode"]
