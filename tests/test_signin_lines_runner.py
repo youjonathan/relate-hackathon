@@ -139,6 +139,7 @@ def test_a_helper_stopped_for_near_gives_its_part_back_with_the_programs_note(wo
     assert done.returncode == 0, done.stdout + done.stderr
     [record] = kitchen.records()
     record.pop("gave_back")   # the cap's give-back is the one made before; this end is another
+    record.pop("session", None)   # with the session kept, the helper's own Agent is found with its cap give-back and that one stands (no second one is made)
     night = runner_mod.Night(kitchen.run())
     assert night.give_back_part(record, "near") == "near"
     # the cap's program note is already on the branch and is not the carried one, so it counts as the branch's own note, as for the cap
