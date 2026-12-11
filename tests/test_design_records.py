@@ -258,7 +258,8 @@ def test_a_pin_on_a_version_picture_starts_the_next_round_after_that_version_wit
 
 def test_read_gives_each_round_its_state_versions_advice_and_the_newest_pick(world, running, on):
     empty = read(world)
-    assert empty == {"switched_on": True, "can_record": True, "why": "", "rounds": [], "owners": {}}
+    assert empty == {"switched_on": True, "can_record": True, "why": "", "rounds": [],
+                     "owners": {"choice-laptop-history": [{"id": "agent-laptop-1", "name": "laptop helper"}]}}   # the part its helper's current task serves
     pic = a_picture(world)
     pin = make(world, pin_body(pic, words="ugly, show me options"))
     rnd = pin["round"]   # make_pin started the round for the pin that asks
