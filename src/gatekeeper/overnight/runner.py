@@ -983,13 +983,10 @@ class Night:
             end, why = "failed", f"it finished, but its branch was not merged: {result.get('reason')}"   # stand-in words (picks page)
         else:
             end, why = "failed", failed_words.get(reason, f"it ended as {reason or 'unknown'}")
-        found, agent_known = None, False
-        agent = hooks.agent_item_id(name, record["session"]) if record.get("session") else None
+        found = None
         try:   # one report for one end: one already recorded since this helper started (its own `hooks give-back`, a gone holder's note) is the one saved
             data = PageData(self.kit.copy)
             try:
-                if agent:   # a helper that died before its session began has no Agent in the plan: the report is then the laptop's own
-                    agent_known = bool(data._read(lambda: data._rows("MATCH (a:Agent {id: $a}) RETURN a.id AS id", {"a": agent})))
                 if gave:
                     found = partreport.for_giveback(data, gave.get("id"))
                 if found is None and partreport.exists_since(data, pid, branch, started):
@@ -1031,7 +1028,7 @@ class Night:
                 except OvernightError:
                     pass
             text = partreport.program_report(title, pid, end, why, branch, head, tests, f"helper {n:02d}", subjects)
-        agent = agent if agent_known else None
+        agent = hooks.agent_item_id(name, record["session"]) if record.get("session") else None
         rid, error = None, ""
         try:
             rid = partreport.record(self.kit.copy, pid, end, text, branch, head, tests, by=by, agent=agent,

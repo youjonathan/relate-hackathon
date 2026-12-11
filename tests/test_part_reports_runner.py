@@ -45,7 +45,7 @@ def reports_on(monkeypatch):
 
 
 @pytest.fixture
-def reports_only(monkeypatch):
+def reports_only(work_list_off, monkeypatch):
     """`part_reports` on and `work_list` off: a helper that stops has nothing to give back."""
     switches_on(monkeypatch, "part_reports")
 
