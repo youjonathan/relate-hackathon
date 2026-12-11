@@ -807,8 +807,9 @@
     var nHelpers = state.helpers && state.helpers.helpers ? state.helpers.helpers.filter(function (h) { return !endedFor(h, ver); }).length :
       (ctx.graph ? (ctx.graph.paths || []).length : null);
     var dot = ctx.lateCount > 0 ? '<span class="dot attn"></span>' : '';
-    var h = '<div class="ws"><span class="wsav">' + esc(first(idea)) + '</span><b>' + esc(idea) + '</b>' +
-      '</div>';
+    var brand = displayName() || appName();   // the product's name top left; the project's own name sits quietly under it
+    var h = '<div class="ws' + (idea ? ' hasp' : '') + '"><span class="wsav">' + esc(first(brand)) + '</span><b>' + esc(brand) + '</b>' +
+      '</div>' + (idea ? '<div class="wsp">' + esc(idea) + '</div>' : '');
     var seven = switchOn('tabs_seven');
     if (seven) {   // seven rows; the rest of the old rows are sections of these screens (Settings has its own gear below)
       if (switchOn('talk')) h += navItem('talk', ICON.talk, 'Talk', '', nav === 'talk');
@@ -854,7 +855,7 @@
         '<span class="st">you</span>' + gear + '</div>';
     } else if (seven) h += '<div class="me">' + gear + '</div>';
     h += '<div class="foot"><span>' + (c ? 'Synced across ' + plural(laptops.length, 'laptop', 'laptops') : '') +
-      '</span><span>' + esc(displayName()) + '</span></div>';
+      '</span></div>';
     if (window.Sky && !seven) h += window.Sky.switchHtml();   // "Sky behind the app" (sky.js)
     return h;
   }
