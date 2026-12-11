@@ -201,7 +201,7 @@ def run(args):
                 return context, page
 
             context, page = new_page(port)
-            S.settled(page, {"sel": [".pr-lists"]}, "product")
+            S.settled(page, {"sel": [".pd-rows"]}, "product")
             settle_chat(page, "product")
             S.wait_until(lambda: js(page, PROBE)["buttons"], "the opening item's reply buttons", 40, 0.2)
             S.nap(0.8)
@@ -356,7 +356,7 @@ def run(args):
 
             # 5. Hide
             page.evaluate("(h) => { location.hash = h; }", "#/product")
-            S.settled(page, {"sel": [".pr-lists"]}, "product")
+            S.settled(page, {"sel": [".pd-rows"]}, "product")
             settle_chat(page, "product")
             page.click(".td-hide")
             S.wait_until(lambda: not js(page, PROBE)["open"], "the chat to fold away", 20, 0.2)
@@ -406,7 +406,7 @@ def run(args):
             # 7. a drafted change, opened in New change and left there (the stand-in drafts a cut for "drop <part>")
             before = len(S.get_json(port, "/api/changes")["changes"])
             page.evaluate("(h) => { location.hash = h; }", "#/product")
-            S.settled(page, {"sel": [".pr-lists"]}, "product")
+            S.settled(page, {"sel": [".pd-rows"]}, "product")
             settle_chat(page, "product (for the draft)")
             page.click('.td-tab[data-tab="team"]')   # a question asked in Team is shared, and its drafted change is shown there
             S.wait_until(lambda: js(page, PROBE)["conv"] == "team", "the Team conversation", 20, 0.2)
@@ -448,7 +448,7 @@ def run(args):
 
             # the switch off
             context, page = new_page(port_off)
-            for name, route, sel in (("product-off", "#/product", ".pr-lists"), ("demo-off", "#/demo", ".dm-step")):
+            for name, route, sel in (("product-off", "#/product", ".pd-rows"), ("demo-off", "#/demo", ".dm-step")):
                 page.evaluate("(h) => { location.hash = h; }", route)
                 S.settled(page, {"sel": [sel]}, name)
                 S.nap(1.5)
