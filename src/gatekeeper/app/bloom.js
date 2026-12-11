@@ -477,6 +477,21 @@
       n.lo = Math.min(0, Math.max(n.lo, n.sector.a0 + SECTOR_EDGE - n.sector.mid - d));
       n.hi = Math.max(0, Math.min(n.hi, n.sector.a1 - SECTOR_EDGE - n.sector.mid - d));
     });
+    // a mark with steps fanning out to marks round the centre is not nudged so that its farthest step is further round than FAN_MAX
+    // (or than it was), since a step more than that far round dips toward the centre however far its control point is pushed out
+    model.list.forEach(function (n) {
+      var kids = tree.kids[n.id];
+      if (!kids || kids.length < 2) return;
+      var far = 0, ds = kids.map(function (k) { return norm(nodes[k].angle - n.angle); });
+      ds.forEach(function (d) { far = Math.max(far, Math.abs(d)); });
+      var cap = Math.max(far, FAN_MAX);
+      ds.forEach(function (d, i) {   // the step to this kid is |d - da| after a nudge da of the mark, and likewise for a nudge of the kid
+        var k = nodes[kids[i]];
+        if (d >= 0) { n.lo = Math.max(n.lo, d - cap); k.hi = Math.min(k.hi, cap - d); } else { n.hi = Math.min(n.hi, d + cap); k.lo = Math.max(k.lo, -cap - d); }
+        k.lo = Math.min(0, k.lo); k.hi = Math.max(0, k.hi);
+      });
+      n.lo = Math.min(0, n.lo); n.hi = Math.max(0, n.hi);
+    });
     model.list.forEach(function (n) { n.da = 0; });
   }
 
@@ -486,6 +501,7 @@
   // lines that cross within KNOT_NEAR px of the card, when neither of them ends at the card (a knot of lines beside the card) or a step curving back toward the centre, counted
   // from the curves as the page draws them (a point every 2 px)
   var KNOT_NEAR = 40;
+  var FAN_MAX = 158;   // degrees: the furthest round the centre a mark's nudge may leave one of its steps
   function crossAt(p, p2, q, q2) {   // the point where two segments properly cross, or null
     var d1x = p2.x - p.x, d1y = p2.y - p.y, d2x = q2.x - q.x, d2y = q2.y - q.y, den = d1x * d2y - d1y * d2x;
     if (Math.abs(den) < 1e-12) return null;
