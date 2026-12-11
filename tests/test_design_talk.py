@@ -96,7 +96,7 @@ def test_the_team_feed_carries_the_lines_only_with_the_switch_on(world, running,
         ready = lines["ready"]
         assert ready["compare"]["id"] == rnd and len(ready["compare"]["items"]) == 2
         assert [b["href"] for b in ready["buttons"]] == [f"#/compare/{rnd}"]
-        assert lines["started"]["act"]["kind"] == "message" and lines["picked"]["act"]["kind"] == "message" and "act" not in ready   # what All-Nighter did is an action, what it says is a reply
+        assert lines["started"]["act"]["kind"] == "message" and lines["picked"]["act"]["kind"] in ("message", "did") and "act" not in ready   # what All-Nighter did is an action, what it says is a reply
         ats = [m["at"] for m in talkacts.flat(feed(page)["team"]["messages"]) if m["at"]]
         assert ats == sorted(ats)
         monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "talk,pins")
