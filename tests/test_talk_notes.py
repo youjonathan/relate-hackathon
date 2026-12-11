@@ -103,8 +103,7 @@ def test_a_new_edit_is_one_news_line_that_reading_keeps_and_the_notes_seen_mark_
     [line] = news_lines(f)
     assert line["id"] == f"news:notes-{second}" and line["text"] == f"The notes changed: added “{Q1}” under Not decided yet."
     assert f["you"]["unread"] >= 1
-    status, got = page.post("/api/talk/chat/read", {"conversation": "you", "news": [line["id"]]})
-    assert status == 200, got
+    dock_read(page, f)   # the dock sends every news line it drew (the signed version's too, older than the notes line): a read keeps the run from the oldest with no gap
     assert noteswrites.read_seen(world.laptop, "jonathan")["edit"] == second
     f = feed(page)
     [kept] = news_lines(f)
