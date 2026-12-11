@@ -5,6 +5,7 @@ switch off.
 Page servers run in this process on a port the system gives (never 8770); the model is the stand-in on 127.0.0.1."""
 
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -29,8 +30,18 @@ def full(tmp_path_factory):
     return played_until(tmp_path_factory.mktemp("full"), None)
 
 
+SHELF_TURNS = {i for f in (Path(__file__).resolve().parents[1] / "demo" / "sessions" / "example" / "records").glob("*.jsonl")
+               for i in re.findall(r'"(talkturn-[a-z]+-[0-9a-f]{16})"', f.read_text(encoding="utf-8"))}   # the shelf's Talk turns in the example
+
+
 @pytest.fixture
-def fullpage(full, standin):  # noqa: F811
+def fullpage(full, standin, monkeypatch):  # noqa: F811
+    """A page server on the whole example, as it was before the shelf: the shelf's own Talk turns and its research rows are
+    left out of what Talk reads (they are tested in tests/test_screen_talk_research.py and tests/test_talk_research_server.py),
+    so the messages these tests count are the item, the news and the taps."""
+    real = talkrecords.read_turns
+    monkeypatch.setattr(talkrecords, "read_turns", lambda *a, **k: (lambda r: ([t for t in r[0] if t["id"] not in SHELF_TURNS], r[1]))(real(*a, **k)))
+    monkeypatch.setattr(talkrecords, "read_research", lambda data: {"reports": [], "runs": []})
     p = Live(full)
     yield p
     p.stop()
@@ -78,7 +89,7 @@ def test_the_feed_for_the_example_has_the_item_in_team_and_the_news_in_you(fullp
     assert [(b["id"], b["label"], b["kind"]) for b in q["buttons"]] == [
         ("helper:agent-emma-claude1", "emma-claude", "reply"), ("helper:agent-matthew-codex1", "matthew-codex-1", "reply"),
         ("notyet", "Not yet", "reply")]
-    assert q["edit"] is None and q["note"] == "6 more things wait after this one."   # no brief box before the tap
+    assert q["edit"] is None and q["note"] == "3 more things wait after this one."   # no brief box before the tap
     assert all(m["from"] == "agent" and m["to"] == "" for m in f["team"]["messages"])
     assert "would pick" not in json.dumps(f) and "pick" not in q["text"].lower()   # the agent names no pick
     news = f["you"]["messages"]
@@ -597,7 +608,7 @@ def test_after_a_tap_on_the_opening_item_the_next_one_comes_as_a_next_step_with_
     step = by_id(body, "team", "take:choice-jonathan-groundwork:step")
     assert step is not None and by_id(body, "team", "take:choice-jonathan-groundwork:q") is None
     assert step["text"] == ("Next: Who takes Groundwork? matthew-codex-1 is still free. "
-                            "After that, 5 more things wait.")
+                            "After that, 2 more things wait.")
     assert [(b["label"], b["kind"]) for b in step["buttons"]] == [("Go on", "reply"), ("Later", "reply")]
     assert by_id(body, "team", "take:choice-jonathan-groundwork:happened") is None
     # "Go on": the item's full question
@@ -663,9 +674,9 @@ def test_a_pick_then_go_on_keeps_the_next_turn_and_the_new_question_comes_last(f
                             ("agent", "Handed out 1", False), ("agent", "Next: Who ta", False), ("me", "Go on", False),
                             ("agent", "Groundwork a", False), ("agent", "matthew-code", True)]
     msgs = body["team"]["messages"]
-    assert msgs[4]["text"].endswith("After that, 5 more things wait.")
+    assert msgs[4]["text"].endswith("After that, 2 more things wait.")
     # the count steps down with each handled item: 6 wait behind the Keyboard row card, 5 behind the Groundwork step and its card
-    assert msgs[-1]["note"] == "5 more things wait after this one."
+    assert msgs[-1]["note"] == "2 more things wait after this one."
     assert [b["label"] for b in msgs[-1]["buttons"]] == ["matthew-codex-1", "Not yet"] and msgs[-1]["id"].endswith(":q")
     # asking again changes nothing: the same order, the same live buttons
     assert _shape(feed(fullpage)) == _shape(body)

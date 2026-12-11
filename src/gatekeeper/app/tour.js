@@ -19,7 +19,7 @@
     { go: 'product', title: 'Product', text: 'What the team is building right now: the app drawn on the right, and on the left the IN IT list of parts with who builds each.' },
     { go: 'graph', title: 'Graph', text: 'Every part, helper, file and change, and how one change reached each helper.' },
     { go: 'notes', title: 'Notes', text: 'The team’s notes, and the changes of plan that came out of them.' },
-    { go: 'research', title: 'Research', text: 'What helpers read for the project, and how the event’s scoring lines stand.', only: 'research' },
+    { go: 'research', title: 'Research', text: 'The shelf of reports the helpers wrote from what they read for the project, each one open to read.', only: 'research' },   // stand-in words (picks page)
     { go: 'helpers', title: 'AI helpers', text: 'Each coding helper, what it is working on, and whether it has heard the latest change.' },
     { go: 'demo', title: 'Demo', text: 'The steps of the demo, and whether each still works after the latest changes.' },
     { go: 'talk', title: 'Now build on it', text: 'Talk is where you ask what to build next. It needs Claude Code on this laptop; without it you can still read everything here.', only: 'talk', last: true }

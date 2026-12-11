@@ -16,7 +16,7 @@ from gatekeeper.session import play
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE = ROOT / "demo" / "sessions" / "example"
-KINDS = {"Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem", "TalkTurn", ""}
+KINDS = {"Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem", "TalkTurn", "ResearchReport", ""}
 AFTER_JONATHAN_BEFORE_MATTHEW = "2026-11-28T11:05:00Z"  # version 2 at 11:02, matthew-codex-1 hears it at 11:08
 ONLY_VERSION_1 = "2026-11-28T11:01:00Z"
 

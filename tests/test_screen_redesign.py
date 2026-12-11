@@ -1,6 +1,6 @@
-"""The research screens' layout (docs/app-screens.md): Product's grid on Research, New change, Notes and Event, the folds
-("Evidence", "Source", "How we know") that keep proof behind a click, and the right columns. Run in node through
-tests/js/app_harness.cjs on made-up answers."""
+"""The research screens' layout (docs/app-screens.md): Product's grid on New change, Notes and Event, the folds
+("Source" on a change's "Based on") that keep proof behind a click, and the right columns. Run in node through
+tests/js/app_harness.cjs on made-up answers. The Research screen's own tests are test_screen_research_shelf.py."""
 
 import re
 from pathlib import Path
@@ -8,59 +8,13 @@ from pathlib import Path
 from test_pageserver import run_app
 from test_screen_event import answer as event_answer, spec as event_spec
 from test_screen_change_research import BASED, page
-from test_screen_judgment_cards import USE, CRE, FN, go, research
 from test_screen_new import pk_app, NONE
-from test_screen_research import NOTE
-import test_screen_scorecard as sc
 
 APP = Path(__file__).resolve().parent.parent / "src" / "gatekeeper" / "app"
 
 
 def text(html):
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip().replace("&#39;", "'").replace("&quot;", '"')
-
-
-def fold(key):
-    return {"click": {"attrs": {"data-fold": key}}}
-
-
-# ---- Research ----
-
-def test_research_is_a_main_column_and_a_right_column_with_no_centred_box():
-    s = go(research([USE, CRE, FN], notes=[NOTE], crew={"can_start": True, "defaults": {}, "jobs": []}))["screen"]
-    assert s.index('<div class="rs-main"') < s.index('<aside class="rs-side"')
-    assert "rs-col" not in s and "rs-name" not in s
-    main, side = s.split('<aside class="rs-side"')
-    assert "Your turn 2 questions wait for the team" in text(main) and "Research notes" in text(main)
-    assert "How we would score now" in text(side) and "Research and challenge this idea" in text(side) and "Research notes" not in text(side)
-
-
-def test_a_cards_evidence_folds_under_evidence_and_opens_on_a_press_and_stays_open_across_a_redraw():
-    s = go(research([USE]))["screen"]
-    assert '<details class="fold"><summary data-fold="evd:l-use">Evidence: For 1 · Against 1 · About 1 · Rival entries 1</summary>' in s
-    out = go(research([USE]), [fold("evd:l-use"), {"tick": True}])
-    assert '<details class="fold" open><summary data-fold="evd:l-use">' in out["steps"][0]["screen"]
-    assert '<details class="fold" open><summary data-fold="evd:l-use">' in out["screen"]
-    out = go(research([USE]), [fold("evd:l-use"), fold("evd:l-use")])
-    assert '<details class="fold"><summary data-fold="evd:l-use">' in out["screen"]
-
-
-def test_each_scoring_line_has_a_status_and_how_we_know_folded():
-    s = sc.run(sc.ans())["screen"]
-    assert '<summary data-fold="know:l-fn">How we know</summary>' in s
-    fn = sc.block(s, "Functionality")
-    assert "15 of 20" in text(fn.split("<details")[0]) and "Found: The demo runs end to end." in text(fn)
-    assert "Your answer" in text(sc.block(s, "Usefulness").split("<details")[0])
-    assert "✓ Yes" in text(sc.block(s, "Creativity").split("<details")[0])
-    assert "<details" not in sc.block(s, "Usefulness").split("rs-need")[0]   # the status line holds no proof
-
-
-def test_a_note_is_a_row_with_its_source_folded_and_the_proof_still_behind_show_proof():
-    out = go(research([USE], notes=[NOTE]))["screen"]
-    assert '<summary data-fold="src:note-1">Source</summary>' in out
-    row = out.split('data-note="note-1"')[1]
-    assert row.index("One thing working beat a pile of features") < row.index("Source") < row.index("Show proof") < row.index("Supports")
-    assert "example.com" in row and "Added by" in row
 
 
 # ---- a change citing a note ----

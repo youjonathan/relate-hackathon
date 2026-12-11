@@ -86,7 +86,8 @@ def test_the_tap_starts_the_run_shows_the_first_line_and_takes_the_message_away(
     status, body = reply(page, "pull:q", "pull")
     assert status == 200, body
     team = body["team"]["messages"]
-    assert [m["text"] for m in team if m["from"] == "me"] == ["Pull an all-nighter"]
+    mine = [m["text"] for m in team if m["from"] == "me"]   # the saved example holds the research turns Jonathan asked, which stay in Team before the tap
+    assert mine[-1] == "Pull an all-nighter" and mine.count("Pull an all-nighter") == 1
     assert STARTED[0] in [m["text"] for m in team] and STARTED[1] not in [m["text"] for m in team]
     assert standing(body) == [] and page.state["calls"] == 1
 
