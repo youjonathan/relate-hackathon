@@ -809,10 +809,8 @@ class PageServer(HTTPServer):
         if watch is not None:
             watch.stop()
         live = getattr(self, "live", None)
-        if live is not None:   # this server's open terminals end before the live frame's own stop
-            liveterm.stop_all(live.runner)
-        live = getattr(self, "live", None)
         if live is not None:
+            liveterm.stop_all(live.runner)   # this server's open terminals end before the live frame's own stop
             live.close()
         super().server_close()
 

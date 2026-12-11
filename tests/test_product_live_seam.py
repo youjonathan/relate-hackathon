@@ -36,14 +36,6 @@ def on(copy, monkeypatch):
     page.stop()
 
 
-@pytest.fixture
-def live_only(copy, monkeypatch):
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "product_live")
-    page = Page(copy)
-    yield page
-    page.stop()
-
-
 def upgrade(page, headers=None):
     return page.request("GET", "/api/product/live/term", headers={"Upgrade": "websocket", "Connection": "Upgrade", **(headers or {})})
 
