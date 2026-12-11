@@ -24,6 +24,8 @@ import sys
 import time
 from pathlib import Path
 
+from . import oscompat
+
 SWITCH = "no_double_take"
 FOLDER = "holders"  # in the copy folder: one small file per claiming Agent of this laptop, and `given-back.json`
 DONE_FILE = "given-back.json"
@@ -140,7 +142,16 @@ KNOWN_PROGRAMS = {"claude", "node", "codex", "opencode", "bun", "deno"}  # what 
 def _proc_stat(pid: int):
     """(name, parent pid, start mark) of a running process; `GONE` when it is certainly not running (no such process,
     or a zombie); `UNKNOWN` when it could not be told. Linux reads `/proc`; elsewhere `ps` with LC_ALL=C and TZ=UTC
-    (the start time is printed in the local zone, which may differ between the claim's environment and `up`'s)."""
+    (the start time is printed in the local zone, which may differ between the claim's environment and `up`'s).
+    Windows: the process list and the creation time, through `oscompat`."""
+    if oscompat.IS_WINDOWS:
+        alive = oscompat.pid_alive(pid)
+        if alive is False:
+            return GONE
+        name, parent, started = oscompat.process_name(pid), oscompat.parent_pid(pid), oscompat.process_start(pid)
+        if alive is None or not name or parent is None or started is None:
+            return UNKNOWN
+        return name, parent, started
     if Path("/proc/self/stat").exists():
         try:
             text = Path(f"/proc/{pid}/stat").read_text()
@@ -261,6 +272,8 @@ def overnight_gone(copy_dir) -> set[str]:
     """Session ids of this kit's All-Nighter helpers whose run says they are not running or whose process groups are gone
     (`runner.stale_sessions`, read from the run folders beside the copy). Nothing when `ps` cannot list processes: a
     listing that failed would make every helper look gone."""
+    if oscompat.IS_WINDOWS:   # the overnight runner refuses to run there: no helpers of its own to look for
+        return set()
     try:
         listing = subprocess.run(["ps", "-ax", "-o", "pid="], capture_output=True, text=True, timeout=10)
         if listing.returncode or not listing.stdout.strip():

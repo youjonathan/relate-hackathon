@@ -1,9 +1,28 @@
 name: Windows
 
+# Windows minutes are not free: a pull request runs this only when it touches a platform path, a push to main and to a
+# build/windows-* branch always runs it, and one scheduled run a day catches what a path list misses.
 on:
   push:
-    branches: [main]
+    branches: [main, "build/windows-*"]
   pull_request:
+    paths:
+      - src/gatekeeper/oscompat.py
+      - src/gatekeeper/secretstore.py
+      - src/gatekeeper/setupkit.py
+      - "**/*win*"
+      - install.ps1
+      - "*.cmd"
+      - desktop/**
+      - .github/workflows/windows.yml
+      - tests/conftest.py
+      - tests/test_win_*.py
+      - tests/windows_suite.txt
+      - tests/ps/**
+      - checks/crossplatform_records.py
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
 
 concurrency:
   group: windows-${{ github.ref }}
@@ -17,9 +36,33 @@ env:
   PYTHONUTF8: "1"
 
 jobs:
+  # The POSIX side of the cross-system check. Linux stands for the Mac too (they share every POSIX code path), and a macOS
+  # runner costs ten times the minutes. It signs its records first; the Windows job replays them and signs its own.
+  posix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -r requirements.txt
+      - name: The Linux copy signs its records
+        run: python checks/crossplatform_records.py make --side linux --work "$RUNNER_TEMP/work" --out "$RUNNER_TEMP/records-linux"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: records-linux
+          path: ${{ runner.temp }}/records-linux
+          retention-days: 3
+          if-no-files-found: error
+
   windows:
+    needs: posix
+    if: ${{ !cancelled() }}
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -39,6 +82,15 @@ jobs:
         shell: pwsh
         run: ./install.ps1
 
+      # Proves the retry logic of Install-Python with stand-in installers (tests/ps/): exit 0 is success, a failure then success on the retry
+      # that adds /log "<temp>\python-install.log", and two failures stop with the code and the kept log's path. It cannot prove the real
+      # quirk (Start-Process -Wait -PassThru giving an empty ExitCode): that cannot be forced, so the python-download job below is the one
+      # that runs python.org's real installer through the new handle-holding wait.
+      - name: Install-Python retry with stand-in installers (tests/ps/test-install-python.ps1)
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: .\tests\ps\test-install-python.ps1
+
       - name: install.ps1 listed step by step in Windows PowerShell 5.1 and through iex
         shell: powershell
         run: |
@@ -46,19 +98,67 @@ jobs:
           $env:RELATE_DRY = '1'
           Get-Content .\install.ps1 -Raw | Invoke-Expression
 
-      # --noconftest: tests/conftest.py imports modules that are not Windows-ready yet.
-      - name: Windows tests
-        shell: pwsh
-        run: .venv\Scripts\python -m pytest -q -p no:cacheprovider --noconftest -rs tests/test_oscompat.py tests/test_secretstore.py tests/test_setupkit.py
-
-      - name: Build the unsigned Windows installer
+      - name: Windows tests (the list is tests/windows_suite.txt)
+        timeout-minutes: 20
         shell: pwsh
         run: |
-          npm ci --prefix desktop
+          $files = Get-Content tests/windows_suite.txt | ForEach-Object { ($_ -replace '#.*', '').Trim() } | Where-Object { $_ }
+          .venv\Scripts\python -m pytest -v -p no:cacheprovider -rs -o faulthandler_timeout=180 --durations=25 @files
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Install the desktop app's packages (once; the tests and the build both use them)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: npm ci --prefix desktop
+
+      - name: The desktop app's own tests
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: desktop
+        run: node --test test/*.test.js
+
+      - name: Build the unsigned Windows installer
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
           node desktop/build-win.js
           npx --yes electron-builder@26.18.0 --win nsis --projectDir desktop --prepackaged out/win-app --config out/electron-builder.json
 
+      - name: Cross-system check, Windows side (replays the Linux copy's records, signs its own, replays both)
+        if: ${{ !cancelled() && needs.posix.result == 'success' }}
+        shell: pwsh
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'cross'
+          New-Item -ItemType Directory -Force $d | Out-Null
+          .venv\Scripts\python checks/crossplatform_records.py make --side windows --work "$d\work" --out "$d\records-windows"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/download-artifact@v4
+        if: ${{ !cancelled() && needs.posix.result == 'success' }}
+        with:
+          name: records-linux
+          path: ${{ runner.temp }}/cross/records-linux
+
+      - name: Cross-system check, Windows side replays both
+        if: ${{ !cancelled() && needs.posix.result == 'success' }}
+        shell: pwsh
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'cross'
+          .venv\Scripts\python checks/crossplatform_records.py replay --work "$d\replay" --records "$d\records-linux" "$d\records-windows" | Tee-Object -FilePath "$d\digest-windows.txt"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && needs.posix.result == 'success' }}
+        with:
+          name: crossplatform-windows
+          path: |
+            ${{ runner.temp }}/cross/records-windows
+            ${{ runner.temp }}/cross/digest-windows.txt
+          retention-days: 3
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: windows-installer
           path: desktop/out/installer/*.exe
@@ -94,3 +194,32 @@ jobs:
           foreach ($f in '.venv\Scripts\python.exe', '.tools\relate.exe') {
               if (-not (Test-Path (Join-Path $env:RELATE_DIR $f))) { throw "missing $f after setup" }
           }
+
+  # The two systems end the same: this machine (Linux) replays the Windows copy's records and its own, and its digest line
+  # must equal the one the Windows machine printed.
+  compare:
+    needs: [posix, windows]
+    if: ${{ !cancelled() && needs.posix.result == 'success' && needs.windows.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: records-linux
+          path: ${{ runner.temp }}/cross/records-linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: crossplatform-windows
+          path: ${{ runner.temp }}/cross/windows
+      - name: Linux replays both, then the two digest lines are compared
+        run: |
+          d="$RUNNER_TEMP/cross"
+          python checks/crossplatform_records.py replay --work "$d/replay" --records "$d/records-linux" "$d/windows/records-windows" | tee "$d/digest-linux.txt"
+          python checks/crossplatform_records.py compare "$d/digest-linux.txt" "$d/windows/digest-windows.txt"

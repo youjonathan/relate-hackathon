@@ -13,6 +13,12 @@ Mac's own `/usr/bin/security` (its real path or its contents, so a link to it an
 real Keychain item never goes to a test or another address. It never writes or
 deletes the Keychain item, never writes a file, and says nothing on standard error: what it reads goes only to git.
 Standard library only, Python 3.11 or later, like bridge.py.
+
+On Windows there is no Keychain program: the record is read from the key store (Credential Manager) through
+`gatekeeper.secretstore`, item `github`, found under `RELATE_SRC` when that is set, else the repo's own `src` folder (this
+file is run with the kit's Python, so `keyring` is there). The value is the record as JSON or, as on the Mac, its base64url.
+The `--program` argument must still be given (the kit passes `credential-manager`); it is not run. Everything else is as
+above, and with the real store (no `RELATE_SECRETSTORE` stand-in) it answers only for protocol `https` and host `github.com`.
 """
 import base64
 import datetime
@@ -21,6 +27,7 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 SERVICE = "relate-hackathon-github"
 ACCOUNT = "repo-permission"
@@ -29,6 +36,7 @@ LOGIN = re.compile(r"(?=.{1,39}$)[A-Za-z0-9]+(-[A-Za-z0-9]+)*")
 TOKEN = re.compile(r"[A-Za-z0-9_.-]{8,2000}")
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
 REQUIRED = ("v", "login", "id", "scope", "access_token", "made_at")
+IS_WINDOWS = os.name == "nt"
 OPTIONAL = ("refresh_token", "expires_at", "refresh_token_expires_at")
 
 
@@ -107,6 +115,34 @@ def is_real_program(path):
         return False
 
 
+def read_store_value():
+    """Windows: the `github` item's value from the key store, or None (nothing is raised, nothing printed)."""
+    src = os.environ.get("RELATE_SRC") or str(Path(__file__).resolve().parents[2] / "src")
+    if src not in sys.path:
+        sys.path.insert(0, src)
+    try:
+        from gatekeeper import secretstore
+        return secretstore.get(secretstore.GITHUB)
+    except Exception:
+        return None
+
+
+def decode_stored(value):
+    """The record in a key store value: JSON, or base64url of JSON like the Mac's item; None when it is not a valid record."""
+    value = value.strip()
+    if value.startswith("{"):
+        try:
+            record = json.loads(value)
+        except ValueError:
+            return None
+        return record if valid_record(record) else None
+    return decode(value)
+
+
+def using_standin_store():
+    return os.environ.get("RELATE_SECRETSTORE", "").startswith("standin:")
+
+
 def main(argv):
     protocol = host = program = None
     service = SERVICE
@@ -132,12 +168,17 @@ def main(argv):
         return 0
     if request.get("protocol") != protocol or request.get("host") != host:
         return 0
-    if is_real_program(program) and (protocol, host) != ("https", "github.com"):
+    real = (not using_standin_store()) if IS_WINDOWS else is_real_program(program)
+    if real and (protocol, host) != ("https", "github.com"):
         sys.stdout.write("quit=1\n")   # the Mac's own Keychain program answers only for https and github.com: nothing is run, git asks nobody else
         sys.stdout.flush()
         return 0
-    value = read_item(program, service)
-    record = decode(value) if value else None
+    if IS_WINDOWS:
+        value = read_store_value()
+        record = decode_stored(value) if value else None
+    else:
+        value = read_item(program, service)
+        record = decode(value) if value else None
     if record is not None and "expires_at" in record and moment(record["expires_at"]) <= datetime.datetime.now(datetime.timezone.utc):
         record = None
     if record is None:   # nothing to give for this host: tell git to ask nobody else (no askpass program, no prompt)

@@ -21,7 +21,7 @@ import pytest
 
 from gatekeeper import copy as copy_mod, githubkeys, join, keys, passkeys, start
 from gatekeeper.copy import Copy
-from test_start_git import (PASSPHRASE, Run, World, git, processes_naming, wait_for)
+from test_start_git import (NEEDS_PTY, PASSPHRASE, Run, World, git, processes_naming, wait_for)
 
 REPO = Path(__file__).resolve().parent.parent
 JOIN = REPO / "join"
@@ -76,6 +76,8 @@ def nothing_left_running_at_the_end():
 
 @pytest.fixture
 def world():
+    if os.name == "nt":
+        pytest.skip(NEEDS_PTY)
     w = JoinWorld()
     try:
         yield w
