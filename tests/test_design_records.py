@@ -246,10 +246,7 @@ def test_a_pin_on_a_version_picture_starts_the_next_round_after_that_version_wit
     shot = a_version_picture(world)
     v1 = a_version(world, first, 1, picture=shot)
     pin = make(world, pin_body(shot, words="tighter"))
-    answer = {"pin": pin["pin"], "to": []}   # no helper serves the screenshot's own part now; the old owner stays
-    with PageData(world.laptop) as data:
-        design.on_pin(world.laptop, data, JONATHAN, pin["pin"], {"words": "tighter"}, answer)
-    again = answer["round"]
+    again = pin["round"]   # make_pin started the next round itself: a pin on a version picture always does
     assert query(world.laptop, "MATCH (r:DesignRound {id: $i})-[:ROUND_AFTER]->(v:DesignVersion) RETURN v.id AS v", i=again) == [{"v": v1}]
     assert query(world.laptop, "MATCH (r:DesignRound {id: $i})-[:ROUND_FOR]->(a:Agent) RETURN a.id AS a", i=again) == [{"a": LAPTOP_AGENT}]
     with PageData(world.laptop) as data:
