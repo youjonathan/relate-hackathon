@@ -38,7 +38,7 @@
   function cards(switchOn) {
     var on = typeof switchOn === 'function' ? switchOn : function () { return false; };
     var out = CARDS.filter(function (c) { return !c.only || c.last || on(c.only); }).map(function (c) {
-      return { go: c.go, title: c.title, text: c.text, last: !!c.last };
+      return { go: c.go, title: c.go === 'helpers' && on('tabs_seven') ? 'Agents' : c.title, text: c.text, last: !!c.last };
     });
     var last = out[out.length - 1];
     if (!on('talk')) last.go = 'product';   // with Talk off the last card opens Product

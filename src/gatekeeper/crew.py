@@ -1,4 +1,4 @@
-"""The research crew (docs/crew.md): after a team writes its idea, a small crew of AI helpers researches
+"""The research crew (docs/crew.md): after a team writes its idea, a small crew of agents researches
 it on its own and challenges it, stops at a set point and hands the team a short report. Each crew job
 is a `claude -p` session on this laptop's own Claude Code login; this module is the plain Python
 process that starts them, runs the rounds, applies the stop rules and writes the report.

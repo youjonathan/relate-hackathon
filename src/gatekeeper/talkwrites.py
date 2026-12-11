@@ -35,7 +35,7 @@ CANNOT_CHECK = "This laptop could not check whether it may share talk turns."
 _REFUSED = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 BROKEN = "The question holds a character that cannot be kept."
 OFFER_USED = "this turn has no handout offer that is still open"
-NOT_HELPER_TURN = "that is not a question an AI helper asked the team"
+NOT_HELPER_TURN = "that is not a question an agent asked the team"
 HELPER_ANSWERED = "that question has been answered already"
 NO_MESSAGE_OFFER = "this turn has no message offer that is still open"
 DECIDED_FAILED = "All-Nighter's choice could not be written down."
@@ -615,7 +615,7 @@ class TalkWrites:
                 mid = talkrecords.record_message(self.root, offer["agent"], words, self.person, turn_id)
             except talkrecords.TalkRecordError as e:
                 reason = str(e)
-                raise WriteError(409 if "is not an AI helper in the plan" in reason else 503, reason) from None
+                raise WriteError(409 if "is not an agent in the plan" in reason else 503, reason) from None
             try:
                 self._save({**rec, "message": {"id": mid, "agent": offer["agent"], "name": offer["name"],
                                                "words": words, "by": self.person}})
@@ -626,7 +626,7 @@ class TalkWrites:
             with self._lock:
                 self._sending.discard(turn_id)
 
-    # ---- an AI helper's question to the team ----------------------------------------------------
+    # ---- an agent's question to the team ----------------------------------------------------
 
     def helper_questions(self) -> list[dict]:
         """The helpers' questions with their answers, each `talkrecords.helper_questions`' shape; an answer this server
@@ -641,7 +641,7 @@ class TalkWrites:
         return asks
 
     def answer_helper(self, turn_id: str, body: dict) -> tuple[int, dict]:
-        """`POST /api/talk/<id>/answer {"words"}`: send the team's answer to the AI helper that asked the turn's question,
+        """`POST /api/talk/<id>/answer {"words"}`: send the team's answer to the agent that asked the turn's question,
         as a message to that helper in that turn, through the running gatekeeper, by the page server's person. Only
         this click sends; 404 for a turn that is not a helper's question, 409 for one already answered, 422 for
         empty or bad words."""
@@ -672,7 +672,7 @@ class TalkWrites:
                 mid = talkrecords.record_message(self.root, ask["agent"], words, self.person, turn_id)
             except talkrecords.TalkRecordError as e:
                 reason = str(e)
-                raise WriteError(409 if "is not an AI helper in the plan" in reason else 503, reason) from None
+                raise WriteError(409 if "is not an agent in the plan" in reason else 503, reason) from None
             given = {"id": mid, "at": _now(), "by": self.person, "words": words, "agent": ask["agent"],
                      "agent_name": ask["agent_name"], "turn": turn_id, "heard_at": None, "said_back": None}
             return 200, {"ok": True, "message": mid}

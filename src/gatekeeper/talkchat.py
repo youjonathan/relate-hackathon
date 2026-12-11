@@ -4,7 +4,7 @@ and does what a tapped reply asks.
 
 The feed is the talk turns (an answer becomes one message for each sentence, each with the lines it rests on; an offer,
 a drafted change and the team's call become messages with a button), the news ("Since you last looked", with the demo
-checks), the one thing at a time, and a count of what AI helpers decided without a person. The program decides what
+checks), the one thing at a time, and a count of what agents decided without a person. The program decides what
 comes first and who a message is for; the agent names no pick among the buttons of a question.
 
 Where a new kind of item plugs in: `ITEM_BUILDERS` lists, in order, the functions that may make the one thing that
@@ -47,7 +47,7 @@ WORDS_MAX = 500
 CHANGED_A = "Out of date: this rested on “"
 CHANGED_B = "”, which now reads “"
 GONE_B = "”, which is no longer in the plan."
-HELD_BACK = "This answer looked back through old chat, so it offers nothing to an AI helper. Type what you want sent in your own words."
+HELD_BACK = "This answer looked back through old chat, so it offers nothing to an agent. Type what you want sent in your own words."
 KEPT = "Kept on this laptop only"
 ANSWERED_IN_YOU = "Answered in You: only you see this"   # stand-in words (picks page): Team's one line where a kept answer would be
 NOT_SAID = "The plan does not say."
@@ -105,7 +105,7 @@ TAKE_QUESTION = "Who takes {part}?"
 # stand-in words (picks page)
 TAKE_PIN_WAITS = "{who}'s pin waits on it: {words}"
 TAKE_PINS_WAIT = "{who}'s pins wait on it: {words}"   # one person's several pins: said once, the pins' words listed
-OPEN_PINS = "Open the pins"
+OPEN_PINS = "Open Design"
 PIN_NOTES_MAX = 3                                  # the pins a "Who takes" note names
 PINS_TEAM_MAX = 40                                 # the newest pin lines in Team
 TAKE_BRIEF = "Build “{part}”. You are the only one on it."   # the brief's first words
@@ -151,7 +151,7 @@ class Inputs:
     people: list                     # the names of the team's people
     decided: dict
     local_replies: list = field(default_factory=list)
-    asks: list = field(default_factory=list)   # the AI helpers' questions to the team (`talkrecords.helper_questions`)
+    asks: list = field(default_factory=list)   # the agents' questions to the team (`talkrecords.helper_questions`)
     invites: list = field(default_factory=list)   # `invites.state`, filled only while the switch `invite_talk` is on and this laptop is the owner's
     rooms: list | None = None        # `PageData.rooms()`'s rows while the switch `room` is on, else None (the take item is then as it always was)
     tools: dict = field(default_factory=dict)   # helper id to its program (`claude-code`, `codex`), read with `rooms`
@@ -914,13 +914,13 @@ def merge_by_time(base: list, extra: list) -> list:
 
 def pin_messages(pins: list) -> list:
     """The pins made and the pins marked done or won't do, by their own times, as lines from the program with a link that opens
-    the Pins screen; the newest `PINS_TEAM_MAX`."""
+    the Design screen; the newest `PINS_TEAM_MAX`."""
     return [msg(f"pin:{e['id']}", "agent", plain_times(e["line"]), e["at"], buttons=[button("pins", OPEN_PINS, "open", "#/pins")])
             for e in sorted(pins, key=lambda e: (e["at"], e["id"]))[-PINS_TEAM_MAX:]]
 
 
 def helper_messages(asks: list, person: str | None) -> list:
-    """Each AI helper's question to the team, by its own time, as a turn from the program that names the helper and
+    """Each agent's question to the team, by its own time, as a turn from the program that names the helper and
     quotes the question; under an unanswered one a small box and one button, and once it is answered the answer: this
     person's as their own message with the status lines under it, another person's as "<who> answered: ...", and
     under it each later answer as "<who> also answered, later: ...". Never
@@ -954,7 +954,7 @@ def decided_block(d: dict) -> dict:
     n = int(d.get("count") or 0)
     if not n:
         return {"count": 0, "line": "", "link": ""}
-    return {"count": n, "line": f"AI helpers decided {n} thing{'' if n == 1 else 's'} without a person.", "link": "#/product"}
+    return {"count": n, "line": f"Agents decided {n} thing{'' if n == 1 else 's'} without a person.", "link": "#/product"}
 
 
 def build(inp: Inputs) -> dict:
@@ -1028,7 +1028,7 @@ def build(inp: Inputs) -> dict:
         if s["id"] not in placed:
             convs[s["conv"]].append(said_msg(s))
     convs["team"] = merge_by_time(convs["team"], [m for i, m in handed.items() if i not in placed])   # a hand-off no tap of this person's caused goes by its own time
-    convs["team"] = merge_by_time(convs["team"], helper_messages(inp.asks, person))   # an AI helper's question and its answer go by their own times
+    convs["team"] = merge_by_time(convs["team"], helper_messages(inp.asks, person))   # an agent's question and its answer go by their own times
     for source in talkacts.SOURCES:   # what other builds did, by their own times
         convs["team"] = merge_by_time(convs["team"], source(inp))
     convs["team"] = merge_by_time(convs["team"], pin_messages(inp.pins))   # so does each pin line

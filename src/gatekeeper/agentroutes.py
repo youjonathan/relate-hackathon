@@ -683,7 +683,7 @@ def _agent_entry(run: RunPaths, data: dict, record: dict, ctx: dict) -> dict:
         "output": stream_to_output(program, _tail_lines(paths.stream), token or [], record.get("worktree")),
         "waiting": waiting, "decided": ctx["decided"].get(id(record), []),
         "merge": merge_info, "can_merge": ok, "merge_why_not": why}
-    if ctx.get("named"):   # the switch `orchestrator_decides`: the name the AI helpers screen gives this helper, when its session is known
+    if ctx.get("named"):   # the switch `orchestrator_decides`: the name the Agents screen gives this helper, when its session is known
         entry["name"] = (session or {}).get("name")
     if (seen := checks.route_view(record)) is not None:
         entry["checks"] = seen
@@ -693,7 +693,7 @@ def _agent_entry(run: RunPaths, data: dict, record: dict, ctx: dict) -> dict:
 def working_by_part(session_list: list[dict], stale=()) -> dict[str, list[dict]]:
     """{part id: [{"name", "program", "laptop"}]} for the parts two or more agents are working on now: the sessions
     with no Ended record whose current (latest) task serves the part, leaving out this kit's helpers whose process
-    groups are gone (`stale`: their session ids). Read from the same links the Graph and AI helpers screens read."""
+    groups are gone (`stale`: their session ids). Read from the same links the Graph and Agents screens read."""
     by_part: dict[str, list[dict]] = {}
     for s in session_list:
         if s.get("ended") or s.get("session") in stale:
@@ -840,7 +840,7 @@ def _git(kit: layout.Kit, *args: str) -> subprocess.CompletedProcess:
 
 
 def _session_row(state: _State, kit: layout.Kit, record: dict) -> dict | None:
-    """The session list row of the helper's session (what the AI helpers screen shows), from the 5-second sessions read
+    """The session list row of the helper's session (what the Agents screen shows), from the 5-second sessions read
     that `_reads` uses too (`_sessions_read`), so no second `sessions.show` runs."""
     rows = _sessions_read(state, kit)
     return next((s for s in rows if record.get("session") and s.get("session") == record["session"]), None)

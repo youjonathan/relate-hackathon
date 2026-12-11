@@ -87,7 +87,7 @@ class TalkChatWrites:
             return []
 
     def _decided(self, data) -> dict:
-        """How many choices AI helpers made without a person, read on the page server's own connection."""
+        """How many choices agents made without a person, read on the page server's own connection."""
         try:
             name = client.copy_name(self.root) or ""
             shown = data._read(lambda: decided.read_decided(data.conn, name))

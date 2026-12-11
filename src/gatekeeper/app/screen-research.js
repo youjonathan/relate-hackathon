@@ -122,7 +122,7 @@
     return '<div class="emptyst"><span class="ic">' + ico(ICON.research) + '</span>' +
       '<b style="color:var(--text)">No research notes yet</b>' +
       '<span class="s12">A research note is something the team read that backs a choice: a thread, a reel, a judge\u2019s talk or a rival entry. ' +
-      'An AI helper saves one with this command.</span>' +
+      (App.switchOn('tabs_seven') ? 'An agent' : 'An AI helper') + ' saves one with this command.</span>' +
       (a.command ? '<div class="rs-code">' + esc(a.command) + '</div>' : '') + '</div>';
   }
 
@@ -334,7 +334,7 @@
 
   function startHtml(c, runs) {
     var h = '<div class="rs-cp"><div class="rs-ct">Research and challenge this idea</div>';
-    h += '<div class="rs-cs s12 t2">A small crew of AI helpers researches the idea on its own and argues against it. Every finding is saved as a research note. ' +
+    h += '<div class="rs-cs s12 t2">A small crew of ' + (App.switchOn('tabs_seven') ? 'agents' : 'AI helpers') + ' researches the idea on its own and argues against it. Every finding is saved as a research note. ' +
       'They stop at a set point and hand over a short report with suggested changes. Helpers draft; only people confirm.</div>';
     if (!c.can_start) {
       return h + '<div class="note rs-cwarn">' + esc(c.why_not || 'The crew cannot start on this laptop.') + '</div></div>';
