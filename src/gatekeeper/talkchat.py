@@ -62,7 +62,6 @@ DECIDED = "Decided by "
 DECIDED_TAIL = "Anyone on the team can overturn it."
 WHY = "Why: "
 DECIDED_PROBLEM = " choice could not be written down: "
-OPEN_CHANGE = "Open in New change"
 HAND_IT = "Hand it over"
 HANDED_OVER = "Handed over."
 SENT_TO = "Sent to {name}."
@@ -85,7 +84,7 @@ OPEN_DEMO = "Open the demo"
 MORE_REPORTS_ID = "news:reports_more"   # "and N more reports": never a news line to keep or read, like "news:more"
 REPORT_ID = "news:report:"   # the id of a part report's news line in You (switch `part_reports`): "news:report:<report id>"
 OPTIONS = "Options: "
-DRAFTED = "Drafted: {what}. It waits in New change until a person confirms it."
+DRAFTED = "Drafted: {what}. It waits in Talk until a person confirms it."   # stand-in words (picks page)
 MORE_WAIT = "{n} more thing{s} wait{es} after this one."
 AND_MORE = "and {n} more"                          # the design's own words for the news's rest
 UPDATE_BRIEF = "Save the brief"
@@ -214,13 +213,15 @@ def href_of(kind: str, item: str) -> str:
     return ""
 
 
-def msg(id_, from_, text, at="", by="", to="", status="ready", note="", rests_on=None, buttons=None, edit=None, act=None, link=None) -> dict:
+def msg(id_, from_, text, at="", by="", to="", status="ready", note="", rests_on=None, buttons=None, edit=None, act=None, link=None, change="") -> dict:
     out = {"id": id_, "from": from_, "by": by, "at": at or "", "text": text, "to": to, "status": status, "note": note,
            "rests_on": rests_on or [], "buttons": buttons or [], "edit": edit}
     if act is not None:
         out["act"] = act   # an action: `talkacts.fold` takes it into the run's group
     if link is not None:
         out["link"] = link   # `{"label", "href"}`, plus `"report": <id>` for a part report the chat opens itself: a plain link, never a button
+    if change:
+        out["change"] = change   # the key of the change block Talk draws under this message (`suggested/<id>`, `plan/<id>`, `question/<draft id>`)
     return out
 
 
@@ -306,8 +307,14 @@ def _clean_said(s) -> dict | None:
     out = _strs(s, "id", "at", "text")
     if out is None or s.get("conv") not in CONVERSATIONS:
         return None
-    out.update(conv=s["conv"], note=s["note"] if isinstance(s.get("note"), str) else "",
-               buttons=_clean_buttons(s.get("buttons"), "id", "label", "href"))
+    buttons = _clean_buttons(s.get("buttons"), "id", "label", "href")
+    change = s["change"] if isinstance(s.get("change"), str) else ""
+    if not change:   # a message saved before the change block: its "Open in New change" button (href `#/new/<key>`) is the block now
+        old = next((b for b in buttons if b["label"] == "Open in New change" and re.match(r"#/(?:talk/change|new)/.", b.get("href") or "")), None)
+        if old is not None:
+            change = re.sub(r"^#/(?:talk/change|new)/", "", old["href"])
+            buttons = [b for b in buttons if b is not old]
+    out.update(conv=s["conv"], note=s["note"] if isinstance(s.get("note"), str) else "", buttons=buttons, change=change)
     return out
 
 
@@ -439,10 +446,9 @@ def _drafted(t: dict, person) -> list:
     first = draft["first"] if isinstance(draft, dict) and isinstance(draft.get("first"), bool) else not t.get("version")
     what = "first plan" if first else "change"
     if isinstance(draft, dict) and draft.get("id") and t.get("mine"):
-        href = f"#/new/{'plan' if first else 'suggested'}/{draft['id']}"
+        key = f"{'plan' if first else 'suggested'}/{draft['id']}"
         return [msg(f"{t['id']}:draft", "agent", f"Drafted {what}: {t['drafted']}", t.get("at"),
-                    note="Nothing changes until someone confirms it.", buttons=[button("open", OPEN_CHANGE, "open", href)],
-                    act=talkacts.make("drafted", f"Drafted {what}: {t['drafted']}"))]
+                    note="Nothing changes until someone confirms it.", change=key)]
     text = GIVEN.format(who=who(t.get("by")), what=what, sentence=t["drafted"])
     return [msg(f"{t['id']}:draft", "agent", text, t.get("at"), act=talkacts.make("drafted", text))]
 
@@ -1239,7 +1245,7 @@ def build(inp: Inputs) -> dict:
 
     def said_msg(s):
         return msg(s["id"], "agent", s.get("text") or "", s.get("at") or "", note=s.get("note") or "",
-                   buttons=[button(b["id"], b["label"], "open", b["href"]) for b in s.get("buttons") or []])
+                   buttons=[button(b["id"], b["label"], "open", b["href"]) for b in s.get("buttons") or []], change=s.get("change") or "")
 
     for t in turns:
         conv = conversation_of(t.get("for") or [], person)

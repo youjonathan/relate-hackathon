@@ -159,7 +159,7 @@ def test_an_offer_a_draft_and_the_teams_call_become_messages_with_the_buttons_th
     got = {m["id"].split(":", 1)[1]: m for m in talkacts.flat(f["you"]["messages"]) if m["id"].startswith(TURN)}
     draft = got["draft"]
     assert draft["text"] == "Drafted change: Drop Background saver." and draft["note"] == "Nothing changes until someone confirms it."
-    assert draft["buttons"] == [{"id": "open", "label": "Open in New change", "kind": "open", "href": "#/new/suggested/suggestion-1"}]
+    assert draft["buttons"] == [] and draft["change"] == "suggested/suggestion-1"   # the change block, not an "open" button
     hand = got["handout"]
     assert hand["buttons"] == [{"id": "hand", "label": "Hand it over", "kind": "reply"}]
     assert hand["edit"] == {"label": "Brief for the helper", "text": "Build it.", "max": 2000}
@@ -222,8 +222,8 @@ def test_ask_the_team_drafts_the_open_question_and_opens_it_in_new_change(page, 
     assert status == 200, body
     assert asked[0]["ask"] == {"title": "Which colour?", "options": ["Blue", "Green"], "under": ""} and asked[0]["idea"] == "idea-jonathan-clipboardapp"
     drafted = by_id(body, "you", "said:version-jonathan-q1")
-    assert drafted["text"] == "Drafted: “Which colour?”. It waits in New change until a person confirms it."
-    assert drafted["buttons"][0]["kind"] == "open" and drafted["buttons"][0]["label"] == "Open in New change"
+    assert drafted["text"] == "Drafted: “Which colour?”. It waits in Talk until a person confirms it."
+    assert drafted["buttons"] == [] and drafted["change"] == "question/version-jonathan-q1"
     assert by_id(body, "you", f"{TURN}:ask")["buttons"] == []   # asked once
 
 
@@ -757,3 +757,13 @@ def test_a_line_about_two_parts_neither_shown_offers_no_open_the_demo_button():
 def _the_who_takes_question_as_it_was(orchestrator_decides_off):
     """These tests check Talk's question "Who takes <part>?" and its buttons, which the switch `orchestrator_decides` (on in the
     shipped file) takes away: each starts with it off. `tests/test_handout_auto.py` and `tests/test_talk_run.py` hold the on case."""
+
+
+def test_an_old_saved_message_with_an_open_in_new_change_button_is_drawn_with_the_change_field():
+    old = {"id": "s1", "at": "2026-12-01T10:00:00Z", "text": "Drafted change: x", "conv": "team", "note": "",
+           "buttons": [{"id": "open", "label": "Open in New change", "href": "#/new/suggested/suggestion-1"},
+                       {"id": "other", "label": "Hand it over", "href": "#/helpers"}]}
+    kept = talkchat._clean_said(old)
+    assert kept["change"] == "suggested/suggestion-1" and [b["id"] for b in kept["buttons"]] == ["other"]
+    assert "New change" not in json.dumps(kept)
+    assert talkchat._clean_said({**old, "change": "plan/p1"})["change"] == "plan/p1"

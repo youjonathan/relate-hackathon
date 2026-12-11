@@ -1,6 +1,6 @@
 // The Talk chat is plain (src/gatekeeper/app/talk-chat.js), drawn in node through tests/js/app_harness.cjs on a made-up feed whose
 // data still carries buttons and edit boxes: none is drawn, a link field is one <a>, his own message is a bubble, a report link opens
-// the report, a group folds, and a message of kind "change" is drawn by App.talkChangeBlock when that exists.
+// the report, a group folds.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -82,11 +82,4 @@ test('a group still folds and opens, with Reassign and Stop as plain links', () 
   assert.ok(one.includes('wrote tests.') && one.includes('tc-step'));
   assert.ok(/<a class="tc-link"[^>]*data-tc-reassign/.test(two) && /<a class="tc-link"[^>]*data-tc-stop/.test(two) && two.includes('Brief: Write tests'));
   assert.ok(!/<textarea|tc-pill/.test(two));
-});
-
-test('a message of kind change draws nothing without App.talkChangeBlock and goes through it when it exists', () => {
-  const [none] = draw();
-  assert.ok(!none.includes('A change is drafted.') && !none.includes('CHANGE-BLOCK'));
-  const [some] = draw([], "window.__asked = []; App.talkChangeBlock = function (m) { window.__asked.push(m.id); return '<div class=\"cb\">CHANGE-BLOCK ' + m.id + '</div>'; }; ");
-  assert.ok(some.includes('CHANGE-BLOCK c1'));
 });

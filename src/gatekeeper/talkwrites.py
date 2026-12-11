@@ -5,7 +5,7 @@
 A question is answered on a background thread: the facts and the product state are read in the request, so
 the thread never touches the page's read-only connection. Each turn is first a file `DIR/talk/<id>.json`
 (written whole and moved into place, the question in plain text, this laptop only); a drafted change is saved
-as a Notes suggestion file with `kind` `talk`, so New change opens it as it opens any suggestion; the turn is
+as a Notes suggestion file with `kind` `talk`, so Talk opens it as it opens any suggestion; the turn is
 then recorded through the running gatekeeper (`talkrecords.record_turn`), and when it cannot be it stays on
 this laptop with the plain reason. The page shows the turns in the graph together with this laptop's own.
 Nothing here confirms a change, and no key is ever in a file or an answer.
@@ -666,7 +666,7 @@ class TalkWrites:
     @staticmethod
     def _cited_earlier(checked: dict, facts: list, looked: set, asked: str) -> str:
         """The words a drafted change is saved with: the question, and the TalkTurn lines (looked back or among
-        the last turns) the answer cites under "Said earlier in the chat", so that New change shows where an
+        the last turns) the answer cites under "Said earlier in the chat", so that the change shows where an
         old turn's words come from."""
         cited = [f["line"] for f in facts if f["kind"] == "TalkTurn"
                  and any(f["id"] in s["facts"] for s in checked["sentences"])]

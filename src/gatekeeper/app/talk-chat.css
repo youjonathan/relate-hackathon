@@ -27,6 +27,7 @@
 .tc-rests ul{list-style:none;margin:4px 0 2px;padding-left:9px;border-left:1px solid var(--line2);display:flex;flex-direction:column;gap:3px}
 .tc-lk{color:var(--text2);text-decoration:underline;text-decoration-color:var(--text3);text-underline-offset:3px}
 .tc-lk:hover{color:var(--text)}
+.tc-change{margin-top:8px;width:100%;min-width:0}   /* the change block (screen-new.js) sits under its message or after the last one */
 .tc-decided{margin-top:0;padding:0 2px;font-size:12px;line-height:17px;color:var(--text3);text-wrap:pretty}
 .tc-report{display:flex;flex-direction:column;gap:6px;min-width:0;margin-top:4px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
 .tc-rtext{margin:0;max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/17px var(--font-text);color:var(--text)}

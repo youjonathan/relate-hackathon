@@ -1,4 +1,4 @@
-// The chat's turns (switch `talk`): App.talkChat(el, conversation, feed, onReply) draws one conversation of
+// The chat's turns (switch `talk`): App.talkChat(el, conversation, feed, onReply, ctx) draws one conversation of
 // GET /api/talk/chat (feed[conversation].messages, oldest first) into el, then, in Team, the choice log line.
 // The look is Claude's chat: the person's own message is a bubble on the right; another person's is a bubble on the left
 // with their name above in small grey; All-Nighter's replies are plain text with no bubble and no mark. There is no button and
@@ -12,8 +12,8 @@
 // and the quiet links "Reassign" (puts the act's reassign words in the Talk box and focuses it), "Stop" and the act's open
 // links. Which lines and rows are open is kept per id while the page lives.
 // A message of kind "news" (a run of the news lines in You) is drawn the same way: one summary line, folded, opening into its
-// `lines`, each an ordinary message. A message of kind "change" is drawn by App.talkChangeBlock(m) when that exists (the New
-// change block, another file), else not at all.
+// `lines`, each an ordinary message. A message with a `change` key carries the New change block (App.changeBlock, screen-new.js)
+// under it: one block with its own confirm, attached after the list is drawn.
 // A line with `goto` (a turn answered in the other conversation) is one quiet line that switches to it.
 // A report link (a part report's news line in You, id news:report:<id>) reads GET /api/reports/<id> and shows the full report
 // under its text until it is closed. Every word is the feed's, but the few fixed words below; every text is escaped. The dock
@@ -37,6 +37,7 @@
 
   var OPEN = {};   // which summary lines and act rows are open, by id: kept while the page lives, across redraws and conversations
   var REPORT_ID = 'news:report:';
+  var WRITE_CHANGE = 'Write a change yourself';   // stand-in words (picks page)
   var CLOSE_REPORT = 'Close';   // stand-in words (picks page)
   var LOADING_REPORT = 'Reading the report…';   // stand-in words (picks page)
   var REPORT_FAILED = 'The report could not be opened. Try again.';   // stand-in words (picks page)
@@ -154,7 +155,8 @@
     var lk = m.card ? '' : linkOf(m);   // a card is its own link: a message has at most one
     var text = mine ? bubble(m, m.status === 'failed' ? 'tc-failed' : '') : say(m, lk);
     var body = (m.to ? '<span class="tc-to">' + nb(m.to) + '</span>' : '') + text + (mine && lk ? lk : '') + cmp +
-      (m.note ? '<span class="tc-note">' + nb(m.note) + '</span>' : '') + restsOn(m.rests_on) + reportBox(S, m);
+      (m.note ? '<span class="tc-note">' + nb(m.note) + '</span>' : '') + restsOn(m.rests_on) +
+      (m.change && S.liveChange === m.id ? changeHost(S, m.change) : '') + reportBox(S, m);
     if (mine) {
       return '<div class="tc-row tc-' + (m.from === 'me' ? 'me' : 'other') + '"><div class="tc-col">' +
         (m.from === 'person' && m.by ? byName(m.by) : '') + body + '</div></div>';
@@ -226,9 +228,26 @@
     return '<div class="tc-decided">' + nb(d.line) + (href ? ' <a class="tc-lk" href="' + esc(href) + '">' + CHOICE_LOG + '</a>' : '') + '</div>';
   }
 
-  function changeRow(m) {   // the New change block (another file): App.talkChangeBlock(m) answers its markup
-    var h = App.talkChangeBlock(m);
-    return typeof h === 'string' && h ? '<div class="tc-row tc-agent"><div class="tc-col">' + h + '</div></div>' : '';
+  // A change block (App.changeBlock, screen-new.js) sits in an element made here and is attached after the list is drawn:
+  // under the person's newest drafted message (its `change` is the block's key) and, on #/talk/change[/<key>], after the last message.
+  function changeHost(S, key) {
+    S.hosts.push(key);
+    return '<div class="tc-change" id="tc-change-' + esc(S.conversation) + '-' + (S.hosts.length - 1) + '"></div>';
+  }
+  function newestChange(msgs) {   // the id of the last message that carries a change key
+    for (var i = msgs.length - 1; i >= 0; i--) if (typeof msgs[i].change === 'string' && msgs[i].change) return msgs[i].id;
+    return null;
+  }
+  function openedKey(S) {   // the key of a block opened by hand: #/talk/change/<key>, '' for an empty one; null when none is open
+    var p = S.ctx && S.ctx.route === 'talk' && S.ctx.params;
+    return p && p[0] === 'change' ? p.slice(1).join('/') : null;
+  }
+  function attachChanges(S) {
+    if (!App.changeBlock || !S.ctx) return;
+    S.hosts.forEach(function (key, n) {
+      var host = S.el.querySelector ? S.el.querySelector('#tc-change-' + S.conversation + '-' + n) : null;
+      if (host) App.changeBlock.attach(host, key, S.ctx);
+    });
   }
 
   function messagesOf(S) {
@@ -238,11 +257,11 @@
 
   function draw(S) {
     var el = S.el, msgs = messagesOf(S), html = '', i = 0;
+    S.hosts = []; S.liveChange = newestChange(msgs);
     while (i < msgs.length) {
       var m = msgs[i];
       if (m.kind === 'acts') { html += acts(S, m); i++; }
       else if (m.kind === 'news') { html += news(S, m); i++; }
-      else if (m.kind === 'change') { html += App.talkChangeBlock ? changeRow(m) : ''; i++; }
       else if (m.goto) { html += goto(m); i++; }
       else if (sentenceOf(m)) {
         var run = [m], prefix = String(m.id).replace(/:s\d+$/, '');
@@ -251,9 +270,35 @@
         i += run.length;
       } else { html += message(S, m); i++; }
     }
+    var opened = openedKey(S);
+    if (opened !== null && !(opened && opened === (msgs.filter(function (x) { return x.id === S.liveChange; })[0] || {}).change)) {
+      html += '<div class="tc-row tc-agent"><div class="tc-col">' + changeHost(S, opened) + '</div></div>';   // a block opened by hand, after the last message
+    }
+    if (!msgs.length && opened === null) html += '<div class="tc-row tc-agent"><div class="tc-col"><a class="tc-lk" href="#/talk/change">' + WRITE_CHANGE + '</a></div></div>';
     var near = !(el.scrollHeight > 0) || el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-    el.innerHTML = '<div class="tc" data-tc-conv="' + esc(S.conversation) + '">' + html +
+    var act = typeof document !== 'undefined' ? document.activeElement : null, top = el.scrollTop;
+    var all = '<div class="tc" data-tc-conv="' + esc(S.conversation) + '">' + html +
       (S.conversation === 'team' ? decided(S.feed && S.feed.decided) : '') + '</div>';
+    // a change block's element is lifted out before the write and put back by attachChanges, so the write does not take the
+    // block's field with it: the field the person is in is found again afterwards, with its caret, and the list is not scrolled
+    var cbs = el.querySelectorAll ? Array.prototype.slice.call(el.querySelectorAll('.cb')) : [], inCb = null, cbField = null, c0, c1;
+    cbs.forEach(function (c) {
+      if (act && c.contains && c.contains(act) && act.getAttribute && act.getAttribute('data-f') != null) {
+        inCb = c; cbField = act.getAttribute('data-f'); c0 = act.selectionStart; c1 = act.selectionEnd;
+      }
+      if (c.parentNode && c.parentNode.removeChild) c.parentNode.removeChild(c);
+    });
+    el.innerHTML = all;
+    attachChanges(S);
+    if (inCb && inCb.querySelector) {
+      var field = inCb.querySelector('[data-f="' + String(cbField).replace(/["\\]/g, '') + '"]');
+      if (field) {
+        try { field.focus({ preventScroll: true }); } catch (x) { field.focus(); }
+        try { field.setSelectionRange(c0, c1); } catch (x) { /* not a text field */ }
+        el.scrollTop = top;
+        return;
+      }
+    }
     if (near && el.scrollHeight > 0) el.scrollTop = el.scrollHeight;
   }
 
@@ -294,7 +339,7 @@
     App.post('/api/research/crew/stop', {}).then(done, done);
   }
 
-  function talkChat(el, conversation, feed) {
+  function talkChat(el, conversation, feed, onReply, ctx) {   // onReply is no longer used: a reply is typed in the composer
     var S = el.__talkChat;
     if (!S) {
       S = el.__talkChat = { el: el, reports: {} };
@@ -317,8 +362,17 @@
     }
     S.conversation = conversation;
     S.feed = feed || {};
+    S.ctx = ctx || null;
     draw(S);
   }
 
+  // A change block redraws itself when its own answers arrive (App.redraw): the list is not drawn again then, so the dock and the
+  // Talk screen call this on every draw to hand the blocks the frame's context again.
+  talkChat.changes = function (el, ctx) {
+    var S = el && el.__talkChat;
+    if (!S || !S.hosts || !S.hosts.length) return;
+    if (ctx) S.ctx = ctx;
+    attachChanges(S);
+  };
   App.talkChat = talkChat;
 })();
