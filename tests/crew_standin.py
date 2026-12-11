@@ -79,17 +79,18 @@ def editor_report(spec: dict, input_path: str) -> str:
     notes = [n["id"] for n in data["notes"]]
     parts = data.get("top_level_parts") or [p["id"] for p in data.get("parts", [])]
     suggestions = []
-    for i in range(int(spec.get("valid", 0))):
+    spec_n = (lambda k: 0 if comparing else int(spec.get(k, 0)))   # the comparing editor has no parts to suggest changes to
+    for i in range(spec_n("valid")):
         suggestions.append({"sentence": f"Change {i + 1}: do the one thing well.", "reason": "the notes back it",
                             "goes": parts[i:i + 1], "based_on": notes[i:i + 1] or notes})
-    for i in range(int(spec.get("bad_note", 0))):
+    for i in range(spec_n("bad_note")):
         suggestions.append({"sentence": "Rests on a note nobody saved.", "reason": "invented", "goes": parts[:1],
                             "based_on": ["researchnote-nobody-0000000000000000"]})
-    for i in range(int(spec.get("nested_part", 0))):
+    for i in range(spec_n("nested_part")):
         nested = [p["id"] for p in data["parts"] if p["id"] not in parts]
         suggestions.append({"sentence": "Drops a part inside another part.", "reason": "nested", "goes": nested[:1],
                             "based_on": notes[:1]})
-    for i in range(int(spec.get("bad_part", 0))):
+    for i in range(spec_n("bad_part")):
         suggestions.append({"sentence": "Drops a part that is not there.", "reason": "invented", "goes": ["choice-nobody-nothing"],
                             "based_on": notes[:1]})
     short = spec.get("text", "The stand-in editor's report: the notes mostly support the idea.")

@@ -355,7 +355,7 @@ def test_the_research_screen_draws_the_shelf_of_a_real_copys_answer(seeded):
     # the screen draws the shelf (docs/research-shelf.md); a copy with notes but no report shows the empty shelf, and the notes stay in the answer
     answer = json.loads(json.dumps(read(seeded)[0]))
     assert len(answer["notes"]) == 4 and "One thing working perfectly" in [n["title"] for n in answer["notes"]]
-    assert answer["shelf"] == {"reports": [], "people": []}
+    assert answer["shelf"] == {"reports": [], "people": [], "notes_uncited": sorted(n["id"] for n in answer["notes"])}   # every note is uncited: no report cites one
     out = run_app({"hash": "#/research", "answers": {"/api/research": answer}}, "screen-research.js")
     assert "No research reports yet" in screen_text(out["screen"])
 
