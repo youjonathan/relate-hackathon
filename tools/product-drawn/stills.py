@@ -13,7 +13,8 @@ UTC, Talk's chat hidden). The scenes (`--only` takes some of them, comma-separat
                first with its run marked running, then refused; no model is called (the run's state file is written here, so
                the page server starts none)
   frames       frame-browser.png and frame-diagram.png: the frame switched through POST /api/product/drawing/frame, which
-               needs a gatekeeper running on the throwaway copy (started here with `gatekeeper up`)
+               needs a gatekeeper running on the throwaway copy (started here with `gatekeeper up`; the copy is renamed
+               `jonathan` in its throwaway home, since the example's helper slip names that copy)
 It calls no model (no key; the model's address is a closed port). Every program it starts has TZ=UTC and is stopped by the process id it noted, also on Ctrl-C.
 """
 import argparse
@@ -199,6 +200,18 @@ def scene_plan_change(ctx, at):
     base.stop_one(server)
 
 
+def rename_copy(folder, name):
+    """Names the played copy `name` in its throwaway home (a play names it `<name>-replay`). The saved example's helper slips
+    are for the copy `jonathan`, so a gatekeeper started on `jonathan-replay` refuses to record as the helper; the app's signing
+    rule is left as it is."""
+    path = os.path.join(folder, "jonathan", "copy.toml")
+    with open(path, encoding="utf-8") as fh:
+        lines = fh.read().splitlines()
+    out = ['name = "%s"' % name if l.startswith("name = ") else l for l in lines]
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(out) + "\n")
+
+
 def scene_frames(ctx, at):
     play, folder = play_to(at)
     port = ctx["port"]()
@@ -206,6 +219,7 @@ def scene_frames(ctx, at):
     wait_for_time(port, at)
     base.stop_one(play)
     base.stop_one(server)
+    rename_copy(folder, "jonathan")   # the helper slip names `jonathan`: the frame switch's recording needs the copy to carry that name
     shared = tempfile.mkdtemp(prefix="product-drawn-shared-", dir=os.environ.get("TMPDIR") or "/tmp")
     base.folders.append(shared)
     up = base.start("gatekeeper up", ["-m", "gatekeeper", "up", os.path.join(folder, "jonathan"), "--shared", shared,
