@@ -77,9 +77,9 @@ WORDS = {
     # stand-in words (picks page)
     "step_slips": "Your permission slips are in place.",
     # stand-in words (picks page)
-    "step_up": "Your AI helper's listener is running.",
+    "step_up": "Your agent's listener is running.",
     # stand-in words (picks page)
-    "step_hooks": "Your AI helpers are wired in.",
+    "step_hooks": "Your agents are wired in.",
     # stand-in words (picks page)
     "step_done": "Everything is running.",
     # stand-in words (picks page)
@@ -91,7 +91,7 @@ WORDS = {
     # stand-in words (picks page)
     "app_fingerprint": "The app's own key fingerprint was given, so there is no question to answer.",
     # stand-in words (picks page)
-    "stop_helpers": "Stop the AI helpers listed above, then start again. Nothing was admitted",
+    "stop_helpers": "Stop the agents listed above, then start again. Nothing was admitted",
     # stand-in words (picks page)
     "pub_other_key": "The public key at {pub} belongs to another owner key than the one the app holds; nothing was changed",
     # stand-in words (picks page)

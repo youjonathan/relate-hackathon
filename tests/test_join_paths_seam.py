@@ -537,7 +537,7 @@ def test_projectless_home_follows_home(tmp_path, monkeypatch):
 def test_the_switch_is_shipped_on_and_near_last():
     shipped = json.loads(switches.FILE.read_text(encoding="utf-8"))
     assert shipped["join_paths"] is True
-    assert list(shipped)[-13:-6] == ["work_list", "no_double_take", "judge_path", "notes_writer", "pins", "product_drawn", "fresh_helper"] and list(shipped)[-6:] == ["part_reports", "pins_options", "product_live", "signin_lines", "app_setup", "tabs_seven"]   # these seven are the last but five (all on), the part reports', the design options', the product going live and the sign-in lines' and the app setup switches (all off) are the last five
+    assert list(shipped)[-13:-6] == ["work_list", "no_double_take", "judge_path", "notes_writer", "pins", "product_drawn", "fresh_helper"] and list(shipped)[-6:] == ["part_reports", "pins_options", "product_live", "signin_lines", "app_setup", "tabs_seven"]   # these seven are the last but five (all on); the part reports', the design options', the product going live and the sign-in lines' switches (off), the app setup switch (off) and `tabs_seven` (on) are the last six
     assert len((switches.FILE.read_text(encoding="utf-8")).strip().splitlines()) == 1   # the one-line form
 
 
