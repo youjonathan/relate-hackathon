@@ -54,12 +54,14 @@ class Up:
     def __init__(self, root, shared, helper, every="0.3", env=None):
         self.root, self.helper = Path(root), helper
         self.log = self.root.parent / f"{self.root.name}-up-{time.monotonic_ns()}.log"
+        print(f"DIAG {time.time():.3f} test launches up", file=sys.stderr, flush=True)  # DIAG
         self.proc = subprocess.Popen(
-            [sys.executable, "-m", "gatekeeper", "up", str(root), "--shared", str(shared),
+            [sys.executable, "-X", "importtime", "-m", "gatekeeper", "up", str(root), "--shared", str(shared),
              "--helper", helper, "--every", every],
             env={**ENV, **(env or {})}, stdout=subprocess.DEVNULL, stderr=open(self.log, "w"),
             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0)
         self.pid = self.proc.pid
+        self.t0 = time.monotonic()  # DIAG
 
     def stderr(self) -> str:
         return self.log.read_text()
@@ -80,7 +82,11 @@ class Up:
         except AssertionError as e:   # say what `up` had made and written, so a slow `up` and a stalled machine can be told apart
             raise AssertionError(
                 f"{e}; the last ping met {last[0]}; gatekeeper.sock exists: {(self.root / 'gatekeeper.sock').exists()}; "
-                f"state.json exists: {(self.root / 'state.json').exists()}; up has written: {self.stderr()!r}") from None
+                f"state.json exists: {(self.root / 'state.json').exists()}; up has written (tail): {self.stderr()[-3500:]!r}; "  # DIAG
+                f"processes: {subprocess.run(['tasklist'], capture_output=True, text=True).stdout[-2500:]!r}") from None  # DIAG
+        took = time.monotonic() - self.t0  # DIAG
+        if took > 8:  # DIAG
+            raise AssertionError(f"DIAG slow start {took:.1f}s; up wrote: {self.stderr()[-3500:]!r}")  # DIAG
         return self
 
     def call(self, request, timeout=10):

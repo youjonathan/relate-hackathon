@@ -6,6 +6,11 @@ socket `gatekeeper.sock` in the copy folder (every call goes through the gatekee
 writer thread), and keeps `state.json` current for anything that wants to look without asking.
 """
 
+import faulthandler as _fh  # DIAG
+import sys as _sys, time as _t  # DIAG
+def _diag(what): print(f"DIAG {_t.time():.3f} {what}", file=_sys.stderr, flush=True)  # DIAG
+_diag("always_on import begins")  # DIAG
+_fh.dump_traceback_later(12, repeat=True, file=_sys.stderr)  # DIAG
 import contextlib
 import json
 import os
@@ -25,6 +30,7 @@ from . import sync as sync_mod
 from .client import MAX_LINE, PENDING_LOCK_NAME, socket_address
 from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
 
+_diag("always_on imports done")  # DIAG
 LETGO_ENDED_BACK = 3600  # a session the record says ended up to this long before `up` started is still given back
 IDLE_SECONDS = 300  # a connection that sends nothing for this long is closed
 MARKER_PACE = 2.0  # seconds: a burst of accepted records asks the bridge for at most one push in this time
@@ -847,9 +853,12 @@ class AlwaysOn:
 
     def start(self) -> None:
         """Take in notes, open the socket, write the state file, start the threads."""
+        _diag("start: take_in_notes begins")  # DIAG
         with self._sync_lock:
             self.take_in_notes()
+        _diag("start: bind begins")  # DIAG
         self.bind()
+        _diag("start: bind done")  # DIAG
         from . import teamrelease
         # The release this laptop runs, for the team to read. It asks git (two calls, each allowed 20 s), so it never holds
         # up the start: the pipe is already made, and a caller would wait on it until the accept thread runs.
@@ -1199,7 +1208,9 @@ def reexec() -> None:
 def run(copy_dir, shared, helper: str, every: float, project=None, push_marker=None) -> int:
     """Run `up` until SIGTERM or Ctrl-C; returns 0 after a clean close."""
     root = Path(copy_dir).resolve()
+    _diag("run: Gatekeeper.open begins")  # DIAG
     gk = Gatekeeper.open(root, lock_attempts=4)
+    _diag("run: Gatekeeper.open done")  # DIAG
     up = AlwaysOn(gk, shared, helper, every, project, push_marker)
     for signum in (signal.SIGTERM, signal.SIGINT, *([signal.SIGBREAK] if hasattr(signal, "SIGBREAK") else [])):  # Windows: Ctrl-Break is its SIGTERM
         signal.signal(signum, lambda *_: up.stop_event.set())
@@ -1213,6 +1224,7 @@ def run(copy_dir, shared, helper: str, every: float, project=None, push_marker=N
         with contextlib.suppress(Exception):
             gk.close()
         raise
+    _fh.cancel_dump_traceback_later()  # DIAG
     print(f"up: copy {gk.copy.name}, helper {helper}, socket {gk.copy.socket_path}, syncing "
           f"every {every:g} s with {up.shared}, process id {os.getpid()}",
           file=sys.stderr, flush=True)
