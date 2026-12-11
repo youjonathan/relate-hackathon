@@ -9,6 +9,8 @@
   /* with the judge's block showing, its button is the page's one main button; the join buttons take the quiet look */
   body:has(#judge:not([hidden])) #joinpaths button.main { background: var(--raised); border-color: var(--line2); color: var(--text); }
   body:has(#judge:not([hidden])) #joinpaths button.main:hover { background: var(--overlay); border-color: #3A3D47; }
+  /* the plain page (no joining in the app) has one button, Check again, and it is the main one unless the judge's block shows */
+  body:has(#joinpaths[hidden]):not(:has(#judge:not([hidden]))) #check { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
   /* one main button: an invite found beats the look-up, which beats the code */
   #found:not([hidden]) ~ #lookblock #look, #found:not([hidden]) ~ .card #join, #lookblock:not([hidden]) ~ .card #join { background: var(--raised); border-color: var(--line2); color: var(--text); }
 </style>
