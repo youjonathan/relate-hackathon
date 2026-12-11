@@ -3,6 +3,8 @@ server and records through `pins.py` as the laptop's helper with `by` = that per
 plain reason): 409 when pins cannot be recorded here now (All-Nighter not running, kinds or slip too old), 404 for a pin or
 picture that is not there, 422 for anything wrong in what was sent."""
 
+import time
+
 from . import design, pins
 from .appwrites import WriteError
 
@@ -43,6 +45,14 @@ def _exists(data, statement: str, item: str) -> bool:
 def _need_pin(data, pin_id) -> None:
     if not isinstance(pin_id, str) or not _exists(data, _PIN, pin_id):
         raise WriteError(404, NOT_A_PIN)
+
+
+def _seen(data, pin_id) -> None:
+    """Wait (at most two seconds) until the page's reader sees the pin just recorded, which `design.on_pin` looks up by id."""
+    for _ in range(20):
+        if _exists(data, _PIN, pin_id):
+            return
+        time.sleep(0.1)
 
 
 def make_pin(copy_dir, data, person: str, body: dict) -> dict:
@@ -94,6 +104,7 @@ def make_pin(copy_dir, data, person: str, body: dict) -> dict:
     answer = {"pin": pin, "n": n, "to": sent}
     if not parts and not to:
         answer["unrouted"] = True
+    _seen(data, pin)
     design.on_pin(copy_dir, data, person, pin, body, answer)   # a pin that asks for options starts a design round
     return answer
 
