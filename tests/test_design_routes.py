@@ -190,6 +190,7 @@ def test_the_brief_is_cut_to_fit_and_names_the_versions():
            "versions": [{"n": i, "title": "T" * 120, "branch": f"design/ab12cd34-v{i}"} for i in (1, 2, 3, 4)]}
     plain = designroutes.brief(rnd, "Emma", 2, "")
     assert plain.startswith("Emma picked version 2 of the options for the step “Paste” (“") and "branch design/ab12cd34-v2)" in plain
+    assert "“" not in plain and "”" not in plain
     mix = designroutes.brief(rnd, "Emma", None, "left side of 1, right side of 3")
     assert len(mix) <= 500 and "design/ab12cd34-v1" in mix and "design/ab12cd34-v3" in mix and "v2" not in mix
     everything = designroutes.brief(rnd, "Emma", None, "make it calmer")
