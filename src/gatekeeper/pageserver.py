@@ -32,6 +32,7 @@ from .pagedata import NotFound, PageData, PageDataError
 from .talkanswers import Background as TalkAnswers
 from .talkheadsup import Background as TalkHeadsUp
 from .invitewrites import InviteWrites
+from .noteswrites import NotesWrites
 from .talkchatwrites import TalkChatWrites
 from .talknextwrites import TalkNextWrites
 from .talkwrites import TalkWrites
@@ -42,12 +43,12 @@ MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
              "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/questions", "/api/listings",
-             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/invite", "/api/room", "/api/rights", "/api/work", "/api/judge",
+             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/notes", "/api/invite", "/api/room", "/api/rights", "/api/work", "/api/judge",
              "/api/agents", "/api/agents/weekly/<id>", "/api/agents/<run>/<n>/diff"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/asks/drafts", "/api/rights/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/<id>/answer", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
+                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/asks/drafts", "/api/rights/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/notes/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/<id>/answer", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
                    "/api/questions/drafts", "/api/questions/<id>/build", "/api/invite", "/api/judge/tour-seen",
                    "/api/agents/start", "/api/agents/overnight", "/api/agents/weekly", "/api/agents/<run>/<n>/merge"]
 APP_DIR = Path(__file__).resolve().parent / "app"
@@ -253,6 +254,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("research_share", None)
         if path == "/api/queue/seen":
             return ("queue_seen", None)
+        if path == "/api/notes/seen":
+            return ("notes_seen", None)
         if path == "/api/talk" and talk_on(self.server.data.root):
             return ("talk_ask", None)
         if (path == "/api/video" or path.startswith("/api/video/")) and video_on(self.server.data.root):
@@ -362,6 +365,7 @@ class Handler(BaseHTTPRequestHandler):
                  "crew_start": lambda: self.server.crew.start(body), "crew_stop": lambda: self.server.crew.stop(body),
                  "research_share": lambda: self.server.crew.share(body),
                  "queue_seen": lambda: self.server.queue.seen(body),
+                 "notes_seen": lambda: self.server.notes.seen(body),
                  "talk_ask": lambda: self.server.talk.ask(body),
                  "talk_handout": lambda: self.server.talk.hand_over(draft_id, body),
                  "talk_message": lambda: self.server.talk.send_message(draft_id, body),
@@ -449,6 +453,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, data.decided(since[0] if since else None))
             elif path == "/api/switches":
                 self._json(200, switches(data.root))
+            elif path == "/api/notes":
+                self._answer(self.server.notes.get)
             elif path == "/api/talk" and talk_on(self.server.data.root):
                 self._answer(self.server.talk.list_turns)
             elif path == "/api/talk/chat" and talk_on(self.server.data.root):
@@ -511,9 +517,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class PageServer(HTTPServer):
-    """The page server; closing it also stops the talk box's background heads-up check."""
+    """The page server; closing it also stops the talk box's background heads-up check and the Notes writer."""
 
     def server_close(self):
+        notes = getattr(self, "notes", None)
+        if notes is not None:
+            notes.stop()
         headsup = getattr(self, "headsup", None)
         if headsup is not None:
             headsup.stop()
@@ -541,6 +550,9 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
     server.crew = CrewWrites(copy_dir, person, project)
     server.queue = queuestate.QueueWrites(copy_dir, person, data.queue)
     server.talk = TalkWrites(copy_dir, person, data, server.writes)
+    server.notes = NotesWrites(copy_dir, person, data, log)
+    server.talk.notes = server.notes
+    server.notes.start()   # the thread that writes Notes from the Team's turns (while the switch `notes_writer` is on)
     server.talk_next = TalkNextWrites(copy_dir, person, data, project)
     server.talk_chat = TalkChatWrites(copy_dir, person, data, server.talk, server.talk_next, server.writes, project)
     server.talk_chat.server = server   # the tap on "Pull an all-nighter" starts its run through this server and clears its cache

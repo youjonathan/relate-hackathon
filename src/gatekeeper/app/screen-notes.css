@@ -1,17 +1,33 @@
 /* The Notes screen: only nt- names and the design's own classes (docs/app-screens.md). */
 .nt-doc{overflow-y:auto;justify-content:flex-start}
+/* added and struck lines (look.css's .ln): the plus sits in the left margin, the tint runs the width of the column */
+.nt-doc .ln{margin-left:-20px;padding-left:0;padding-top:2px;padding-bottom:2px;border-left-width:3px;border-radius:0 4px 4px 0}
+.nt-doc .ln .g{width:17px;font-size:15px}
+.nt-doc .ln.add{background:rgba(143,227,255,.14);border-left-color:var(--light)}
+.nt-doc .ln.add .g{color:var(--light)}
+.nt-doc .ln.del .g{color:var(--text2)}
+.nt-doc .ln .c{overflow-wrap:anywhere}
+.nt-one .c{color:var(--text2)}
+.nt-doc .ln.add .c{color:var(--text)}
+.nt-doc .ln .n{width:112px;flex:none}
+.nt-ln.del{opacity:.85}
+.nt-chip{flex:none;margin-left:8px;vertical-align:1px}
+.nt-quiet{font-size:13px;line-height:19px;color:var(--text3);margin-top:6px}
+.nt-bar{margin-top:16px;padding:10px 10px 10px 14px;background:rgba(143,227,255,.07);border-color:rgba(143,227,255,.35)}
+.nt-bt{min-width:0;font-size:13px;line-height:19px;text-wrap:pretty}
+.nt-srcn .src{margin-left:0}
+.nt-h .pill{margin-left:2px}
+.nt-pb{overflow-y:auto}
+.nt-writing{color:var(--light)}
 .nt-doc .nt-col{flex:none;padding-bottom:40px}
 .nt-li{min-width:0}
 .nt-li>span:last-child{min-width:0;overflow-wrap:anywhere}
-.nt-nm{box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nt-li .nt-nm{box-sizing:border-box;width:156px;white-space:normal;overflow-wrap:break-word}
 .nt-words{margin-left:6px}
 .nt-from{font-size:12px;line-height:16px;font-weight:600;color:var(--text3)}
 .nt-src .tag{flex:none}
 .nt-empty{align-items:center;justify-content:center;padding:0}
 .nt-empty .emptyst{max-width:420px}
-.nt-in{box-sizing:border-box;width:100%;background:transparent;border:0;outline:none;resize:none;color:var(--text);
-  font:400 13px/19px var(--font-text);padding:0;min-height:76px;max-height:240px;overflow-y:auto;field-sizing:content}
-.nt-in::placeholder{color:var(--text3)}
 .nt-warn{color:var(--attn)}
 /* Product's grid: the document starts 49 px in and runs up to 760 px, no centring; the assistant is the 340 px right column */
 .nt{align-items:flex-start;padding-left:49px;padding-right:24px}
@@ -24,3 +40,5 @@ body.td-open .split:has(>.asst){flex-direction:column;overflow-y:auto}
 body.td-open .split>.nt{flex:none;overflow:visible}
 body.td-open .split>.asst{width:auto;flex:none;border-left:0;border-top:1px solid var(--line)}
 body.td-open .split>.asst .asst-b{flex:none;overflow:visible}
+.nt-sub{font:600 12px/16px var(--font-text);color:var(--text3);margin-top:10px}
+.nt-prod{margin-top:20px}

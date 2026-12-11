@@ -54,6 +54,7 @@ class TalkWrites:
         self._handing: set[str] = set()   # turn ids whose handout is being recorded in this process
         self._sending: set[str] = set()   # turn ids whose message is being recorded in this process
         self._given: dict[str, dict] = {}   # helper turn id -> the answer this server just recorded (the reader follows `up` a moment late)
+        self.notes = None   # the page server's Notes writer (noteswrites.py), set by `make_server`
         self._lock = threading.Lock()
 
     # ---- this laptop's own turn files ---------------------------------------------------------
@@ -351,6 +352,8 @@ class TalkWrites:
                 self._save(done)
             except OSError:
                 print(f"talk turn {rec['id']} could not be saved", flush=True)
+            if self.notes is not None:
+                self.notes.queue(done)   # a Team turn that was recorded feeds the Notes page (docs/notes.md)
         finally:
             with self._lock:
                 self._busy.discard(rec["id"])

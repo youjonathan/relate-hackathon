@@ -1,10 +1,12 @@
 """A fixed stand-in for Anthropic's Messages API, for the assistant stills (tools/screen-stills/README.md).
 
 Run: python tools/screen-stills/standin_anthropic.py PORT
-It listens on 127.0.0.1 only and answers every POST /v1/messages with the same kind of suggestion, built
-from the design's team chat (tests/fixtures/assistant/pasted.txt): the saver and account sign-in go,
-everything else stays, and two new parts are added. It reads the product state out of the request, so the
-part ids it answers with are the ones the page server sent. No model is called and no network is used.
+It listens on 127.0.0.1 only and answers POST /v1/messages in four ways: a Talk question (`<asked>`) with a short
+sentence, and with a drafted change (built from the design's team chat, tests/fixtures/assistant/pasted.txt: the saver
+and account sign-in go, everything else stays, two new parts are added) when the question holds that chat; a Notes
+request (`<notes>` and `<turns>`) with the same believable Clipboard lines as tests/talk_standin.py; the Event
+screen's paste; and the sorting of a helper's question with nothing. It reads the product state out of the request, so
+the part ids it answers with are the ones the page server sent. No model is called and no network is used.
 """
 import json
 import re
@@ -35,10 +37,52 @@ def suggestion(state):
             "product": "Everything you copied today is one tap away, in a row above the keyboard. Copies you pin stay at the top, "
                        "and what you copy on your laptop shows up on your phone, with no account to sign in to.",
             "parts": parts,
-            "new_parts": [{"title": "Keyboard row", "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+            "new_parts": [{"title": "Paste from keyboard", "description": "Earlier copies paste from the keyboard itself, with no app to open first.",
                            "quote": "What if you just paste earlier copies from the keyboard?"},
                           {"title": "Pairing", "description": "Pair the phone and the laptop so each laptop is known without an account.",
                            "quote": "By pairing the phone and the laptop."}]}
+
+
+# stand-in words (picks page)
+NOTES_WHO = ["People who copy several things on an iPhone and paste them later, in another app.",
+             "People who type fast and will not stop to open an app."]
+NOTES_UNDECIDED = ["How long a copy is kept without a pin: the helpers chose 8 hours; the team has not.",
+                   "Whether images are saved at all."]
+NOTES_SAID = "Wrote who it is for and two open questions from what Jonathan pasted."
+TALK_SAID = "Noted. Nothing in the signed product changes, so nothing waits to be confirmed."
+TALK_DRAFT_SAID = "A change is drafted from what you said. Nothing changes until a person confirms it."
+DRAFTS = "paste earlier copies from the keyboard"   # the words of the chat that changes the product
+
+
+def empty_of(schema):
+    """The emptiest value that fits a JSON schema (strings take "" when the enum allows it, else the first of it)."""
+    kind = schema.get("type")
+    if kind == "object":
+        return {k: empty_of(v) for k, v in (schema.get("properties") or {}).items()}
+    if kind == "array":
+        return []
+    if kind == "boolean":
+        return False
+    enum = schema.get("enum")
+    return ("" if "" in enum else enum[0]) if enum else ""
+
+
+def talk_answer(text, schema):
+    """A Talk question's answer: one sentence citing the first numbered line; a drafted change when the chat asks for one."""
+    state = None
+    m = re.search(r"drafting a change:\n(.*?)\n\nThe question", text, re.S)
+    if m and m.group(1).startswith("{"):
+        state = json.loads(m.group(1))
+    asked = re.search(r"<asked>\n(.*)\n</asked>", text, re.S).group(1)
+    answer = empty_of(schema)
+    cite = re.search(r"(?m)^(f\d+): ", text)
+    answer["answered"] = True
+    drafts = DRAFTS in asked and state is not None
+    answer["sentences"] = [{"text": TALK_DRAFT_SAID if drafts else TALK_SAID, "facts": [cite.group(1)] if cite else []}]
+    if drafts:
+        answer["wants_change"] = True
+        answer["change"] = suggestion(state)
+    return answer
 
 
 def event_suggestion(pasted):
@@ -66,7 +110,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         text = body["messages"][0]["content"]
-        if "scoring" in body["output_config"]["format"]["schema"]["properties"]:
+        schema = body["output_config"]["format"]["schema"]
+        if "<notes>" in text and "<turns>" in text:
+            answer = {"who": list(NOTES_WHO), "undecided": list(NOTES_UNDECIDED), "said": NOTES_SAID}
+        elif "<asked>" in text:
+            answer = talk_answer(text, schema)
+        elif "<helper_question>" in text:
+            answer = {"plan_lines": [], "team_line": None}
+        elif "scoring" in schema["properties"]:
             pasted = text.split("<pasted>\n", 1)[1].rsplit("\n</pasted>", 1)[0]
             answer = event_suggestion(pasted)
         else:

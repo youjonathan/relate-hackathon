@@ -9,6 +9,7 @@
 .tc-me .tc-col,.tc-other .tc-col{align-items:flex-end;max-width:290px}
 .tc-b{padding:8px 12px;border:1px solid rgba(200,210,235,.16);border-radius:12px;background:rgba(225,228,240,.075);color:var(--text);overflow-wrap:anywhere;text-wrap:pretty}
 .tc-me .tc-b,.tc-other .tc-b{background:var(--tc-ind-bg);border-color:var(--tc-ind-line)}
+.tc-me .tc-b,.tc-other .tc-b{white-space:pre-wrap}
 .tc-b.tc-wait{color:var(--text3)}
 .tc-b.tc-failed{color:var(--text2);border-style:dashed}
 .tc-nb{white-space:nowrap}

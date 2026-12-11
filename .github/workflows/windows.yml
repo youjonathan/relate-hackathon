@@ -1,0 +1,96 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DO_NOT_TRACK: "1"
+  PYTHONUTF8: "1"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install with install.ps1 (the repo's own one-line installer, run from this checkout)
+        shell: pwsh
+        run: ./install.ps1
+
+      - name: install.ps1 listed step by step in Windows PowerShell 5.1 and through iex
+        shell: powershell
+        run: |
+          .\install.ps1 -Dry
+          $env:RELATE_DRY = '1'
+          Get-Content .\install.ps1 -Raw | Invoke-Expression
+
+      # --noconftest: tests/conftest.py imports modules that are not Windows-ready yet.
+      - name: Windows tests
+        shell: pwsh
+        run: .venv\Scripts\python -m pytest -q -p no:cacheprovider --noconftest -rs tests/test_oscompat.py tests/test_secretstore.py tests/test_setupkit.py
+
+      - name: Build the unsigned Windows installer
+        shell: pwsh
+        run: |
+          npm ci --prefix desktop
+          node desktop/build-win.js
+          npx --yes electron-builder@26.18.0 --win nsis --projectDir desktop --prepackaged out/win-app --config out/electron-builder.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: desktop/out/installer/*.exe
+          retention-days: 7
+          if-no-files-found: error
+
+  # A clean machine job: no setup-python, no node, so the Python download path of install.ps1 runs for real.
+  python-download:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Whole install.ps1 with no Python and no py launcher reachable (download, SHA256, quiet per-user install, git clone at this commit, setup.cmd through python on the PATH)
+        shell: pwsh
+        env:
+          RELATE_TEST_NO_PYTHON: "1"
+          RELATE_DIR: ${{ runner.temp }}\clone
+          RELATE_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # Take every PATH folder that holds py.exe (the machine-wide launcher is in C:\Windows) out of PATH, so setup.cmd cannot use `py`.
+          $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and -not [IO.File]::Exists([IO.Path]::Combine($_, 'py.exe')) }) -join ';'
+          if (Get-Command py -ErrorAction SilentlyContinue) { throw 'py is still reachable' }
+          .\install.ps1
+          if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { exit 1 }
+          $py = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'
+          & $py -c "import sys; print(sys.version); assert sys.version_info[:3] == (3, 12, 10)"
+          if ($LASTEXITCODE -ne 0) { throw 'the installed python.exe does not run' }
+          $head = (git -C $env:RELATE_DIR rev-parse HEAD).Trim()
+          if ($head -ne $env:RELATE_REF) { throw "the clone is at $head, wanted $env:RELATE_REF" }
+          Get-Content (Join-Path $env:RELATE_DIR '.venv\pyvenv.cfg')
+          if (-not (Select-String -Path (Join-Path $env:RELATE_DIR '.venv\pyvenv.cfg') -Pattern 'Programs\\Python\\Python312' -Quiet)) { throw '.venv was not made by the downloaded Python' }
+          foreach ($f in '.venv\Scripts\python.exe', '.tools\relate.exe') {
+              if (-not (Test-Path (Join-Path $env:RELATE_DIR $f))) { throw "missing $f after setup" }
+          }
