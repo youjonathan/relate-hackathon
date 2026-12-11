@@ -70,6 +70,7 @@ HELPER_ANSWERED = "{who} answered: “{words}”"
 HELPER_ALSO = "{who} also answered, later: “{words}”"
 PULL_LINE = "All-Nighter can work through the plan's next ready parts tonight, choosing the stop time, spending, tests and helpers itself."  # stand-in words (picks page)
 PULL_BUTTON = "Pull an all-nighter"  # stand-in words (picks page)
+WORDS_BASIS = "{person} asked for this in Talk."  # stand-in words (picks page): what a word command's answer rests on
 NOT_YET = "Not yet"
 LATER = "Later"
 OPEN_DEMO = "Open the demo"
@@ -906,9 +907,15 @@ def build(inp: Inputs) -> dict:
                     convs[conv].append(msg(item.id + ":happened", "agent", item.happened, "", to=to))
                 convs[conv].append(msg(item.id + ":q", "agent", item.text, "", to=to, note=item.note, buttons=item.buttons,
                                        edit=item.edit))
-    # the answer's first line, shown at the tap, goes once the run's own line (read by then) says the same
+    # the answer's first line, shown at the tap, goes once the run's own line (read by then) says the same; so does the
+    # answer to the typed start words (a word command's one answer), as the run's own line was recorded before it
     own = [m["text"] for m in convs["team"] if not m["id"].startswith("said:pull-")]
-    convs["team"] = [m for m in convs["team"] if not (m["id"].startswith("said:pull-") and any(m["text"] in t for t in own))]
+    said_ids = {t["id"] for t in turns if t.get("kind") == "says"}
+    typed = {f"{t['id']}:s0" for t in turns if t.get("kind", "asked") == "asked" and t.get("answered") and len(t.get("sentences") or []) == 1
+             and any((r.get("line") or "") == WORDS_BASIS.format(person=t.get("by")) for r in t.get("rests_on") or [])}
+    says = [m["text"] for m in convs["team"] if m["id"].partition(":")[0] in said_ids]
+    convs["team"] = [m for m in convs["team"] if not ((m["id"].startswith("said:pull-") and any(m["text"] in t for t in own))
+                                                       or (m["id"] in typed and any(m["text"] in t for t in says)))]
     if inp.pull:   # the standing message is no item: it never takes the one-waiting-thing slot and has no "Not yet"
         convs["team"].append(msg("pull:q", "agent", PULL_LINE, "", buttons=[button("pull", PULL_BUTTON)]))
     out = {"person": person}

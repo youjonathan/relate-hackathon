@@ -92,6 +92,8 @@ def test_good_values_pass_unchanged(setting, value):
     ("helpers", "0"), ("helpers", "5"), ("helpers", "2.0"), ("helpers", 2),
     ("codex", "yes"), ("codex", "On"), ("codex", True),
     ("test", "x" * 501), ("test", "make\ntest"), ("test", "a\x00b"), ("test", None),
+    ("test", "make\x85test"), ("test", "make\x7ftest"), ("test", "make\u2028test"), ("test", "make\u200etest"),
+    ("test", "make\u202etest"), ("test", "make\u2066test"),
     ("colour", "red"), (None, "x")])
 def test_bad_values_are_refused_in_one_plain_line(setting, value):
     with pytest.raises(runchange.RunChangeError) as e:

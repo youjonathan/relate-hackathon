@@ -155,16 +155,27 @@ class TalkChatWrites:
             self.server = types.SimpleNamespace(writes=self.writes)
         return self.server
 
-    def _pull_offered(self) -> bool:
-        """Whether Team ends with the standing "Pull an all-nighter" message: the switch `orchestrator_decides` (with `talk`)
-        is on, the page server has a project with an All-Nighter kit of this copy, and no run is going on this laptop."""
+    def _pull_ready(self) -> bool:
+        """Whether a night can be started from here at all: the switch `orchestrator_decides` (with `talk`) is on and the page
+        server has a project with an All-Nighter kit of this copy. The tap and the typed words both need it."""
         if not handoutauto.enabled(self.root) or self.project is None:
             return False
         from . import agentroutes
         try:
-            kit = agentroutes._kit_of(self._the_server())
-            return agentroutes._running(kit) is None
-        except Exception:   # no kit, a kit of another copy, a run folder that cannot be read: no standing message
+            agentroutes._kit_of(self._the_server())
+            return True
+        except Exception:   # no kit, a kit of another copy: nothing to start
+            return False
+
+    def _pull_offered(self) -> bool:
+        """Whether Team ends with the standing "Pull an all-nighter" message: a night can be started from here and no run is
+        going on this laptop."""
+        if not self._pull_ready():
+            return False
+        from . import agentroutes
+        try:
+            return agentroutes._running(agentroutes._kit_of(self._the_server())) is None
+        except Exception:   # a run folder that cannot be read: no standing message
             return False
 
     def start_night(self) -> str:
@@ -172,6 +183,8 @@ class TalkChatWrites:
         "pull an all-nighter" in Team both make. Returns the first line of its answer (what it chose; "" when it said none);
         a refusal is a WriteError with its plain reason."""
         from . import agentroutes
+        if not self._pull_ready():   # the gate of the button, so the words never answer with a line about a screen that is not there
+            raise WriteError(409, PULL_UNAVAILABLE)
         start = getattr(agentroutes, "decided_start", None)
         if start is None:
             raise WriteError(503, PULL_UNAVAILABLE)

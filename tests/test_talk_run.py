@@ -43,7 +43,7 @@ def say(text, now=None, ctx=CTX):
     ("no tests", "test"), ("No test command.", "test"),
     ("give Groundwork to matthew-codex-1", "give"), ("hand Groundwork to emma-claude", "give"),
     ("take Groundwork back", "back"),
-    ("pull an all-nighter", "pull"), ("Pull an all-nighter.", "pull"), ("please start tonight's run", "pull"), ("start the all-nighter!", "pull"), ("don't build Groundwork tonight", "back"),
+    ("pull an all-nighter", "pull"), ("Pull an all-nighter.", "pull"), ("please start tonight's run", "pull"), ("start the all-nighter!", "pull"), ("start tonight's all-nighter", "pull"), ("Start the night.", "pull"), ("don't build Groundwork tonight", "back"),
 ])
 def test_a_message_that_is_wholly_one_command_is_one(text, kind):
     assert talkrun.grammar(text)[0] == kind
@@ -53,7 +53,8 @@ def test_a_message_that_is_wholly_one_command_is_one(text, kind):
     "stop at 6 and then tell Emma", "who should stop at 6?", "stop at 6\nplease", "stop at 6 " + "x" * 200,
     "I think we should stop at 6", "keep half", "why don't we use codex", "test the app", "",
     "Emma: stop at 6\nJonathan: ok", "Test: does the login page work on Safari?", "Tests: 3 failing, can someone look?",
-    "tests: make test", "test with make test", "should we pull an all-nighter?", "pull an all-nighter?", "let's pull an all-nighter", None, 5, "give Groundwork", "take it easy",
+    "tests: make test", "test with make test", "should we pull an all-nighter?", "pull an all-nighter?", "let's pull an all-nighter", "Start tonight.", "start tonight", "start the run", "start a run", "start our run",
+    "begin the run", "begin the night", "kick off the run", None, 5, "give Groundwork", "take it easy",
 ])
 def test_anything_else_is_not_a_command(text):
     assert talkrun.grammar(text) is None

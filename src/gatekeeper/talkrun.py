@@ -51,7 +51,7 @@ DONE_GIVE = "Done: {part} goes to {helper}."  # stand-in words (picks page)
 DONE_BACK = "Done: {part} is taken back from every laptop."  # stand-in words (picks page)
 BACK_WHY = "Asked for in Talk: “{words}”"  # stand-in words (picks page)
 STARTED_NO_LINE = "All-Nighter started tonight's run."  # stand-in words (picks page)
-BASIS = "{person} asked for this in Talk."  # stand-in words (picks page)
+BASIS = talkchat.WORDS_BASIS
 
 NO_LAPTOP_NAMED = "I do not know a laptop called {name}, so nothing was changed."  # stand-in words (picks page)
 NO_PART = "I do not know a part called {name}, so nothing was changed."  # stand-in words (picks page)
@@ -91,8 +91,8 @@ _TAIL = r"(?:\s*,?\s*please)?\s*[.!]*"   # outside the backticks only
 TESTS = (re.compile(r"(?:please\s+)?tests?\s*:\s*`(?P<cmd>[^`]+)`" + _TAIL, re.I),
          re.compile(r"(?:please\s+)?test\s+with\s+`(?P<cmd>[^`]+)`" + _TAIL, re.I),
          re.compile(r"(?:please\s+)?use\s+`(?P<cmd>[^`]+)`\s+for\s+tests?" + _TAIL, re.I))
-PULL = re.compile(r"(?:pull\s+an?\s+all[-\s]?nighter|(?:start|begin|kick\s+off)\s+(?:tonight'?s|the|our|an?)\s+(?:all[-\s]?nighter|run|night)"
-                  r"|start\s+(?:tonight|the\s+night))(?:\s+tonight)?", re.I)
+PULL = re.compile(r"(?:pull\s+an\s+all[-\s]?nighter|start\s+(?:the|tonight'?s)\s+all[-\s]?nighter|start\s+tonight'?s\s+run"
+                  r"|start\s+the\s+night)(?:\s+tonight)?", re.I)   # only these night and all-nighter phrasings start a night
 GIVE = re.compile(r"(?:give|hand)\s+(?P<rest>.+\s+to\s+.+)", re.I)
 BACK = (re.compile(r"take\s+(?P<part>.+?)\s+back", re.I), re.compile(r"(?:don'?t|do\s+not)\s+build\s+(?P<part>.+)", re.I))
 
@@ -392,20 +392,23 @@ def turn(writes, asked) -> tuple[int, dict] | None:
         return None
     if not isinstance(asked, str) or (grammar(asked) is None and not EXTRA):
         return None
+    asked = writes._check_asked(asked)   # the refusals any turn gets (a control character, nothing asked, too long) come before any command acts
+    found = grammar(asked)
+    # a start says what it chose in the run's own line, recorded before this turn is saved: the person's words are dated a
+    # second before it, so Team reads them first, as it reads the tap's, and shows the run's line once (`talkchat.build`)
+    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - (1 if found is not None and found[0] == "pull" else 0)))
     ctx = context(writes)
-    if (found := grammar(asked)) is not None and found[0] == "pull":   # starting a night needs no plan
+    if found is not None and found[0] == "pull":   # starting a night needs no plan
         answer = run(writes.root, writes.person, asked, {**(ctx or {}), "root": writes.root, "start_night": getattr(writes, "start_night", None)})
     elif ctx is None:   # a message that is no plan command still reaches the grammars that need no plan
-        answer = NO_PLAN if grammar(asked) is not None else run(writes.root, writes.person, asked, {"root": writes.root})
+        answer = NO_PLAN if found is not None else run(writes.root, writes.person, asked, {"root": writes.root})
     else:
         answer = run(writes.root, writes.person, asked, ctx)
     if answer is None:
         return None
-    asked = writes._check_asked(asked)   # a command turn gets the refusals any turn gets
     name = client.copy_name(writes.root)
     if name is None:
         raise WriteError(503, "this folder is not a full copy, so nothing can be asked")
-    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     rec = {"id": talkrecords.turn_id(name), "at": at, "by": writes.person, "asked": asked, "status": "ready", "reason": "",
            "ns": time.time_ns(), "everyone": True, "answered": True,
            "sentences": [{"text": answer, "rests": [0]}],
