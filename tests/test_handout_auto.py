@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import test_handout_records as hr
-from gatekeeper import client, handout, handoutauto, talkchat
+from gatekeeper import client, handout, handoutauto, talkchat, talknext
 from gatekeeper.always_on import AlwaysOn
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.pagedata import PageData
@@ -148,8 +148,22 @@ def test_a_part_a_helper_already_builds_is_not_handed_out(tmp_path, monkeypatch,
     assert p.tick() == [] and p.calls == []
 
 
-def test_the_pins_hook_is_none_here_and_a_value_it_gives_is_passed_through_when_take_part_takes_it(tmp_path, monkeypatch, switch_on):
-    assert handoutauto.pinned(object()) is None
+def open_pin(part, by="jonathan", state="open"):
+    """A pin as `talknext.pins_read` gives it."""
+    return {"id": f"pin-{part}", "at": "2026-12-10T09:00:00Z", "by": by, "words": "fix this", "step": "", "parts": [(part, part.title())],
+            "to": [], "state": state, "state_id": "", "state_at": "", "state_by": ""}
+
+
+def test_the_pins_hook_gives_what_talks_take_item_reads_and_is_passed_to_take_part(tmp_path, monkeypatch, switch_on):
+    hs = [helper("x", laptop="one")]
+    ev = event(["a", "b", "c", "d"], LINES)
+    monkeypatch.setattr(talknext, "pins_read", lambda data: [open_pin("d"), open_pin("a", state="done")])
+    got = handoutauto.pinned(object(), hs, ev)
+    assert list(got) == ["d"] and got["d"]["pins"][0]["by"] == "jonathan"   # an open pin no helper serves; a done pin counts for nothing
+    busy = [helper("x", laptop="one", works=[("w", "t", ["d"])])]
+    assert handoutauto.pinned(object(), busy, ev) is None   # a helper already serves the part
+    monkeypatch.setattr(talknext, "pins_read", lambda data: [])
+    assert handoutauto.pinned(object(), hs, ev) is None
     real = talkchat.take_part
     seen = []
 
@@ -159,17 +173,39 @@ def test_the_pins_hook_is_none_here_and_a_value_it_gives_is_passed_through_when_
 
     monkeypatch.setattr(talkchat, "take_part", with_pins)
     three(tmp_path, monkeypatch, "one").tick()
-    assert seen and set(seen) == {None}   # the hook gives None: nothing is passed
+    assert seen and set(seen) == {None}   # no pins: nothing is passed
     seen.clear()
-    monkeypatch.setattr(handoutauto, "pinned", lambda data: {"b": ["Jonathan"]})
-    three(tmp_path, monkeypatch, "one").tick()
+    monkeypatch.setattr(handoutauto, "pinned", lambda data, helpers, event: {"b": ["Jonathan"]})
+    three(tmp_path / "p", monkeypatch, "one").tick()
     assert seen and all(x == {"b": ["Jonathan"]} for x in seen)
+
+
+def test_with_pins_on_a_pinned_part_that_answers_no_scoring_line_is_handed_out(tmp_path, monkeypatch, switch_on):
+    ev = event(["d"], LINES)   # d answers no line
+    plain = Plan(monkeypatch, tmp_path / "plain", "one", [helper("x", laptop="one")], ev=ev)
+    plain.tick()
+    assert plain.calls == []   # without a pin, d is never offered
+    monkeypatch.setattr(talknext, "pins_read", lambda data: [open_pin("d")])
+    p = Plan(monkeypatch, tmp_path / "pin", "one", [helper("x", laptop="one")], ev=ev)
+    p.tick()
+    assert [(c["part"], c["laptop"], c["by"]) for c in p.calls] == [("d", "one", "")]
+    assert p.calls[0]["why"] == "Handed by All-Nighter: x takes “D”: it answers 0 of the 3 scoring lines, it has an open pin from Jonathan, and x's usage is not known."
+
+
+def test_with_pins_off_the_real_pins_read_gives_no_pins_and_nothing_changes(tmp_path, monkeypatch, switch_on):
+    data = type("D", (), {"root": tmp_path})()
+    assert talknext.pins_read(data) == []   # the switch `pins` is off: no pins whatever the copy holds
+    assert handoutauto.pinned(data, [helper("x")], event(["a", "d"], LINES)) is None
+    ev = event(["a", "b", "c", "d"], LINES)
+    p = Plan(monkeypatch, tmp_path, "one", [helper("x", laptop="one"), helper("y", laptop="one")], ev=ev)
+    p.tick()
+    assert p.calls and "d" not in [c["part"] for c in p.calls]   # d answers no line and no pin counts
 
 
 def test_a_take_part_without_the_pinned_keyword_is_never_given_it(tmp_path, monkeypatch, switch_on):
     real = talkchat.take_part
     monkeypatch.setattr(talkchat, "take_part", lambda helpers, event, handouts, versions, held=None: real(helpers, event, handouts, versions, held))
-    monkeypatch.setattr(handoutauto, "pinned", lambda data: {"b": ["Jonathan"]})
+    monkeypatch.setattr(handoutauto, "pinned", lambda data, helpers, event: {"b": ["Jonathan"]})
     p = three(tmp_path, monkeypatch, "one")
     assert len(p.tick()) == 1   # no TypeError, and the choice is made without pins
 
