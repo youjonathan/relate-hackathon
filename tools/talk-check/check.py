@@ -240,7 +240,7 @@ def run(args):
                 page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
                 page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
                 page.on("response", lambda r: errors.append("agents poll 409") if r.status == 409 and r.url.split("?")[0].endswith("/api/agents") else None)
-                page.goto("http://localhost:%d/#/product" % p)
+                page.goto("http://localhost:%d/#/product/requirements" % p)
                 return context, page
 
             context, page = new_page(port)
@@ -398,7 +398,7 @@ def run(args):
             shoot(page, out, "talk-demo", "Demo with the chat docked")
 
             # 5. Hide
-            page.evaluate("(h) => { location.hash = h; }", "#/product")
+            page.evaluate("(h) => { location.hash = h; }", "#/product/requirements")
             S.settled(page, {"sel": [".pd-rows"]}, "product")
             settle_chat(page, "product")
             page.click(".td-hide")
@@ -464,7 +464,7 @@ def run(args):
                     shoot(page, out, "talk-closed-" + name, "%s with the dock closed: the opener sits in the top bar" % name)
                 check(shown and not c["hits"], "closed: the Talk opener covers nothing on %s (opener box %s; covered %s)" % (name, c["opener"], c["hits"][:3] or "nothing"))
             page.set_viewport_size({"width": S.WIDTH, "height": S.HEIGHT})
-            page.evaluate("(h) => { location.hash = h; }", "#/product")
+            page.evaluate("(h) => { location.hash = h; }", "#/product/requirements")
             S.settled(page, {"sel": [".pd-rows"]}, "product")
             S.nap(0.5)
 
@@ -534,7 +534,7 @@ def run(args):
 
             # 7. a drafted change, opened in New change and left there (the stand-in drafts a cut for "drop <part>")
             before = len(S.get_json(port, "/api/changes")["changes"])
-            page.evaluate("(h) => { location.hash = h; }", "#/product")
+            page.evaluate("(h) => { location.hash = h; }", "#/product/requirements")
             S.settled(page, {"sel": [".pd-rows"]}, "product")
             settle_chat(page, "product (for the draft)")
             page.click('.td-tab[data-tab="team"]')   # a question asked in Team is shared, and its drafted change is shown there
@@ -577,7 +577,7 @@ def run(args):
 
             # the switch off
             context, page = new_page(port_off)
-            for name, route, sel in (("product-off", "#/product", ".pd-rows"), ("demo-off", "#/demo", ".dm-step")):
+            for name, route, sel in (("product-off", "#/product/requirements", ".pd-rows"), ("demo-off", "#/demo", ".dm-step")):
                 page.evaluate("(h) => { location.hash = h; }", route)
                 S.settled(page, {"sel": [sel]}, name)
                 S.nap(1.5)
