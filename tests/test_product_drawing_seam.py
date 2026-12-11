@@ -47,10 +47,10 @@ def no_person(copy, monkeypatch):
     page.stop()
 
 
-def test_the_switch_is_shipped_on_and_last(monkeypatch):
+def test_the_switch_is_shipped_on_and_before_the_live_one(monkeypatch):
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     shipped = json.loads(switches.FILE.read_text(encoding="utf-8"))
-    assert list(shipped)[-5:] == ["product_drawn", "fresh_helper", "part_reports", "pins_options", "tabs_seven"] and shipped["product_drawn"] is True
+    assert list(shipped)[-6:] == ["product_drawn", "fresh_helper", "part_reports", "pins_options", "product_live", "tabs_seven"] and shipped["product_drawn"] is True
     assert pageserver.switches()["product_drawn"] is True
 
 

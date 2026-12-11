@@ -109,6 +109,7 @@ TAKE_PIN_WAITS = "{who}'s pin waits on it: {words}"
 TAKE_PINS_WAIT = "{who}'s pins wait on it: {words}"   # one person's several pins: said once, the pins' words listed
 OPEN_PINS = "Open the pins"   # with `tabs_seven` off
 OPEN_DESIGN = "Open Design"   # with `tabs_seven` on
+OPEN_PRODUCT = talknext.LIVE_OPEN_PRODUCT   # the words are marked where they are defined, in talknext.py
 PIN_NOTES_MAX = 3                                  # the pins a "Who takes" note names
 PINS_TEAM_MAX = 40                                 # the newest pin lines in Team
 TAKE_BRIEF = "Build “{part}”. You are the only one on it."   # the brief's first words
@@ -904,6 +905,8 @@ def _live_news(news: dict | None, later: list) -> list:
         if l["id"] in later:
             continue
         buttons = [button("demo", OPEN_DEMO, "open", "#/demo"), button("later", LATER)] if l.get("shown") else []
+        if l["id"].startswith("productlive:live:"):   # the live frame's line: a link to the Product screen
+            buttons = [button("product", OPEN_PRODUCT, "open", "#/product"), button("later", LATER)]
         if l.get("report"):   # a part report's line opens the full report in the chat (talk-chat.js reads GET /api/reports/<id>)
             buttons = [button("report", partreport.OPEN_REPORT, "report"), *buttons]
         out.append(msg(f"news:{l['id']}", "agent", plain_times(l["line"]), l.get("at") or "", note=plain_times(l.get("check") or ""),
