@@ -1,0 +1,198 @@
+Full test suite on Modal, 2026-12-11 02:07:26 UTC, part 1 of 8
+Commit tested: 62280d68dc30db5d154d64dfaadfaf9d57850779 (tracked files clean)
+Machine per group: 2 CPUs, 2048 MB, Linux 4.19.0-gvisor x86_64; parts run: 1 of 8
+Totals: 983 passed, 1 failed, 3 skipped across 40 of 331 test files (part 1 of 8: these Totals cover this part only)
+Whole run: 601 s wall clock
+CPU-seconds: 3790 reserved (container seconds x 2 CPUs), 1317 used by setup and pytest
+Per part:
+  part 1 of 8: estimate 89 CPU-minutes, reserved 63.2 CPU-minutes, used 21.9, 4 containers, 601 s wall clock
+Per group:
+  part 1 group 1: 1 files, setup 2 s, tests 594 s, container 598 s, CPU used 111 s: 37 passed in 593.06s (0:09:53)
+  part 1 group 2: 12 files, setup 2 s, tests 395 s, container 398 s, CPU used 378 s: 1 failed, 124 passed in 393.16s (0:06:33)
+  part 1 group 3: 13 files, setup 2 s, tests 503 s, container 506 s, CPU used 473 s: 309 passed, 2 skipped in 501.41s (0:08:21)
+  part 1 group 4: 14 files, setup 2 s, tests 390 s, container 393 s, CPU used 355 s: 513 passed, 1 skipped in 388.00s (0:06:27)
+
+===== part 1 group 1 files: tests/test_overnight_limits.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 2 s. Run ./try
+--- pytest output
+.....................................                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    [100%]
+37 passed in 593.06s (0:09:53)
+
+===== part 1 group 2 files: tests/test_desktop_key_fix.py tests/test_display_name.py tests/test_event_line_kinds.py tests/test_giveback.py tests/test_helpers_questions.py tests/test_overnight_switch.py tests/test_overnight_two_laptops.py tests/test_research_refused_note.py tests/test_screen_talk_answers.py tests/test_talk_chat_fixe.py tests/test_talk_claudecode.py tests/test_talk_team_questions.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 3 s. Run ./try
+--- pytest output
+.....................................................................................F.......................................                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            [100%]
+=================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================== FAILURES ===================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================
+__________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________ test_two_laptops_each_take_the_plans_next_parts_and_no_part_is_held_twice ___________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________
+
+world = <test_changes.World object at 0x2ab7b7435730>, two = (<test_overnight_two_laptops.Stand object at 0x2ab7b56e7d70>, <test_overnight_two_laptops.Stand object at 0x2ab7b56e5b...hoice-laptop-calendar', 'choice-laptop-drag', 'choice-laptop-matching', 'choice-laptop-signin', 'choice-laptop-texts'])
+
+    def test_two_laptops_each_take_the_plans_next_parts_and_no_part_is_held_twice(world, two):
+        cloud, laptop, order = two
+        o0, o1, o2, o3, o4 = order
+        titles = {p["id"]: p["title"] for p in plan.read_plan(world.laptop)["parts"]}
+        done = {}
+    
+        def run(stand):
+            done[stand.name] = stand.cli(*argv(stand, "--foreground", minutes=6, helpers=2), timeout=330)
+    
+        c_thread = threading.Thread(target=run, args=(cloud,))
+        l_thread = threading.Thread(target=run, args=(laptop,))
+        try:
+            # -- the cloud's run starts first: O0 by the rule's rank, then O2 (O1 is the laptop's by files)
+            c_thread.start()
+            wait_for(lambda: len(cloud.started()) == 2, "the cloud's two helpers", 150)
+            sync_wait(world.laptop, world.cloud)
+            assert [r["part"]["id"] for r in cloud.started()] == [o0, o2]
+            # -- a person hands the laptop O3, which no run has started, while the cloud's two helpers run (the cloud says it has no free
+            # slot, so the laptop would otherwise take O3 itself the moment its run starts)
+            held = reading(world.laptop, handout.current)
+            assert o3 not in held and o4 not in held
+            person_id = handout.record(world.laptop, o3, "laptop", BRIEF_WHY, by=PERSON)
+            sync_wait(world.laptop, world.cloud)
+            # -- the laptop's run starts: the person's O3 first, then O1 by files
+            l_thread.start()
+            wait_for(lambda: len(laptop.started()) == 2, "the laptop's two helpers", 150)
+            sync_wait(world.laptop, world.cloud)
+            # while both O1 and O3 run on the laptop and the cloud's two helpers run, O4 (which needs O3) is handed to nobody
+            for root in (world.laptop, world.cloud):
+                assert o4 not in reading(root, handout.current)
+            assert [r["part"]["id"] for r in laptop.started()] == [o3, o1]
+            assert not any(r.get("merge") for r in laptop.records())
+            # -- the laptop's helpers go: O3 merges, then O4 goes to the laptop that merged it
+            laptop.go.write_text("go")
+            wait_for(lambda: len([r for r in laptop.records() if r.get("merge")]) == 3, "the laptop's three parts merged", 200)
+            assert [r["part"]["id"] for r in cloud.started()] == [o0, o2]   # the cloud took nothing meanwhile (its helpers hold both slots)
+            # nothing more can come to the laptop: the cloud's two parts are acted on (its helpers claimed them), so they
+            # never come back, and no part is open or handed here, so the laptop's run ends with no-parts while the cloud works
+            l_thread.join(timeout=200)
+            assert not l_thread.is_alive() and laptop.data()["stop_reason"] == "no-parts"
+            assert cloud.data().get("stopped_at") is None and c_thread.is_alive()
+            cloud.go.write_text("go")
+            c_thread.join(timeout=300)
+            assert not c_thread.is_alive()
+            l_thread.join(timeout=300)
+            assert not l_thread.is_alive()
+        finally:
+            laptop.go.write_text("go")
+            cloud.go.write_text("go")
+            for t in (c_thread, l_thread):
+                if t.is_alive():
+                    t.join(timeout=200)
+        for name in ("cloud", "laptop"):
+            assert done[name].returncode == 0, done[name].stdout + done[name].stderr
+        sync_wait(world.laptop, world.cloud)
+    
+        c_data, l_data = cloud.data(), laptop.data()
+        c_records, l_records = cloud.records(), laptop.records()
+        rows = {r["part"]: r for r in items_of(world.laptop)}
+    
+        # 4. no part is held twice: one Handout per part, and each part started by exactly the laptop it names
+        all_rows = items_of(world.laptop)
+        assert sorted(r["part"] for r in all_rows) == sorted(order), [(r["part"][-8:], r["laptop"], r["by"], r["id"][-6:], r["at"]) for r in all_rows]
+        assert items_of(world.laptop) == items_of(world.cloud)
+        c_took, l_took = [t["id"] for t in c_data["took"]], [t["id"] for t in l_data["took"]]
+        assert sorted(c_took + l_took) == sorted(order) and not set(c_took) & set(l_took)
+        assert c_took == [o0, o2] and l_took == [o3, o1, o4]
+        assert [r["part"]["id"] for r in c_records] == c_took and [r["part"]["id"] for r in l_records] == l_took
+        for part in order:
+            assert rows[part]["laptop"] == ("cloud" if part in c_took else "laptop")
+        held = reading(world.laptop, handout.current)
+        assert {p: h["laptop"] for p, h in held.items()} == {p: rows[p]["laptop"] for p in order}
+        for data in (c_data, l_data):
+            for t in data["took"]:
+                assert t["handout"] == held[t["id"]]["handout"]
+        for r in c_records + l_records:
+            assert r["end_reason"] == "finished" and r["merge"] and r["merge"]["tests_passed"]
+    
+        # 1. parts go out in the plan's order across both laptops: the cloud ranks first (the room of neither is known, so the
+        # copy name decides), so the plan's first open part is its first, and its next is the next open one the laptop has no claim
+        # on by files (O1 is the laptop's)
+        assert rows[o0]["laptop"] == "cloud" and all(rows[o0]["at"] <= r["at"] for r in all_rows)   # (`at` has one-second steps: a tie is fine)
+        assert rows[o0]["at"] <= rows[o2]["at"] <= rows[o1]["at"]   # the cloud's run began first and took its two before the laptop's began
+        assert rows[o0]["by"] == "" and rows[o2]["by"] == ""
+        for part in (o0, o2):
+            assert rows[part]["why"] == f"{titles[part]} is the next open part in the plan, and this laptop's room is not known, so it still takes work."
+        assert [t["id"] for t in c_data["took"]] == sorted(c_took, key=order.index)   # the cloud's parts are in the plan's order
+    
+        # 2. files first: O1's files were changed by the laptop's helper, so O1 went to the laptop, though the cloud ranks first
+        assert rows[o1]["laptop"] == "laptop" and rows[o1]["by"] == ""
+        assert rows[o1]["why"] == f"{titles[o1]} is open, and this laptop's helpers already changed its files."
+    
+        # 3. O4 waits for O3's merge and then goes to the laptop that merged it
+        by_part = {r["part"]["id"]: r for r in l_records}
+        assert by_part[o3]["merge"] and by_part[o3]["end_reason"] == "finished"
+        assert rows[o4]["laptop"] == "laptop" and rows[o4]["by"] == ""
+        assert rows[o4]["at"] >= by_part[o3]["merge"]["at"]   # handed out after the merge, to the second
+        assert by_part[o4]["started_at"] >= by_part[o3]["merge"]["at"]
+        assert o4 not in c_took
+        assert rows[o4]["why"] == f"{titles[o4]} is open, and this laptop's helpers already changed its files."
+    
+        # 5. the person's Handout made while the cloud ran: only the laptop started O3, its `took` entry shows the person
+        assert rows[o3]["id"] == person_id and rows[o3]["by"] == PERSON and rows[o3]["why"] == BRIEF_WHY
+        (took3,) = [t for t in l_data["took"] if t["id"] == o3]
+        assert took3["by"] == PERSON and took3["why"] == BRIEF_WHY and took3["handout"] == person_id
+        assert o3 not in c_took and all(t["by"] == "" for t in c_data["took"])
+    
+        # 6. every Handout reads as its line says: the program's "The program handed you ...", the person's with the name
+        for r in all_rows:
+            line = handoutheard.line_text({"by": r["by"], "title": titles[r["part"]], "version": VERSION})
+            if r["by"]:
+                assert r["id"] == person_id and line.startswith(f"{PERSON} handed you ")
+            else:
+                assert line.startswith("The program handed you ")
+                assert line == f"The program handed you “{titles[r['part']]}” (version {VERSION})."
+    
+        # 7. both runs end with a Taking whose until is their stop: neither laptop counts as taking work afterwards
+        for stand, data in ((cloud, c_data), (laptop, l_data)):
+            assert data["stop_reason"] == "no-parts"
+            mine = [t for t in newest_taking(world.laptop) if t["copy"] == stand.name]
+>           assert len(mine) == 1 and utc(mine[0]["until"]) <= utc(data["stopped_at"])
+E           AssertionError: assert (1 == 1 and datetime.datetime(2026, 12, 11, 2, 15, 27, tzinfo=datetime.timezone.utc) <= datetime.datetime(2026, 12, 11, 2, 9, 51, tzinfo=datetime.timezone.utc))
+E            +  where 1 = len([{'copy': 'cloud', 'until': '2026-12-11T02:15:27Z', 'at': '2026-12-11T02:09:51Z', 'helpers': 2, ...}])
+E            +  and   datetime.datetime(2026, 12, 11, 2, 15, 27, tzinfo=datetime.timezone.utc) = utc('2026-12-11T02:15:27Z')
+E            +  and   datetime.datetime(2026, 12, 11, 2, 9, 51, tzinfo=datetime.timezone.utc) = utc('2026-12-11T02:09:51Z')
+
+tests/test_overnight_two_laptops.py:259: AssertionError
+1 failed, 124 passed in 393.16s (0:06:33)
+
+===== part 1 group 3 files: tests/test_ending_listing.py tests/test_github_slips.py tests/test_hooks.py tests/test_no_double_take.py tests/test_overnight_codex.py tests/test_queue_same_thing.py tests/test_screen_change_research.py tests/test_screen_new.py tests/test_screen_scorecard.py tests/test_screen_talknext.py tests/test_talk_stale.py tests/test_team_example.py tests/test_video_check.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 1 s. Run ./try
+--- pytest output
+...................................................................................................................................ss..................................................................................................................................................................................                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  [100%]
+=========================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================== short test summary info ============================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================
+SKIPPED [2] tests/test_overnight_codex.py:373: codex is not on the PATH
+309 passed, 2 skipped in 501.41s (0:08:21)
+
+===== part 1 group 4 files: tests/test_already_built.py tests/test_built_reads.py tests/test_clashes.py tests/test_copy.py tests/test_crew.py tests/test_crew_judge.py tests/test_demo_seed.py tests/test_local_notes.py tests/test_question_hooks.py tests/test_screen_product.py tests/test_screen_talk.py tests/test_talk_records.py tests/test_talk_sorting_changed.py tests/test_video_routes.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 3 s. Run ./try
+--- pytest output
+...........................................................................................................................................................................................................................................................................................s......................................................................................................................................................................................................................................                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       [100%]
+=========================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================== short test summary info ============================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================
+SKIPPED [1] tests/test_crew.py:315: the commit before the crew's kinds is not in this checkout
+513 passed, 1 skipped in 388.00s (0:06:27)
+
