@@ -28,7 +28,6 @@ from . import assistant, crew, crewwrites
 COMMAND_ENV = "RELATE_ASSISTANT_CLAUDE"  # the command that runs `claude`, for tests (the stand-in); wins over the crew's
 INSTALL_PLACES = ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
 RECHECK_AFTER = 3      # seconds a "not signed in" answer is trusted: a person who has just signed in is not told to sign in
-RECHECK_WAIT = 2       # seconds a read waits for that fresh check
 CHECK_EVERY = 60       # seconds before a page read asks `claude auth status` again (in the background)
 FIRST_CHECK_WAIT = 5   # seconds `enable` waits for the first check
 CHECK_LIMIT = 30       # seconds `claude auth status` may take
@@ -183,18 +182,16 @@ def _refresh() -> threading.Thread | None:
 
 
 def signed_in() -> bool:
-    """True when the last check said Claude Code here is signed in. Never waits: a check older than a minute is
-    started in the background, and the answer before the first check ends is False."""
+    """True when the last check said Claude Code here is signed in. Never waits: a check older than a minute, or a
+    "no" older than `RECHECK_AFTER` seconds, is started in the background and this read answers the last known value
+    (False before the first check ends); the next read after that check ends has the new answer."""
     if not _enabled:
         return False
     age = None if _checked_at is None else time.monotonic() - _checked_at
     if age is None or age > CHECK_EVERY:
         _refresh()
     elif not _signed and age > RECHECK_AFTER:
-        # a "no" is only trusted a moment: someone who has just signed in must not be told to sign in
-        thread = _refresh()
-        if thread is not None:
-            thread.join(RECHECK_WAIT)
+        _refresh()   # a "no" is only trusted a moment: someone who has just signed in is soon told so
     return _signed
 
 

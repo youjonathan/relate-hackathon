@@ -196,8 +196,21 @@ def test_a_person_who_has_just_signed_in_is_not_told_to_sign_in(lone, tmp_path, 
     flag.write_text("")                                  # the person signs in
     assert claudecode.signed_in() is False               # a moment later the "no" is still trusted: no new check yet
     monkeypatch.setattr(claudecode, "_checked_at", time.monotonic() - claudecode.RECHECK_AFTER - 1)
-    assert claudecode.signed_in() is True                # an older "no" is asked again before it is said
-    assert claudecode.signed_in() is True
+    assert claudecode.signed_in() is False               # an older "no" is asked again in the background: this read does not wait
+    deadline = time.monotonic() + 10
+    while claudecode._checking and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert claudecode.signed_in() is True                # and the next read has the new answer
+
+
+def test_a_read_never_waits_for_a_slow_status_check(lone, tmp_path, monkeypatch):
+    program(lone / ".local" / "bin" / "claude", "#!/bin/sh\nsleep 2\necho '{\"loggedIn\": false}'\nexit 1\n")
+    claudecode.enable()
+    monkeypatch.setattr(claudecode, "_checked_at", time.monotonic() - claudecode.RECHECK_AFTER - 1)
+    monkeypatch.setattr(claudecode, "_checking", False)
+    started = time.monotonic()
+    assert claudecode.signed_in() is False
+    assert time.monotonic() - started < 0.5
 
 
 def test_talk_and_the_screen_share_one_status_check(lone):

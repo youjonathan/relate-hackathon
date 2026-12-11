@@ -234,3 +234,52 @@ def test_the_plain_command_line_has_the_same_flags_and_help(world):
     assert code == 0 and "--events" in out and "--owner-key-stdin" in out
     for old in ("--person", "--key", "--home", "--mode", "--port", "--github", "--share", "--no-open", "--stop"):
         assert old in out
+
+
+class _Reached(Exception):
+    """Raised by the stand-in for the first check after the copy-name check: the run got past it."""
+
+
+def test_a_kit_kept_for_one_name_wins_for_the_person_and_the_copy_name_too(tmp_path, monkeypatch):
+    """`start --person jonathanyou --events` in a kit kept for `jonathan` is not refused with "names a different copy":
+    the kept name is the person for the whole run (the copy and helper names follow it)."""
+    from gatekeeper import start
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / ".git").mkdir()
+    kit = tmp_path / "kit"
+    kit.mkdir()
+    (kit / "start.json").write_text(json.dumps({
+        "version": 1, "project": str(project.resolve()), "person": "jonathan", "copy": "jonathan-laptop",
+        "helper": "jonathan-laptop-helper", "port": 8790, "key": str(tmp_path / "owner.key"), "mode": "tell",
+        "home": str(kit), "share": "folder"}))
+    seen = {}
+
+    def stop_here(key_path, person, *a, **k):
+        seen["person"] = person
+        raise _Reached
+
+    monkeypatch.setattr(start, "project_of", lambda cwd: project.resolve())
+    monkeypatch.setattr(start, "check_owner_key", stop_here)
+    monkeypatch.setattr(start, "GIVEN_OWNER_KEY", None)
+    args = start.build_parser().parse_args(["--home", str(kit), "--events", "--github", LOGIN, "--person", "jonathanyou"])
+    with pytest.raises(_Reached):
+        start.run(args)
+    assert seen["person"] == "jonathan"
+
+
+def test_a_judge_owned_home_has_no_key_in_start_json_and_start_does_not_need_one(tmp_path, monkeypatch):
+    from gatekeeper import start
+    project = tmp_path / "project"
+    project.mkdir()
+    kit = tmp_path / "kit"
+    kit.mkdir()
+    (kit / "start.json").write_text(json.dumps({
+        "version": 1, "project": str(project.resolve()), "person": "judge", "copy": "judge-laptop",
+        "helper": "judge-laptop-helper", "port": None, "mode": "tell", "home": str(kit), "owned": True}))
+    monkeypatch.setattr(start, "project_of", lambda cwd: project.resolve())
+    monkeypatch.setattr(start, "check_owner_key", lambda *a, **k: (_ for _ in ()).throw(_Reached()))
+    monkeypatch.setattr(start, "GIVEN_OWNER_KEY", None)
+    args = start.build_parser().parse_args(["--home", str(kit), "--github", LOGIN, "--person", "judge"])
+    with pytest.raises(_Reached):   # not a KeyError on saved["key"]
+        start.run(args)

@@ -67,7 +67,11 @@ def test_parse_line_accepts_a_bare_code_a_join_line_and_an_install_line(tmp_path
     install = f"curl -fsSL {invitecodes.INSTALL_URL} | bash -s -- --join {code} --github {LOGIN} --person emma"
     got = answer(run_desktop(tmp_path, "parse-line", stdin=install.encode()))
     assert (got["ok"], got["code"], got["github"], got["person"]) == (True, code, LOGIN, "emma")
-    assert "copy" in got
+    assert "copy" in got and got["owner"] is None
+    named = answer(run_desktop(tmp_path, "parse-line", stdin=invitecodes.make_code(
+        keys.generate_keypair()[1], "0" * 64, "emma-laptop", "0123456789abcdef",
+        release="v1.0", owner_copy="jonathan-laptop").encode()))
+    assert named["ok"] is True and named["owner"] == "jonathan"
 
 
 def test_parse_line_refuses_a_shell_line_and_an_overlong_one_with_exit_0(tmp_path):

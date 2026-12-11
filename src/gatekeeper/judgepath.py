@@ -32,6 +32,7 @@ from stdin and used in memory: it is never written. judge.json then also holds `
 `page_state` and `tour_seen` answer the page server's `GET /api/judge` and `POST /api/judge/tour-seen`.
 """
 
+import contextlib
 import json
 import os
 import shutil
@@ -432,6 +433,21 @@ def tour_seen(copy_dir) -> dict:
     return {"ok": True}
 
 
+@contextlib.contextmanager
+def _stdout_to_stderr():
+    """Whatever is printed meanwhile (by this process or by a program it starts) goes to stderr."""
+    sys.stdout.flush()
+    saved = os.dup(1)
+    try:
+        os.dup2(2, 1)
+        with contextlib.redirect_stdout(sys.stderr):
+            yield
+    finally:
+        sys.stderr.flush()
+        os.dup2(saved, 1)
+        os.close(saved)
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv == ["default"]:
@@ -453,7 +469,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"ok": False, "problems": [item("bad_owner_key", why=str(e))], "notes": []}))
             return 0
         try:
-            answer = make(project, owner_key=key, github=github, fingerprint=fingerprint)
+            with _stdout_to_stderr():   # stdout is for the one JSON answer; what start's pieces print goes to stderr
+                answer = make(project, owner_key=key, github=github, fingerprint=fingerprint)
         except Exception as e:
             answer = {"ok": False, "problems": [item("play_failed")], "notes": [], "error": type(e).__name__}
         print(json.dumps(answer))

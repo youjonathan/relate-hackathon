@@ -8,12 +8,13 @@ and puts the words Talk is asked with together; it holds no drafter of its own. 
 
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 SETUP_FILE = "setup.json"
 KINDS = ("website", "cli", "phone")
 NAME_MAX, SENTENCE_MAX, TEAM_MAX, LINES_MAX, LINE_WORDS_MAX = 80, 400, 20, 30, 300
-PERSON_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,38}")
+PERSON_MAX = 60   # the empty-project walk takes any text up to this long for a person
 GITHUB_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
 
 # What the drafted product statement must say first. `productsketch.pick_frame` reads that statement by its words
@@ -35,6 +36,11 @@ def _one_line(text) -> str:
     return re.sub(r"\s+", " ", str(text or "")).strip()
 
 
+def _person(text) -> str:
+    """A person's name for display: what the walk accepts, with control characters taken out, one line, at most `PERSON_MAX`."""
+    return _one_line("".join(c for c in str(text or "") if unicodedata.category(c) != "Cc"))[:PERSON_MAX].strip()
+
+
 def read_setup(home) -> dict | None:
     """The walk's `setup.json` as `{"name", "sentence", "kind", "team": [{"github", "person"}]}`, or None when there is none
     or it is not whole (a wrong version, no name, a kind that is not one of three). A team entry that is not whole is left
@@ -52,8 +58,8 @@ def read_setup(home) -> dict | None:
     for entry in raw.get("team") if isinstance(raw.get("team"), list) else []:
         if not isinstance(entry, dict):
             continue
-        github, person = _one_line(entry.get("github")), _one_line(entry.get("person"))
-        if GITHUB_RE.fullmatch(github) and PERSON_RE.fullmatch(person) and len(team) < TEAM_MAX:
+        github, person = _one_line(entry.get("github")), _person(entry.get("person"))
+        if GITHUB_RE.fullmatch(github) and person and len(team) < TEAM_MAX:
             team.append({"github": github, "person": person})
     return {"name": name, "sentence": sentence, "kind": raw["kind"], "team": team}
 

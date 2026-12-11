@@ -32,7 +32,7 @@ Nothing is written but the home's `release-seen.json` (the newest marker time ta
 
 The join paths (switch `join_paths`) add four more, each printing one JSON value:
   `switches`: `switches.all_on()` (no copy folder).
-  `parse-line` (the pasted text on stdin, at most 4096 bytes): {"ok": true, code, github, person, copy} or
+  `parse-line` (the pasted text on stdin, at most 4096 bytes): {"ok": true, code, github, person, copy, owner} or
           {"ok": false, "reason"}; exit 0 either way (`invitecodes.parse_join_line`).
   `invites LOGIN [--project DIR | --repo URL]`: {"on", "shared", "invites"[, "reason"]}: with `--project` (read through
           its `origin`) or `--repo`, the invites on that repo's records branches for that GitHub login, read with this

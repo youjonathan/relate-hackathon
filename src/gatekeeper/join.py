@@ -129,6 +129,9 @@ WORDS.update({
     "update_line": "To bring this laptop to it, run: {line}",
 })
 
+# stand-in words (picks page)
+OWNER_KEY_KEPT_BY_APP = "This project's owner key is kept by the app, so invite from the app. Nothing was made"
+
 ANSWER_KEYS = ("opencode", "sentences", "sentences_agents")
 
 
@@ -218,15 +221,18 @@ def exchange(copy: Copy, shared: Path, state: sync.SlipSharing) -> None:
 
 # ---- the owner's side: `join invite` ---------------------------------------------------------------------
 
-def owner_home(args) -> tuple[JoinHome, dict, Path]:
+def owner_home(args) -> tuple[JoinHome, dict, Path | None]:
     project = start.project_of(Path.cwd())
     home = JoinHome(Path(args.home).expanduser().resolve() if args.home else start.default_home(project))
     saved = read_json(home.state)
     if saved is None:
         raise JoinError(f"no kit was started with this --home ({home.root}): {home.state} is missing. Run start "
                         "there first (or give --home); nothing was made")
-    key_path = Path(args.key).expanduser().resolve() if args.key else Path(saved["key"])
-    if str(key_path) != saved["key"]:
+    kept = saved.get("key")   # a home the app owns has no key file: its owner key is in the Keychain
+    if kept is None and not args.owner_key_stdin:
+        raise JoinError(OWNER_KEY_KEPT_BY_APP)
+    key_path = Path(args.key).expanduser().resolve() if args.key else (Path(kept) if kept else None)
+    if kept and str(key_path) != kept:
         raise JoinError(f"this project's kit uses the owner key at {saved['key']}, not {key_path}; "
                         "nothing was changed")
     return home, saved, key_path
@@ -301,6 +307,7 @@ class TerminalAnswers:
         need_terminal("answer the key id question")
         answer = ask(f"The machine {name}{who} should show the key id {group4(key_id)}. Does it? (yes/no) ")
         if answer.lower() not in ("yes", "y"):
+            # stand-in words (picks page)
             raise Refused(f"Nothing was admitted. {name} is not admitted; if its key id differs, something else "
                           f"wrote that request: delete {request_file} and run the machine's "
                           f"join again, then `join invite --name {name}`.", name)
@@ -343,6 +350,7 @@ class EventsAnswers:
                           fingerprint=chosen.fingerprint if chosen else None, key_title=chosen.title if chosen else None)
         event("request", **fields)
         if read_answer_line() != "yes":
+            # stand-in words (picks page)
             raise Refused(f"Not confirmed. Nothing was admitted. {name} is not admitted.", name)
 
     def key_id(self, name: str, who: str, key_id: str, data: dict, request_file: Path) -> None:
@@ -449,6 +457,7 @@ def github_person_slip(copy: Copy, home: JoinHome, state: dict, name: str, data:
     say(f"{user.login}'s key for {person}: {chosen.title}")
     say(f"The key's fingerprint:  {chosen.fingerprint}")
     if not answers.fingerprint(name, user, chosen, data):
+        # stand-in words (picks page)
         raise Refused("Not confirmed. Nothing was admitted.", name)
     if git_url is None:
         start.warn_repo_access(user.login, start.project_of(Path.cwd()))
@@ -492,11 +501,11 @@ def cmd_invite(args) -> int:
         raise JoinError("--events and --owner-key-stdin go together (the app answers the questions and gives the "
                         "owner key on stdin); nothing was made")
     home, saved, key_path = owner_home(args)
-    pub_path = key_path.parent / "owner.pub"
+    pub_path = key_path.parent / "owner.pub" if key_path else None
     if args.events:   # the owner key comes on stdin; a file here is only looked at to say what it is
-        key_file_state = key_file_kind(key_path)
+        key_file_state = key_file_kind(key_path) if key_path else "none"
         answers = EventsAnswers(key_file_state)
-        if not pub_path.exists():
+        if pub_path is not None and not pub_path.exists():
             pub_path = None
     else:
         start.check_owner_key(key_path)

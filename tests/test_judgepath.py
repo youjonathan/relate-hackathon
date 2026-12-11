@@ -419,3 +419,29 @@ def test_a_github_failure_is_one_plain_problem_and_removes_everything(tmp_path, 
     answer = judgepath.make(tmp_path / "Gh", owner_key=private, github="octo")
     assert answer["ok"] is False and len(answer["problems"]) == 1 and "octo" in answer["problems"][0]["line"]
     assert not (tmp_path / "Gh").exists() and not judgepath.home_for(tmp_path / "Gh").exists()
+
+
+def test_the_owned_make_keeps_stdout_for_its_one_json_answer(tmp_path):
+    """Hooks that print a warning (as a global ignore of .claude/ makes them) must not put it on stdout."""
+    import textwrap
+    runner = tmp_path / "run.py"
+    runner.write_text(textwrap.dedent(f"""
+        import io, json, sys
+        from gatekeeper import judgepath, start
+        start.start_up = lambda *a, **k: 4242424
+        def hooks(*a, **k):
+            start.say("warning: git ignores .claude/settings.json here")
+            print("and a second line", flush=True)
+            return []
+        start.install_hooks = hooks
+        judgepath.claude_found = lambda: True
+        sys.exit(judgepath.main(["make", sys.argv[1], "--owner-key-stdin"]))
+    """))
+    private, _ = keys.generate_keypair()
+    env = {"HOME": str(tmp_path), "PYTHONPATH": str(REPO / "src"), "DO_NOT_TRACK": "1", "PATH": "/usr/bin:/bin",
+           "RELATE_SWITCHES_ON": "app_setup"}
+    out = subprocess.run([sys.executable, str(runner), str(tmp_path / "Clip")], input=owner_line(private),
+                         capture_output=True, text=True, env=env, cwd=REPO)
+    answer = json.loads(out.stdout)   # the whole stdout is one JSON value
+    assert out.returncode == 0 and answer["ok"] is True and len(out.stdout.splitlines()) == 1
+    assert "git ignores" in out.stderr

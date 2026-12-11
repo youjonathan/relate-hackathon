@@ -254,3 +254,34 @@ def test_a_no_for_a_github_teammate_signs_nothing(world_of, github, runs):
     inv.event("refused")
     code, _events = inv.finish()
     assert code == 1 and installed(world.oh.copy, PERSON) is None and helper_slip(world) is None
+
+
+# ---- a home the app owns: its start.json has no key (the owner key is in the Keychain) ---------------------------
+
+class _Args:
+    def __init__(self, home, owner_key_stdin, key=None):
+        self.home, self.key, self.owner_key_stdin = str(home), key, owner_key_stdin
+
+
+@pytest.fixture
+def judge_home(tmp_path, monkeypatch):
+    from gatekeeper import start
+    project = tmp_path / "project"
+    project.mkdir()
+    kit = tmp_path / "kit"
+    kit.mkdir()
+    (kit / "start.json").write_text(json.dumps({"judge": True, "project": str(project), "person": "judge", "copy": "judge-laptop",
+                                                "helper": "judge-laptop-helper", "home": str(kit), "owned": True}))
+    monkeypatch.setattr(start, "project_of", lambda cwd: project)
+    return kit
+
+
+def test_an_owned_home_with_the_owner_key_on_stdin_needs_no_key_path(judge_home):
+    home, saved, key_path = join.owner_home(_Args(judge_home, True))
+    assert saved["person"] == "judge" and key_path is None
+
+
+def test_an_owned_home_without_stdin_says_in_one_line_the_key_is_kept_by_the_app(judge_home):
+    with pytest.raises(join.JoinError) as e:
+        join.owner_home(_Args(judge_home, False))
+    assert str(e.value) == join.OWNER_KEY_KEPT_BY_APP and "kept by the app" in str(e.value)

@@ -84,6 +84,16 @@ def test_a_setup_file_that_is_not_whole_is_not_found(world, on, name, raw):  # n
         page.stop()
 
 
+def test_a_team_persons_name_is_shown_as_the_walk_accepted_it(tmp_path):
+    from gatekeeper import firstplan
+    long = "x" * 80
+    names = ["Zoë", "Matthew O'Neil", "Li\x00 \x07Wei\n", long, "\x01\x02"]
+    (tmp_path / firstplan.SETUP_FILE).write_text(json.dumps({"v": 1, "name": "P", "sentence": "S", "kind": "cli",
+        "team": [{"github": f"user{i}", "person": n} for i, n in enumerate(names)]}))
+    got = firstplan.read_setup(tmp_path)
+    assert [t["person"] for t in got["team"]] == ["Zoë", "Matthew O'Neil", "Li Wei", "x" * 60]   # a name of only control characters is left out
+
+
 def test_the_answer_reads_the_setup_file_and_holds_nothing_secret(world, on, monkeypatch):  # noqa: F811
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     write_setup(world, {**SETUP, "team": [*SETUP["team"], {"github": "bad name", "person": "X"}, "x", {"github": "ok", "person": ""}]})

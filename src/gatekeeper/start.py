@@ -2127,13 +2127,13 @@ def run(args) -> int:
     saved = read_json(home.state)
 
     # -- what this run is about, from the saved state first --
-    person = args.person or (saved or {}).get("person")
-    if args.events and saved and args.person:   # the app always passes its own name for the person; the kept one wins
+    if args.events and saved and args.person and saved.get("person"):   # the app always passes its own name; the kept one wins
         args.person = saved["person"]
+    person = args.person or (saved or {}).get("person")
     if saved and args.person and args.person != saved["person"]:
         raise StartError(f"this project's kit is set up for {saved['person']!r}, so {args.person!r} cannot be "
                          "used with it (the person's slip is bound to the name); nothing was changed")
-    if saved and key_path and str(key_path) != saved["key"]:
+    if saved and key_path and saved.get("key") and str(key_path) != saved["key"]:   # a judge-owned home keeps its key in the Keychain: no "key"
         raise StartError(f"this project's kit uses the owner key at {saved['key']}, not {key_path}; "
                          "nothing was changed")
     if saved and args.port and args.port != saved["port"]:
@@ -2164,7 +2164,7 @@ def run(args) -> int:
                          f"so --share {args.share} cannot be used with it; nothing was changed. To change, "
                          "start a new kit with a new --home")
     git = share == "git"
-    key_path = key_path or Path(saved["key"] if saved else default_key_path())
+    key_path = key_path or Path((saved or {}).get("key") or default_key_path())
     mode = args.mode or (saved or {}).get("mode") or DEFAULT_MODE
     copy_name = f"{person}{COPY_SUFFIX}"
     helper = f"{copy_name}{HELPER_SUFFIX}"

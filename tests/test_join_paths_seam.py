@@ -171,8 +171,8 @@ def test_install_line_with_the_github_part():
 
 JOIN = "~/Relate/join"
 INSTALL = f"curl -fsSL {invitecodes.INSTALL_URL} | bash -s -- --join"
-NONE = {"code": CODE, "github": None, "person": None, "copy": COPY}
-WITH = {"code": CODE, "github": LOGIN, "person": PERSON, "copy": COPY}
+NONE = {"code": CODE, "github": None, "person": None, "copy": COPY, "owner": None}
+WITH = {"code": CODE, "github": LOGIN, "person": PERSON, "copy": COPY, "owner": None}
 
 ACCEPTED = [
     ("bare code", CODE, NONE),
@@ -197,6 +197,14 @@ ACCEPTED = [
 @pytest.mark.parametrize("label,text,want", ACCEPTED, ids=[a[0] for a in ACCEPTED])
 def test_parse_join_line_accepts(label, text, want):
     assert invitecodes.parse_join_line(text) == want
+
+
+def test_parse_join_line_names_the_owner_when_the_code_carries_the_owners_copy():
+    code = invitecodes.make_code(_OWNER_PUBLIC, KINDS, COPY, INVITE, release="v1.0", owner_copy="jonathan-laptop")
+    assert invitecodes.parse_join_line(code)["owner"] == "jonathan"   # the owner's person: the copy name without -laptop
+    odd = invitecodes.make_code(_OWNER_PUBLIC, KINDS, COPY, INVITE, release="v1.0", owner_copy="judge-m2")
+    assert invitecodes.parse_join_line(odd)["owner"] == "judge-m2"    # a copy name that is not `<person>-laptop` stays as it is
+    assert invitecodes.parse_join_line(CODE)["owner"] is None         # an older code names no owner
 
 
 def test_parse_join_line_copy_is_the_codes_copy_name():
