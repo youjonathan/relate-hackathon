@@ -110,7 +110,7 @@ test('resume file: bad content is ignored and still removed', () => {
   assert.equal(follow.takeResume(file), null);   // no file at all
 });
 
-test('offline then online: the offline words show, it retries by itself, then updates and relaunches', async () => {
+test('a join, offline then online: the offline words show, it retries by itself, then updates and relaunches', async () => {
   const dir = tmp();
   const env = { RELATE_STANDIN_UPDATER: 'offline-once', RELATE_STANDIN_UPDATER_MARK: path.join(dir, 'mark'), RELATE_STANDIN_UPDATER_LOG: path.join(dir, 'log') };
   const seen = []; const log = [];
@@ -120,7 +120,7 @@ test('offline then online: the offline words show, it retries by itself, then up
       spawn: (n, a, o) => spawn(n, a, { ...o, env: { ...process.env, ...env } }), sleep: async () => { slept += 1; } }),
     saveResume: () => log.push('save'), relaunch: () => log.push('relaunch'), readRelease: async () => null, isBusy: () => false,
     onChange: (s) => seen.push([s.phase, s.words]) });
-  assert.equal(await f.begin('v1.2.0', { kind: 'team' }), true);
+  assert.equal(await f.begin('v1.2.0', { kind: 'join', join: joinState() }), true);
   assert.ok(seen.some(([p, w]) => p === 'offline' && w === OFFLINE('v1.2.0')));
   assert.equal(slept, 1);
   assert.deepEqual(log, ['save', 'relaunch']);
