@@ -87,7 +87,7 @@ test('a failed update shows its words, saves nothing, does not relaunch; Try aga
 test('resume file: written 0600, read once, removed; the join comes back checked', () => {
   const file = path.join(tmp(), follow.RESUME_NAME);
   follow.saveResume(file, { v: 1, release: 'v1.2.0', kind: 'join', join: joinState({ answers: { sentences: 'no' } }) });
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);   // Windows has no POSIX modes: the file sits in the person's own profile
   const got = follow.takeResume(file);
   assert.equal(got.kind, 'join'); assert.equal(got.release, 'v1.2.0');
   assert.equal(got.join.code, 'rj1.abc'); assert.deepEqual(got.join.answers, { sentences: 'no' }); assert.equal(got.join.project, '/p/clipboard');

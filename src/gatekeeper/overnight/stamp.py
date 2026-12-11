@@ -32,6 +32,8 @@ import threading
 import time
 from datetime import datetime, timezone
 
+from .. import oscompat
+
 
 def stamp() -> str:
     now = datetime.now(timezone.utc)
@@ -273,9 +275,9 @@ def main(argv: list[str] | None = None) -> int:
     for thread in threads:
         thread.join(timeout=5)
     write_exit(args.exit_path, code, by[0] if by else None)
-    if by and os.getpgrp() == os.getpid():  # what the helper left running in its group goes with it
+    if by and oscompat.group_id(os.getpid()) == os.getpid():  # what the helper left running in its group goes with it
         try:
-            os.killpg(os.getpgrp(), signal.SIGKILL)
+            oscompat.kill_group(os.getpid(), getattr(signal, "SIGKILL", signal.SIGTERM))
         except OSError:
             pass
     return code if code >= 0 else 128 - code

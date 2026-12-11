@@ -251,7 +251,7 @@ def install_slip(copy: Copy, toml_bytes: bytes, signature_b64: str) -> Path:
         return path
     sig_path = path.with_name(path.name + ".sig")
     # signature first: load_dir only looks at *.toml, so the pair appears when the toml lands
-    sig_path.write_text(signature_b64.strip() + "\n", encoding="utf-8")
+    sig_path.write_text(signature_b64.strip() + "\n", encoding="utf-8", newline="\n")
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_bytes(toml_bytes)
     os.replace(tmp, path)

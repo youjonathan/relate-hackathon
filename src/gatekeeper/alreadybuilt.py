@@ -17,6 +17,7 @@ import tomllib
 from pathlib import Path
 
 from . import hooks, switches
+from . import oscompat
 
 SWITCH = "built"
 
@@ -608,7 +609,7 @@ def _in_git(folder) -> bool:
 def _relative(run, raw: str) -> str | None:
     path = Path(raw) if os.path.isabs(raw) else run.cwd / raw
     try:
-        return os.path.relpath(os.path.realpath(path), os.path.realpath(run.folder))
+        return oscompat.record_path(path, run.folder)
     except ValueError:
         return None
 
@@ -681,7 +682,7 @@ def _added_to(run, rel: str, kept: dict) -> list[str]:
     """The dependencies this call added to the manifest `rel` (read as it is now), and the names the
     session sees there now are kept for the next look."""
     try:
-        with open(run.folder / rel, encoding="utf-8", errors="replace") as f:
+        with open(oscompat.local_path(rel, run.folder), encoding="utf-8", errors="replace") as f:
             text = f.read(TEXT_MAX + 1)  # never the whole file first
     except OSError:
         return []

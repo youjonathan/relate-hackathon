@@ -26,7 +26,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import changes, client, hooks, keys, labels, passkeys, slips
+from . import changes, client, hooks, keys, labels, oscompat, passkeys, slips
 from .copy import init_copy, install_slip, store_helper_key, Copy
 from .kinds import load as load_kinds
 from .pagedata import PageData
@@ -62,6 +62,8 @@ class DarkLineError(Exception):
 def command_of(pid: int) -> str | None:
     """The command line of a process as `ps -ww -o command= -p PID` shows it (`-ww` stops `ps` cutting the line at 80 characters when piped, as it does on Linux), as one text (it is never
     split at spaces: a folder may have spaces in its name), or None."""
+    if oscompat.IS_WINDOWS:
+        return oscompat.process_command(pid)
     try:
         done = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(int(pid))], capture_output=True, text=True)
     except (OSError, ValueError):
@@ -72,6 +74,8 @@ def command_of(pid: int) -> str | None:
 
 def alive(pid: int) -> bool:
     """True while the process runs (a process that has exited and not been collected is not alive)."""
+    if oscompat.IS_WINDOWS:   # `os.kill(pid, 0)` would end the process there; None (cannot tell) counts as running
+        return oscompat.pid_alive(pid) is not False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -126,7 +130,10 @@ def _kill_checked(pid: int, still_ours) -> None:
     """SIGKILL one process id, after a last look that it is still the process that was checked."""
     if not still_ours(command_of(pid)):
         raise DarkLineError(f"process id {pid} changed before it could be stopped; nothing was stopped")
-    os.kill(pid, signal.SIGKILL)
+    if oscompat.IS_WINDOWS:   # `os.kill` ends the process for any signal there (SIGKILL does not exist)
+        os.kill(pid, signal.SIGTERM)
+    else:
+        os.kill(pid, signal.SIGKILL)
 
 
 # ---- miss and back -----------------------------------------------------------------------
@@ -274,7 +281,10 @@ def stop_own(proc: subprocess.Popen) -> None:
         try:
             proc.wait(timeout=60)
         except subprocess.TimeoutExpired:
-            proc.send_signal(signal.SIGKILL)
+            if oscompat.IS_WINDOWS:   # `send_signal(SIGTERM)` already ended it there; `kill` is the same call
+                proc.kill()
+            else:
+                proc.send_signal(signal.SIGKILL)
             proc.wait(timeout=30)
 
 

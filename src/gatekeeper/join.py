@@ -25,7 +25,6 @@ import json
 import os
 import re
 import secrets
-import shlex
 import signal
 import subprocess
 import sys
@@ -36,7 +35,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import copy as copy_mod, githubadmit, githubkeys, hooks, keys, release, slips, teamrelease, start, switches, sync
-from .cli import CliError, _ask_passphrase
+from .cli import CliError, _ask_passphrase, script_command, shell_quote
 from .copy import Copy, CopyError
 from .invitecodes import (CODE_PREFIX, team_release_fields, install_script_line, own_release, GIT_CODE_PREFIX, GITHUB_FIELDS, HELPER_SUFFIX, JOIN_SCRIPT, NAME_MAX, SMALL,  # noqa: F401
                           JoinError, JoinHome, _checksum, check_name, github_problem, helper_slip_in,
@@ -395,7 +394,7 @@ def cmd_invite(args) -> int:
     git_url = saved.get("git_url") if saved.get("share") == "git" else None
     if saved.get("share") == "git" and (not git_url or start.bridge_pid(home) is None):
         raise JoinError(f"this kit shares through git, but its bridge is not running, so the request could not "
-                        f"reach this machine. Run {shlex.quote(str(start.START_SCRIPT))} again (it starts the "
+                        f"reach this machine. Run {script_command(start.START_SCRIPT)} again (it starts the "
                         "bridge again), then this. Nothing was made")
     copy = Copy.open(home.copy)
     state = read_owner_state(home)
@@ -1058,8 +1057,8 @@ def cmd_join(args) -> int:
         say(WORDS["requested"])
         event("requested")
         return 0
-    again = (f"{shlex.quote(str(JOIN_SCRIPT))} {args.code.strip()}" + (" --no-project" if no_project else "")
-             + (f" --home {shlex.quote(str(home.root))}" if args.home else ""))
+    again = (f"{script_command(JOIN_SCRIPT)} {args.code.strip()}" + (" --no-project" if no_project else "")
+             + (f" --home {shell_quote(home.root)}" if args.home else ""))
     if not own_slip_state_quiet(copy, helper, helper_b64, github):
         say(f"Waiting for the owner to admit {name}: the owner's machine shows the key id and asks; the slip "
             f"comes back through {home.shared}. Press Ctrl-C to stop; the same command carries on.")
@@ -1077,7 +1076,7 @@ def cmd_join(args) -> int:
         up = (start_up_without_project(home, copy, helper, marker) if project is None
               else start.start_up(home, copy, helper, project, marker))
         say(f"Started up for {helper} (process id {up}).")
-    stop = f"{shlex.quote(str(JOIN_SCRIPT))} --stop --home {shlex.quote(str(home.root))}"
+    stop = f"{script_command(JOIN_SCRIPT)} --stop --home {shell_quote(home.root)}"
     if project is None:   # no project folder: no hooks, no CLAUDE.md sentences, no status line
         say("")
         say(f"Ready. The machine {name} has joined the team's record for {person}.")
@@ -1132,7 +1131,7 @@ def start_up_without_project(home: JoinHome, copy: Copy, helper: str, push_marke
             state = read_json(copy.state_path)
         except StartError:
             return False
-        return bool(state and state.get("up") is True and state.get("pid") == proc.pid
+        return bool(state and state.get("up") is True and start.is_started_up(state.get("pid"), proc)
                     and copy.socket_path.exists())
 
     try:
@@ -1142,12 +1141,13 @@ def start_up_without_project(home: JoinHome, copy: Copy, helper: str, push_marke
             with contextlib.suppress(OSError):
                 proc.terminate()
         raise
-    if proc.poll() is not None or start.up_pid(home.copy) != proc.pid:
+    running = start.up_pid(home.copy)
+    if proc.poll() is not None or running is None or not start.is_started_up(running, proc):
         if proc.poll() is None:
             with contextlib.suppress(OSError):
                 proc.terminate()
         raise StartError(f"`up` did not start (log: {log_path}): {start.log_tail(log_path, offset)}")
-    return proc.pid
+    return running
 
 
 def own_slip_state_quiet(copy: Copy, helper: str, helper_b64: str, github: dict | None = None) -> bool:
@@ -1219,6 +1219,10 @@ def invite_parser() -> argparse.ArgumentParser:
     return p
 
 
+def key_store_words() -> str:
+    return "this PC's Credential Manager" if start.oscompat.IS_WINDOWS else "this Mac's Keychain"   # stand-in words (picks page)
+
+
 def join_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="join",
@@ -1238,7 +1242,7 @@ def join_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-project", action="store_true", help="this machine has no project folder: join with a home of "
                    "its own, install no hooks and start up with no --project (also what happens outside any git repo)")
     p.add_argument("--app-permission", action="store_true", help="with a git code (rj2) for a repo on GitHub: use the GitHub "
-                   "permission the desktop app keeps in this Mac's Keychain, with no git sign-in of this laptop's own "
+                   f"permission the desktop app keeps in {key_store_words()}, with no git sign-in of this laptop's own "
                    "(kept for every later run of this home; the desktop app passes it)")
     p.add_argument("--request-only", action="store_true", help="make the request and show the key id, then stop; run "
                    "again without this to wait for the owner's slips and finish")
