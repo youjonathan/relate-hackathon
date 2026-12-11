@@ -54,25 +54,48 @@ class Up:
     def __init__(self, root, shared, helper, every="0.3"):
         self.root, self.helper = Path(root), helper
         self.log = self.root.parent / f"{self.root.name}-up-{time.monotonic_ns()}.log"
+        diag = self.root.parent / "diag"   # DIAG: a stack dump of every thread 12 s after the start, into the up's log
+        diag.mkdir(exist_ok=True)
+        (diag / "sitecustomize.py").write_text(
+            "import faulthandler, sys\nfaulthandler.dump_traceback_later(12, file=sys.stderr)\n")
+        env = {**ENV, "PYTHONPATH": os.pathsep.join([ENV["PYTHONPATH"], str(diag)])}
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "gatekeeper", "up", str(root), "--shared", str(shared),
              "--helper", helper, "--every", every],
-            env=ENV, stdout=subprocess.DEVNULL, stderr=open(self.log, "w"),
+            env=env, stdout=subprocess.DEVNULL, stderr=open(self.log, "w"),
             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0)
         self.pid = self.proc.pid
+        self.t0 = time.monotonic()
 
     def stderr(self) -> str:
         return self.log.read_text()
 
     def ready(self):
+        seen = {}   # DIAG: when each sign of life was first seen, seconds after the process was started
+        last = [None]
+
+        def mark(name, cond):
+            if name not in seen and cond:
+                seen[name] = round(time.monotonic() - self.t0, 2)
+
         def answers():
             if self.proc.poll() is not None:
                 raise AssertionError(f"up exited with {self.proc.returncode}: {self.stderr()}")
+            mark("state", (self.root / "state.json").exists())
+            mark("sock", (self.root / "gatekeeper.sock").exists())
+            mark("said", "up: copy" in self.stderr())
             try:
                 return client.call(self.root, {"op": "ping"}, timeout=1)["ok"]
-            except (GatekeeperDown, NoAnswer):   # listening but still starting (a slow machine) is not ready yet
+            except (GatekeeperDown, NoAnswer) as e:   # listening but still starting (a slow machine) is not ready yet
+                last[0] = f"{type(e).__name__}: {e}"
                 return False
-        wait_for(answers, "up to answer")
+        try:
+            wait_for(answers, "up to answer")
+        except AssertionError as e:
+            raise AssertionError(f"{e}; seen {seen}; last {last[0]}; up said: {self.stderr()}") from None
+        seen["answered"] = round(time.monotonic() - self.t0, 2)
+        import warnings
+        warnings.warn(f"DIAG up ready {seen}")
         return self
 
     def call(self, request, timeout=10):
