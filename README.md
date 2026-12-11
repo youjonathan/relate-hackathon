@@ -4,9 +4,11 @@ Remember your last hackathon? Everyone had their own AI agents, and half the nig
 
 All-Nighter is one app where your team's agents work from one plan, kept in a Relate graph on every laptop. It takes care of the logistics of building with a team, so you can bring a bigger idea.
 
+Watch the two-minute film: FILM-LINK <!-- waits on landing: the film link, once Jonathan uploads it -->
+
 The pictures below are of an example team: Jonathan, Matthew and Emma are building Clipboard, an iPhone app that keeps what you copy, made of parts such as History, Pins and Keyboard row.
 
-**Research and the rubric.** The Event screen holds the deadline and the judging rubric. Paste the contest's rules page and Claude fills in the scoring lines and required items for a person to check. Research agents read sources, challenge your idea and draft which part answers each rubric line, for a person to sign. Signing means approving with a passkey or a signing key the app adds to that person's GitHub account. Once signed, the Event screen shows those parts under each scoring line.
+**Research and the rubric.** The Event screen holds the deadline and the judging rubric. Paste the contest's rules page and Claude fills in the scoring lines and required items for a person to check. Research agents read sources, challenge your idea and draft which part answers each rubric line, for a person to sign. Once signed, the Event screen shows those parts under each scoring line.
 
 ![The Event screen: the deadline and the scoring lines, each with the parts that answer it](docs/screens/readme-event.png)
 
@@ -28,7 +30,7 @@ The two agents on dropped parts stop and the others carry on. The Graph screen p
 
 ![The Agents screen a little later: 4 of 5 have heard, matthew-codex-1 has stopped, and each agent's row says what it heard and what it did](docs/screens/readme-agents.png)
 
-**You stay in charge.** Talk is the app's chat with Claude. You talk a change through there, Talk drafts it, and only a person signs it. <!-- waits on landing: Talk as plain chat, with New change inside it --> Questions only a person can answer, like whether the idea is any good, come back to you in Talk as one line with Yes, No and Unsure. <!-- waits on landing: product words -->
+**You stay in charge.** Talk is the app's chat with Claude. You talk a change through there, Talk drafts it, and only a person signs it. <!-- waits on landing: Talk as plain chat, with New change inside it --> When something needs a person, such as an agent's question to the team, it arrives in Talk as one message, and you answer by typing. <!-- waits on landing: build/talk-chat, Talk as one place to type with no buttons -->
 
 ![Talk, the chat with Claude, with the box where a person writes a change](docs/screens/readme-talk.png)
 
@@ -38,7 +40,7 @@ This is an entry in the Relate by Neo4j hackathon.
 
 ## Try it
 
-![The page "No team copy on this Mac yet", with the button "Try this out if you're a Relate judge"](docs/screens/readme-signin.png)
+![The first screen, with the button "Try this out if you're a Relate judge"](docs/screens/readme-signin.png)
 
 On a Mac (macOS 13 or newer, about 2 GB free), paste this into Terminal and press Return. It builds and opens the app in about a minute (if macOS offers its developer tools, press Install and wait a few minutes more).
 
@@ -46,7 +48,7 @@ On a Mac (macOS 13 or newer, about 2 GB free), paste this into Terminal and pres
 curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash
 ```
 
-Then press "Try this out if you're a Relate judge". <!-- waits on landing: the judge's button with no GitHub needed --> The app saves the example team to a folder you pick and opens it with a short tour. Nothing leaves your Mac.
+Then press "Try this out if you're a Relate judge" on the first screen. You need no GitHub sign-in. The app saves the example team to a folder you pick and opens it with a short tour. Nothing leaves your Mac.
 
 On any Mac or Linux with git, curl, and uv or Python 3.11 to 3.13, `./try` prints in Terminal what the change means for each of the five agents; on Linux that is all you get:
 
@@ -63,7 +65,7 @@ A hackathon team of three or four, each person with their own AI agents, buildin
 
 ## How it uses Relate
 
-**Mode: directory.** Relate keeps a store either as one file or as a folder (directory mode), and only the folder lets the app read the store while the gatekeeper writes to it. Every laptop keeps the team's plan in its own Relate store, so there is nothing to host. One program, the gatekeeper, is the only writer: it checks each agent's request before writing it and keeps a signed record. The app reads the same store live through Relate's read-only server.
+**Mode: directory.** Relate keeps a store either as one file or as a folder (directory mode), and only the folder lets the app read the store while the gatekeeper writes to it. Every laptop keeps the team's plan in its own Relate store, so there is nothing to host. One program, the gatekeeper, is the only writer: it checks each agent's request before writing it and keeps a signed record. A person signs a change by approving it with a passkey or with a signing key the app adds to their GitHub account. The app reads the same store live through Relate's read-only server.
 
 What a change means for an agent is a path. Version 2 of the plan DROPS the part "Background saver"; "Copy alerts" is PART_OF it; emma-claude's work SERVES "Copy alerts"; so emma-claude stops, however deep the dropped part sits:
 
@@ -141,7 +143,6 @@ The example team's Relate store is committed in this repo at [demo/store/graph](
 
 ## More
 
-- The film: FILM-LINK <!-- waits on landing: the film's link -->
 - [Evidence and checks](docs/evidence-and-checks.md): what was measured, the test runs, the fresh clone, the real agents, and what is not done yet.
 - [Every screen in detail](docs/screens-in-detail.md)
 - [Setup in detail](docs/setup-in-detail.md): the Mac app, your own team, Windows, Talk and the key.
