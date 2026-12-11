@@ -328,7 +328,7 @@ def main():
             page.screenshot(path=str(out / "start-ready.png"))
             page.fill('[data-f="name"]', "Clipboard")
             page.fill('[data-f="sentence"]', "An app saves everything you copy, so you can paste it again later")
-            page.fill('[data-f="product"]', "Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; you sign in so your copies follow you to your laptop.")
+            page.fill('[data-f="product"]', "A phone app for iPhone users who miss clipboard history. It saves everything you copy so you can find it again on any of your devices.")
             for i, (n, d) in enumerate([("Background saver", "The app watches the clipboard and saves each copy."), ("Account sign-in", ""), ("History", "Where copies are kept, with when and where each was copied.")], 1):
                 page.click('[data-nw="add"]')
                 page.fill('[data-f="at:%d"]' % i, n)

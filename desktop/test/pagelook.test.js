@@ -7,7 +7,7 @@ const path = require('node:path');
 const PAGES = path.join(__dirname, '..', 'pages');
 const APP = path.join(__dirname, '..', '..', 'src', 'gatekeeper', 'app');
 const CSS = fs.readFileSync(path.join(PAGES, 'app.css'), 'utf8');
-const RESTYLED = ['none.html', 'setup.html', 'starting.html', 'pick.html', 'start-empty.html'];
+const RESTYLED = ['none.html', 'setup.html', 'starting.html', 'pick.html', 'start-empty.html', 'signin.html'];
 
 test('the stylesheet reads only font files that sit beside it, and they are the app\'s own bytes', () => {
   const urls = [...CSS.matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1]);

@@ -2,8 +2,27 @@
 .hp-row{cursor:pointer}
 .hpanel .ib[data-go],.hpanel .btn[data-go],.tb .chip[data-hp-filter]{cursor:pointer}
 /* the table scrolls with its header held; its content sits 49 px in from the panel's edge and is up to 760 px wide */
-.hp-table{overflow-y:auto;overflow-x:hidden;padding:0 49px 24px}
-.hp-col{max-width:760px;min-width:0}
+.hp-table{overflow-y:auto;overflow-x:hidden;padding:0 49px 24px;display:flex;flex-wrap:wrap;align-content:flex-start;column-gap:40px;container-type:inline-size}
+.hp-col{flex:0 1 760px;max-width:760px;min-width:0}
+/* the table keeps its full 760 px (it does not grow and does not shrink while the column is beside it); the side column takes the rest, 280 to 420 px. It sits beside the table when the table area is 1080 px or wider (760 + 40 + 280) and goes under it, as wide as the table column and not held, when it is narrower (a narrow window, the chat docked, a helper's panel open) */
+.hp-side{flex:1 1 280px;max-width:420px;min-width:0;align-self:flex-start;position:sticky;top:12px;margin-top:36px;display:flex;flex-direction:column;gap:16px}
+@container (max-width:1079px){.hp-side{flex:0 0 100%;max-width:760px;position:static;margin-top:0}}
+.hp-card{border:1px solid var(--line);border-radius:8px;padding:4px 14px 12px;min-width:0}
+.hp-card .hd{height:32px}
+.hp-hrow{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;row-gap:4px;padding:6px 0;font-size:13px;line-height:20px}
+.hp-hname{flex:1 1 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.hp-hrow .hp-hname{flex:1 1 90px}
+.hp-bar{flex:1 1 100%;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
+.hp-bar>span{display:block;height:100%;background:var(--text3)}
+.hp-axis{display:flex;justify-content:space-between;padding-bottom:4px}
+.hp-orow{padding:8px 0 6px;border-top:1px solid var(--line)}
+.hp-orow .hp-hname{display:block;font-size:13px;line-height:20px}
+.hp-track{position:relative;height:12px;margin:4px 0 8px;background:var(--line);border-radius:2px}
+.hp-seg{position:absolute;top:3px;height:6px;min-width:4px;border-radius:2px;background:var(--text3)}
+.hp-seg:nth-child(even){background:var(--text2)}
+.hp-seen{position:absolute;top:0;width:2px;height:12px;margin-left:-1px;background:var(--text)}
+.hp-wt{min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:18px;color:var(--text)}
+.hp-parts{display:block;font-size:12px;line-height:16px;color:var(--text3)}
 .hp-lead{padding:36px 0 22px;border-bottom:1px solid var(--line)}
 .hp-q{font:var(--weight-heading) 24px/31px var(--font-heading);letter-spacing:-.01em;color:var(--text);overflow-wrap:anywhere;text-wrap:pretty}
 .hp-sub{margin-top:8px;font-size:14px;line-height:20px;color:var(--text2);text-wrap:pretty}
@@ -40,6 +59,8 @@
 /* the chat is docked and open (about 420 px): the helper's panel goes under the table */
 body.td-open .split:has(>.hpanel){flex-direction:column;overflow-y:auto}
 body.td-open .split>.hp-table{flex:none;overflow:visible}
+/* no panel open: the table keeps its share of the row (the chat's room is already taken off the screen by `.scr`'s margin) and scrolls itself, so the side column can wrap under it */
+body.td-open .split:not(:has(>.hpanel))>.hp-table{flex:1;overflow-y:auto}
 body.td-open .split>.hpanel{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:0 49px 24px;overflow:visible}
 /* a listing waiting to be confirmed: one row, what confirming records, Confirm and Drop */
 .hp-pend{padding:16px 0 4px;border-bottom:1px solid var(--line)}

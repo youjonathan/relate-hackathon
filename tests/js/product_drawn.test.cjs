@@ -115,6 +115,7 @@ async function show(ctx, ans, el) {   // draws, lets the answer arrive, draws ag
 const byClass = (root, c) => root.all((e) => e.classList.contains(c));
 const rowOf = (root, id) => root.all((e) => e.classList.contains('pd-pr') && e.getAttribute('data-part') === id)[0];
 const regionOf = (root, id) => root.all((e) => e.classList.contains('pk-region') && e.getAttribute('data-part') === id)[0];
+const REQ = ['requirements'];   // the address `#/product/requirements`
 function reset() { switchesOn = { pins: true }; goes.length = 0; posts.length = 0; gets.length = 0; layers.length = 0; getFails = false; postReplies = {}; }
 
 test('no version yet: it draws nothing and says so, so the ordinary Product draws its empty state', () => {
@@ -131,10 +132,12 @@ test('both halves draw from a fed answer: the text on the left, the kit frame on
   assert.strictEqual(byClass(left, 'pd-sent')[0].textContent, 'Everything you copied is one tap away.');
   assert.match(byClass(left, 'pd-ver')[0].textContent, /^Version 2, from the change Jonathan made at 11:02$/);
   assert.strictEqual(byClass(left, 'pd-lk')[0].getAttribute('data-go'), '#/change/v2');
-  const rows = byClass(left, 'pd-pr');
-  assert.deepStrictEqual(rows.map((r) => byClass(r, 'pd-t')[0].textContent), ['Keyboard row', 'Pins', 'Laptop link', 'History']);
-  assert.match(rowOf(el, 'pins').textContent, /emma-claude-2/);
-  assert.strictEqual(byClass(rowOf(el, 'pins'), 'pd-av')[0].textContent, 'E');
+  assert.strictEqual(byClass(left, 'pd-pr').length, 0, 'the parts list is not on the main view');
+  assert.strictEqual(byClass(left, 'pd-quiet').length, 0, 'nor the underneath and dropped line');
+  assert.ok(!/IN IT|Underneath|Dropped/.test(left.textContent));
+  const req = byClass(left, 'pd-req')[0];
+  assert.strictEqual(req.textContent, 'Product requirements \u00b7 4 parts');
+  assert.strictEqual(req.getAttribute('data-go'), '#/product/requirements');
   assert.ok(byClass(right, 'pk-root').length === 1, 'the kit drew the frame in the holder');
   assert.ok(byClass(right, 'pk-f-phone').length === 1 || byClass(right, 'pk-root')[0].className.includes('pk-f-phone'));
   assert.strictEqual(byClass(right, 'pd-shows-t')[0].textContent, 'Drawn from the plan');
@@ -143,19 +146,37 @@ test('both halves draw from a fed answer: the text on the left, the kit frame on
   assert.ok(right.all((e) => e.tagName === 'BUTTON' && e.textContent === 'Use a picture').length === 1);
 });
 
-test('underneath names the groundwork with its note and "no one yet" in amber; dropped parts follow, with a Why link', async () => {
+test('the requirements view lists every part in full with its builder, the underneath part, and each dropped part with its reason and a Why link', async () => {
   reset();
-  const el = await show(ctxOf());
-  const quiet = byClass(el, 'pd-quiet')[0];
-  assert.match(quiet.textContent, /^Underneath: Groundwork, the project's setup, no one yet\. Dropped: Background saver\. Why$/);
-  assert.ok(byClass(quiet, 'pd-gapt').some((e) => e.textContent === 'no one yet'));
-  assert.strictEqual(byClass(quiet, 'pd-lk')[0].getAttribute('data-go'), '#/change/v2');
+  const el = await show(ctxOf({ params: REQ }));
+  const left = byClass(el, 'pd-text')[0];
+  assert.strictEqual(byClass(left, 'pd-back')[0].getAttribute('data-go'), '#/product');
+  assert.strictEqual(byClass(left, 'pd-head')[0].textContent, 'Product requirements');
+  assert.strictEqual(byClass(left, 'pd-sent')[0].textContent, 'Everything you copied is one tap away.');
+  assert.strictEqual(byClass(left, 'pd-req').length, 0, 'no link to itself');
+  const rows = byClass(left, 'pd-pr');
+  assert.deepStrictEqual(rows.map((r) => byClass(r, 'pd-t')[0].textContent), ['Keyboard row', 'Pins', 'Laptop link', 'History']);
+  assert.strictEqual(byClass(rowOf(el, 'pins'), 'pd-d')[0].textContent, 'Copies you pin stay at the top.');
+  assert.match(rowOf(el, 'pins').textContent, /emma-claude-2/);
+  assert.strictEqual(byClass(rowOf(el, 'pins'), 'pd-av')[0].textContent, 'E');
+  assert.ok(byClass(rowOf(el, 'keyboard-row'), 'pd-gapt').some((e) => e.textContent === 'No one yet'));
+  const under = byClass(left, 'pd-ur');
+  assert.strictEqual(under.length, 1);
+  assert.strictEqual(byClass(under[0], 'pd-t')[0].textContent, 'Groundwork');
+  assert.strictEqual(byClass(under[0], 'pd-d')[0].textContent, "The project's setup.");
+  assert.ok(byClass(under[0], 'pd-gapt').some((e) => e.textContent === 'No one yet'));
+  const dropped = byClass(left, 'pd-dr');
+  assert.strictEqual(dropped.length, 1);
+  assert.strictEqual(byClass(dropped[0], 'pd-t')[0].textContent, 'Background saver');
+  assert.strictEqual(byClass(dropped[0], 'pd-d')[0].textContent, 'Cut.');
+  assert.strictEqual(byClass(left, 'pd-why')[0].getAttribute('data-go'), '#/change/v2');
+  assert.ok(byClass(el, 'pd-draw')[0] && byClass(el, 'pk-root').length === 1, 'the drawing stays on the right');
   assert.ok(byClass(el, 'pd-pr').every((r) => byClass(r, 'pd-t')[0].textContent !== 'Groundwork'), 'groundwork is not a row');
 });
 
 test('a part nobody builds: an amber "No one yet" with a dashed row on the left and the amber look on the right', async () => {
   reset();
-  const el = await show(ctxOf());
+  const el = await show(ctxOf({ params: REQ }));
   const row = rowOf(el, 'keyboard-row');
   assert.ok(row.className.includes('pd-gap'));
   assert.ok(byClass(row, 'pd-gapt').some((e) => e.textContent === 'No one yet'));
@@ -166,7 +187,7 @@ test('a part nobody builds: an amber "No one yet" with a dashed row on the left 
 
 test('selecting a row lights its region; pressing a region selects its row; Escape clears; pressing the selected row again clears', async () => {
   reset();
-  const el = await show(ctxOf());
+  const el = await show(ctxOf({ params: REQ }));
   rowOf(el, 'pins').click();
   assert.deepStrictEqual(goes, ['#/product/pins']);
   let e2 = await show(ctxOf({ params: ['pins'] }), undefined, el);
@@ -179,10 +200,10 @@ test('selecting a row lights its region; pressing a region selects its row; Esca
   assert.ok(!rowOf(e2, 'laptop-link').className.includes('pd-on'));
   goes.length = 0;
   rowOf(e2, 'pins').click();
-  assert.deepStrictEqual(goes, ['#/product'], 'a second press clears the selection');
+  assert.deepStrictEqual(goes, ['#/product/requirements'], 'a second press clears the selection');
   goes.length = 0;
   (docL.keydown || []).forEach((f) => f({ key: 'Escape', target: new El('div') }));
-  assert.deepStrictEqual(goes, ['#/product'], 'Escape clears');
+  assert.deepStrictEqual(goes, ['#/product/requirements'], 'Escape clears');
   // a press on a region selects its part
   goes.length = 0;
   const e3 = await show(ctxOf(), undefined, new El('div'));
@@ -201,9 +222,9 @@ test('the plan change: a dropped part is struck in both halves; being-drawn and 
   tree.children = tree.children.filter((b) => b.part !== 'pins');
   parts.push({ id: 'laptop-link', title: 'x', state: 'live' });
   const ans = drawnAnswer({ tree, parts: parts.filter((p, i) => i < 6), from_version: 'v1' });
-  const el = await show(ctxOf(), ans);
+  const el = await show(ctxOf({ params: REQ }), ans);
   assert.ok(regionOf(el, 'saver').className.includes('pk-s-dropped'), 'greyed and struck on the drawing');
-  const gone = byClass(byClass(el, 'pd-quiet')[0], 'pd-gone');
+  const gone = byClass(byClass(el, 'pd-dr')[0], 'pd-gone');
   assert.deepStrictEqual(gone.map((g) => g.textContent), ['Background saver'], 'struck in the text');
   assert.match(rowOf(el, 'keyboard-row').textContent, /being drawn/);
   assert.ok(rowOf(el, 'keyboard-row').className.includes('pd-wait'));
@@ -252,9 +273,12 @@ test('a hostile title, name and sentence stay text: nothing is made into markup'
   const ctx = ctxOf({ idea: EVIL, product: EVIL, titles: { pins: EVIL, 'keyboard-row': EVIL }, params: ['pins'] });
   const ans = drawnAnswer();
   ans.parts.forEach((p) => { if (p.id === 'pins' || p.id === 'keyboard-row') p.title = EVIL; });
-  const el = await show(ctx, ans);
+  let el = await show(ctx, ans);
   assert.ok(el.textContent.includes(EVIL));
+  assert.ok(byClass(el, 'pd-t').some((e) => e.textContent === EVIL), 'a part title in the requirements view');
+  el = await show(ctxOf({ idea: EVIL, product: EVIL }), ans, new El('div'));
   assert.strictEqual(byClass(el, 'pd-name')[0].textContent, EVIL);
+  assert.strictEqual(byClass(el, 'pd-sent')[0].textContent, EVIL);
   assert.ok(!created.includes('IMG') && !created.includes('SCRIPT'), 'no element was made from text');
 });
 
@@ -355,5 +379,35 @@ test('before the drawing is read the right half says so, and a failed read says 
   getFails = true;
   const el = await show(ctxOf(), null);
   assert.match(byClass(el, 'pd-holder')[0].textContent, /could not be read/);
-  assert.match(byClass(el, 'pd-text')[0].textContent, /Keyboard row/, 'the text still draws');
+  assert.match(byClass(el, 'pd-text')[0].textContent, /Product requirements/, 'the text still draws');
+});
+
+test('#/product/requirements is the view, never a part: no part is selected and nothing lights', async () => {
+  reset();
+  const el = await show(ctxOf({ params: REQ }));
+  assert.strictEqual(byClass(el, 'pd-on').length, 0);
+  assert.strictEqual(byClass(el, 'pd-box-on').length, 0);
+  assert.ok(el.all((e) => e.classList.contains('pk-sel')).length === 0);
+});
+
+test('#/product/<part id> shows the requirements view with that part selected, and pressing a spot on the main view goes there', async () => {
+  reset();
+  const el = await show(ctxOf());
+  assert.strictEqual(byClass(el, 'pd-pr').length, 0, 'the main view');
+  press(regionOf(el, 'pins'), 'click');
+  assert.deepStrictEqual(goes, ['#/product/pins']);
+  const e2 = await show(ctxOf({ params: ['pins'] }), undefined, el);
+  assert.ok(rowOf(e2, 'pins').className.includes('pd-on'));
+  assert.strictEqual(byClass(e2, 'pd-head')[0].textContent, 'Product requirements');
+});
+
+test('a hostile dropped reason and underneath note stay text in the requirements view', async () => {
+  reset();
+  created.length = 0;
+  const ctx = ctxOf({ params: REQ });
+  ctx.ver.drop_reasons = [{ part: 'saver', reason: EVIL }];
+  ctx.ver.part_notes.push({ part: 'history', text: EVIL });
+  const el = await show(ctx);
+  assert.ok(el.textContent.includes(EVIL));
+  assert.ok(!created.includes('IMG') && !created.includes('SCRIPT'));
 });

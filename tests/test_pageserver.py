@@ -217,6 +217,7 @@ STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/jav
           "connection.js": "text/javascript", "connection.css": "text/css",
           "pin-layer.js": "text/javascript", "pin-layer.css": "text/css",
           "compare-view.js": "text/javascript", "compare-view.css": "text/css",
+          "design-zoom.js": "text/javascript", "design-zoom.css": "text/css",
           "screen-product-drawn.js": "text/javascript", "screen-product-drawn.css": "text/css",
           "product-kit.js": "text/javascript", "product-kit.css": "text/css",
           "screen-firstplan.js": "text/javascript", "screen-firstplan.css": "text/css",   # the first plan (switch app_setup)

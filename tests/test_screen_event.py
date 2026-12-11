@@ -119,12 +119,12 @@ def test_the_read_view_shows_the_event_the_deadline_the_sources_the_lines_and_th
 
 def test_what_nothing_answers_or_shows_is_said_plainly_and_marks_that_do_not_count_say_why():
     t = text(run()["screen"])
-    assert t.count("Nothing answers it.") == 1
+    assert t.count("Nothing in the plan answers it yet.") == 1
     assert t.count("Not shown yet") == 1
-    assert "A mark on “Old part” does not count: it was cut by matthew at 28 Nov, 11:30." in t   # the harness runs in UTC
+    assert "“Old part” no longer counts: it was cut by matthew at 28 Nov, 11:30." in t   # the harness runs in UTC
     assert "2026-11-28T11:30:00Z" not in t
     plain = text(run(answer(lines=[dict(LINES[0], answered_by=[])], items=[dict(ITEMS[0], shown_by=[])]))["screen"])
-    assert plain.count("Nothing answers it.") == 1 and plain.count("Not shown yet") == 1
+    assert plain.count("Nothing in the plan answers it yet.") == 1 and plain.count("Not shown yet") == 1
 
 
 def test_with_no_event_one_paragraph_says_what_it_is_for_and_a_button_sets_it():

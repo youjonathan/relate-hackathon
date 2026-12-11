@@ -105,7 +105,7 @@
   function andList(a) { return a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
   function notCounting(r) {   // a mark that does not count, with the server's reason
     return (r.not_counting || []).map(function (n) {
-      return '<div class="ev-det t3">A mark on “' + esc(n.title) + '” does not count: ' + esc(localTimes(n.why)) + '.</div>';
+      return '<div class="ev-det t3">“' + esc(n.title) + '” no longer counts: ' + esc(localTimes(n.why)) + '.</div>';   // stand-in words (picks page)
     }).join('');
   }
   function itemStatus(it) {   // a short status for a required item: what shows it and how that step stands
@@ -128,10 +128,10 @@
     if (!w) return '';
     var h = '', c = w.check, f = w.facts;
     if (c) {
-      h += '<div class="ev-ck s12"><b>The crew checked it.</b> ' + (c.unreadable ? 'The check could not be read.' : esc(c.given) + ' of ' + esc(w.points) + ' points.') +
-        (c.found ? ' Found: ' + esc(c.found) : '') + '</div>' + (c.proof ? U.proofHtml('evck:' + l.id, [['Proof', esc(c.proof)]]) : '');
-    } else if (w.kind === 'checkable') h += '<div class="ev-ck s12 t3">The crew has not checked this line yet.</div>';
-    else if (f) h += '<div class="ev-ck s12"><b>The crew listed the facts.</b> ' + esc(f.summary || f.title || '') + '</div>';
+      h += '<div class="ev-ck s12">' + (c.unreadable ? 'We couldn\'t read the check.' : '<b>' + esc(c.given) + ' of ' + esc(w.points) + ' points.</b>') +   // stand-in words (picks page)
+        (c.found ? ' ' + esc(c.found) : '') + '</div>' + (c.proof ? U.proofHtml('evck:' + l.id, [['Proof', esc(c.proof)]]) : '');
+    } else if (w.kind === 'checkable') h += '<div class="ev-ck s12 t3">Not checked yet.</div>';   // stand-in words (picks page)
+    else if (f) h += '<div class="ev-ck s12">' + esc(f.summary || f.title || '') + '</div>';   // stand-in words (picks page)
     if (w.kind !== 'checkable') {
       var list = Array.isArray(w.answers) ? w.answers : (w.judgment ? [w.judgment] : []);
       list.forEach(function (a) {
@@ -147,7 +147,7 @@
   function lineHtml(l) {
     var parts = (l.answered_by || []).map(function (p) { return esc(p.title); });
     var ans = parts.length ? '<div class="ev-ans">' + andList(parts) + (parts.length === 1 ? ' answers it.' : ' answer it.') + '</div>'
-      : '<div class="ev-ans ev-none">Nothing answers it.</div>';
+      : '<div class="ev-ans ev-none">Nothing in the plan answers it yet.</div>';   // stand-in words (picks page)
     return '<div class="ev-row" data-line="' + esc(l.id) + '"><span class="ev-big">' + esc(l.points) + '</span><div class="ev-b">' +
       '<div class="ev-top"><span class="ev-text">' + esc(l.name) + '</span></div>' + ans +
       besideHtml(l) + notCounting(l) +   // a mark that does not count is said in the row, under what answers it; the fold holds the contest's words only

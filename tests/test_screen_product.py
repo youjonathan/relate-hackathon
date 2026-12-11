@@ -32,10 +32,10 @@ TEXT_V2 = {"pins": "Copies you pin stay at the top and are never cleared.", "gro
            "laptoplink": "What you copy on the laptop shows up on the phone, with no account.",
            "history": "Where copies are kept, with when and where each was copied.",
            "keyboardrow": "A row above the keyboard shows your latest copies; tap one to paste it."}
-PRODUCT_V1 = ("Everything you copy on your iPhone is saved in one app. You sign in so your copies follow you to your laptop; "
-              "pinned copies stay at the top.")
-PRODUCT_V2 = ("Everything you copied today is one tap away, in a row above the keyboard. A row above the keyboard shows your latest copies; tap one "
-              "to take it; pinned copies stay at the top.")
+PRODUCT_V1 = ("A phone app for iPhone users who miss clipboard history. It saves everything you copy so you can find it "
+              "again on any of your devices.")
+PRODUCT_V2 = ("A phone app for iPhone users who miss clipboard history. What you copied today is one tap away while you "
+              "type, on your phone and your laptop.")
 
 VERSION_1 = {"id": V1, "sentence": "An app saves everything you copy, so you can paste it again later.", "reason": "", "signer": "jonathan",
              "at": "2026-11-28T11:00:00Z", "replaces": [], "current": False, "idea": "Clipboard", "idea_id": "idea-jonathan-clipboardapp",
