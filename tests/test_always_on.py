@@ -88,8 +88,21 @@ class Up:
         return self.proc.wait(timeout=60)
 
     def kill(self):
-        self.proc.kill()  # SIGKILL on POSIX, TerminateProcess on Windows
+        if not WINDOWS:
+            self.proc.kill()  # SIGKILL
+            self.proc.wait(timeout=30)
+            return
+        # Windows: the venv `python.exe` is a launcher and the real `up` (holding the graph files) is its child.
+        # Kill the whole tree, then return only once the real process has ended, so its handles are closed.
+        try:
+            real = json.loads((self.root / "state.json").read_text()).get("pid")
+        except (OSError, ValueError):
+            real = None
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.pid)], capture_output=True)
+        self.proc.kill()
         self.proc.wait(timeout=30)
+        if isinstance(real, int) and real != self.pid:
+            wait_for(lambda: not oscompat.pid_alive(real), "the real up to end", timeout=15)
 
 
 @pytest.fixture
