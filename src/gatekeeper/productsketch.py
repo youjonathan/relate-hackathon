@@ -163,7 +163,8 @@ def _drawings(data) -> list[dict]:
 
 
 def _parts_of(versions: dict, conn, version_id: str) -> list[dict]:
-    """The parts live under one version, `{"id","title","description","parent"}` (`parent` None for a main part), with the
+    """The IN IT parts live under one version (not the underneath parts, `productdrawing.is_underneath`, nor what is inside
+    them), `{"id","title","description","parent"}` (`parent` None for a main part), with the
     description from the version's own notes, else from the newest version it replaced."""
     from . import sorting
     chain, seen, queue = [], set(), [version_id]
@@ -179,8 +180,14 @@ def _parts_of(versions: dict, conn, version_id: str) -> list[dict]:
         for n in c["part_notes"]:
             notes.setdefault(n["part"], n["text"])
     live = sorting.live_under(conn, version_id)[0]
+    under = {cid for cid, f in live.items() if f["parent"] == version_id and productdrawing.is_underneath(f["title"])}
+    while True:   # an underneath part (the project's setup) has no spot, and nothing inside it is drawn
+        more = {cid for cid, f in live.items() if f["parent"] in under and cid not in under}
+        if not more:
+            break
+        under |= more
     parts = [{"id": cid, "title": f["title"], "description": notes.get(cid, ""),
-              "parent": None if f["parent"] == version_id else f["parent"]} for cid, f in live.items()]
+              "parent": None if f["parent"] == version_id else f["parent"]} for cid, f in live.items() if cid not in under]
     parts.sort(key=lambda p: (p["parent"] is not None, p["id"]))
     return parts
 

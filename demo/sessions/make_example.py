@@ -531,8 +531,8 @@ KIT_TREE = REPO / "src" / "gatekeeper" / "app" / "product-examples" / "clipboard
 
 def example_tree(version_parts: list[str]) -> dict:
     """The hand-made Clipboard phone drawing (the kit's gallery tree) for version 2: each tagged part id becomes the
-    example's own id for that part (`_cid`), and Groundwork, which the gallery's tree leaves off, gets its own block, so
-    every live top-level part of version 2 is on exactly one block."""
+    example's own id for that part (`_cid`). Groundwork is an underneath part (the project's setup, listed in the screen's
+    "Underneath:" line) and has no block; every IN IT part of version 2 is on exactly one block."""
     tree = json.loads(KIT_TREE.read_text(encoding="utf-8"))
 
     def retag(block):
@@ -542,8 +542,6 @@ def example_tree(version_parts: list[str]) -> dict:
             retag(child)
 
     retag(tree)
-    keyboard = [i for i, b in enumerate(tree["children"]) if b["type"] == "keyboard"][0]
-    tree["children"].insert(keyboard, {"type": "text", "part": _cid("groundwork"), "text": "Keyboard settings"})
     return productdrawing.validate_tree(tree, version_parts, DRAWING_FRAME)
 
 
@@ -883,7 +881,7 @@ def build(work: Path, target: Path) -> Path:
             # 11:02:03 the assistant's finished drawing of version 2 (the hand-made Clipboard phone drawing) is stored and
             # recorded on Jonathan's laptop, by Jonathan, and the tree file reaches the other two laptops through sync
             s.at(DRAWING_AT)
-            record_drawing(s, v2, example_tree([_cid(c) for c in ("history", "pins", "laptop-link", "groundwork", "keyboard-row")]))
+            record_drawing(s, v2, example_tree([_cid(c) for c in ("history", "pins", "laptop-link", "keyboard-row")]))
             s.swap()
             # seven seconds later the helpers that hear version 2 do so (Matthew's first one is away until 11:08:00)
             s.at("11:02:07")

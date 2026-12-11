@@ -9,7 +9,8 @@ from gatekeeper import productdrawing, session, trycmd
 from gatekeeper.pagedata import PageData
 
 V2 = "version-jonathan-2"
-V2_TOP = [f"choice-jonathan-{c}" for c in ("groundwork", "history", "keyboardrow", "laptoplink", "pins")]
+V2_TOP = [f"choice-jonathan-{c}" for c in ("history", "keyboardrow", "laptoplink", "pins")]   # IN IT: Groundwork is underneath, with no block
+GROUND = "choice-jonathan-groundwork"
 COPIES = ("jonathan", "matthew", "emma")
 
 
@@ -47,7 +48,7 @@ def test_version_two_shows_a_drawn_phone_drawing_on_every_copy(played, name):
     answer = read(played[name])
     assert answer["shows"] == "drawn" and answer["frame"] == "phone"
     assert answer["from_version"] is None
-    assert {p["id"]: p["state"] for p in answer["parts"] if p["parent"] is None} == {i: "live" for i in V2_TOP}
+    assert {p["id"]: p["state"] for p in answer["parts"] if p["parent"] is None} == {i: "live" for i in V2_TOP + [GROUND]}
     productdrawing.validate_tree(answer["tree"], V2_TOP, "phone")
     assert productdrawing.tagged_parts(answer["tree"]) == V2_TOP
 
