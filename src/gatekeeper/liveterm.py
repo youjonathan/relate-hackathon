@@ -27,6 +27,7 @@ MAX_FRAME = 1024 * 1024        # a frame or a joined message over this is refuse
 BATCH_SECONDS = 0.015          # output is sent in batches of this age ...
 BATCH_BYTES = 16 * 1024        # ... or this size
 KILL_AFTER = 5.0               # seconds between the stop signal and the kill
+SEND_TIMEOUT = 10.0            # a send to a page that stopped reading gives up after this, and the session ends
 CAPTURE_FILE = "cli-capture.json"
 CAPTURE_MAX = 2000             # characters of the opening run's output kept
 DEFAULT_SIZE = (80, 24)
@@ -187,6 +188,7 @@ class PosixProgram:
         self.pending = bytearray()
         self.pending_lock = threading.Lock()
         self.overflowed = False
+        self.closed = False
         self.set_size(cols, rows)
         try:
             self.proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=slave, stdout=slave, stderr=slave,
@@ -197,13 +199,14 @@ class PosixProgram:
         finally:
             os.close(slave)
         self.pgid = self.proc.pid
-        self.closed = False
 
     def set_size(self, cols, rows):
         import fcntl
         import termios
         try:
-            fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+            with self.pending_lock:   # the master is never used once it is closed: its number may belong to another file
+                if not self.closed:
+                    fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         except OSError:
             pass
 
@@ -224,6 +227,9 @@ class PosixProgram:
 
     def _flush(self):
         with self.pending_lock:
+            if self.closed:
+                self.pending.clear()
+                return
             while self.pending:
                 try:
                     n = os.write(self.master, bytes(self.pending[:65536]))
@@ -239,6 +245,8 @@ class PosixProgram:
         """Never waits: what the tool does not take now is kept (up to PENDING_MAX) and sent when it can. True when input had
         to be dropped for the first time since the tool last caught up."""
         with self.pending_lock:
+            if self.closed:   # after the close the number may be another file's: nothing is written
+                return False
             room = PENDING_MAX - len(self.pending)
             self.pending += data[:max(room, 0)]
             dropped = len(data) > max(room, 0)
@@ -273,12 +281,14 @@ class PosixProgram:
         self.signal_group(signal.SIGKILL)
 
     def close(self):
-        if not self.closed:
-            self.closed = True
-            try:
-                os.close(self.master)
-            except OSError:
-                pass
+        with self.pending_lock:   # the same lock as write and _flush: none of them can use the number after this
+            if not self.closed:
+                self.closed = True
+                self.pending.clear()
+                try:
+                    os.close(self.master)
+                except OSError:
+                    pass
         try:
             self.proc.wait(timeout=2)
         except Exception:
@@ -512,11 +522,12 @@ class Session:
             time.sleep(0.02)
         code = prog.poll()
         prog.kill()   # nothing of the group stays behind
+        with self.lock:   # first: typed keys find no program before its master is closed or any other file is opened
+            if self.prog is prog:
+                self.prog = None
         prog.close()
         if capture_line is not None:
             self._write_capture(capture_line, bytes(kept))
-        with self.lock:
-            self.prog = None
         self.send({"t": "exit", "code": code if code is not None else 0})
 
     def _write_capture(self, line, raw):
@@ -630,6 +641,10 @@ class Session:
         pump = self.pump
         if pump is not None and pump is not threading.current_thread():
             pump.join(timeout=5)
+        try:   # the one place the socket is closed
+            self.conn.close()
+        except OSError:
+            pass
 
 
 def handle(handler, runner, token) -> None:
@@ -640,20 +655,25 @@ def handle(handler, runner, token) -> None:
     if conn is None:
         return
     sock = socket.socket(fileno=conn.detach())
+    sock.settimeout(SEND_TIMEOUT)   # a page that stops reading cannot hold a send, or the one that ends it, for ever
     session = Session(sock, runner, token)
     key = id(runner)
     with _current_lock:
         old = _current.get(key)
-        if old is not None:
-            old.end("replaced")
         _current[key] = session
-    session.thread = threading.Thread(target=_run, args=(session, key, old), daemon=True, name="product live terminal")
+    # the old one ends on the new terminal's own thread, outside the lock, never on the page server's request thread; the
+    # list lets that thread drop its hold on the old session once it has ended
+    session.thread = threading.Thread(target=_run, args=(session, key, [old]), daemon=True, name="product live terminal")
     session.thread.start()
 
 
-def _run(session, key, old) -> None:
-    if old is not None and old.pump is not None:
-        old.pump.join(timeout=5)
+def _run(session, key, olds) -> None:
+    old = olds.pop()
+    if old is not None:
+        old.end("replaced")
+        if old.pump is not None:
+            old.pump.join(timeout=5)
+        old = None
     try:
         session.serve()
     finally:
@@ -663,10 +683,11 @@ def _run(session, key, old) -> None:
                 del _current[key]
 
 
-def stop_all() -> None:
-    """The page server is closing: every session ends, and its program's whole group with it."""
+def stop_all(runner=None) -> None:
+    """A page server is closing: its session ends, and its program's whole group with it. `runner` is that page server's
+    runner (the one it passes to `handle`); with none, every session of this process ends."""
     with _current_lock:
-        sessions = list(_current.values())
+        sessions = list(_current.values()) if runner is None else [s for k, s in _current.items() if k == id(runner)]
     for session in sessions:
         session.end()
     for session in sessions:

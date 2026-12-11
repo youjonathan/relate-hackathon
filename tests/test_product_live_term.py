@@ -658,22 +658,31 @@ def test_input_a_tool_does_not_take_is_kept_to_a_limit_and_reported_once():
     r, w = os.pipe()   # a master nobody reads: it takes 64 KB and then would block
     fcntl.fcntl(w, fcntl.F_SETFL, fcntl.fcntl(w, fcntl.F_GETFL) | os.O_NONBLOCK)
     prog = object.__new__(liveterm.PosixProgram)
-    prog.master, prog.pending, prog.pending_lock, prog.overflowed = w, bytearray(), threading.Lock(), False
+    prog.master, prog.pending, prog.pending_lock, prog.overflowed, prog.closed = w, bytearray(), threading.Lock(), False, False
     try:
         start = time.monotonic()
         firsts = [prog.write(b"a" * (512 * 1024)) for _ in range(4)]
         assert time.monotonic() - start < 2
         assert firsts == [False, False, True, False]   # one report, at the first drop
         assert len(prog.pending) <= liveterm.PENDING_MAX
-        os.read(r, 1 << 20)   # the tool catches up: what was kept flows, and a later overflow is reported again
-        prog._flush()
-        assert prog.overflowed is False or len(prog.pending) > 0
+        def drain():   # the tool catches up: what was kept flows
+            for _ in range(40):
+                os.read(r, 1 << 20)
+                prog._flush()
+                if not prog.pending:
+                    return
+        drain()
+        assert not prog.pending and prog.overflowed is False   # the report is armed again
+        assert prog.write(b"b" * (2 * 1024 * 1024)) is True   # a later overflow is reported again
+        assert prog.write(b"c") is False   # the same overflow is not
+        drain()
+        assert prog.write(b"d" * (2 * 1024 * 1024)) is True
     finally:
         os.close(r)
         os.close(w)
 
 
-def test_a_tool_that_never_reads_still_ends_on_close_and_on_idle(world, monkeypatch):
+def test_a_tool_that_never_reads_still_ends_on_close(world):
     c = world.ready()
     c.send({"t": "run", "line": "sleep"})
     c.until(lambda m: "started" in c.text())
@@ -682,6 +691,85 @@ def test_a_tool_that_never_reads_still_ends_on_close_and_on_idle(world, monkeypa
         c.send({"t": "in", "d": "a" * (512 * 1024)})
     c.close()
     assert wait_gone(pid)
+
+
+def test_a_tool_that_never_reads_still_ends_on_idle(world, monkeypatch):
+    monkeypatch.setattr(productlive, "IDLE_SECONDS", 1.0)
+    c = world.ready()
+    c.send({"t": "run", "line": "sleep"})
+    c.until(lambda m: "started" in c.text())
+    pid = int(c.text().split("pid=")[1].split()[0])
+    for _ in range(4):
+        c.send({"t": "in", "d": "a" * (512 * 1024)})
+    c.until(lambda m: {"t": "bye", "why": "idle"} in m, timeout=10)
+    assert wait_gone(pid)
+    assert c.closed()
+
+
+def test_a_write_after_the_close_goes_nowhere(tmp_path):
+    import tempfile
+    prog = liveterm.PosixProgram([sys.executable, "-c", "import time; time.sleep(30)"], str(tmp_path), dict(os.environ), 80, 24)
+    master = prog.master
+    prog.kill()
+    prog.close()
+    prog.set_size(10, 10)
+    # a file that now gets the same number must stay empty
+    fd, name = tempfile.mkstemp(dir=tmp_path)
+    try:
+        if fd != master:   # make the number ours so a stray write would land in this file
+            os.dup2(fd, master)
+        assert prog.write(b"typed keys") is False
+        prog._flush()
+        os.lseek(master, 0, os.SEEK_SET)
+        assert os.read(master, 100) == b""
+        assert os.path.getsize(name) == 0
+    finally:
+        os.close(fd)
+        if fd != master:
+            os.close(master)
+
+
+def test_the_socket_is_closed_by_the_session_and_a_replaced_session_is_freed(world):
+    import gc
+    import warnings
+    import weakref
+    a = world.ready()
+    a.send({"t": "run", "line": "args x"})
+    a.until(lambda m: any(x["t"] == "exit" for x in m))
+    with liveterm._current_lock:
+        first = next(iter(liveterm._current.values()))
+    ref, conn = weakref.ref(first), first.conn
+    del first
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", ResourceWarning)
+        b = world.ready()   # replaces the first
+        a.until(lambda m: {"t": "bye", "why": "replaced"} in m)
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline and conn.fileno() != -1:
+            time.sleep(0.05)
+        assert conn.fileno() == -1   # closed by the session itself
+        conn = None
+        while time.monotonic() < deadline and (gc.collect() or ref() is not None):
+            time.sleep(0.05)
+        assert ref() is None
+    assert b.run("args mine")[-1] == {"t": "exit", "code": 0}
+
+
+def test_replacing_a_terminal_does_not_wait_on_the_old_one(world):
+    a = world.ready()
+    a.send({"t": "run", "line": "sleep"})
+    a.until(lambda m: "started" in a.text())
+    with liveterm._current_lock:
+        old = next(iter(liveterm._current.values()))
+    old.send_lock.acquire()   # the old page has stopped reading: a send to it would wait
+    try:
+        start = time.monotonic()
+        b = world.connect()   # the page server's thread comes back at once
+        assert b.upgraded
+        assert time.monotonic() - start < 3
+    finally:
+        old.send_lock.release()
+    b.until(b.has("ready"))
 
 
 def test_stop_all_ends_every_session_and_its_group(world):
@@ -695,3 +783,20 @@ def test_stop_all_ends_every_session_and_its_group(world):
     assert wait_gone(pid, child)
     assert c.closed()
     assert liveterm._current == {}
+
+
+def test_stop_all_with_a_runner_ends_only_that_ones_sessions(world, tmp_path):
+    (tmp_path / "other").mkdir()
+    other = Page(Runner(tmp_path / "other"))
+    theirs = Client(other)
+    try:
+        mine = world.ready()
+        theirs.until(theirs.has("ready"))
+        liveterm.stop_all(world.runner)
+        assert mine.closed()
+        assert not theirs.closed()
+        liveterm.stop_all()
+        assert theirs.closed()
+    finally:
+        theirs.close()
+        other.close()
