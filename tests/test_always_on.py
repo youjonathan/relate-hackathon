@@ -70,7 +70,7 @@ class Up:
                 raise AssertionError(f"up exited with {self.proc.returncode}: {self.stderr()}")
             try:
                 return client.call(self.root, {"op": "ping"}, timeout=1)["ok"]
-            except GatekeeperDown:
+            except (GatekeeperDown, NoAnswer):   # listening but still starting (a slow machine) is not ready yet
                 return False
         wait_for(answers, "up to answer")
         return self
