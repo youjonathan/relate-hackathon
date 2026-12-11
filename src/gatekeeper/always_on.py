@@ -134,8 +134,8 @@ class AlwaysOn:
                      "start": self._op_start, "choice": self._op_choice,
                      "heard": self._op_heard, "may_decide": self._op_may_decide,
                      "rights": self._op_rights, "built": self._op_built, "option": self._op_option,
-                     "holders": self._op_holders,
-                     "pin_heard": self._op_pin_heard}
+                     "pin_heard": self._op_pin_heard,
+                     "holders": self._op_holders}
 
     # -- state file --
 

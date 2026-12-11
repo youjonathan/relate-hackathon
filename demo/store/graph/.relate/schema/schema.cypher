@@ -34,6 +34,7 @@ CREATE RANGE INDEX `item_id_Picture` FOR (n:`Picture`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Pin` FOR (n:`Pin`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_PinReply` FOR (n:`PinReply`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_PinState` FOR (n:`PinState`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_ProductDrawing` FOR (n:`ProductDrawing`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Question` FOR (n:`Question`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Raised` FOR (n:`Raised`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Refusal` FOR (n:`Refusal`) ON (n.`id`);

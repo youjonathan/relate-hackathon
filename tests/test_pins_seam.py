@@ -10,7 +10,7 @@ import sys
 import pytest
 
 import test_changes
-from gatekeeper import hooks, keys, pins, slips, start
+from gatekeeper import hooks, keys, pins, productdrawing, slips, start
 from gatekeeper import kinds as kinds_mod
 from gatekeeper import kindsupgrade
 from gatekeeper.copy import Copy, install_slip, load_slipbook
@@ -65,15 +65,17 @@ def test_the_slip_lines_are_slip_lines_and_the_hooks_list_ends_with_them():
     kinds = kinds_mod.load(TEAM_FILE)
     for line in pins.SLIP_LINES:
         slips.parse_grant(line, kinds)
-    assert hooks.SLIP_LINES[-len(pins.SLIP_LINES):] == pins.SLIP_LINES
+    from gatekeeper import productdrawing   # the product drawing's lines come after pins'
+    after = len(productdrawing.SLIP_LINES)
+    assert hooks.SLIP_LINES[-after - len(pins.SLIP_LINES):-after] == pins.SLIP_LINES
     assert len(set(pins.SLIP_LINES)) == len(pins.SLIP_LINES)
 
 
 def test_the_newer_team_file_only_adds_to_the_one_before_pins():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == {"Picture", "Pin", "PinReply", "PinState"}
-    assert set(new.links) - set(old.links) == {"PINNED_ON", "REPLIED"}
+    assert set(new.fields) - set(old.fields) == {"Picture", "Pin", "PinReply", "PinState", "ProductDrawing"}   # the fixture is main's team file before pins
+    assert set(new.links) - set(old.links) == {"PINNED_ON", "REPLIED", "DRAWS", "DRAWN_ON"}
     assert new.signed_kinds == old.signed_kinds and new.signed_links == old.signed_links
 
 
@@ -228,7 +230,7 @@ def old_world(tmp_path, monkeypatch):
     """A laptop copy on the team's kinds before pins, with the helper slip of the lines it then listed."""
     monkeypatch.setattr(test_changes, "TEAM_FILE", OLD_FILE)
     w = World(tmp_path)
-    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], hooks.SLIP_LINES[:-len(pins.SLIP_LINES)], 2)
+    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], hooks.SLIP_LINES[:-len(pins.SLIP_LINES) - len(productdrawing.SLIP_LINES)], 2)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
     yield w
     w.close_all()
