@@ -599,6 +599,28 @@ def test_choosing_and_unchoosing_the_choice_keeps_a_part_tick():
     assert re.search(r'ag-check on" role="checkbox" aria-checked="true" data-ag="pick" data-part="p-cal"', out)
 
 
+# ---- with the switch orchestrator_decides on: no Agents screen: its address opens AI helpers (the review's own tests are in `tests/test_screen_review.py`) ----
+
+def decided_run(hash_, files=(SCREEN,), ans=None, steps=()):
+    s = spec(ans if ans is not None else answer(agents=[agent()]), steps, hash_=hash_)
+    s["answers"]["/api/switches"] = {"overnight": True, "orchestrator_decides": True}
+    return run_app(s, *files)
+
+
+def test_with_the_switch_on_the_side_bar_has_no_agents_row_and_the_agents_address_opens_ai_helpers():
+    out = decided_run("#/agents", files=("screen-helpers.js", SCREEN))
+    assert 'data-go="#/agents"' not in out["sb"] and "Agents" not in text(out["sb"])
+    assert 'class="ni act" data-go="#/helpers"' in out["sb"]
+    assert "ag-wrap" not in out["screen"] and "Pull an all-nighter" not in out["tb"] + out["screen"]
+    assert text(out["tb"]).startswith("AI helpers")
+
+
+def test_with_the_switch_on_an_agents_address_with_only_a_run_opens_ai_helpers_too():
+    out = decided_run("#/agents/run-1", files=("screen-helpers.js", SCREEN))
+    assert 'class="ni act" data-go="#/helpers"' in out["sb"] and text(out["tb"]).startswith("AI helpers")
+    assert "ag-wrap" not in out["screen"] and out["screen"].strip() != ""
+
+
 def test_the_definition_gives_the_review_address_of_an_agent_for_other_screens():
     out = run_app({"hash": "#/graph", "steps": [{"eval": "App.screenDef('agents').reviewPath({run: 'run 1', n: 2})"}]}, SCREEN)
     assert out["values"] == ["#/review/run%201/2"]

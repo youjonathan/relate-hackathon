@@ -24,12 +24,12 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from gatekeeper import client, giveback, handout, hooks, signins, switches, taking
+from gatekeeper import client, giveback, handout, hooks, runchange, signins, switches, taking, talkrecords
 from gatekeeper import start as gk_start
 from gatekeeper.launcher import LAUNCHER, LAUNCHER_PATH
 
-from . import (cards, checks, claude, codex, donewhen, layout, merge, plan, power, procs, prompt, safety, slots, summary, takenext,
-               usage, workspace)
+from . import (cards, checks, choose, claude, codex, donewhen, layout, merge, plan, power, procs, prompt, safety, slots, summary,
+               takenext, usage, workspace)
 from .layout import (DISPLAY, HelperContext, Kit, OvernightError, RunPaths, append_jsonl, find_kit, log,
                      new_run_id, open_run, parse_utc, read_json, run_root, utc_now, write_json)
 
@@ -110,6 +110,8 @@ def _room_text(room: float) -> str:
 
 
 def _cap_text(cap: dict) -> str:
+    if cap.get("kind") == usage.ROOM:
+        return f"keep {cap.get('keep', 10)}% free"
     value = cap.get("value", 0)
     shown = f"{value:g}"
     return f"{shown}%" if cap.get("kind") == "percent" else f"{shown}h"
@@ -188,6 +190,8 @@ def run_lock(run: RunPaths):
 
 
 TAKING_RETRY = 10  # seconds before a Taking that could not be recorded is tried again
+ROOM_EVERY = 60.0   # seconds between readings of this laptop's own room files (the room cap)
+CHANGES_EVERY = 15.0   # seconds between looks at the changes people made in Talk
 STOP_TRIES = 5  # how often the checker thread tries to stop one helper's group (`finish` tries on after that)
 STOPPING_LINE = "The run is stopping, so no agent can be added now."
 TIME_UP_LINE = "The run's stop time has passed, so no agent can be added now."
@@ -318,6 +322,73 @@ def takes_next_mode(args, project, home) -> bool:
     return switches.is_on(SWITCH_NEXT, copy)
 
 
+def decides_mode(args, project, home) -> bool:
+    """True when All-Nighter chooses the run's settings itself: the switch `orchestrator_decides` on for the kit's copy and
+    neither `--until` nor `--cap` given."""
+    if getattr(args, "until", None) or getattr(args, "cap", None):
+        return False
+    try:
+        copy = find_kit(project, home).copy
+    except (OvernightError, OSError):
+        copy = None
+    return choose.is_on(copy)
+
+
+def _local_clock(when: datetime, now: datetime | None = None) -> str:
+    """A time in local words: `6:00 AM`, with `tomorrow ` before it when it is not today."""
+    now = (now or datetime.now(timezone.utc)).astimezone()
+    local = when.astimezone()
+    day = "" if local.date() == now.date() else "tomorrow " if (local.date() - now.date()).days == 1 else local.strftime("%A ")
+    return f"{day}{local.strftime('%I:%M %p').lstrip('0')}"
+
+
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def say_in_talk(kit: Kit, line: str, now: datetime) -> str | None:
+    """Records `line` once as a Talk turn of kind `says` for everyone (the laptop's helper writes it). None when it was
+    recorded, else one plain line that says why not: never an error."""
+    try:
+        if not switches.is_on("talk", kit.copy):
+            return "what it chose was not said in Talk: the switch talk is off here"  # stand-in words (picks page)
+        name = client.copy_name(kit.copy)
+        if name is None:
+            return "what it chose was not said in Talk: the copy's name could not be read"  # stand-in words (picks page)
+        turn = {"at": _stamp(now), "by": "", "asked": "", "answered": True,
+                "sentences": [{"text": _cut(line, talkrecords.SENTENCE_MAX), "rests": [0]}],
+                "rests_on": [{"kind": "", "item": "", "line": _cut(line, talkrecords.LINE_MAX)}],
+                "drafted": "", "version": ""}
+        talkrecords.record_turn(kit.copy, talkrecords.turn_id(name), turn, "", kind="says")
+    except Exception as problem:  # TalkRecordError, or anything the gatekeeper call raises: the run goes on
+        return f"what it chose was not said in Talk: {problem}"  # stand-in words (picks page)
+    return None
+
+
+def run_changes_now(kit: Kit, now: datetime) -> dict:
+    """{setting: RunChange row} in force for this laptop now, read from the plan (`runchange.for_laptop(in_force(...))`)."""
+    from ..pagedata import PageData
+    data = PageData(kit.copy)
+    try:
+        rows = runchange.read(data)
+    finally:
+        data.close()
+    name = client.copy_name(kit.copy) or ""
+    return runchange.for_laptop(runchange.in_force(rows, now, name), name)
+
+
+def _codex_ready(codex_cmd: str, environ: dict) -> bool:
+    """Whether Codex is installed and signed in here: `codex --version` and `codex login status` both succeed."""
+    if not _command_ok(codex_cmd):
+        return False
+    try:
+        done = subprocess.run([*shlex.split(codex_cmd), "login", "status"], capture_output=True, text=True, timeout=60,
+                              env=environ)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
+
+
 def _need_settings(args, project, home, takes_next: bool = False) -> None:
     """The three settings have no defaults: one `error:` line says what is missing, with an example. With `takes_next` the
     parts are not a setting: the run takes them itself."""
@@ -340,15 +411,97 @@ def _need_settings(args, project, home, takes_next: bool = False) -> None:
                              f"{parts_cmd} lists the parts.")
 
 
+RUN_GOING = "A run is already going: stop it or wait for it to end first."
+START_BUSY = "Another start is still going on here; try again in a moment."  # stand-in words (picks page)
+START_LOCK_WAIT = 60.0   # seconds a second start waits for the first (its checks, its worktree and the runner's first write take about 40)
+
+
+@contextlib.contextmanager
+def _start_lock(home: Path, wait: float = START_LOCK_WAIT):
+    """The one exclusive start lock of a kit home: an `flock` on `overnight/start.lock`, taken from the check that no run is
+    going until the run's process id is written, so two starts (the screen, Talk, the terminal, a second page server) never
+    both find the home free. The kernel frees it when its holder ends, a crash too. A second start waits for it with one
+    blocking wait (a thread blocks in `flock`, as `slots` does) for up to `wait` seconds; when that passes it looks itself
+    whether a run is going (`RUN_GOING`), else says another start is still busy (`START_BUSY`)."""
+    folder = Path(home) / "overnight"
+    folder.mkdir(parents=True, exist_ok=True)
+    fd = os.open(folder / "start.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    got, guard, state = threading.Event(), threading.Lock(), {"over": False, "held": False, "failed": False}
+
+    def take() -> None:   # this thread owns the descriptor until the start has it or has given up
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except OSError:
+            os.close(fd)
+            state["failed"] = True
+            got.set()
+            return
+        with guard:
+            if not state["over"]:
+                state["held"] = True
+                got.set()
+                return
+        fcntl.flock(fd, fcntl.LOCK_UN)   # the start gave up before this: let it go
+        os.close(fd)
+
+    threading.Thread(target=take, name="start-lock", daemon=True).start()
+    got.wait(wait)
+    with guard:
+        held = state["held"]
+        if not held and not state["failed"]:
+            state["over"] = True   # still waiting: the thread frees and closes it if it ever gets it
+    if not held:
+        if not state["failed"]:
+            _check_no_run(home)
+        raise OvernightError(START_BUSY)
+    try:
+        yield
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+
+def _check_no_run(home: Path) -> None:
+    """Refuses (with the line for a run that is going) when a run of this home has not stopped and its runner lives."""
+    for root in layout.list_runs(home):
+        data = read_json(root / "run.json") or {}
+        if not data.get("stopped_at") and _runner_alive(data):
+            raise OvernightError(RUN_GOING)
+
+
 def cmd_start(args) -> int:
     """`all-nighter start ...`: checks the settings, makes the run folder and detaches the runner (or
-    runs it here with --foreground). Returns the exit code."""
+    runs it here with --foreground). Returns the exit code. Holds the kit home's start lock from the check that no run
+    is going until the runner's process id is written."""
+    with contextlib.ExitStack() as held:
+        return _start_locked(args, held)
+
+
+def _start_locked(args, held: contextlib.ExitStack) -> int:
     project, home = _where(args)
-    takes_next = takes_next_mode(args, project, home)
-    _need_settings(args, getattr(args, "project", None), getattr(args, "home", None), takes_next)
+    decides = decides_mode(args, project, home)
+    takes_next = (not getattr(args, "parts", None)) if decides else takes_next_mode(args, project, home)
+    if not decides:
+        _need_settings(args, getattr(args, "project", None), getattr(args, "home", None), takes_next)
     kit = find_kit(project, home)
     if not up_running(kit):
         raise OvernightError(layout.not_running_line(kit.project))
+    held.enter_context(_start_lock(kit.home))
+    _check_no_run(kit.home)
+    choice, changes_note = None, None
+    if decides:  # All-Nighter chooses until, cap, test, helpers and Codex itself; a flag given still wins
+        now_utc = datetime.now(timezone.utc)
+        try:
+            changes = run_changes_now(kit, now_utc)
+        except Exception as problem:  # a plan that cannot be read for changes is a note: the choice is made without them
+            changes, changes_note = {}, f"the changes made in Talk could not be read: {problem}"  # stand-in words (picks page)
+        try:
+            choice = choose.decide(kit, now_utc, changes=changes, environ=dict(os.environ),
+                                   claude_cmd=getattr(args, "claude", None) or "claude",
+                                   codex_cmd=getattr(args, "codex_cmd", None) or "codex")
+        except Exception as problem:
+            raise OvernightError(f"{DISPLAY} could not choose its settings: {problem}; give --until and --cap") from None  # stand-in words (picks page)
+        takes_next = takes_next and bool(choice.get("takes_next", True))
     if takes_next:
         for ok, why in (taking.may_record(kit.copy), handout.may_record(kit.copy)):
             if not ok:
@@ -363,14 +516,20 @@ def cmd_start(args) -> int:
     if takes_next:
         picked = []
     else:
-        picked, errors = plan.pick(the_plan, list(args.parts))
+        picked, errors = plan.pick(the_plan, list(args.parts or []))
         if errors:
             raise OvernightError("; ".join(errors) + layout.parts_hint(errors, getattr(args, "project", None),
                                                                       getattr(args, "home", None), getattr(args, "idea", None)))
         if not picked:
             raise OvernightError("no part was picked")
-    until = parse_until(args.until)
-    cap = usage.parse_cap(args.cap)
+    if decides:
+        until, cap = parse_utc(choice["until"]), dict(choice["cap"])
+        span = (until - datetime.now(timezone.utc)).total_seconds()
+        if span <= 0 or span > MAX_HOURS * 3600:
+            raise OvernightError(f"{DISPLAY} chose a stop time that is not within the next {MAX_HOURS} hours; give --until and --cap")  # stand-in words (picks page)
+    else:
+        until = parse_until(args.until)
+        cap = usage.parse_cap(args.cap)
     timeout_min = getattr(args, "test_timeout", 20)
     if not isinstance(timeout_min, int) or isinstance(timeout_min, bool) or timeout_min < 1:
         raise OvernightError("the test time limit must be at least 1 minute")
@@ -383,6 +542,13 @@ def cmd_start(args) -> int:
     codex_only = bool(getattr(args, "codex_only", False))
     want_codex = bool(getattr(args, "codex", False)) or codex_only
     notes: list[str] = []
+    if changes_note:
+        notes.append(changes_note)
+    if decides and not want_codex and choice.get("codex"):
+        if _command_ok(codex_cmd):
+            want_codex = True
+        else:
+            notes.append(f"`{codex_cmd} --version` could not be run, so no Codex tonight")  # stand-in words (picks page)
     use_claude = not codex_only
     try:
         if use_claude:
@@ -418,8 +584,11 @@ def cmd_start(args) -> int:
     # helpers at once: with the switch laptop_slots on, this laptop's own number is the default and the most
     laptop_on = slots.is_on(kit.copy)
     asked = getattr(args, "helpers", None)
-    helpers = int(asked) if asked is not None else 2
-    if laptop_on:
+    helpers = int(asked) if asked is not None else int(choice["helpers"]) if decides else 2
+    if laptop_on and decides and asked is None:
+        if "helpers" in slots.owner_set(kit.home):   # the number its owner saved is the most a run may have
+            helpers = min(helpers, slots.read_settings(kit.home)["helpers"])
+    elif laptop_on:
         allowed = slots.read_settings(kit.home)["helpers"]
         if asked is None:
             helpers = allowed
@@ -442,7 +611,8 @@ def cmd_start(args) -> int:
         raise
     settings = {
         "parts": [{"id": p["id"], "title": p["title"]} for p in picked],
-        "until": _stamp(until), "cap": cap, "test": getattr(args, "test", None) or None,
+        "until": _stamp(until), "cap": cap,
+        "test": (getattr(args, "test", None) or None) if getattr(args, "test", None) is not None or not decides else choice.get("test") or None,
         "test_timeout_min": timeout_min, "codex": want_codex, "helpers": helpers,
         "model": getattr(args, "model", None) or claude.DEFAULT_MODEL, "idea": getattr(args, "idea", None),
         "claude_cmd": claude_cmd, "codex_cmd": codex_cmd, "modal": False, "claude": use_claude,
@@ -450,6 +620,12 @@ def cmd_start(args) -> int:
         "checks": checks.on(kit.copy)}
     if takes_next:
         settings["takes_next"] = True
+    if decides:
+        shown = dict(choice, test=settings["test"], helpers=helpers, codex=want_codex)   # the line says what runs, flags included
+        said = choose.line(shown, datetime.now(timezone.utc), parts=[p["title"] for p in picked] or None)
+        settings["decided"] = True
+        settings["changes_read_at"] = _stamp(now_utc)
+        settings["choice"] = {"why": dict(choice.get("why") or {}), "line": said}
     if laptop_on:
         settings["laptop_slots"] = True   # the run keeps to this laptop's limits (`slots`), read again at each look
     data = {
@@ -465,15 +641,23 @@ def cmd_start(args) -> int:
     log(run, f"run {run_id} made: " + ("it takes the plan's next ready parts itself" if takes_next else f"{len(picked)} parts")
         + f", stops {settings['until']}, cap {_cap_text(cap)}")  # stand-in words (picks page)
 
+    if decides:  # said once in Talk for everyone, as the laptop's helper; a note when it cannot be
+        problem = say_in_talk(kit, settings["choice"]["line"], datetime.now(timezone.utc))
+        if problem:
+            notes.append(problem)
+            write_json(run.run_json, data)
+
     # the start line
     stop_cmd = layout.command("stop", getattr(args, "project", None), getattr(args, "home", None))
+    if decides:
+        print(settings["choice"]["line"])
     if takes_next:
         print(f"{DISPLAY} starts now and takes the plan's next ready parts itself. It stops {when_text(settings['until'])}, "
-              f"at the cap of {usage.cap_words(cap)}, or when no parts are left.")  # stand-in words (picks page)
+              f"{usage.cap_clause(cap)}, or when no parts are left.")  # stand-in words (picks page)
     else:
         print(f"{DISPLAY} starts now on {len(picked)} part{'' if len(picked) == 1 else 's'} "
-              f"({_names([p['title'] for p in picked])}). It stops {when_text(settings['until'])}, at the cap of "
-              f"{usage.cap_words(cap)}, or when no parts are left.")
+              f"({_names([p['title'] for p in picked])}). It stops {when_text(settings['until'])}, "
+              f"{usage.cap_clause(cap)}, or when no parts are left.")
     if cap["kind"] == "hours":
         count = settings["helpers"] if takes_next else min(settings["helpers"], len(picked))  # no more helpers than parts can run at once
         room = count * (until - datetime.now(timezone.utc)).total_seconds() / 3600
@@ -501,6 +685,9 @@ def cmd_start(args) -> int:
     sys.stdout.flush()
 
     if getattr(args, "foreground", False):
+        data["runner_pid"] = os.getpid()   # this process is the runner: written before the lock goes, so a second start sees it
+        write_json(run.run_json, data)
+        held.close()
         return run_loop(root)
     return _detach(root)
 
@@ -613,6 +800,14 @@ class Night:
         self.taking_lock = threading.Lock()   # the main thread and the Taking thread both record
         self.handout_said: set[str] = set()   # the hand-out problems already logged (each is said once)
         self.load_said = False          # the load is over the line and the log said so (said again only after it came down)
+        self.at_line: set[str] = set()   # the tools at their usage line (the room cap): none of their helpers start
+        self.data_lock = threading.RLock()      # every change to the run's data and every save of run.json
+        self.room_lock = threading.Lock()
+        self.room_cache: dict | None = None     # {tool: left or None} as last read from this laptop's own files
+        self.room_at = 0.0                      # monotonic time of that reading
+        self.changes_at: float | None = None    # monotonic time of the last look at the changes made in Talk
+        self.changes_lock = threading.Lock()
+        self.changes_said: set[str] = set()
         self.stale_sessions = self._stale_sessions()
 
     def _stale_sessions(self) -> set[str]:
@@ -623,12 +818,14 @@ class Night:
     # -- run.json
 
     def save(self) -> None:
-        write_json(self.run.run_json, self.data)
+        with self.data_lock:   # the main thread and the changes thread both save: one at a time, so the file is whole
+            write_json(self.run.run_json, self.data)
 
     def note(self, line: str) -> None:
-        if line not in self.data["notes"]:
-            self.data["notes"].append(line)
-            self.save()
+        with self.data_lock:
+            if line not in self.data["notes"]:
+                self.data["notes"].append(line)
+                self.save()
         self.say(line)
 
     # -- what is true tonight
@@ -660,11 +857,140 @@ class Night:
 
     def programs(self) -> list[str]:
         out = []
-        if self.settings.get("claude", True) and not self.claude_limit:
+        if self.settings.get("claude", True) and not self.claude_limit and "claude" not in self.at_line:
             out.append("claude")
-        if self.settings.get("codex") and not self.no_codex:
+        if (self.settings.get("codex") and not self.no_codex and not self.settings.get("codex_paused")
+                and "codex" not in self.at_line):
             out.append("codex")
         return out
+
+    # -- the usage line of each account (the room cap)
+
+    def room_tools(self) -> list[str]:
+        """The tools that run tonight: Claude when its helpers may start, Codex when it is on and not paused by a change."""
+        return [t for t, on in (("claude", self.settings.get("claude", True)),
+                                ("codex", self.settings.get("codex") and not self.settings.get("codex_paused"))) if on]
+
+    def room_left(self, now: datetime) -> dict | None:
+        """{tool: percent left or None} from this laptop's own readers, read at most every `ROOM_EVERY` seconds; None when
+        the cap is not the room cap."""
+        if (self.settings.get("cap") or {}).get("kind") != usage.ROOM:
+            return None
+        with self.room_lock:
+            if self.room_cache is None or time.monotonic() - self.room_at >= ROOM_EVERY:
+                self.room_cache = usage.room_lefts(self.kit.copy, self.kit.project, self.environ, now)
+                self.room_at = time.monotonic()
+            return dict(self.room_cache)
+
+    def usage_check(self, records: list[dict], now: datetime, write: bool = True) -> dict:
+        """`usage.check` with this laptop's own room readings and the tools that run tonight (for the room cap)."""
+        return usage.check(self.run, self.settings, records, now, write, room=self.room_left(now), tools=self.room_tools())
+
+    def apply_lines(self, check: dict, records: list[dict], stop_helpers: bool = True) -> None:
+        """For the room cap: a tool that reached its usage line has its helpers stopped (ended "usage-line") and gets no new
+        helper; one back above it starts again. Each change is said once."""
+        for tool, line in (check.get("tools") or {}).items():
+            name = usage.TOOL_NAMES.get(tool, tool)
+            if line["at_line"] and tool not in self.at_line:
+                self.at_line.add(tool)
+                self.note(f"{name} is at its usage line ({line['words']}): its helpers stop and no new {name} helper "
+                          "starts tonight")  # stand-in words (picks page)
+            elif not line["at_line"] and tool in self.at_line:
+                self.at_line.discard(tool)
+                self.say(f"{name} is back above its usage line, so it starts helpers again")  # stand-in words (picks page)
+            if line["at_line"] and stop_helpers:
+                for record in [r for r in records if _is_running(r) and (r.get("program") or "claude") == tool]:
+                    self.stop_and_end(record, "usage-line")
+
+    # -- changes people make in Talk while the run goes (switch orchestrator_decides)
+
+    def refresh_changes(self) -> None:
+        """Called every second from the changes thread of `run_loop`: about every `CHANGES_EVERY` seconds reads the RunChange rows
+        for this laptop and applies each one not applied yet that was made after the run started (`apply_change`). A plan that
+        cannot be read is said once; never a stop. One look at a time, so it never holds the stop checks."""
+        if self.stop_reason is not None or not choose.is_on(self.kit.copy):
+            return
+        if self.changes_at is not None and time.monotonic() - self.changes_at < CHANGES_EVERY:
+            return
+        if not self.changes_lock.acquire(blocking=False):
+            return
+        try:
+            self.changes_at = time.monotonic()
+            now = datetime.now(timezone.utc)
+            try:
+                mine = run_changes_now(self.kit, now)
+            except Exception as problem:
+                line = f"the changes made in Talk could not be read: {problem}"  # stand-in words (picks page)
+                if line not in self.changes_said:
+                    self.changes_said.add(line)
+                    self.say(line)
+                return
+            read_at = self.settings.get("changes_read_at")   # when the decided start read the changes: what it read is in its choice
+            cutoff = parse_utc(read_at) if read_at else parse_utc(self.data["started_at"])
+            done = self.data.setdefault("applied_changes", [])
+            for row in sorted(mine.values(), key=lambda r: (r["at"], r["id"])):
+                try:
+                    made = parse_utc(row["at"])
+                except (ValueError, TypeError):
+                    continue
+                if row["id"] in done or (made < cutoff if read_at else made <= cutoff):
+                    continue
+                done.append(row["id"])   # applied or refused, each row is looked at once
+                by = row.get("by") or "a person"
+                try:
+                    what = self.apply_change(row, now)
+                except OvernightError as refused:
+                    self.note(f"A change made in Talk by {by} was not applied: {refused}.")  # stand-in words (picks page)
+                    continue
+                self.note(f"Changed in Talk by {by}: {what}.")  # stand-in words (picks page)
+        finally:
+            self.changes_lock.release()
+
+    def apply_change(self, row: dict, now: datetime) -> str:
+        """Applies one RunChange row to the run's settings and saves run.json; returns what changed, in a plain clause.
+        Raises OvernightError with one plain clause when the row fails its checks (nothing is changed then)."""
+        with self.data_lock:
+            return self._apply_change(row, now)
+
+    def _apply_change(self, row: dict, now: datetime) -> str:
+        setting, value = row["setting"], row["value"]
+        if setting == "until":
+            when = parse_utc(value)
+            if when - now > timedelta(hours=MAX_HOURS):
+                raise OvernightError(f"{_local_clock(when, now)} is more than {MAX_HOURS} hours away")
+            self.settings["until"] = _stamp(when)
+            what = (f"it now stops at {_local_clock(when, now)}" if when > now
+                    else f"{_local_clock(when, now)} has already passed, so it stops now")
+        elif setting == "keep":
+            cap = self.settings.get("cap") or {}
+            if cap.get("kind") != usage.ROOM:
+                raise OvernightError("this run has no usage line to change")
+            cap["keep"] = int(value)
+            what = f"it now keeps {int(value)}% of each account's usage free"
+        elif setting == "helpers":
+            number = int(value)
+            own = slots.read_settings(self.kit.home)["helpers"] if self.laptop_slots else 4
+            self.settings["helpers"] = min(number, own)
+            what = f"it now runs {min(number, own)} helper{'' if min(number, own) == 1 else 's'} at once" + (
+                f" (this laptop allows {own})" if number > own else "")
+        elif setting == "codex":
+            if value == "off":
+                self.settings["codex_paused"] = True
+                what = "no new Codex helper starts tonight; the ones running finish"
+            else:
+                if not self.settings.get("codex") and not _codex_ready(self.settings.get("codex_cmd") or "codex", self.environ):
+                    raise OvernightError("Codex is not installed and signed in here, so it stays off")
+                self.settings["codex"] = True
+                self.settings.pop("codex_paused", None)
+                what = "Codex helpers may start again"
+        else:   # test
+            self.settings["test"] = value or None
+            what = (f"merges now use `{value}`" if value else
+                    "nothing merges from now on: each helper's branch waits for you, by name, in the morning summary")
+        self.save()
+        if setting == "helpers" and self.takes_next:
+            self.record_taking()
+        return what
 
     # -- taking work (takes-next mode only)
 
@@ -1417,14 +1743,17 @@ class Night:
                 self.set_stop_reason("stopped")
             elif now >= parse_utc(self.settings["until"]):
                 self.set_stop_reason("stop-time")
-            elif usage.check(self.run, self.settings, _records(self.run), now)["over"]:
-                self.set_stop_reason("cap", "usage-cap")
+            elif self.usage_check(_records(self.run), now)["over"]:
+                self.set_stop_reason("cap", self.cap_cause())
         reason = self.stop_reason
         if reason is not None:
             try:
                 self.mark_stopping(reason)
             except Exception as problem:  # the mark must never keep the checker from stopping the helpers; the next check tries it again
                 self.say_mark_problem(problem)
+
+    def cap_cause(self) -> str:
+        return "usage-line" if (self.settings.get("cap") or {}).get("kind") == usage.ROOM else "usage-cap"
 
     def say_mark_problem(self, problem: Exception) -> None:
         """Logs that the stopping mark could not be written, once per kind of problem: the checker thread and
@@ -1682,7 +2011,7 @@ class Night:
         if now >= parse_utc(self.settings["until"]):
             return self.set_stop_reason("stop-time")
         records = _records(self.run)
-        check = usage.check(self.run, self.settings, records, now)
+        check = self.usage_check(records, now)
         if check["line"] != self.usage_line:
             self.usage_line = check["line"]
             self.data["usage_line"], self.data["usage_at"] = check["line"], utc_now()
@@ -1692,8 +2021,10 @@ class Night:
             if not self.no_codex:
                 self.no_codex = True
                 log(self.run, "Codex has reached its usage limit: no more Codex helpers tonight")
+        self.apply_lines(check, records, stop_helpers=not check["over"])
         if check["over"]:
-            return self.set_stop_reason("cap", "usage-cap")
+            return self.set_stop_reason("cap", self.cap_cause())
+        records = _records(self.run)
         if check.get("claude_limit") and not self.claude_limit:
             self.claude_limit = True
             self.note(f"Claude's {check['claude_limit']} limit was reached: no more Claude helpers start tonight "
@@ -1879,6 +2210,23 @@ def run_loop(run_root: Path) -> int:
 
     refresher = threading.Thread(target=takings, name="taking-refresh", daemon=True)
     refresher.start()
+    changes_said: set[str] = set()
+
+    def changes():  # its own thread: reading the plan for changes made in Talk must never delay the stop checks
+        while not beat_stop.wait(1.0):
+            try:
+                night.refresh_changes()
+            except Exception as problem:
+                line = f"the look at the changes made in Talk failed: {problem}"  # stand-in words (picks page)
+                if line not in changes_said:
+                    changes_said.add(line)
+                    try:
+                        log(run, line)
+                    except Exception:
+                        pass
+
+    changer = threading.Thread(target=changes, name="talk-changes", daemon=True)
+    changer.start()
     if night.laptop_slots:
         clean_after_crash(night)   # after the stop handling and the threads: a stop during it is still a clean stop
     try:
@@ -1917,8 +2265,9 @@ def start_one(kit: Kit, run: RunPaths, part_id: str, program: str) -> dict:
         return _start_one_locked(kit, run, part_id, program)
 
 
-def _refuse_start(night: "Night") -> str | None:
-    """The line that says why no agent can be added to this run now, None when one can."""
+def _refuse_start(night: "Night", program: str | None = None) -> str | None:
+    """The line that says why no agent can be added to this run now, None when one can. `program` is the tool the agent
+    would run: one at its usage line, or Codex when a change in Talk turned it off, is refused."""
     if night.data.get("stopped_at"):
         return "this run has ended"
     if night.run.stopping.exists():
@@ -1926,14 +2275,20 @@ def _refuse_start(night: "Night") -> str | None:
     now = datetime.now(timezone.utc)
     if now >= parse_utc(night.settings["until"]):
         return TIME_UP_LINE
-    if usage.check(night.run, night.settings, _records(night.run), now, write=False)["over"]:
+    check = night.usage_check(_records(night.run), now, write=False)
+    if check["over"]:
         return CAP_REACHED_LINE
+    if program in (check.get("tools") or {}) and check["tools"][program]["at_line"]:
+        name = usage.TOOL_NAMES[program]
+        return f"{name} is at its usage line, so no {name} helper can be added now."  # stand-in words (picks page)
+    if program == "codex" and night.settings.get("codex_paused"):
+        return "Codex is off tonight (changed in Talk), so no Codex helper can be added now."  # stand-in words (picks page)
     return None
 
 
 def _start_one_locked(kit: Kit, run: RunPaths, part_id: str, program: str) -> dict:
     night = Night(run)
-    why = _refuse_start(night)
+    why = _refuse_start(night, program)
     if why:
         raise OvernightError(why)
     if not up_running(kit):

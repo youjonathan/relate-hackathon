@@ -20,7 +20,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import assistant, client, decided, handout, hooks, invitetalk, research, switches, talk, talklookback, talkrecords
+from . import assistant, client, decided, handout, hooks, invitetalk, research, switches, talk, talklookback, talkrecords, talkrun
 from .appwrites import STOPPED, WriteError
 from .pagedata import PageDataError
 
@@ -30,6 +30,9 @@ NO_KEY = ("Claude Code on this laptop is not signed in (open Terminal, run claud
           "and sign in)")
 FAILED = "Something went wrong while answering. Try again."
 CANNOT_CHECK = "This laptop could not check whether it may share talk turns."
+# refused in any turn, in the text as typed (before the strip): C0 controls but the newline (ordinary messages may run over
+# lines), DEL, C1, the line and paragraph separators and the bidi marks
+_REFUSED = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 BROKEN = "The question holds a character that cannot be kept."
 OFFER_USED = "this turn has no handout offer that is still open"
 NOT_HELPER_TURN = "that is not a question an AI helper asked the team"
@@ -257,6 +260,9 @@ class TalkWrites:
             kept = self._invite_turn(asked)
             if kept is not None:
                 return kept
+        kept = talkrun.turn(self, asked)   # the switch `orchestrator_decides`: a message that is wholly a command is done by the program
+        if kept is not None:
+            return kept
         if not assistant.connected():
             raise WriteError(503, NO_KEY)
         asked = self._check_asked(asked)
@@ -301,7 +307,7 @@ class TalkWrites:
     @staticmethod
     def _check_asked(asked: str) -> str:
         """The refusals every turn gets (control characters, nothing asked, too long); answers the text stripped."""
-        if assistant._broken(asked) or talkrecords._BAD_CHAR.search(asked.strip()):
+        if assistant._broken(asked) or _REFUSED.search(asked):
             raise WriteError(422, BROKEN)
         asked = asked.strip()
         if not asked:

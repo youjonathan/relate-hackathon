@@ -248,6 +248,8 @@ def try_checks(browser, base, out):
     host = base.split("/")[2]
     # the typed decision: other case and other punctuation
     variants = [pick.upper(), re.sub(r"[,.]", "", pick).replace(" ", "  ").title() + "!", pick]
+    choice0 = tap["choices"][0]
+    done_line = [m["text"] for m in choice0["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"] if m["from"] == "agent" and m["text"].startswith("Done:")][0]
     tap_message = [m for m in beats["confirm"]["answers"]["GET /api/talk/chat"]["body"]["you"]["messages"] + beats["confirm"]["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"] if m["id"] == tap["message"]][0]
     start_texts = [m["text"] for m in story["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"] if m["text"]]
     ctx = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT})
@@ -363,33 +365,53 @@ def try_checks(browser, base, out):
         def play():
             page.wait_for_selector('[data-tr="skip"]', timeout=20000)
             page.click('[data-tr="skip"]')
-            page.wait_for_selector('.tc-pill[data-tc-msg="%s"]' % tap["message"], timeout=60000)
+            page.wait_for_function("(t) => { const b = document.querySelector('[data-td=in]'); return !!b && b.value === t; }", arg=choice["said"], timeout=60000)
             page.wait_for_timeout(500)
             step = page.inner_text("#rp-step")
             assert step.startswith("Step %d of" % confirm["play"]), "Skip to the end stopped at %r, the beat's play is step %d" % (step, confirm["play"])
-            assert tap_message["text"] in dock(), "%r is not asked" % tap_message["text"]
-            pills = page.evaluate("(m) => [...document.querySelectorAll('.tc-pill[data-tc-msg=\"' + m + '\"]')].map(b => b.textContent.trim())", tap["message"])
-            assert sorted(pills) == sorted(c["label"] for c in tap["choices"]), "the buttons are %r" % pills
+            held_line = any(h in tap_message["text"] for h in held)   # a hand-out line that is still a stand-in is left out of the page
+            assert (tap_message["text"] in dock()) != held_line, "the hand-out line %r %s" % (tap_message["text"], "shows though it is held" if held_line else "is not said")
+            assert not page.query_selector('.tc-pill[data-tc-msg="%s"]' % tap["message"]), "the hand-out line has a button"
+            assert page.input_value('[data-td="in"]') == choice["said"], "the Talk box holds %r, the story's overrule sentence is %r" % (page.input_value('[data-td="in"]'), choice["said"])
+            now = page.inner_text("#tr-panel li[aria-current=step]")
+            assert "Change who takes Keyboard row" in now and choice["said"] in now and page.query_selector('[data-tr="fill"]'), "the Try panel's step 4 reads %r" % now
             assert versions() == state["n0"] + 1, "the confirm did not write one new version"
             scan("after the confirm play")
             tags("after the confirm play")
-        check("Try play (%s): Confirm runs the play, Skip to the end reaches its step, \"%s\" is asked" % (label, tap_message["text"].split(". ")[-1]), play)
+        check("Try play (%s): Confirm runs the play, Skip to the end reaches its step, the Talk box holds \"%s\"" % (label, choice["said"]), play)
 
-        def tapped():
-            page.click('.tc-pill[data-tc-reply="%s"]' % choice["button"])
-            page.wait_for_timeout(800)
+        def overruled():
+            panel1 = page.inner_text("#tr-panel")   # (not versions(): opening the Queries drawer would make step 5 done)
+            bubbles1 = page.evaluate("document.querySelectorAll('.tc-b').length")
+            wrong = "give Keyboard row to nobody-at-all"
+            page.fill('[data-td="in"]', wrong)
+            page.click('[data-td="ask"]')
+            page.wait_for_selector(".td-err", timeout=10000)
+            page.wait_for_timeout(400)
+            err = page.inner_text(".td-err")
+            assert "one scripted story" in err and choice["said"] in err, "no plain line naming the sentence for %r: %r" % (wrong, err)
+            bubbles = page.evaluate("[...document.querySelectorAll('.tc-b')].map((b) => b.textContent)")
+            assert wrong not in bubbles and "Done: " not in dock(), "the wrong sentence was played or shown as words he sent"
+            assert page.inner_text("#tr-panel") == panel1 and "heard the hand-off" not in panel1 and page.evaluate("document.querySelectorAll('.tc-b').length") == bubbles1, "the wrong sentence changed the panel or the chat"
+            page.click('[data-tr="fill"]')
+            page.wait_for_timeout(300)
+            assert page.input_value('[data-td="in"]') == choice["said"], "Fill it in left %r in the box" % page.input_value('[data-td="in"]')
+            if how == "pick":
+                page.press('[data-td="in"]', "Enter")
+            else:
+                page.click('[data-td="ask"]')
+            page.wait_for_function("(t) => document.querySelector('.td') && document.querySelector('.td').innerText.includes(t)", arg=done_line, timeout=20000)
+            assert not page.query_selector(".td-err"), "an error line shows after the right sentence"
+            page.wait_for_function("(() => { const li = document.querySelectorAll('#tr-panel .tr-steps li'); return li.length === 5 && li[3].className === 'tr-done' && li[4].innerText.includes('Open Queries') && li[4].className !== 'tr-next'; })()", timeout=20000)   # step 4 done, step 5 now (done if the check opened the Queries drawer already)
             if choice.get("heard"):
                 page.wait_for_function("document.querySelector('#tr-panel .tr-lines') && /heard the hand-off at \\S+/.test(document.querySelector('#tr-panel .tr-lines').innerText)", timeout=60000)
                 lines = page.inner_text("#tr-panel .tr-lines")
                 assert "%s heard the hand-off at " % choice["heard"]["helper"] in lines, "the lines are %r" % lines[:140]
-            else:
-                page.wait_for_timeout(1500)
-                assert "heard the hand-off" not in page.inner_text("#tr-panel"), "a 'heard' line shows after Not yet"
             page.wait_for_timeout(1500)
             if first:
-                shot(page, out, "try-after-tap.png")
-            scan("after tapping %s" % choice["label"])
-            tags("after tapping %s" % choice["label"])
+                shot(page, out, "try-after-overrule.png")
+            scan("after the overrule to %s" % choice["label"])
+            tags("after the overrule to %s" % choice["label"])
             page.click("#rp-queries-btn")
             for i in range(len(story["queries"])):
                 page.click('[data-q="%d"]' % i)
@@ -406,7 +428,7 @@ def try_checks(browser, base, out):
             page.wait_for_timeout(1500)
             scan("the change page")
             go(page, "#/graph")
-        check("Try tap (%s): %s" % (label, "the line that %s heard the hand-off, with a time" % choice["heard"]["helper"] if choice.get("heard") else "no 'heard' line after Not yet"), tapped)
+        check("Try overrule (%s): a wrong sentence is refused, the right one plays \"%s\", the line that %s heard the hand-off with a time, and Open Queries is next" % (label, done_line, choice["heard"]["helper"]), overruled)
 
         def reset():
             hide = page.query_selector('[data-td="hide"]')
@@ -430,7 +452,7 @@ def try_checks(browser, base, out):
         return fn
 
     state = {}
-    for label, how, choice in (("Pick it", "pick", tap["choices"][0]), ("typed, other case", variants[0], tap["choices"][1]), ("typed, other case and punctuation", variants[1], tap["choices"][2])):
+    for label, how, choice in (("Pick it", "pick", choice0), ("typed, other case", variants[0], choice0), ("typed, other case and punctuation", variants[1], choice0)):
         found.clear(), tagbad.clear()
         run_path(label + " / " + choice["label"], how, choice, not fingerprints)
         check("Try held words (%s / %s): no held text, no \"Go on\" or \"Later\", no link under #/demo or #/research, no reply button but the recorded choices, after every beat and on Graph, Product, the change page, AI helpers and the Queries drawer" % (label, choice["label"]), none_found(list(found)))

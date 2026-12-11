@@ -200,7 +200,7 @@ def test_a_reading_never_changes_the_holds_signature():
     assert "left" not in talkchat.take_part(hs, ev, {}, ["v2"])["sig"] and "room" not in talkchat.take_part(hs, ev, {}, ["v2"])["sig"]
 
 
-def test_in_the_page_the_switch_on_labels_the_buttons_and_off_leaves_them(fullpage, monkeypatch):
+def test_in_the_page_the_switch_on_labels_the_buttons_and_off_leaves_them(orchestrator_decides_off, fullpage, monkeypatch):
     plain = by_id(feed(fullpage), "team", ":q")["buttons"]
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,room")
     on = by_id(feed(fullpage), "team", ":q")["buttons"]
@@ -261,7 +261,7 @@ def test_the_graph_leaves_the_room_readings_out(world, readers):
     assert "Room" not in g["coverage"]["kinds"] if isinstance(g.get("coverage"), dict) and "kinds" in g["coverage"] else True
 
 
-def test_tapping_a_helper_records_the_bare_name_never_a_reading(fullpage, monkeypatch):
+def test_tapping_a_helper_records_the_bare_name_never_a_reading(orchestrator_decides_off, fullpage, monkeypatch):
     from gatekeeper import talkrecords
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,room")
     monkeypatch.setattr("gatekeeper.talkchatwrites.handout.record", lambda *a, **k: "handout-jonathan-0123456789abcdef")
