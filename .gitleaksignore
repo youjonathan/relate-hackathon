@@ -263,3 +263,14 @@ f592524d5fcf6a108d03140be53eb4b413c06a67:web/sessions/example/replay.json:generi
 # the remade example and Try story after merging main: the example passkey fields authenticator_data and credential (test data, no secret)
 95195743ec0c9fa650a0261b9dce9b9ce839e03f:web/sessions/example/replay.json:generic-api-key:1
 95195743ec0c9fa650a0261b9dce9b9ce839e03f:web/sessions/try/story.json:generic-api-key:1
+# the remade Try story after merging orchestrator-decides into part-reports: the example passkey fields authenticator_data and credential (test data, no secret)
+6534d7224ea3077f2822835d578b50a2f3ffab5f:web/sessions/try/story.json:generic-api-key:1
+6534d7224ea3077f2822835d578b50a2f3ffab5f:web/sessions/try/story.json:generic-api-key:1
+6534d7224ea3077f2822835d578b50a2f3ffab5f:web/sessions/try/story.json:generic-api-key:1
+6534d7224ea3077f2822835d578b50a2f3ffab5f:web/sessions/try/story.json:generic-api-key:1
+6534d7224ea3077f2822835d578b50a2f3ffab5f:web/sessions/try/story.json:generic-api-key:1
+6534d7224ea3077f2822835d578b50a2f3ffab5f:web/sessions/try/story.json:generic-api-key:1
+6534d7224ea3077f2822835d578b50a2f3ffab5f:web/sessions/try/story.json:generic-api-key:1
+6534d7224ea3077f2822835d578b50a2f3ffab5f:web/sessions/try/story.json:generic-api-key:1
+6534d7224ea3077f2822835d578b50a2f3ffab5f:web/sessions/try/story.json:generic-api-key:1
+6534d7224ea3077f2822835d578b50a2f3ffab5f:web/sessions/try/story.json:generic-api-key:1
