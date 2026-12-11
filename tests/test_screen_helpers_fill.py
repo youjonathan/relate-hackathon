@@ -165,9 +165,10 @@ def test_two_draws_in_one_minute_give_the_same_html():
 
 def test_a_new_minute_moves_the_axis_end_only():
     works = {"agent-emma-claude1": [("2026-11-28T10:30:00Z", "Copy alerts", [])]}
-    out = go(dict(spec(helpers=with_works(HELPERS, works)), steps=[{"clock": 15000}, {"interval": True}]))   # 11:03:03
+    s = spec(helpers=with_works(HELPERS, works))
+    assert "10:30 11:02" in over_text(fill_side(go(s)))
+    out = go(dict(s, steps=[{"clock": 15000}, {"interval": True}]))   # 11:03:03
     assert "10:30 11:03" in over_text(fill_side(out["steps"][1]))
-    assert "10:30 11:02" in over_text(fill_side(out))
 
 
 def test_the_not_heard_chip_filters_both_panels(tmp_path):

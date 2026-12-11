@@ -358,7 +358,7 @@
     var span = Math.max(now - t0, 60000), leftT = clockTime(new Date(t0).toISOString()), rightT = clockTime(new Date(t0 + span).toISOString());
     function pct(t) { return Math.min(100, Math.max(0, (t - t0) / span * 100)); }
     var out = '<div class="hp-card hp-over"><div class="hd">Work over time</div>' +   // stand-in words (picks page)
-      '<div class="hp-axis"><span class="secs">' + esc(leftT) + '</span><span class="secs">' + esc(clockTime(new Date(now).toISOString())) + '</span></div>';
+      '<div class="hp-axis"><span class="secs">' + esc(leftT) + '</span>' + (rightT !== leftT ? '<span class="secs">' + esc(rightT) + '</span>' : '') + '</div>';
     rows.forEach(function (r) {
       var seen = r.h.last_seen ? ms(r.h.last_seen) : null;
       var track = '<div class="hp-track">';
