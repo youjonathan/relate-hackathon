@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -23,7 +24,8 @@ POSIX = pytest.mark.skipif(os.name == "nt", reason="POSIX only")
 WINDOWS = pytest.mark.skipif(os.name != "nt", reason="Windows only")
 
 MODULES = ["always_on", "client", "session", "holdernote", "invitecodes", "gatekeeper", "sync", "research", "codexwake",
-           "alreadybuilt", "pictures", "teamrelease"]
+           "alreadybuilt", "pictures", "teamrelease", "productlive"]
+LIVE_MODULES = ["productlive", "liveterm", "liveroutes", "livemeasure", "liveshot", "talkchat"]
 SRC = Path(__file__).resolve().parent.parent / "src" / "gatekeeper"
 
 
@@ -37,6 +39,31 @@ def test_no_posix_only_names_left(name):
     text = (SRC / f"{name}.py").read_text(encoding="utf-8")
     for bad in ("import fcntl", "fcntl.", "os.O_NONBLOCK", "os.O_NOFOLLOW"):
         assert bad not in text, (name, bad)
+
+
+_BLOCK_POSIX_ONLY = """
+import builtins, importlib, sys
+real_import = builtins.__import__
+def guarded(name, globals=None, locals=None, fromlist=(), level=0):
+    importer = (globals or {}).get("__name__", "")
+    if name.split(".")[0] in ("fcntl", "termios", "pty") and importer.startswith("gatekeeper") \
+            and importer != "gatekeeper.oscompat":
+        raise ImportError("No module named %r (hidden: Windows has none)" % (name,))
+    return real_import(name, globals, locals, fromlist, level)
+builtins.__import__ = guarded
+for name in @@NAMES@@:
+    importlib.import_module("gatekeeper." + name)
+"""
+
+
+def test_live_modules_import_without_posix_only_modules():
+    """Windows has no `fcntl`, `termios` or `pty`: the live frame's modules, and the modules they import, must still
+    import (the live terminal is then simply unavailable). A fresh process refuses those three to every gatekeeper
+    module but `oscompat` (which imports `fcntl` inside its POSIX branch), so this process's modules stay as they are."""
+    env = dict(os.environ, PYTHONPATH=str(SRC.parent))
+    done = subprocess.run([sys.executable, "-c", _BLOCK_POSIX_ONLY.replace("@@NAMES@@", repr(LIVE_MODULES))], env=env,
+                          cwd=str(SRC.parent.parent), capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
 
 
 # -- the server loop, over the real channel of this system
