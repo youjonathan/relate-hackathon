@@ -160,6 +160,21 @@ def test_ready_options_turn_the_product_into_the_versions_on_a_stage():
     assert "Say what to change for round 2" in t and "Back to the product" in t and 4000 not in out["pending"]
 
 
+def test_the_product_and_each_version_sit_in_a_phone_holder_the_kit_draws_into():
+    s = run()["screen"]
+    holder = '<div class="dz-phone dz-ph-base" data-dz-phone style="--r:1.3333"><div class="dz-pic"'
+    assert holder in s and s.count("data-dz-phone") == 1 and s.index("dz-box") < s.index("dz-ph-base") < s.index('class="dz-pic"')
+    st = run(**staged())["screen"]
+    assert st.count('<div class="dz-phone dz-ph-ver" data-dz-phone><img class="cv-img"') == 4 and st.count("data-dz-phone") == 4
+    assert '<div class="cv-tile cv-now"><div class="cv-frame"><img' in st   # the "now" thumbnail stays flat
+    for n in (1, 2, 3, 4):   # the badge, the label and the button stay outside the phone
+        tile = st[st.index(f'data-cv-n="{n}"'):]
+        tile = tile[:tile.index("</button>")]
+        assert tile.index("dz-ph-ver") < tile.index("cv-title") < tile.index("cv-pick") and "</div></div>" in tile[tile.index("dz-ph-ver"):tile.index("cv-title")]
+    no_pic = run(**staged(items=[item(1, url=""), item(2), item(3), item(4)]))["screen"]
+    assert no_pic.count("data-dz-phone") == 4 and "cv-nopic" in no_pic
+
+
 def test_use_this_posts_the_pick_and_the_stage_shows_the_used_version():
     picked = compare(items=[item(1, state="kept"), item(2, state="picked"), item(3, state="kept"), item(4, state="kept")],
                      pick={"n": 2, "words": "", "by": "emma", "at": "x"}, can_pick=True)

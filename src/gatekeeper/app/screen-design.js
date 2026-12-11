@@ -5,8 +5,11 @@
 // product. When the round's versions are in, the product turns into the versions side by side (App.compare with
 // opts.stage), the helper's pick outlined; "Use this" posts the pick, and a box under the row starts round 2 as a pin on
 // the version. Reads GET /api/pins, GET /api/design (with `owners`), GET /api/design/<round id> and the plan's drawing
-// (GET /api/product/drawing) and reads again every few seconds only while something is in progress. Every text from the
-// server is set through esc, never as markup. A classic script that registers with window.App.
+// (GET /api/product/drawing) and reads again every few seconds only while something is in progress. The product and each
+// version are drawn inside the Product screen's iPhone (App.productKit, frame 'phone'): the markup holds a `.dz-phone`
+// holder around each picture and, after a draw, the kit's phone is rendered into it and the picture is moved into the
+// phone's screen between the status bar and the home bar. Every text from the server is set through esc, never as markup.
+// A classic script that registers with window.App.
 (function () {
   'use strict';
 
@@ -221,7 +224,8 @@
     var c = S.card, h = '';
     var left = c.side === 'left';
     var pos = 'top:' + pct(c.y) + ';transform:' + (c.shift ? 'translate(' + c.shift + 'px,-' + pct(c.y) + ')' : 'translateY(-' + pct(c.y) + ')');
-    var link = left ? 'left:-12px;width:calc(' + pct(c.x) + ' + 3px)' : 'left:calc(' + pct(c.x) + ' + 9px);width:calc(100% - ' + pct(c.x) + ' + 3px)';
+    var link = left ? 'left:calc(2px - var(--dz-gl,14px));width:calc(' + pct(c.x) + ' + var(--dz-gl,14px) - 11px)' :
+      'left:calc(' + pct(c.x) + ' + 9px);width:calc(100% - ' + pct(c.x) + ' + var(--dz-gr,14px) - 11px)';
     h += '<span class="dz-link" style="top:' + pct(c.y) + ';' + link + '"></span>';
     var cands = partsAt(prod, c.x, c.y);
     var cur = c.part;
@@ -250,25 +254,31 @@
   function pointingHtml(prod) {
     var pic = prod.pic, w = num(pic.width), hgt = num(pic.height);
     var h = '<div class="dz-hint">' + esc(W.hint) + '</div>';
-    h += '<div class="dz-box"' + (w && hgt ? ' style="--r:' + round4(w / hgt) + '"' : '') + '>';
+    h += '<div class="dz-box"><div class="dz-phone dz-ph-base" data-dz-phone' + (w && hgt ? ' style="--r:' + round4(w / hgt) + '"' : '') + '>';
     h += '<div class="dz-pic" data-dz-pic="' + esc(pic.id) + '">' + imgTag(pic, 'dz-img') + '<div class="dz-marks">';
     markers().forEach(function (m) {
       h += '<span class="dz-marker" style="left:' + pct(m.x) + ';top:' + pct(m.y) + '"><span class="dz-n">' + esc(m.n) + '</span></span>';
     });
     if (S.card) h += '<span class="dz-spot" style="left:' + pct(S.card.x) + ';top:' + pct(S.card.y) + '"></span>';
-    h += '</div></div>';
-    if (S.card) h += cardHtml(prod);
+    h += '</div></div></div>';
+    if (S.card) h += '<div class="dz-anchor">' + cardHtml(prod) + '</div>';
     h += '</div>';
     var lines = markers().map(function (m) { return m.line; });
     if (lines.length) h += '<div class="dz-working s13 t2" role="status">' + lines.map(esc).join('<br>') + '</div>';
     return h;
   }
 
+  // each version's picture gets a phone holder (compare-view.js draws only the flat frame); the tile's label, badge and button stay as drawn
+  var ITEM_FRAME = /(<div class="cv-tile cv-item[^>]*>(?:<span class="cv-badge">[^<]*<\/span>)?<div class="cv-frame">)(<img[^>]*>|<div class="cv-nopic[^>]*>[^<]*<\/div>)(<\/div>)/g;
+  function inPhones(h) {
+    return h.replace(ITEM_FRAME, function (m, a, b, c) { return a + '<div class="dz-phone dz-ph-ver" data-dz-phone>' + b + '</div>' + c; });
+  }
+
   function stageHtml(round) {
     var have = S.compares[round.id];
     if (!have) return '<div class="dz-stage"><div class="dz-working s13 t2">' + esc(W.loadingVersions) + '</div></div>';
     var who = round.owner && (round.owner.name || round.owner.id) || '';
-    var h = '<div class="dz-stage">' + App.compare.html(have.spec, { stage: true, who: who });
+    var h = '<div class="dz-stage">' + inPhones(App.compare.html(have.spec, { stage: true, who: who }));
     if (round.state === 'picked' && who) h += '<div class="dz-sent s13 t2" role="status">' + esc(W.sentTo + who + W.toBuild) + '</div>';
     h += '<div class="dz-next"><label class="dz-next-l s12 t2">' + esc(W.nextLabel) +
       '<textarea class="dz-next-t" data-dz-field="next" rows="2" maxlength="500" placeholder="' + esc(W.nextPh) + '" aria-label="' + esc(W.nextLabel) + '"' + (S.nextBusy ? ' disabled' : '') + '></textarea></label>' +
@@ -432,7 +442,7 @@
   // right side), else left, else on the side with more room, moved in by `shift` pixels so it stays inside the panel.
   function placeCard(el) {
     if (!S || !S.card || !el.querySelector) return;
-    var box = el.querySelector('.dz-box');
+    var box = el.querySelector('.pk-device') || el.querySelector('.dz-box');
     if (!box || !box.getBoundingClientRect || !el.getBoundingClientRect) return;
     var b = box.getBoundingClientRect(), w = el.getBoundingClientRect();
     var need = CARD_W + 14 + CARD_EDGE, room = w.right - b.right, roomL = b.left - w.left;
@@ -442,7 +452,39 @@
     if (side !== S.card.side || shift !== (S.card.shift || 0)) { S.card.side = side; S.card.shift = shift; App.redraw(); }
   }
 
-  var off = null;
+  // The phone: the product kit draws the iPhone into each holder in the markup and the holder's picture moves into its screen,
+  // in a box that leaves the status bar above and the home bar below (the same insets as product-live.js: 54 and 21).
+  // A holder that already has its phone is left alone, so a redraw with the same markup never stacks a second one.
+  function phones(el) {
+    var kit = typeof App !== 'undefined' ? App.productKit : null;
+    if (!kit || !kit.render || !el.querySelectorAll || typeof document === 'undefined') return;
+    var hs = el.querySelectorAll('[data-dz-phone]');
+    for (var i = 0; i < hs.length; i++) {
+      var h = hs[i];
+      if (h.querySelector('.pk-root')) continue;
+      var kids = Array.prototype.slice.call(h.childNodes);
+      var k = kit.render(h, { frame: 'phone', tree: null, parts: [], selected: null, tags: false });
+      var inner = document.createElement('div');
+      inner.className = 'dz-ph-in';
+      kids.forEach(function (c) { inner.appendChild(c); });
+      if (k && k._screen) k._screen.appendChild(inner);
+    }
+  }
+  // The card and its line lie over the picture's exact box (the anchor), pushed out past the phone's edge by the room the bezel takes.
+  function placeAnchor(el) {
+    if (!el.querySelector) return;
+    var a = el.querySelector('.dz-anchor'), pic = el.querySelector('.dz-pic'), box = el.querySelector('.dz-box'), dev = el.querySelector('.pk-device');
+    if (!a || !pic || !box || !pic.getBoundingClientRect) return;
+    var p = pic.getBoundingClientRect(), b = box.getBoundingClientRect(), d = dev ? dev.getBoundingClientRect() : p;
+    a.style.left = Math.round(p.left - b.left) + 'px';
+    a.style.top = Math.round(p.top - b.top) + 'px';
+    a.style.width = Math.round(p.width) + 'px';
+    a.style.height = Math.round(p.height) + 'px';
+    a.style.setProperty('--dz-gr', Math.round(14 + Math.max(0, d.right - p.right)) + 'px');
+    a.style.setProperty('--dz-gl', Math.round(14 + Math.max(0, p.left - d.left)) + 'px');
+  }
+
+  var off = null, ro = null, raf = 0;
   var def = {
     built: true, nav: 'design',
     topbar: function () { return '<div class="crumb"><span>' + esc(W.crumb) + '</span></div><span class="grow"></span>'; },
@@ -454,6 +496,13 @@
       el.addEventListener('change', onInput);
       el.addEventListener('keydown', onKey);
       off = App.compare.onPicked(function () { kick(); });
+      if (typeof window !== 'undefined' && typeof window.ResizeObserver === 'function' && window.requestAnimationFrame) {
+        ro = new window.ResizeObserver(function () {   // the phones refit themselves; the card's anchor follows a frame later
+          if (raf) return;
+          raf = window.requestAnimationFrame(function () { raf = 0; if (S) { placeAnchor(el); placeCard(el); } });
+        });
+        ro.observe(el);
+      }
       readAll(S);
     },
     draw: function (el, ctx) {
@@ -464,7 +513,8 @@
       typed(el);
       var h = html(), changed = el._html !== h, f = changed ? focused() : '';
       U.setHtml(el, h);
-      if (changed) restore(el, f);
+      if (changed) { phones(el); restore(el, f); }
+      placeAnchor(el);
       placeCard(el);
     },
     unmount: function (el) {
@@ -475,6 +525,8 @@
       if (S && S.timer) clearTimeout(S.timer);
       if (off) off();
       off = null; S = null;
+      if (ro) ro.disconnect();
+      ro = null; raf = 0;
     },
     // the plain functions, so tests can call them
     state: function () { return S; },
