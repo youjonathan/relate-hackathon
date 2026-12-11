@@ -27,3 +27,13 @@ def test_bloom_layout_on_generated_shapes_in_node():
     env = dict(os.environ, BLOOM_SHAPES="30")
     run = subprocess.run([node, "--test", str(SHAPES_TEST)], cwd=ROOT, capture_output=True, text=True, timeout=1500, env=env)
     assert run.returncode == 0, run.stdout[-4000:] + run.stderr[-2000:]
+
+
+@pytest.mark.realtime
+def test_bloom_layout_time_limit_in_node():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not on the path here, so the Bloom time check does not run")
+    env = dict(os.environ, BLOOM_SHAPES="30", BLOOM_REALTIME="1")
+    run = subprocess.run([node, "--test", str(SHAPES_TEST)], cwd=ROOT, capture_output=True, text=True, timeout=1500, env=env)
+    assert run.returncode == 0, run.stdout[-4000:] + run.stderr[-2000:]

@@ -79,6 +79,7 @@ button.btn.pri{color:var(--on-fill,#fff)}
 .ws{display:flex;align-items:center;gap:8px;height:44px;padding:0 2px 0 8px;margin-bottom:3px}
 .ws b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .ws .ico,.ws .ib{flex:none}
+.wsp{height:16px;margin:-5px 0 6px;padding:0 2px 0 36px;font-size:12px;line-height:16px;color:var(--text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wsav{flex:none;width:20px;height:20px;border-radius:6px;background:#232326;color:var(--text2);font:600 11px/20px var(--font-text);text-align:center}
 .ni{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:6px;color:var(--text2)}
 .ni.act{background:var(--raised);color:var(--text)}
@@ -94,7 +95,6 @@ button.btn.pri{color:var(--on-fill,#fff)}
 .me .gear:hover,.me .gear.act{background:var(--raised);color:var(--text)}
 .foot{display:flex;align-items:center;gap:4px;height:28px;padding:0 8px;font-size:12px;line-height:16px;color:var(--text3)}
 .foot span:first-child{margin-right:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.foot span:last-child{white-space:nowrap}
 /* main */
 .main{flex:1;margin:8px 8px 8px 0;background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;overflow:hidden;position:relative;min-width:0}
 .tb{height:44px;flex:none;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 12px 0 16px}

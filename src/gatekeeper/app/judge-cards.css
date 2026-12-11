@@ -22,5 +22,3 @@
 .jc-ans{font-weight:700}
 .jc-w{overflow-wrap:anywhere;text-wrap:pretty}
 .jc-evw{display:flex;flex-direction:column;gap:2px;min-width:0}
-/* the card inside Talk's waiting item (talk-chat.js) */
-.tc-judge .jc-card{border-top:0;padding:4px 0 2px}
