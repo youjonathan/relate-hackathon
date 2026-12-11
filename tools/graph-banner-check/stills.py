@@ -73,6 +73,11 @@ def outside(r):
     return (left, right) if left or right else None
 
 
+def expected_409(m):
+    # the one console line that is not an error: the Agents screen asks /api/agents, which answers 409 when no helper is running (the app shows nothing then)
+    return "status of 409" in m.text and (m.location or {}).get("url", "").split("?")[0].endswith("/api/agents")
+
+
 def run(args):
     out = os.path.abspath(args.out_dir)
     os.makedirs(out, exist_ok=True)
@@ -93,7 +98,7 @@ def run(args):
             ss.wait_until(lambda: len(ss.get_json(port, "/api/changes")["changes"]) == 2, "version 2 in /api/changes", 120, 0.3)
             context = browser.new_context(**ss.context_args())
             page = context.new_page()
-            page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
+            page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" and not expected_409(m) else None)
             page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
             page.goto("http://localhost:%d/#/product" % port)
 
