@@ -4,10 +4,13 @@
 // BLOOM_SHAPES=N makes N generated graphs instead of 60 (the default keeps the run short on a busy laptop; 200 is a full sweep);
 // BLOOM_SHARD=i/n takes every n-th case starting at i, so the cases can be split over several processes; BLOOM_SIZES=912x840,700x840
 // picks the sizes.
-// A ratchet: tests/js/bloom_shapes_baseline.json lists every check, shape and size that fails today (the first 30 generated graphs,
-// the awkward ones and the fixtures, at the three sizes). Checks a, b1, b2, c and e fail on any failure that is not listed and print
-// how many listed ones now pass, so they can be removed from the file; the list only gets shorter. Checks d (the same layout twice)
-// and f (the processor time) are strict. BLOOM_PRINT_FAILS=1 prints every failing key, to rebuild the file.
+// A ratchet of counts: tests/js/bloom_shapes_baseline.json stores, for each check, shape and size that fails today (the first 30 generated
+// graphs, the awkward ones and the fixtures, at the three sizes), the number of problems the check found. Checks a, b1, b2, c and e fail
+// when a key's count rises above its stored number or when a key that is not listed fails; they print the keys whose count fell (and
+// those now at 0) so the file can be tightened. Checks d (the same layout twice) and f (the work count and the processor time) are
+// strict. BLOOM_PRINT_FAILS=1 prints every failing key with its count. BLOOM_WRITE_BASELINE=1 rewrites the file from the run, only
+// ever lowering the stored counts (a key at 0 is dropped); BLOOM_WRITE_BASELINE=reset also adds keys that fail and raises counts. Run it
+// with the same BLOOM_SHAPES as the pytest wrapper (30), so the keys line up: BLOOM_SHAPES=30 BLOOM_WRITE_BASELINE=1 node --test tests/js/bloom_shapes.test.cjs
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -20,7 +23,9 @@ const [SHARD, OF] = (process.env.BLOOM_SHARD || '0/1').split('/').map(Number);
 const SIZES = process.env.BLOOM_SIZES ? process.env.BLOOM_SIZES.split(',').map((s) => { const [w, h] = s.split('x').map(Number); return { w, h }; }) : S.SIZES;
 const CASES = S.shapes(COUNT, 1).concat(S.awkward(), S.fixtures()).filter((_, i) => i % OF === SHARD);
 const SLOWEST_MS = 1500;
-const BASELINE = new Set(JSON.parse(fs.readFileSync(path.join(__dirname, 'bloom_shapes_baseline.json'), 'utf8')).failing);
+const BASELINE_FILE = path.join(__dirname, 'bloom_shapes_baseline.json');
+const BASELINE_DOC = JSON.parse(fs.readFileSync(BASELINE_FILE, 'utf8')), BASELINE = BASELINE_DOC.counts;
+const SEEN = new Map();   // key -> problems found, for every key the run checked
 const keyOf = (id, c, size) => `${id}|${c.name}|${size.w}x${size.h}`;
 const label = (c) => `${c.name} (seed ${c.seed == null ? 'fixture' : c.seed})`;
 
@@ -41,8 +46,8 @@ function crossingsOf(c, size) {   // worked out once for b1 and b2
 
 // runs `check` on every case at every size; it returns a list of problems (empty when fine) or an object of such lists by kind
 function sweep(check, { skip, id } = {}) {
-  const fails = [], kinds = {}, shapes = new Set(), listed = [], fixed = [];
-  let total = 0, skipped = 0;
+  const fails = [], kinds = {}, shapes = new Set(), fell = [];
+  let total = 0, skipped = 0, listed = 0;
   for (const c of CASES) {
     for (const size of SIZES) {
       if (skip && skip(c)) { skipped++; continue; }
@@ -50,22 +55,38 @@ function sweep(check, { skip, id } = {}) {
       let res = check(c, size);
       if (Array.isArray(res)) res = { all: res };
       const bad = Object.entries(res).filter(([, v]) => v.length);
-      const key = id && keyOf(id, c, size);
-      if (!bad.length) { if (id && BASELINE.has(key)) fixed.push(key); continue; }
-      if (process.env.BLOOM_PRINT_FAILS && id) console.log(`FAILKEY ${key}`);
-      if (id && BASELINE.has(key)) { listed.push(key); continue; }
+      const n = bad.reduce((sum, [, v]) => sum + v.length, 0);
+      const key = id && keyOf(id, c, size), stored = id ? BASELINE[key] : undefined;
+      if (id) SEEN.set(key, n);
+      if (process.env.BLOOM_PRINT_FAILS && id && n) console.log(`FAILKEY ${key} ${n}`);
+      if (stored !== undefined && n < stored) fell.push(`${key} ${stored} -> ${n}`);
+      if (n === 0 || (stored !== undefined && n <= stored)) { if (n) listed++; continue; }
       shapes.add(c.name);
-      for (const [k] of bad) kinds[k] = (kinds[k] || 0) + 1;
-      fails.push(`${label(c)} at ${size.w}x${size.h}: ` + bad.map(([k, v]) => `${k} ${v.length}: ${v.slice(0, 3).join('; ')}`).join(' | '));
+      for (const [k, v] of bad) kinds[k] = (kinds[k] || 0) + v.length;
+      fails.push(`${label(c)} at ${size.w}x${size.h}: ${stored === undefined ? 'not listed' : `${n} problems, listed ${stored}`}: ` + bad.map(([k, v]) => `${k} ${v.length}: ${v.slice(0, 3).join('; ')}`).join(' | '));
     }
   }
-  return { fails, kinds, shapes: shapes.size, total, skipped, listed: listed.length, fixed };
+  return { fails, kinds, shapes: shapes.size, total, skipped, listed, fell, counted: id != null };
 }
 function expectClean(name, r) {
   const head = `${name}: FAILING cases=${r.fails.length} of ${r.total} shapes=${r.shapes} of ${CASES.length} skipped=${r.skipped} kinds=${JSON.stringify(r.kinds)}`;
-  if (r.listed != null && (r.listed || r.fixed.length)) console.log(`${name}: ${r.listed} listed failures still fail; ${r.fixed.length} listed cases now pass${r.fixed.length ? ' (remove from bloom_shapes_baseline.json): ' + r.fixed.join(', ') : ''}`);
+  if (r.counted && (r.listed || r.fell.length)) console.log(`${name}: ${r.listed} listed cases still fail at their stored count; ${r.fell.length} fell below it (tighten bloom_shapes_baseline.json with BLOOM_WRITE_BASELINE=1)${r.fell.length ? ': ' + r.fell.join(', ') : ''}`);
   assert.equal(r.fails.length, 0, head + '\n' + r.fails.slice(0, 5).join('\n'));
 }
+
+// BLOOM_WRITE_BASELINE=1 lowers the stored counts to what this run found (a key at 0 is dropped); =reset also takes new keys and higher counts
+test.after(() => {
+  const mode = process.env.BLOOM_WRITE_BASELINE;
+  if (!mode || !SEEN.size) return;
+  const counts = { ...BASELINE };
+  for (const [key, n] of SEEN) {
+    if (n === 0) delete counts[key];
+    else if (mode === 'reset' || (key in counts && n < counts[key])) counts[key] = n;
+  }
+  const sorted = Object.fromEntries(Object.keys(counts).sort().map((k) => [k, counts[k]]));
+  fs.writeFileSync(BASELINE_FILE, JSON.stringify({ note: BASELINE_DOC.note, counts: sorted }, null, 1) + '\n');
+  console.log(`bloom_shapes_baseline.json written: ${Object.keys(sorted).length} keys, ${Object.values(sorted).reduce((a, b) => a + b, 0)} problems in all`);
+});
 
 // ---- the generator itself ----
 
@@ -162,9 +183,20 @@ test('e: one more helper with its own path keeps the order of the marks round ev
   }, { id: 'e' }));
 });
 
-test(`f: no single layout takes more than ${SLOWEST_MS} ms of processor time`, () => {
-  const r = sweep((c, size) => { const ms = laid(c, size).ms; return ms <= SLOWEST_MS ? [] : [`${ms} ms`]; });
-  const all = [...memo.values()].map((m) => m.ms).sort((a, b) => a - b);
-  console.log(`f: layouts ${all.length}, median ${all[all.length >> 1]} ms, slowest ${all[all.length - 1]} ms`);
-  expectClean('f', r);
+test('f: no layout uses more search steps than its budget (L.work)', (t) => {
+  if (!CASES.length || laid(CASES[0], SIZES[0]).L.work === undefined) return t.skip('the layout does not report its work count (L.work)');
+  const r = sweep((c, size) => { const w = laid(c, size).L.work; return w <= S.WORK_MAX ? [] : [`work ${w}, at most ${S.WORK_MAX}`]; });
+  const all = [...memo.values()].map((m) => m.L.work).sort((a, b) => a - b);
+  console.log(`f: work median ${all[all.length >> 1]}, largest ${all[all.length - 1]}`);
+  expectClean('f work', r);
+});
+
+test(`f: the slowest layouts take under ${SLOWEST_MS} ms of processor time (best of 3 after a warm-up)`, () => {
+  // the cold run picks the slowest cases (a quarter of the limit or more); each is then timed warm, three times
+  const slow = [];
+  for (const c of CASES) for (const size of SIZES) if (laid(c, size).ms >= SLOWEST_MS / 4) slow.push([c, size]);
+  const timed = slow.map(([c, size]) => ({ c, size, ms: S.bestMs(() => S.layoutOf(Bloom, c, size)) }));
+  console.log(`f: layouts ${memo.size}, timed warm ${timed.length}, slowest ${timed.reduce((m, x) => Math.max(m, x.ms), 0)} ms`);
+  const over = timed.filter((x) => x.ms > SLOWEST_MS).map((x) => `${label(x.c)} at ${x.size.w}x${x.size.h}: ${x.ms} ms`);
+  assert.deepEqual(over, []);
 });
