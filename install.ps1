@@ -2,7 +2,7 @@
 #   irm https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.ps1 | iex
 #   .\install.ps1 [-Dry] [-StopAfter N]                                                       (from a clone)
 # Run as a file from inside a git checkout of this project (and RELATE_DIR not set), it uses that checkout as it is: no download, no update.
-# Environment: RELATE_REPO_URL, RELATE_REF, RELATE_DIR; RELATE_DRY=1 and RELATE_STOP_AFTER=N do what -Dry and -StopAfter do (for the one-line form). RELATE_TEST_NO_PYTHON=1 is for tests only: it acts as if no Python were installed.
+# Environment: RELATE_REPO_URL, RELATE_REF, RELATE_DIR; RELATE_DRY=1 and RELATE_STOP_AFTER=N do what -Dry and -StopAfter do (for the one-line form). RELATE_TEST_NO_PYTHON=1 is for tests only: it acts as if no Python were installed. RELATE_TEST_PYTHON_INSTALLER=<path> is for tests only: step 2 runs that program instead of the downloaded installer.
 # It writes only inside RELATE_DIR (default $HOME\All-Nighter), Python's own per-user folder and the temp folder.
 param([switch]$Dry, [int]$StopAfter = 0)
 & {
@@ -118,23 +118,48 @@ function Find-AnyPython {
     }
     return $found
 }
+# Runs python.org's installer and returns its exit code, or $null when Windows gave none. `-Wait -PassThru` can hand back a process whose ExitCode is empty (the handle was not held), so the handle is taken first and the wait is done on it.
+function Invoke-PythonInstaller([string]$Exe, [string[]]$ExtraArgs) {
+    $argList = @('/quiet', 'InstallAllUsers=0', 'InstallLauncherAllUsers=0', 'AssociateFiles=0', 'Shortcuts=0', 'PrependPath=0', 'Include_launcher=0', 'Include_test=0') + @($ExtraArgs | Where-Object { $_ })
+    $p = Start-Process -FilePath $Exe -ArgumentList $argList -PassThru
+    $null = $p.Handle
+    $p.WaitForExit()
+    return $p.ExitCode
+}
 function Install-Python {
     $found = Find-AnyPython
     if ($found) { Say "  Python is already here ($found)."; $State.PythonExe = $found; return }
-    Say "  Downloading Python $PythonVersion from python.org (about 27 MB)."
-    $tmp = Join-Path ([IO.Path]::GetTempPath()) "relate-python-$PythonVersion-amd64.exe"
-    Remove-Item $tmp -Force -ErrorAction SilentlyContinue
-    try { Invoke-WebRequest -UseBasicParsing -Uri $PythonUrl -OutFile $tmp } catch { Die "could not download Python from python.org. Check the internet connection, then paste the line again." }
-    $got = (Get-FileHash -Algorithm SHA256 -Path $tmp).Hash.ToLower()
-    if ($got -ne $PythonSha256) {
-        Remove-Item $tmp -Force -ErrorAction SilentlyContinue
-        Die "the downloaded Python does not match its pinned checksum, so it was deleted and not run. Paste the line again; if it repeats, stop and tell whoever sent you this."
-    }
-    Say "  Checked Python against its pinned checksum. Installing it for this user only (no administrator window; about a minute)."
-    $p = Start-Process -FilePath $tmp -ArgumentList '/quiet', 'InstallAllUsers=0', 'InstallLauncherAllUsers=0', 'AssociateFiles=0', 'Shortcuts=0', 'PrependPath=0', 'Include_launcher=0', 'Include_test=0' -Wait -PassThru
-    Remove-Item $tmp -Force -ErrorAction SilentlyContinue
-    if ($p.ExitCode -ne 0) { Die "Python's installer stopped with code $($p.ExitCode). Install Python 3.12 yourself from python.org, then paste the line again." }
     $own = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'
+    if ($env:RELATE_TEST_PYTHON_INSTALLER) {   # test-only: run this program instead of the downloaded installer (no download, no checksum)
+        $exe = $env:RELATE_TEST_PYTHON_INSTALLER
+        Say "  (test: running $exe instead of python.org's installer.)"
+    } else {
+        Say "  Downloading Python $PythonVersion from python.org (about 27 MB)."
+        $exe = Join-Path ([IO.Path]::GetTempPath()) "relate-python-$PythonVersion-amd64.exe"
+        Remove-Item $exe -Force -ErrorAction SilentlyContinue
+        try { Invoke-WebRequest -UseBasicParsing -Uri $PythonUrl -OutFile $exe } catch { Die "could not download Python from python.org. Check the internet connection, then paste the line again." }
+        $got = (Get-FileHash -Algorithm SHA256 -Path $exe).Hash.ToLower()
+        if ($got -ne $PythonSha256) {
+            Remove-Item $exe -Force -ErrorAction SilentlyContinue
+            Die "the downloaded Python does not match its pinned checksum, so it was deleted and not run. Paste the line again; if it repeats, stop and tell whoever sent you this."
+        }
+        Say "  Checked Python against its pinned checksum. Installing it for this user only (no administrator window; about a minute)."
+    }
+    $log = Join-Path ([IO.Path]::GetTempPath()) 'python-install.log'
+    $code = Invoke-PythonInstaller $exe @()
+    # No exit code at all counts as success only when the installer's python.exe is there.
+    $ok = ($code -eq 0) -or (($null -eq $code) -and (Test-Path $own))
+    if (-not $ok) {
+        $what = if ($null -eq $code) { 'no exit code' } else { "code $code" }
+        Say "  Python's installer stopped with $what. Trying once more, this time keeping a log in $log."   # stand-in words (picks page)
+        $code = Invoke-PythonInstaller $exe @('/log', "`"$log`"")
+        $ok = ($code -eq 0) -or (($null -eq $code) -and (Test-Path $own))
+    }
+    if (-not $env:RELATE_TEST_PYTHON_INSTALLER) { Remove-Item $exe -Force -ErrorAction SilentlyContinue }
+    if (-not $ok) {
+        $what = if ($null -eq $code) { 'no exit code' } else { "code $code" }
+        Die "Python's installer stopped with $what, twice. Its log is $log. Install Python 3.12 yourself from python.org, then paste the line again."   # stand-in words (picks page)
+    }
     $found = Find-Python $own @()
     if (-not $found) { Die "Python was installed but cannot be found in $env:LOCALAPPDATA\Programs\Python\Python312." }
     $State.PythonExe = $found
