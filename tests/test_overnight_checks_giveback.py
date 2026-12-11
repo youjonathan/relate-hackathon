@@ -398,3 +398,16 @@ def test_a_folder_swapped_for_a_link_after_the_check_gets_no_note_outside(tmp_pa
     saved = json.loads(night.run.helper(1).record.read_text())
     assert saved["given_back"]["note"] is None and saved["given_back"]["commit"] is None
     assert [line for line in night.said if "the note was not committed: the note could not be written" in line]
+
+
+def test_failing_lines_longer_than_the_cards_cut_do_not_push_the_note_off_the_card(tmp_path, off):
+    repo, wt = a_repo_with_worktree(tmp_path)
+    night = FakeNight(tmp_path, tmp_path, repo)
+    record = {**a_record(tmp_path), "worktree": str(wt), "branch": "overnight/x/part"}
+    long_lines = [f"step {k} failed: " + "x" * 200 for k in range(1, 5)]
+    assert len("; ".join(long_lines)) > cards.EVIDENCE_MAX
+    checks.give_back(night, record, {**ROUND, "failing": long_lines})
+    saved = json.loads(night.run.helper(1).record.read_text())
+    note = saved["given_back"]["note"]
+    (card,) = [json.loads(p.read_text()) for p in night.run.cards.glob("*.json")]
+    assert card["evidence"].startswith(f"note {note} on overnight/x/part; step 1 failed: ")

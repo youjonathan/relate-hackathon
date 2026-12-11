@@ -106,7 +106,9 @@ def two(next_on, world, ups):
     def cloud_parts():  # the cloud copy has no idea until a swap brings it the laptop's signed version: not yet, not an error
         try:
             return len(plan.read_plan(world.cloud)["parts"])
-        except plan.OvernightError:
+        except plan.OvernightError as error:
+            if str(error) != "this copy has no idea yet":  # any other plan error is a real failure, not "not yet"
+                raise
             return 0
     wait_for(lambda: cloud_parts() == 5, "the plan on the cloud copy", 60)
     order = [p["id"] for p in plan.read_plan(world.cloud)["parts"]]
