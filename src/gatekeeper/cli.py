@@ -5,7 +5,6 @@ carries only outcome lines; every status message goes to stderr.
 """
 
 import argparse
-import base64
 import getpass
 import json
 import os
@@ -1002,8 +1001,8 @@ def cmd_demo(args) -> int:
         except demostate.DemoStateError as e:
             raise CliError(str(e)) from None
         except (RecordError, OSError, UnicodeError) as e:
-            raise CliError(f"cannot read the change log of {copy.name}: "
-                           f"{e.strerror or e if isinstance(e, OSError) else e}") from None
+            reason = e.strerror or e if isinstance(e, OSError) else e
+            raise CliError(f"cannot read the change log of {copy.name}: {reason}") from None
         except relate.Error as e:
             raise CliError(f"cannot read the graph of {copy.name} ({type(e).__name__}); "
                            "is something else using it?") from None
@@ -1084,8 +1083,8 @@ def cmd_event(args) -> int:
         except demostate.DemoStateError as e:
             raise CliError(str(e)) from None
         except (RecordError, OSError, UnicodeError) as e:
-            raise CliError(f"cannot read the change log of {copy.name}: "
-                           f"{e.strerror or e if isinstance(e, OSError) else e}") from None
+            reason = e.strerror or e if isinstance(e, OSError) else e
+            raise CliError(f"cannot read the change log of {copy.name}: {reason}") from None
         except relate.Error as e:
             raise CliError(f"cannot read the graph of {copy.name} ({type(e).__name__}); "
                            "is something else using it?") from None

@@ -1,4 +1,4 @@
-"""The six typed write actions a helper can ask for, and their checks.
+"""The typed write actions a helper can ask for, and their checks.
 
 Checks here need only the schema (`validate`) or the schema plus facts the store
 reports (`validate_with_facts`). Nothing here talks to Relate.
@@ -85,7 +85,8 @@ class ChangeOfMind:
 
 @dataclass(frozen=True)
 class PersonStatement:
-    """A person's signed demo statement (demo steps or a demo run): the exact statement text and
+    """A person's signed statement (demo steps, a demo run, or any other statement `demo.parse_statement`
+    reads): the exact statement text and
     the passkey's assertion and credential id, or the GitHub key's signature. It is granted by no
     slip line (`docs/demo.md`). Its person checks are a change of mind's."""
 

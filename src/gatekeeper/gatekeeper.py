@@ -567,7 +567,6 @@ class Gatekeeper:
 
     @classmethod
     def open(cls, copy_dir, *, lock_attempts: int = 40, lock_wait: float = 0.25) -> "Gatekeeper":
-        from .copy import CopyError
         try:
             copy = Copy.open(copy_dir)
         except CopyError as e:
@@ -748,8 +747,8 @@ class Gatekeeper:
     def submit_person_statement(self, person: str, statement_text: str,
                                 assertion: dict | None = None, credential: str | None = None,
                                 github_sig: str | None = None) -> Outcome:
-        """Check and, if allowed, apply a person's signed demo statement, demo steps or a demo run
-        (`docs/demo.md`), with every check a change of mind gets. The channel names the person,
+        """Check and, if allowed, apply a person's signed statement (demo steps, a demo run or any other
+        `demo.parse_statement` reads; `docs/demo.md`), with every check a change of mind gets. The channel names the person,
         never the request; the record is signed with that person's carrier key, as for
         `submit_change`; the proof is either form as there. Blocks until done; never raises because
         of what the arguments contain."""
@@ -1444,7 +1443,7 @@ class Gatekeeper:
                 record, f"record {record['seq']} from {record['copy']} reads what was never written",
                 f"It claims to have read records this copy never wrote: its writer says it had read "
                 f"{own} record {claimed}; this copy has written {self._next_seq - 1}.")
-        need =tuple(sorted((c, n) for c, n in record["seen"].items()
+        need = tuple(sorted((c, n) for c, n in record["seen"].items()
                             if c != self.copy.name and self._positions.get(c, 0) < n))
         if not need:
             return None
@@ -1669,7 +1668,6 @@ class Gatekeeper:
         each entry was checked when it arrived. A log that fails the structural or signature
         rules is not rebuilt from.
         """
-        from .copy import CopyError
         try:
             copy = Copy.open(copy_dir)
         except CopyError as e:
