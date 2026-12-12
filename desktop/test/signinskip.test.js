@@ -46,8 +46,8 @@ test('signin.html: the judge block sits at the top, is hidden in the html, and e
   const block = /<!-- The judge's path[^>]*-->\s*<div id="judge" hidden>[\s\S]*?<\/div>/.exec(HTML);
   assert.ok(block);
   assert.match(block[0], /stand-in words \(picks page\)/);
-  assert.match(block[0], /<button id="judgego" class="main">Try this out if you&rsquo;re a Relate judge<\/button>/);
-  assert.match(block[0], /A judge needs no GitHub sign-in\./);
+  assert.match(block[0], /<button id="judgego" class="main">Try the example<\/button>/);
+  assert.match(block[0], /A finished project with a short tour\. Sign in first to make changes in it\./);
   assert.ok(HTML.indexOf('id="judge"') < HTML.indexOf('<h1>'));
   assert.ok(!/[–—]/.test(block[0]));   // no long dashes
 });
