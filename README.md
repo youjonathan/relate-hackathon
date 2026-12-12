@@ -20,7 +20,7 @@ The pictures show an example team: Jonathan, Matthew and Emma are building Clipb
 
 **Is the demo ready?** "Can we demo right now?" on the Event screen walks your demo step by step with each step's test result: what works and what a change broke.
 
-**Teammates.** Teammates join with the owner's code, a GitHub sign-in or one Terminal line, and bring the agents they already pay for (Claude Code, Codex or OpenCode).
+**Teammates.** Teammates join with the owner's code, a GitHub sign-in or one Terminal line, and bring the agents they already pay for (Claude Code, Codex or OpenCode). A signed change reached a teammate in a median of about 5.6 seconds, and the slowest of 20 took 12.7 seconds; this was measured with both laptops' copies running on one Mac, sending through a private GitHub repo.
 
 **When the plan changes.** In the example, Jonathan signs a new plan: "You paste earlier copies from the keyboard, not from an app." iPhone apps can't read the clipboard in the background, so the change drops Background saver. Copies now go only between your own phone and laptop, so it drops Account sign-in too. Each agent with hooks hears it at its next step without anyone telling it, with what it means for its own task. jonathan-opencode, added by a person, cannot hear it.
 

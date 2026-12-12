@@ -204,7 +204,7 @@ def test_in_the_app_both_boxes_are_needed_and_text_from_the_app_is_not_markup():
     assert "Give their name and their GitHub login." in needs["steps"][-2]["sb"] and needs["steps"][-1]["value"] == 0
     evil = dict(APP_STATE, person="<img src=x onerror=alert(1)>", line="<b>x</b>")
     sb = go_app([desktop(evil), OPEN, typed("name", "sam"), typed("github", "sam-codes"), MAKE])["steps"][-1]["sb"]
-    assert "<img" not in sb and "<b>x</b>" not in sb and "&lt;img" in sb
+    assert "<img src=x" not in sb and "<b>x</b>" not in sb and "&lt;img" in sb   # the brand mark is the side bar's one real <img>
 
 
 def test_without_the_switch_or_without_the_app_the_panel_is_as_before():

@@ -502,7 +502,7 @@ def test_text_from_the_graph_and_from_helpers_is_never_markup():
     assert "<img" not in out["screen"] and "&lt;img" in out["screen"]
     out = run(ans, steps=[click("edit")])   # the editor too: step text, part titles, the select's options
     assert "<img" not in out["screen"] and "&lt;img" in out["screen"]
-    assert "<img" not in out["sb"] and "<img" not in out["tb"]
+    assert "<img src=x" not in out["sb"] and "<img src=x" not in out["tb"]   # the brand mark is the side bar's one real <img>
 
 
 def test_the_statement_and_the_names_in_a_run_panel_are_text_too(stub):
