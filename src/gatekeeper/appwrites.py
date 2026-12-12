@@ -166,8 +166,8 @@ class AppWrites:
 
     def _need_person(self) -> str:
         if self.person is None:
-            from . import judgepath
-            raise WriteError(503, judgepath.no_person_words(self.root, "this page server was started without --person, so it confirms "
+            from . import judgecopy
+            raise WriteError(503, judgecopy.no_person_words(self.root, "this page server was started without --person, so it confirms "
                                                                       "for nobody"))
         return self.person
 

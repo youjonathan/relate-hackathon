@@ -46,6 +46,8 @@ import secrets
 from unittest import mock
 
 from . import githubadmit, githubkeys, keys, ownerkeyio, session, slips, switches, teamrelease
+from . import judgecopy
+from .judgecopy import JUDGE_FILE, NO_CONFIRM, is_owned_copy, no_person_words   # offline, so the page server's writes can use them
 from . import copy as copy_mod
 from .invitecodes import COPY_SUFFIX, HELPER_SUFFIX, Home, StartError
 from .name import DISPLAY_NAME
@@ -61,7 +63,6 @@ MAKE_EXAMPLE = REPO / "demo" / "sessions" / "make_example.py"
 COPY_NAME = PERSON + COPY_SUFFIX    # the judge's own laptop in an owned copy
 HELPER = COPY_NAME + HELPER_SUFFIX  # the one helper identity of the judge's laptop: their own Claude Code helpers write through it
 MODE = "tell"                       # what the hooks do (start.DEFAULT_MODE)
-JUDGE_FILE = "judge.json"           # in the home, beside `start.json`
 HOME_PREFIX = "judge-"
 SKIP = shutil.ignore_patterns("node_modules", "__pycache__", ".pytest_cache", ".expo", ".venv", "*.pyc", ".DS_Store")
 CLAUDE_PLACES = (".local/bin/claude", ".claude/local/claude")   # where Claude Code's own installer puts it, under HOME
@@ -374,30 +375,12 @@ def stop_team(home: Path) -> None:
 # ---- what the page server answers (GET /api/judge, POST /api/judge/tour-seen) -----------------------------------
 
 # stand-in words (picks page): the one line for a judge's own copy that has no person; the page (app.js NO_CONFIRM) says the same
-NO_CONFIRM = ("To confirm changes, sign in with GitHub first (File menu). Then choose Start a project (File menu), "
-              "press Try the example again and pick a new folder name.")
-
-
-def no_person_words(copy_dir, usual: str) -> str:
-    """What a page server with no person says: NO_CONFIRM on a judge's own copy (a judge cannot start the server with
-    `--person`), `usual` on any other copy."""
-    return NO_CONFIRM if is_owned_copy(copy_dir) else usual
 
 def _judge_file(copy_dir) -> Path:
     return Path(copy_dir).parent / JUDGE_FILE
 
 
-def _read(copy_dir) -> dict | None:
-    """The home's judge.json when the copy is a judge's copy (its start.json says so), else None."""
-    home = Path(copy_dir).parent
-    try:
-        state = json.loads((home / "start.json").read_text(encoding="utf-8"))
-        data = json.loads((home / JUDGE_FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(state, dict) or state.get("judge") is not True or not isinstance(data, dict):
-        return None
-    return data
+_read = judgecopy.read
 
 
 def page_state(copy_dir) -> dict:
@@ -418,10 +401,6 @@ def is_judge_copy(copy_dir) -> bool:
     return _read(copy_dir) is not None
 
 
-def is_owned_copy(copy_dir) -> bool:
-    """A judge's copy the judge owns (`make_owned`: judge.json says `owned`), not the played viewer copy."""
-    data = _read(copy_dir)
-    return data is not None and data.get("owned") is True
 
 
 def owned_person(copy_dir) -> str | None:
