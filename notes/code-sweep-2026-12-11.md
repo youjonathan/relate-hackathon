@@ -392,3 +392,42 @@ pages, and 3 small labels with a hairline.
 - Dots in people's colours in the side bar and the amber unread dot carry meaning.
 - The side bar and the open Talk panel show none of the habits.
 - Sameness across the table screens partly suits a work tool; character matters most on the screens people land on, and those have it.
+
+---
+
+## 7. What was applied, and the test result
+
+Everything here is on the local branch `claude/code-sweep-f925bd`, which sits on `c1f5aa5d`
+(the release v1.0.0). Nothing was pushed: Devpost allows no push to the repository during
+judging (2026-12-12 to 2026-12-16), so the pull request waits until Jonathan says judging is over.
+
+**Applied: 36 of List A's 38 in full, 2 in part.** Eight commits, one per group, each built by
+one builder and checked by a reviewer who had not seen it built.
+- A22 in part: `signins.LABEL_MAX` is gone; `handoutauto.CONFIRM` stays because
+  `demo/stories/make_try.py` and `tools/orchestrator-check/world.py` read it; `handoutauto.HANDED`
+  stays because its line carries a wording marker.
+- A24 in part: `hooks.py` and `claimcheck.py` use a constant; `holders.SWITCH` stays as it is
+  because `always_on.py` and tests read it.
+
+**What the reviews found, and what happened to each:**
+- `oscompat.py`'s shortened module docstring had three inaccuracies (a sentence untrue of some
+  functions, an unclear "both raise", three caller contracts dropped). Fixed in commit `67830a3c`.
+- `app.js`'s new constant for the "Copied" label sat where `tests/js/frame_copy.test.cjs`, which
+  runs a slice of the file, could not see it; the test would fail though the app was fine. The
+  first full run confirmed it. Fixed in commit `2f6156af` by declaring it beside its function.
+- Six groups passed with only nitpicks, which were left.
+
+**One test fixed that the sweep did not break:** `tests/test_crew_routes.py` expected a
+30-minute research run; the app shortens a run once the event's deadline is near or past, and
+the test world's deadline was 6:00 PM on 2026-12-11. It fails the same way on the released
+commit. Commit `ef21052c` makes the test hold on either side of the deadline (test only).
+
+**The full test set on Modal, on commit `ef21052c`: 459 of 459 test files, 11,541 passed,
+98 skipped, 0 failed.** It took two full runs: the first (on `2e92ef0a`) had the two failures
+above; the second was split differently between its launches and covered 426 files in twelve
+parts, so the remaining 33 were run by name. The skips are the tests that need a Mac, the real
+`codex`, or Windows. The `realtime` tests are not part of this set. The run's output files are
+in `checks/output/full-suite-modal-2026-12-12-02*.txt`, left uncommitted.
+
+**Not applied:** all 74 of List B (B1 was fixed in the release itself) and everything in
+section 6.
