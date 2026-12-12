@@ -211,11 +211,6 @@ def test_wants_change_with_a_version_but_no_usable_state_is_a_problem_not_a_fail
     ("facts not a list", answer(sentences=[{"text": "S.", "facts": "f1"}]), STATE, "cites no line"),
     ("sentence cites an unknown fact", answer(sentences=[{"text": "S.", "facts": ["f99"]}]), STATE, "does not exist"),
     ("sentence cites a non-text id", answer(sentences=[{"text": "S.", "facts": [1]}]), STATE, "does not exist"),
-    ("seven different facts", answer(sentences=[{"text": "S.", "facts": [f"f{i}" for i in range(1, 8)]}]), STATE,
-     "more than 6 lines"),
-    ("seven facts over two sentences", answer(sentences=[{"text": "S.", "facts": ["f1", "f2", "f3", "f4"]},
-                                                         {"text": "T.", "facts": ["f5", "f6", "f7"]}]), STATE,
-     "more than 6 lines"),
 ])
 def test_each_wrong_answer_fails_whole_with_one_plain_line(name, raw, state, words):
     with pytest.raises(TalkError) as e:
@@ -230,6 +225,16 @@ def test_exactly_the_limits_pass():
     assert len(out["sentences"]) == 4
     six = answer(sentences=[{"text": "S.", "facts": [f"f{i}" for i in range(1, 7)]}])
     assert len(talk.validate_answer(six, FACTS, STATE, PASTED)["sentences"][0]["facts"]) == 6
+
+
+def test_an_answer_resting_on_more_than_six_lines_is_kept_with_its_first_six():
+    seven = answer(sentences=[{"text": "S.", "facts": [f"f{i}" for i in range(1, 8)]}])
+    out = talk.validate_answer(seven, FACTS, STATE, PASTED)
+    assert [x["text"] for x in out["sentences"]] == ["S."] and out["sentences"][0]["facts"] == [f"f{i}" for i in range(1, 7)]
+    two = answer(sentences=[{"text": "S.", "facts": ["f1", "f2", "f3", "f4"]}, {"text": "T.", "facts": ["f5", "f6", "f7"]},
+                            {"text": "U.", "facts": ["f7"]}])
+    out = talk.validate_answer(two, FACTS, STATE, PASTED)
+    assert [(x["text"], x["facts"]) for x in out["sentences"]] == [("S.", ["f1", "f2", "f3", "f4"]), ("T.", ["f5", "f6"])]
 
 
 def test_an_answer_with_no_facts_at_all_cannot_cite():

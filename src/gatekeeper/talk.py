@@ -767,8 +767,10 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
         ids = list(dict.fromkeys(ids))
         cited += [fid for fid in ids if fid not in cited]
         sentences.append({"text": text, "facts": ids})
-    if len(cited) > TALK["cited_max"]:
-        raise _bad(f"it rests on more than {TALK['cited_max']} lines of the plan")
+    if len(cited) > TALK["cited_max"]:   # keep the answer: only its first `cited_max` lines of the plan stay, and a sentence
+        cited = cited[:TALK["cited_max"]]  # that rests on none of them is left out (the first always keeps its first line)
+        sentences = [{"text": x["text"], "facts": [f for f in x["facts"] if f in cited]} for x in sentences]
+        sentences = [x for x in sentences if x["facts"]]
     change, plan, problem = None, None, ""
     earlier = "\n".join(f["line"] for f in facts_ if f["kind"] == "TalkTurn" and f["id"] in cited)
     if first:
