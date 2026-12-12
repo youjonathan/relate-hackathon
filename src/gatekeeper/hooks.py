@@ -121,6 +121,9 @@ MESSAGES_VIEW = 200  # the most unheard messages the view carries (the hook cuts
 PINS_SWITCH = "pins"  # the pins' switch (docs/pins.md): a pin is heard, and the pin-reply command works, only with it on
 PINS_SHOWN = 10  # the most pins one step shows a helper (one picture's pins come as one note)
 PINS_VIEW = 200  # the most unheard pins the view carries
+SESSION_ID_MAX = 500  # a session id kept in its Session item is cut here
+FOLDER_MAX = 1000  # a folder path kept in its Session item is cut here
+TOLD_KEPT = 200  # the most ids a session's state keeps of the hand-offs, pins and messages it was told (the oldest are dropped)
 MESSAGE_TEXT_MAX = 500  # a message's words and a question shown with it are cut here (a message is at most 500 characters)
 # the events this program is installed for, each in every mode
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd", "SubagentStop")  # (`SubagentStop` is Claude Code's only: Codex has no sub-helper moment)
@@ -131,6 +134,7 @@ WAKE_POLL = 5.0  # seconds between the waiter's looks at the gatekeeper: a wake 
 SWITCH_ASK = "sayback_ask"  # the switch for the ask at a turn's end
 SWITCH_DECIDED = "decided"  # the switch for the screens that show a helper's lines and a person's overturns of them (the say-back line about an overturn is shown there)
 SWITCH_WAKE = "wake"  # the switch for waking an idle Claude Code session
+SWITCH_PART_REPORTS = "part_reports"  # the switch for the report a helper writes when its part ends (`partreport`)
 SWITCH_NO_DOUBLE = "no_double_take"  # the switch for turning away a claim on a part another live helper holds (`claimcheck`)
 # what the queued message says by itself (`codexwake.TEXT`), for a session whose hook does not run (a reinstall still to be approved in
 # `/hooks`): the facts and the command come from the hook, which ends its text with `WAKE_READ` or `WAKE_QUIET`. Kept here so a
@@ -1435,7 +1439,8 @@ def pin_note(group: list[dict], copy_dir, session: str = "SESSION_ID", agent: st
 
 def pin_groups(sent: list[dict], skip: set, limit: int, used: int) -> list[list[dict]]:
     """The unheard pins not in `skip`, grouped by picture (the oldest picture first): whole groups while they fit in
-    `PINS_SHOWN` pins and `limit` characters; the first group is cut to `PINS_SHOWN` pins and always shown."""
+    `PINS_SHOWN` pins; every group is cut to `PINS_SHOWN` pins and the first is always shown. `limit` and `used` are not
+    applied here: the caller keeps its own count of characters against `limit`."""
     groups: dict = {}
     for p in sent:
         if p["id"] not in skip:
@@ -1633,8 +1638,8 @@ class Run:
             state = ag["session"] = "start"
         sid = session_item_id(self.copy_name, self.agent_id)
         add = {"action": "add_item", "kind": "Session", "item_id": sid,
-               "fields": {"session": self.session[:500], "reach": reach_of(self.program, self.session),
-                          "folder": str(self.folder)[:1000]}}
+               "fields": {"session": self.session[:SESSION_ID_MAX], "reach": reach_of(self.program, self.session),
+                          "folder": str(self.folder)[:FOLDER_MAX]}}
         link = {"action": "add_link", "link": "REGISTERED", "from_id": self.agent_id, "to_id": sid}
         if state == "start":
             outcome = self.gate.submit(add, note=False)
@@ -1893,7 +1898,7 @@ class Run:
             kept = ag.setdefault("told_handouts", [])
             fresh = [i for i in dict.fromkeys(woken_h) if i not in kept]
             kept.extend(fresh)
-            del kept[:-200]
+            del kept[:-TOLD_KEPT]
             ag["woken_handouts"] = []
             self.record_handouts_heard([{"id": i} for i in fresh])
         woken_p = ag.get("woken_pins") or []
@@ -1901,7 +1906,7 @@ class Run:
             kept = ag.setdefault("told_pins", [])
             fresh = [i for i in dict.fromkeys(woken_p) if i not in kept]
             kept.extend(fresh)
-            del kept[:-200]
+            del kept[:-TOLD_KEPT]
             ag["woken_pins"] = []
             self.record_pins_heard([{"id": i} for i in fresh])
         if not woken and not woken_o:
@@ -1972,7 +1977,7 @@ class Run:
             parts[0] += "\n" + ask_team_statement(self.copy, self.session)
         if parts and not self.inner and not stop_mode_stopped and switches.is_on(SWITCH_WORK_LIST, self.copy):
             parts[0] += "\n" + give_back_statement(self.copy, self.session, (self.st.data.get("work") or {}).get("choice"))
-        if parts and not self.inner and not stop_mode_stopped and switches.is_on("part_reports", self.copy):
+        if parts and not self.inner and not stop_mode_stopped and switches.is_on(SWITCH_PART_REPORTS, self.copy):
             parts[0] += "\n" + part_report_statement((self.st.data.get("work") or {}).get("choice"))
         used = len(parts[0]) if parts else 0
         told, told_o = [], []
@@ -2096,7 +2101,7 @@ class Run:
         if shown and not waking:
             kept = ag.setdefault("told_handouts", [])
             kept.extend(h["id"] for h in shown)
-            del kept[:-200]
+            del kept[:-TOLD_KEPT]
             if ag.get("woken_handouts"):
                 ag["woken_handouts"] = [i for i in ag["woken_handouts"] if i not in {h["id"] for h in shown}]
         return shown, again, ("\n\n".join(lines) if lines else None)
@@ -2151,7 +2156,7 @@ class Run:
         if shown and not waking:
             kept = ag.setdefault("told_pins", [])
             kept.extend(p["id"] for p in shown)
-            del kept[:-200]
+            del kept[:-TOLD_KEPT]
             if ag.get("woken_pins"):
                 ag["woken_pins"] = [i for i in ag["woken_pins"] if i not in {p["id"] for p in shown}]
         return shown, again, ("\n\n".join(notes) if notes else None)
@@ -2195,7 +2200,7 @@ class Run:
         if shown:
             kept = ag.setdefault("told_messages", [])
             kept.extend(m["id"] for m in shown)
-            del kept[:-200]
+            del kept[:-TOLD_KEPT]
         return shown, again, ("\n\n".join(lines) if lines else None)
 
     def record_messages_heard(self, messages: list[dict]) -> None:
@@ -4622,7 +4627,7 @@ def give_back(copy_dir, reason: str, note: str | None = None, folder=None, sessi
         raise HooksError(f"{DISPLAY_NAME} was asked but did not answer in time; the part may or may not be "  # stand-in words (picks page)
                          "given back, and nothing was noted. Check again before asking twice") from None
     lines = [f"The part {part} is given back to the open list with its note at {path} on {branch}."]   # stand-in words (picks page)
-    if switches.is_on("part_reports", copy):   # the part reports: the note is the report; one that cannot be recorded never undoes the give-back
+    if switches.is_on(SWITCH_PART_REPORTS, copy):   # the part reports: the note is the report; one that cannot be recorded never undoes the give-back
         from . import partreport
         try:
             text = partreport.read_on_branch(base, branch, path)

@@ -39,6 +39,7 @@ SLIP_LINES = (
 NOTE_DIR = ".all-nighter/given-back"   # where a state note lives in the repo, one file per part: <NOTE_DIR>/<part id>.md
 WHY_MAX = 300
 TESTS_MAX = 300
+TESTS_CUT_MAX = 10 * TESTS_MAX   # a tests line longer than this is cut before it is cleaned down to `TESTS_MAX`
 
 # stand-in words (picks page): the plain line each reason gives in the record and on the work list
 REASON_WHY = {
@@ -265,7 +266,7 @@ def record(copy_dir, part: str, reason: str, note: str, branch: str, commit: str
     if not _PART.fullmatch(part) or fields["note"] != note_path(part):   # the note is where the program says, never a path a helper names
         raise GiveBackError(f"The note must be at {note_path(part)}, so nothing was recorded.")   # stand-in words (picks page)
     check_branch(fields["branch"])
-    fields["tests"] = clean_tests(_line(tests, "tests", False, 10 * TESTS_MAX, cut=True))
+    fields["tests"] = clean_tests(_line(tests, "tests", False, TESTS_CUT_MAX, cut=True))
     fields["why"] = _line(why or REASON_WHY[reason], "why", True, WHY_MAX)
     name = client.copy_name(copy)
     if name is None:

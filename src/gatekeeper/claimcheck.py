@@ -16,6 +16,8 @@ moment on one laptop (both read before either is written). The part then shows a
 from datetime import datetime, timezone
 from pathlib import Path
 
+FRESH_HELPER_SWITCH = "fresh_helper"  # the switch for a tired helper hearing no hand-off (`freshhelper`)
+
 
 def _handout_for(conn, part: str) -> dict | None:
     from . import handout, sorting
@@ -44,7 +46,7 @@ def _tired(copy: Path, agent_id: str | None, carried: dict | None = None) -> boo
         return False
     try:
         from . import freshhelper, switches
-        if not switches.is_on("fresh_helper", copy):
+        if not switches.is_on(FRESH_HELPER_SWITCH, copy):
             return False
         if carried is not None:
             return bool(freshhelper.tired(None, copy, agent_id, count=carried.get(agent_id, 0)))
@@ -89,7 +91,7 @@ def facts(conn, part: str, copy: Path | None = None) -> dict:
     from . import freshhelper, holders, switches
     out = {"held": holders.holders(holders.read_rows(conn)).get(part, []), "handout": _handout_for(conn, part),
            "title": _title(conn, part)}
-    if switches.is_on("fresh_helper", copy):
+    if switches.is_on(FRESH_HELPER_SWITCH, copy):
         out["carried"] = freshhelper.carried_all(conn)
     return out
 
