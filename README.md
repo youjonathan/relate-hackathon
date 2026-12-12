@@ -4,7 +4,7 @@ Remember your last hackathon? Everyone had their own AI agents, and half the nig
 
 All-Nighter is one app where your team's agents work from one plan, kept in a Relate graph on every laptop. It takes care of the logistics of building with a team, so you can bring a bigger idea.
 
-Watch the two-minute film: FILM-LINK <!-- waits on landing: the film link, once Jonathan uploads it -->
+Watch the two-minute film: https://youtu.be/WC4741p0OdQ
 
 The pictures show an example team: Jonathan, Matthew and Emma are building Clipboard, an iPhone app that keeps what you copy.
 
@@ -15,8 +15,6 @@ The pictures show an example team: Jonathan, Matthew and Emma are building Clipb
 **Building, with the work split up.** Each agent takes a part of the plan; the Agents screen lists each agent's task. Type "pull an all-nighter" or "start the night" in Talk, and agents start on the plan's next ready parts. Or a person runs `claude` in the project folder, and that agent appears when it starts.
 
 **Design.** Point at a spot in your product, and the agent that owns that part builds three or four versions in real code and names its pick. Click one to see it up close; "Use this" builds it.
-
-![The Design screen: four versions of one spot side by side, the agent's pick outlined](docs/screens/readme-design.png)
 
 **Is the demo ready?** "Can we demo right now?" on the Event screen walks your demo step by step with each step's test result: what works and what a change broke.
 

@@ -23,7 +23,7 @@ In the saved example the agents are scripted records played through the real gat
 
 ## What was checked
 
-- **Tests:** the full set ran on Modal at commit TESTCOUNT: TESTCOUNT passed, TESTCOUNT skipped, 0 failed. <!-- waits on landing: the final test run --> Run it again with `modal run checks/modal_tests.py`.
+- **Tests:** the full set ran on Modal at commit 83eda22d on 11 December: 10,774 passed, 96 skipped, 1 failed. The one failure was a test that read the clock (it expected "hours left" before the deadline); it was fixed to hold on either side of the deadline and passed on re-run. The changes after that commit (Talk's answers, the film link, pictures and docs) were each tested on their own files. Run it again with `modal run checks/modal_tests.py`.
 - **A fresh clone** was checked on 12/3 at commit `edfabf0`, on the earlier example story, on macOS arm64 and in Linux containers (amd64 and arm64), with `./try` identical to the main checkout's (`checks/fresh_clone.sh`, `checks/output/fresh-clone-mac.txt`, `checks/output/fresh-clone-linux.txt`).
 - **Real agents:** one real Claude Code agent heard a signed change in about 5 seconds; four real agents said it back; one real Codex agent heard a change at its next step and stopped its task; real OpenCode ran the plugin's six cases with a stand-in model. Every claim and its evidence: [evidence.md](evidence.md).
 - **Relate itself:** what was checked about it is in [relate-notes.md](relate-notes.md) and [checks/README.md](../checks/README.md). The page's read-only server is checked in [checks/output/f_readonly_server_writes-mac.txt](../checks/output/f_readonly_server_writes-mac.txt).

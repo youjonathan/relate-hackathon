@@ -8,7 +8,7 @@ On a Mac, paste this in Terminal. It builds the app on your own Mac and opens it
 curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash
 ```
 
-That line installs the newest release. To install exactly release v1.0.0: <!-- waits on landing: release v1.0.0 -->
+That line installs the newest release. To install exactly release v1.0.0:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/v1.0.0/install.sh | bash -s -- --release v1.0.0
@@ -53,7 +53,7 @@ If joining fails, the owner adds the teammate to the repository on GitHub, and t
 
 ## Windows
 
-A one-line PowerShell install exists (`irm https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.ps1 | iex`, [windows.md](windows.md)). It installs the kit and, from release v1.0.0, the Windows app. <!-- waits on landing: release v1.0.0 --> No person has clicked through Windows yet. Linux and an Intel Mac were not run on real hardware.
+A one-line PowerShell install exists (`irm https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.ps1 | iex`, [windows.md](windows.md)). It installs the kit and, from release v1.0.0, the Windows app.  No person has clicked through Windows yet. Linux and an Intel Mac were not run on real hardware.
 
 ## Talk, Claude Code and your own key
 
