@@ -43,7 +43,8 @@ test('every argument after the program is refused, except -psn_', () => {
 });
 
 test('window content size keeps the page shape and the zoom shows the whole page', () => {
-  assert.deepEqual(lib.contentSizeFor({ width: 1512, height: 944 }), { width: 1459, height: 912 });
+  assert.deepEqual(lib.contentSizeFor({ width: 1512, height: 944 }), { width: 1280, height: 800 });
+  assert.deepEqual(lib.contentSizeFor({ width: 1280, height: 700 }), { width: 1068, height: 668 });   // a shorter screen: smaller, never larger
   assert.deepEqual(lib.contentSizeFor({ width: 1280, height: 1000 }), { width: 1280, height: 800 });
   assert.deepEqual(lib.contentSizeFor({ width: 300, height: 300 }), { width: lib.MIN_WIDTH, height: lib.MIN_HEIGHT });
   assert.equal(lib.zoomFor(1440, 900), 1);
