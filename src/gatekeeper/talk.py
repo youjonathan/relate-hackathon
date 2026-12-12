@@ -119,7 +119,9 @@ RESEARCH_LINE = ("The facts may hold lines about the shelf's research reports: a
                  "person reacts to a quoted report passage with a judgment, not a change to the plan. Set it to \"compare\" "
                  "with research.reports (two or more report ids) when the person asks to compare reports they named or "
                  "picked; answer from the reports' own lines, and no new research is needed. Otherwise research.kind is "
-                 "\"\".")
+                 "\"\". A ResearchReport line is only the report's short version: the full report, with its numbered sources, "
+                 "is on the Research page. When asked for sources, say they are numbered in the report on the Research page; "
+                 "never say a report has no sources. Do not give the time a report was written unless asked.")
 
 
 FOOTNOTE_MARK = re.compile(r"\s*\[\^[^\]]*\]")
