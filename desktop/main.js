@@ -253,6 +253,9 @@ function makeWindow() {
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, offscreen: Boolean(selfTestPath),
       preload: path.join(__dirname, 'preload.js'), additionalArguments: [`--relate-desktop-version=${info.version}`] },
   });
+  // the app's pages are one 1440 x 900 stage scaled to the window (applyZoom): the window keeps that shape, so a resize never
+  // leaves a band below the stage (full screen still can, on a screen of another shape)
+  if (!selfTestPath) win.setAspectRatio(lib.PAGE_WIDTH / lib.PAGE_HEIGHT);
   if (!selfTestPath) win.once('ready-to-show', () => { if (!win) return; win.show(); app.focus({ steal: true }); });
   win.on('resize', applyZoom);
   win.webContents.on('did-finish-load', applyZoom);
@@ -355,7 +358,7 @@ function growForProject() {
   const want = lib.projectSizeFor(screen.getDisplayMatching(win.getBounds()).workArea);
   const [w, h] = win.getContentSize();
   if (want.width <= w && want.height <= h) return;
-  win.setContentSize(Math.max(w, want.width), Math.max(h, want.height));
+  win.setContentSize(want.width, want.height);
   win.center();
 }
 
