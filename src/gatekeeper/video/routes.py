@@ -13,9 +13,11 @@ import re
 import shutil
 import subprocess
 import sys
+import secrets
 import tempfile
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -770,8 +772,6 @@ class VideoRoutes:
         is written to the plan."""
         _fields(body, set(), "this route")
         from .. import assistant, talk
-        from datetime import datetime, timezone
-        import secrets
         checkout = self._need_checkout()
         note_id = unquote(note_id)
         rule_words = ""

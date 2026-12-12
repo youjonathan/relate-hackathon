@@ -42,6 +42,7 @@ NO_MESSAGE_OFFER = "this turn has no message offer that is still open"
 DECIDED_FAILED = "All-Nighter's choice could not be written down."
 BAD_WORDS = "the words must be 1 to {} characters, with no character that cannot be kept"
 QUOTE_TEXT_MAX = 2000
+ASKED_REASON_MAX = 200   # the characters of a turn's question kept in the reason of a change drafted from it
 PICKED_MAX = 6
 NO_RESEARCH_START = "Research didn't start: {why}"   # stand-in words (picks page)
 NO_WRITEUP_START = "The write-up could not be started: {why}"   # stand-in words (picks page)
@@ -717,7 +718,7 @@ class TalkWrites:
                 held = handout.current(self.data).get(offer["part"])
             except PageDataError as e:
                 raise WriteError(503, f"the read-only server could not answer: {e}") from None
-            why = f"Asked for in Talk: “{' '.join(rec.get('asked', '').split())[:200]}”"
+            why = f"Asked for in Talk: “{' '.join(rec.get('asked', '').split())[:ASKED_REASON_MAX]}”"
             try:
                 hid = handout.record(self.root, offer["part"], offer["laptop"], why, by=self.person,
                                      replaces=held["handout"] if held else None, brief=brief)
