@@ -64,6 +64,7 @@
     var h = Math.floor(m / 60);
     return h > 99 ? '>99 h' : h + ' h ' + (m % 60) + ' min';   // the longest text: "99 h 59 min"
   }
+  var BRAND_MARK = '/app/brand/all-nighter-mark.svg';   // the real mark; the page server serves it (pageserver.py BRAND_MARK)
   function first(text) { return text ? String(text).trim().charAt(0).toUpperCase() : ''; }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   function cutShort(text) {   // "You paste earlier copies…"
@@ -816,7 +817,7 @@
       (ctx.graph ? (ctx.graph.paths || []).length : null);
     var dot = ctx.lateCount > 0 ? '<span class="dot attn"></span>' : '';
     var brand = displayName() || appName();   // the product's name top left; the project's own name sits quietly under it
-    var h = '<div class="ws"><span class="wsav">' + esc(first(brand)) + '</span><b>' + esc(brand) + '</b>' +
+    var h = '<div class="ws"><span class="wsav"><img src="' + BRAND_MARK + '" alt=""></span><b>' + esc(brand) + '</b>' +
       '</div>' + (idea ? '<div class="wsp">' + esc(idea) + '</div>' : '');
     var seven = switchOn('tabs_seven');
     if (seven) {   // seven rows; the rest of the old rows are sections of these screens (Settings has its own gear below)

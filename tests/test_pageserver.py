@@ -298,8 +298,8 @@ def test_the_removed_talk_screen_files_are_not_served_and_the_dock_files_are(ser
 def test_every_app_file_is_in_the_table_and_is_on_disk(server):
     _, port, _ = server
     from gatekeeper.pageserver import APP_FILES
-    from gatekeeper.pageserver import FONT_FILES
-    assert APP_FILES == {**STATIC, **FONT_FILES, "bloom.js": "text/javascript", "sky.js": "text/javascript", "sky.css": "text/css",
+    from gatekeeper.pageserver import FONT_FILES, BRAND_MARK, BRAND_MARK_KIND
+    assert APP_FILES == {**STATIC, **FONT_FILES, BRAND_MARK: BRAND_MARK_KIND, "bloom.js": "text/javascript", "sky.js": "text/javascript", "sky.css": "text/css",
                          "product-live.js": "text/javascript", "product-live.css": "text/css",
                          "vendor/xterm/xterm.js": "text/javascript", "vendor/xterm/xterm.css": "text/css",
                          "vendor/xterm/LICENSE": "text/plain", "vendor/xterm/SOURCE.md": "text/plain"}

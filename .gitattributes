@@ -8,3 +8,6 @@ templates/** -text
 # The desktop app's sources, pages and test fixtures are read as text by its own tests (source-text checks, page snapshots): LF on every checkout.
 desktop/** text eol=lf
 *.woff2 binary
+*.png binary
+*.icns binary
+*.svg -text

@@ -1,6 +1,6 @@
 <!doctype html>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; script-src 'unsafe-inline'">
 <title>Sign in with GitHub</title>
 <link rel="stylesheet" href="app.css">
 <style>
@@ -9,6 +9,10 @@
   #notice { color: var(--attn); }
   /* on setup's way to Start a project the first screen already showed the name: the step number leads instead; the why is the quiet print */
   body:has(#stepsignin:not([hidden])) .brand, body:has(#stepsignin:not([hidden])) .brandline { display: none; }
+  /* the end card's lockup, name under the mark: mark 56px, name 0.384 of it (21.504px), gap 0.225 of it (12.6px) */
+  .brand { display: flex; flex-direction: column; align-items: flex-start; gap: 12.6px; margin: 0 0 1em;
+    font: 400 21.504px/1 "PT Serif Caption", Georgia, serif; letter-spacing: 0; text-transform: none; color: #E8E9EC; }
+  .brandmark { display: block; width: 56px; height: 56px; }
   #why { font-size: 14px; line-height: 21px; color: var(--text3); }
   /* with the judge's block showing, its button is the page's one main button; the GitHub button takes the quiet look */
   body:has(#judge:not([hidden])) #github button.main { background: var(--raised); border-color: var(--line2); color: var(--text); }
@@ -19,7 +23,7 @@
 </style>
 <body class="sheet">
 <!-- stand-in words (picks page) -->
-<p class="brand">All-Nighter</p>
+<p class="brand"><img class="brandmark" src="brand/all-nighter-mark.svg" alt="">All-Nighter</p>
 <p class="brandline">Keeps every AI agent on your team working from the latest plan.</p>
 <!-- The judge's path: shown only when the switch judge_path is on. stand-in words (picks page) for every line in this block. -->
 <div id="judge" hidden>

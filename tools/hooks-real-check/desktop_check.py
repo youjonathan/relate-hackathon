@@ -29,7 +29,7 @@ from gatekeeper.pagedata import ReadOnlyConnection  # noqa: E402
 from test_changes import World, first, second, b64, L, JONATHAN  # noqa: E402
 
 # the hooks and the claim command point at the main checkout, so they keep working when a worktree goes
-MAIN = Path("/Users/jonathanyou/Projects/relate-hackathon")
+MAIN = Path(os.environ.get("RELATE_MAIN") or Path.home() / "Projects" / "relate-hackathon")
 PYTHON = str(MAIN / ".venv" / "bin" / "python")
 ENV = {**os.environ, "PYTHONPATH": str(MAIN / "src"), "DO_NOT_TRACK": "1"}
 WATCH_SECONDS = int(os.environ.get("WATCH_MINUTES", "30")) * 60
