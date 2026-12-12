@@ -24,6 +24,7 @@
     crumb: 'Design',
     hint: 'Click the spot that should change.',
     none: 'There is no picture of the product yet.',
+    drawnHint: 'To pin a change, press Use a picture on Product.',
     unreadable: 'The pins could not be read just now.',
     partNone: 'Not about one part',
     ownerWorks: ' works on ',
@@ -129,6 +130,11 @@
     var here = steps.filter(function (p) { return p.here !== false; });
     var pic = newest(here.length ? here : steps);
     return pic ? { pic: pic, regions: [], titles: {} } : null;
+  }
+  // With no picture, the plan's drawn layout (the Product screen's drawing, by the same product kit) is shown, with no pinning on it.
+  function drawn() {
+    var d = S.drawing;
+    return d && d.tree && !(d.shows === 'picture' && d.picture) && typeof App !== 'undefined' && App.productKit && App.productKit.render ? d : null;
   }
   function partTitle(prod, id) {
     if (prod.titles[id]) return prod.titles[id];
@@ -339,7 +345,9 @@
     var round = stageRound();
     if (round && S.compares[round.id]) return h + stageHtml(round) + '</div></div>' + zoomHtml(round);
     var prod = shown();
-    h += prod ? pointingHtml(prod) : '<div class="dz-working s13 t2">' + esc(W.none) + '</div>';
+    if (prod) h += pointingHtml(prod);
+    else if (drawn()) h += '<div class="dz-box"><div class="dz-drawn" data-dz-drawn></div></div><div class="dz-working s13 t2">' + esc(W.drawnHint) + '</div>';
+    else h += '<div class="dz-working s13 t2">' + esc(W.none) + '</div>';
     return h + '</div></div>';
   }
 
@@ -588,6 +596,13 @@
       kids.forEach(function (c) { inner.appendChild(c); });
       if (k && k._screen) k._screen.appendChild(inner);
       if (k) kits.push({ h: h, k: k });
+    }
+    var dh = el.querySelector('[data-dz-drawn]'), d = S && drawn();
+    if (dh && d && !dh.querySelector('.pk-root')) {
+      var parts = list(d.parts).filter(function (p) { return !(p.parent && (p.state === 'being-drawn' || p.state === 'not-placed')); })
+        .map(function (p) { return { id: p.id, title: String(p.title || p.id), state: p.state || 'live' }; });
+      var dk = kit.render(dh, { frame: d.frame, tree: d.tree, parts: parts, selected: null, tags: true });
+      if (dk) kits.push({ h: dh, k: dk });
     }
   }
   // A redraw rebuilds the markup, and a fresh <img> shows nothing until it is fetched again: the pictures already on the screen
