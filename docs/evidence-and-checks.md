@@ -36,5 +36,5 @@ The full table, with where each item is stated: [evidence.md](evidence.md).
 - No person has clicked through Windows. An Intel Mac and Linux on real hardware were not run.
 - Signing with a real fingerprint reader: only software passkeys and Chromium's virtual authenticator are tested.
 - OpenCode's plugin has limits of its own ([limits.md](limits.md)). The switch `wake` (an on/off setting in `src/gatekeeper/app/switches.json`, on by default) wakes an idle Claude Code or Codex agent; the Codex wake was tested only with a stand-in model ([always-on.md](always-on.md)).
-- The Mac app has no icon of its own yet.
+- The Mac app's icon (the All-Nighter mark, `desktop/build/icon.icns`) has not been checked inside a packaged build by a person.
 - The relay (a Cloudflare Worker that could hold a key for you) is not deployed, and the app does not use it.
