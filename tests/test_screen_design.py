@@ -242,3 +242,23 @@ def test_the_card_goes_right_when_it_fits_in_the_panel_else_left_else_stays_insi
     assert card["side"] == "right" and card["shift"] == -(220 + 14 + 8 - 100) and "translate(-142px," in s
     card, s = card_place(100, 60)
     assert card["side"] == "left" and card["shift"] == 220 + 14 + 8 - 100 and "translate(142px," in s
+
+
+DRAWN = {"shows": "drawn", "frame": "phone", "parts": [PASTE, KEYBOARD],
+         "tree": {"type": "screen", "children": [{"type": "nav_bar", "text": "Jordan Lee"}, {"type": "keyboard", "part": KEYBOARD["id"]}]}}
+
+
+def test_with_no_picture_the_plans_drawn_layout_shows_with_one_line_and_no_pinning(tmp_path):
+    kit = tmp_path / "kit-stub.js"   # stands in for product-kit.js: records each render so the test sees the drawing was drawn
+    kit.write_text("window.App.productKit = { render: function (h, o) { window.App.kitSeen = (window.App.kitSeen || []).concat([o.frame + ':' + o.tree.type + ':' + o.parts.length]);"
+                   " return { destroy: function () {} }; } };\n")
+    ex = {"/api/product/drawing?version=" + VER: DRAWN}
+    out = run_app({"defaults": True, "hash": "#/design", "steps": [point(0.4, 0.5), {"eval": "JSON.stringify(App.kitSeen || [])"}],
+                   "answers": {"/api/switches": {**ON, "product_drawn": True}, "/api/pins": pins_answer(pictures=[]), "/api/design": design(), **ex}},
+                  str(kit), *FILES)
+    s = out["screen"]
+    assert "data-dz-drawn" in s and "To pin a change, press Use a picture on Product." in text(s)
+    assert "no picture of the product yet" not in text(s) and "dz-pic" not in s and "dz-card" not in s   # a click on the drawing pins nothing
+    assert "phone:screen:2" in json.dumps(out)
+    none = run(pins=pins_answer(pictures=[]), switches={**ON, "product_drawn": True}, extra={"/api/product/drawing?version=" + VER: {"shows": "none", "parts": []}}, defaults=True)["screen"]
+    assert "no picture of the product yet" in text(none) and "data-dz-drawn" not in none
