@@ -50,7 +50,8 @@ GONE_B = "”, which is no longer in the plan."
 HELD_BACK = "This answer looked back through old chat, so it offers nothing to an agent. Type what you want sent in your own words."
 KEPT = "Kept on this laptop only"
 ANSWERED_IN_YOU = "Answered in You: only you see this"   # stand-in words (picks page): Team's one line where a kept answer would be
-NOT_SAID = "The plan does not say."
+NOT_SAID = ("The plan does not cover that yet. Ask me about the plan, ask for research, "
+            "or describe a change to make.")   # stand-in words (picks page)
 WAITING = "Reading the plan…"
 NO_ANSWER = "No answer could be written."
 BRIEF_LABEL = "Brief for the helper"
@@ -396,6 +397,8 @@ def turn_messages(t: dict, person: str | None) -> list:
         for i, s in enumerate(t.get("sentences") or []):
             out.append(msg(f"{tid}:s{i}", "agent", s["text"], at, rests_on=_rests(t, s.get("rests") or []),
                            act=talkacts.warned(s["text"]) if kind == "says" and talkacts.SAYS.match(s["text"]) else None))   # only the heads-up when two parts touch is an action; the run's own start line is All-Nighter speaking
+    elif by != person and asked and "?" not in asked:
+        pass   # a teammate's plain statement that the plan does not answer: no reply line under it
     else:
         out.append(msg(f"{tid}:s0", "agent", NOT_SAID, at))
     last = out[-1] if len(out) > first else None

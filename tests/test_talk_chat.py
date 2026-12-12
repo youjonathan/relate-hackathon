@@ -116,7 +116,7 @@ def test_an_answer_is_one_message_for_each_sentence_with_its_lines_and_the_notes
     # a question the plan cannot answer
     nothing = page.ask("What will the weather be on Sunday?")
     texts = [m["text"] for m in feed(page)["you"]["messages"] if m["id"].startswith(nothing["id"])]
-    assert texts == ["What will the weather be on Sunday?", "The plan does not say."]
+    assert texts == ["What will the weather be on Sunday?", talkchat.NOT_SAID]
 
 
 def test_a_question_asked_to_everyone_is_in_team_and_a_turn_for_another_person_alone_is_in_neither(page):
