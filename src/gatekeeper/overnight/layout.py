@@ -95,6 +95,8 @@ from gatekeeper.start import project_of
 DISPLAY = name.DISPLAY_NAME
 SCRIPT = Path(__file__).resolve().parents[3] / "all-nighter"
 KIT_START = SCRIPT.parent / "start"
+DEFAULT_TEST_TIMEOUT_MIN = 20   # minutes a merge's test command may take when the run is given no limit
+MAX_HELPERS = 4                 # the most helpers at once a run or a laptop may have
 
 
 def command(sub: str, project=None, home=None, idea=None) -> str:

@@ -43,7 +43,7 @@ def stamp() -> str:
 def token_in_environment() -> str | None:
     """The Claude token this process holds, when it is a real one (20 characters or more)."""
     value = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or ""
-    return value if len(value) >= 20 else None
+    return value if len(value) >= TOKEN_MIN_LENGTH else None
 
 
 def keys_from(fd: int | None) -> list[str]:
@@ -61,6 +61,7 @@ def keys_from(fd: int | None) -> list[str]:
                   key=lambda t: -len(t))
 
 
+TOKEN_MIN_LENGTH = 20  # characters a Claude token has at least; anything shorter is not taken for one
 KEYS_EVERY = 60.0  # seconds between the wrapper's own reads of the kit's keys
 
 
@@ -141,11 +142,6 @@ def _when(until: str | None) -> float | None:
     if when.tzinfo is None:
         when = when.replace(tzinfo=timezone.utc)
     return when.timestamp()
-
-
-def time_up(until: str | None) -> bool:
-    when = _when(until)
-    return when is not None and time.time() >= when + UNTIL_SLACK
 
 
 HARD_HOURS = 24.0   # a helper's stop time is never later than this long after its wrapper began (a change moves a run's stop time by at most this much)

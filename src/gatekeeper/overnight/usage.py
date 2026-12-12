@@ -497,8 +497,3 @@ def newest_readings(run: RunPaths, records: list[dict]) -> dict:
     found.sort(key=lambda r: r["at"])
     return {"week": next((r for r in reversed(found) if r["window"] == WEEK), None),
             "five_hour": next((r for r in reversed(found) if r["window"] == "five_hour"), None)}
-
-
-def _last_stamp(stream: Path) -> str:
-    lines = read_stamped(stream)
-    return lines[-1][0] if lines else ""

@@ -48,6 +48,9 @@ HEARTBEAT_EVERY = 30.0
 FORK_LINE = "the idea has two current versions: a person must pick a version first"
 SCRIPT = layout.SCRIPT
 GROUP_WAIT = 15.0       # seconds to wait for a stopped helper's group to be empty
+TERM_WAIT = 10.0         # seconds a stopped helper's leftover processes get after SIGTERM before SIGKILL
+KILL_WAIT = 5.0          # seconds they get after SIGKILL to be gone
+GROUP_KILL_WAIT = 5      # seconds to wait for a killed process group to be empty
 START_WAIT = 20.0       # seconds the detached start waits for the runner to say it is alive
 
 
@@ -531,7 +534,7 @@ def _start_locked(args, held: contextlib.ExitStack) -> int:
     else:
         until = parse_until(args.until)
         cap = usage.parse_cap(args.cap)
-    timeout_min = getattr(args, "test_timeout", 20)
+    timeout_min = getattr(args, "test_timeout", layout.DEFAULT_TEST_TIMEOUT_MIN)
     if not isinstance(timeout_min, int) or isinstance(timeout_min, bool) or timeout_min < 1:
         raise OvernightError("the test time limit must be at least 1 minute")
     if timeout_min > MAX_TEST_TIMEOUT_MIN:
@@ -971,7 +974,7 @@ class Night:
             what = f"it now keeps {int(value)}% of each account's usage free"
         elif setting == "helpers":
             number = int(value)
-            own = slots.read_settings(self.kit.home)["helpers"] if self.laptop_slots else 4
+            own = slots.read_settings(self.kit.home)["helpers"] if self.laptop_slots else layout.MAX_HELPERS
             self.settings["helpers"] = min(number, own)
             what = f"it now runs {min(number, own)} helper{'' if min(number, own) == 1 else 's'} at once" + (
                 f" (this laptop allows {own})" if number > own else "")
@@ -1039,7 +1042,7 @@ class Night:
         """Takes a full-test-run slot for a merge's test command (`merge.try_merge`'s `test_slot`), waiting no longer than the
         test command itself may take; None when none came free by then. A stop does not end the wait: a helper that finished
         before the stop is still merged at the end, and at a stop the helpers holding slots are stopped, which frees them."""
-        return slots.take(self.kit.home, "test", timeout=60 * float(self.settings.get("test_timeout_min", 20)),
+        return slots.take(self.kit.home, "test", timeout=60 * float(self.settings.get("test_timeout_min", layout.DEFAULT_TEST_TIMEOUT_MIN)),
                           on_wait=lambda: self.say(
                               "a merge waits for a free full-test-run slot: this laptop's full test runs are all going"))  # stand-in words (picks page)
 
@@ -1569,7 +1572,7 @@ class Night:
                 oscompat.kill_group(pid, procs.KILL)
             except (ProcessLookupError, PermissionError):
                 pass
-            end = time.monotonic() + 5
+            end = time.monotonic() + GROUP_KILL_WAIT
             while time.monotonic() < end and procs.any_left(pid):
                 time.sleep(0.1)
 
@@ -1612,7 +1615,7 @@ class Night:
                           "helper's folder, so it was not signalled")
             return
         self.say(f"helper {n:02d}: left processes running in its group {pid}; stopping them")
-        for sig, wait in ((signal.SIGTERM, 10.0), (signal.SIGKILL, 5.0)):
+        for sig, wait in ((signal.SIGTERM, TERM_WAIT), (signal.SIGKILL, KILL_WAIT)):
             try:
                 oscompat.kill_group(pid, sig)
             except (ProcessLookupError, PermissionError):
@@ -1752,7 +1755,7 @@ class Night:
         if reason == "finished":
             more = checks.more_for(self, record) if self.settings.get("checks") else None
             result = merge.try_merge(Path(self.data["integration_worktree"]), record["branch"], self.settings.get("test"),
-                                     self.settings.get("test_timeout_min", 20), paths.root / "tests.txt",
+                                     self.settings.get("test_timeout_min", layout.DEFAULT_TEST_TIMEOUT_MIN), paths.root / "tests.txt",
                                      start=self.start_of(record), expected_token=self.token_expected(),
                                      poll=self.stop_check, copy=self.kit.copy,
                                      test_slot=self.test_slot if self.laptop_slots else None, more_checks=more)
