@@ -13,6 +13,7 @@
   var U = App.util;
   var esc = U.esc, ico = U.ico, ICON = U.ICON, plural = U.plural;
 
+  var WEEK_ASK_AGAIN_MS = 700;   // a weekly reading still in progress is asked about again after this long
   var EVERY_MS = 2000;           // the agents answer is read again this often while the screen is shown
   var OUT_LINES = 60;            // the last lines of an agent's output that a card shows
   var NO_WEEK = 'Claude gave no weekly reading under this sign-in, so this run is capped in helper-hours.';
@@ -399,7 +400,7 @@
     var req = P.weekReq = {}, mounted = S;
     function got(r) {
       if (S !== mounted || P.weekReq !== req) return;   // the form was closed meanwhile
-      if (r && r.status === 'reading' && r.id) { setTimeout(function () { ask(r.id); }, 700); return; }
+      if (r && r.status === 'reading' && r.id) { setTimeout(function () { ask(r.id); }, WEEK_ASK_AGAIN_MS); return; }
       P.weekReq = null; P.week = !!(r && r.weekly_reading);
       if (!P.week && P.capKind === 'percent') { P.capKind = 'hours'; P.cap = ''; }   // a number typed as a percent is never read as hours
       render();

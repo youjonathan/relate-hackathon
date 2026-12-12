@@ -1,4 +1,4 @@
-/* The event answer of the judges' no-install page: RelateAnswers.event(ctx, idea) gives what
+/* The event answer of the browser replay page (kept for its parity and story tests, not part of the judges' path): RelateAnswers.event(ctx, idea) gives what
    `GET /api/event?idea=` gives a visitor with no person and no project folder, from the replayed
    database. A classic script: it sets window.RelateAnswers.event (module.exports when node loads it).
    A port of `PageData.event` and what it reaches in `eventstate.py`, `demostate.py` (the reads and
