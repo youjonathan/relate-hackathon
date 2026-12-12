@@ -371,6 +371,17 @@ def _join_note(m: dict, text: str) -> None:
     m["note"] = (m["note"] + " " + text).strip() if m["note"] else text
 
 
+def _quiet(t: dict, asked: str) -> bool:
+    """Whether an unanswered turn gets no NOT_SAID line: it did something else the chat shows (a kept view, researchers sent,
+    reports compared), or it is a plain statement of more than three words that asks nothing. A greeting still gets the line,
+    which says what Talk can do."""
+    r = t.get("research")
+    q = t.get("quote")
+    if (isinstance(r, dict) and r.get("kind")) or (isinstance(q, dict) and q.get("words")):
+        return True
+    return bool(asked) and "?" not in asked and len(asked.split()) > 3
+
+
 def turn_messages(t: dict, person: str | None) -> list:
     """The messages of one talk turn, oldest first. `person` is the one who reads."""
     tid, at, by = t["id"], t.get("at") or "", t.get("by") or ""
@@ -397,8 +408,8 @@ def turn_messages(t: dict, person: str | None) -> list:
         for i, s in enumerate(t.get("sentences") or []):
             out.append(msg(f"{tid}:s{i}", "agent", s["text"], at, rests_on=_rests(t, s.get("rests") or []),
                            act=talkacts.warned(s["text"]) if kind == "says" and talkacts.SAYS.match(s["text"]) else None))   # only the heads-up when two parts touch is an action; the run's own start line is All-Nighter speaking
-    elif by != person and asked and "?" not in asked:
-        pass   # a teammate's plain statement that the plan does not answer: no reply line under it
+    elif _quiet(t, asked):
+        pass   # a plain statement, or a turn that kept a view or sent researchers: no "not covered" line under it
     else:
         out.append(msg(f"{tid}:s0", "agent", NOT_SAID, at))
     last = out[-1] if len(out) > first else None
