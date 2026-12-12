@@ -629,9 +629,9 @@ def open_in_browser(url: str) -> None:
 # ---- the helper check before a person is admitted --------------------------------------------
 
 STOP_HELPERS_FIRST = (
-    "Before you make your passkey, stop every AI coding helper working in this project. A helper could "
-    "leave a passkey request of its own. This command shows you the fingerprint to compare and admits only "
-    "the passkey you confirm.")
+    "Before you go on, stop every AI coding helper working in this project. A helper could "
+    "leave a request of its own to be admitted. This command shows you the fingerprint to compare and admits only "
+    "the key you confirm.")
 
 
 def processes_in(folders: list[Path]) -> list[tuple[int, str, str]] | None:
@@ -2143,7 +2143,7 @@ def _origin_now(project: Path) -> str | None:
 
 # stand-in words (picks page)
 FOLDER_DEFAULT_LINE = ("Your team shares its records through a folder on this laptop. To share through git instead, add a remote to "
-                       "this project (git remote add origin ADDRESS) before the first start, or let the app make a private repo.")
+                       "this project (git remote add origin ADDRESS) before the first start.")
 FOLDER_DEFAULT_LINE_BAD_ORIGIN = ("Your team shares its records through a folder on this laptop. This project's remote address holds a "
                                   "login or token, so it cannot be used for records. Set the remote to the plain address "
                                   "(git remote set-url origin ADDRESS) before the first start to share through git.")

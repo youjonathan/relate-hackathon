@@ -44,8 +44,7 @@ is what every other record uses and what syncs without surprises.
 The link from a pin to its picture is `PINNED_ON`, not `ON`: `ON` is one of the permission layer's own link names
 (`schema.SYSTEM_LINKS`) and the store refuses it.
 
-The graph never draws these four kinds or `PINNED_ON` and `REPLIED` (`pagedata.PIN_KINDS`, `PIN_LINKS`, mirrored in
-`web/answers/pagedata.js`); a part shows its open pins as a count (below).
+The graph never draws these four kinds or `PINNED_ON` and `REPLIED` (`pagedata.PIN_KINDS`, `PIN_LINKS`); a part shows its open pins as a count (below).
 
 The ids are `picture-<copy>-<16 hex>`, `pin-<copy>-<16 hex>`, `pinreply-<copy>-<16 hex>`, `pinstate-<copy>-<16 hex>`
 (`pins.picture_id` and the others); a Heard's id is `hooks.heard_item_id(copy, agent, pin)`.

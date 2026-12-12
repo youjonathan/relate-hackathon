@@ -1,6 +1,6 @@
 #!/bin/bash
 # One-command install of the All-Nighter desktop app on a Mac: gets the repo, runs ./setup, builds the app from the repo on this Mac and copies it into Applications. No sudo, nothing system-wide. Safe to run twice (it rebuilds and replaces the app). Guide: docs/desktop.md.
-#   curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash     (once the repo is public)
+#   curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash
 #   bash install.sh [--dry] [--stop-after N] [--release REF] [--join CODE [--github LOGIN --person NAME]]    (from a clone)
 #   bash install.sh --update [--dry]                                                                           (the app's updater: docs/releases.md)
 # With no --release and no RELATE_REF it installs the newest release tag (vMAJOR.MINOR.PATCH) on the remote, detached; --release REF installs exactly that tag or commit, older or newer than what is already there.
@@ -77,14 +77,24 @@ on_error() {
     echo "Something went wrong during step $STEP ($STEP_NAME). Read the lines above, fix what they say, then paste the same line again: it picks up where things are already done." >&2
 }
 
+print_help() {
+    cat <<'HELP'
+One-command install of the All-Nighter desktop app on a Mac.
+  curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash
+  bash install.sh [--dry] [--stop-after N] [--release REF] [--join CODE [--github LOGIN --person NAME]]    (from a clone)
+  bash install.sh --update [--dry]    (the app's updater: docs/releases.md)
+It installs the newest release, or main when there is none. Guide: docs/desktop.md.
+HELP
+}
+
 normalize_url() { printf '%s' "$1" | sed -e 's#/*$##' -e 's#\.git$##'; }
 
 # --- 1 -----------------------------------------------------------------------
 check_mac() {
-    [ "$(uname -s)" = Darwin ] || die "this installer is for a Mac. Open the guide (docs/desktop.md) for what to do instead."
+    [ "$(uname -s)" = Darwin ] || die "this installer is for a Mac. Windows has its own install line (docs/windows.md); Linux uses git clone, ./setup and ./try (README, Setup and run)."
     case "$(uname -m)" in
         arm64 | x86_64) ;;
-        *) die "this Mac has a processor ($(uname -m)) the installer does not know. Use the browser way in the README instead." ;;
+        *) die "this Mac has a processor ($(uname -m)) the installer does not know. Use ./setup and ./try from a clone instead (README, Setup and run)." ;;
     esac
     local major
     major=$(sw_vers -productVersion | cut -d. -f1)
@@ -480,7 +490,7 @@ main() {
             --github=*) JOIN_GITHUB="${1#--github=}"; [ -n "$JOIN_GITHUB" ] || die "--github needs a GitHub login." ;;
             --person) [ $# -ge 2 ] || die "--person needs a name."; JOIN_PERSON="$2"; shift ;;
             --person=*) JOIN_PERSON="${1#--person=}"; [ -n "$JOIN_PERSON" ] || die "--person needs a name." ;;
-            -h | --help) sed -n '2,7p' "$0" 2>/dev/null || true; exit 0 ;;
+            -h | --help) print_help; exit 0 ;;
             *) die "unknown option $1" ;;
         esac
         shift

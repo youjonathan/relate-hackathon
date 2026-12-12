@@ -10,12 +10,12 @@ A kit folder whose checkout has no release tag exactly at it is a development co
 ## How a release is made
 1. The runner (not a person's hand) pushes a tag on a commit of `main`, for example `v1.2.0`.
 2. `.github/workflows/release.yml` starts on a pushed tag matching `v*.*.*`. Its Mac job checks out the tag, runs `npm --prefix desktop ci` and `npm --prefix desktop run build` (Node 24.23.0, the version `install.sh` pins), zips `All-Nighter.app` with `ditto -c -k --keepParent`, and writes a SHA-256 file. It creates the GitHub release for the tag if there is none (`gh release create TAG --verify-tag`, with the workflow's own token) and attaches `All-Nighter-TAG-mac.zip` and `All-Nighter-TAG-mac.zip.sha256`.
-3. The Windows job builds and attaches the Windows installer only when the Windows build's files exist (`desktop/windows/build.ps1` today; the Windows planner names the real path in the workflow). Until then its steps are skipped.
+3. The Windows job runs on every pushed tag. It builds the unsigned installer and attaches it as `All-Nighter-Setup.exe` with its checksum, waiting for the Mac job to make the release first.
 
 ## What installs which release
 | Way in | Installs |
 | --- | --- |
-| The install line (`curl ... | bash`), no options | the newest release tag on the remote, detached. With no release tag yet, `main`, and one line says so |
+| The install line (`curl ... | bash`), no options | the newest release tag on the remote, detached. With no release tag, `main`, and one line says so (the line stops once a release exists) |
 | `bash install.sh --release v1.2.0` (or `curl ... | bash -s -- --release v1.2.0`) | exactly that tag, detached, older or newer than what the folder has |
 | `bash install.sh --release COMMIT` | exactly that commit, detached |
 | `RELATE_REF=main bash install.sh` | that branch, tag or commit (`RELATE_REF` overrides the default) |

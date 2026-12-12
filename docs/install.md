@@ -19,7 +19,7 @@ From a fresh clone on a Mac or on Linux:
    | Linux x86_64 | `relate-linux-amd64` |
    | Linux arm64 | `relate-linux-arm64` |
 
-   Any other machine stops with one line saying so. Windows has a release file but is not supported here.
+   Any other machine stops with one line saying so. Windows has a release file, but `./setup` is for macOS and Linux; Windows has its own install (`docs/windows.md`).
 2. Makes `.venv`. With `uv` on the path it uses `uv venv --no-python-downloads` with a Python from 3.11 to 3.13 already on the machine; if there is none, it stops with one line saying so. Without `uv` it uses the first of `python3.12`, `python3.13`, `python3.11`, `python3` on the path that is 3.11 to 3.13 and runs `python -m venv`. If none is found it says what to install and stops.
 3. Installs `requirements.txt` into `.venv` (every package pinned) with `uv pip install`, or with `pip` when there is no `uv`. Python wheels for `relate-db==1.3.0` exist for macOS arm64 and x86_64 and Linux x86_64 and arm64 (`cp39-abi3`, so any Python from 3.9 up), so nothing is compiled.
 4. Downloads `SHA256SUMS` from the release. If `.tools/relate` is not already a file that matches, it deletes any `.tools/relate` there is, then downloads the `relate` file for this machine into `.tools/relate.part`.
@@ -55,7 +55,7 @@ Also run by hand on 2026-11-28: a wrong SHA256 in a local copy of the release (s
 `checks/fresh_clone.sh` compares the answers. It runs `./try` once in the checkout it is started from, then, in each fresh clone, compares that clone's `./try` output with it. Each run prints the Python version it used and then either `IDENTICAL` or `FAILED: the answers differ` followed by the difference; a difference makes the script exit 1.
 
 ## Not tested
-- Windows (a `relate` release file exists, but `./setup` does not handle it and nothing was run).
+- Windows by `./setup` (a `relate` release file exists, but `./setup` does not handle it). The Windows install is `docs/windows.md`; no person has clicked through it on a real Windows computer.
 - macOS x86_64 and Linux arm64 on real hardware. The macOS x86_64 file is in the release and listed in `./setup`, but was not run; Linux arm64 ran in an arm64 container on an Apple silicon Mac, not on a separate Linux machine.
 - Linux distributions other than Debian (the `python:3.12-slim` image), and Linux machines whose `python3` is older than 3.11 with no `uv`.
 - A run with no network after the first `./setup`: the second `./setup` fetches `SHA256SUMS` again.
@@ -63,7 +63,7 @@ Also run by hand on 2026-11-28: a wrong SHA256 in a local copy of the release (s
 ## After `./setup`: `start`
 `./setup` makes the kit's program; `start` makes it run for you and your project (`docs/start.md`). Run it in your project's folder, by the path of this repo's `start` script.
 
-**What it needs beyond `./setup`.** Nothing to install. It uses the same `.venv` and `.tools/relate`, a terminal (it asks your name once, the owner key's passphrase, and "yes" to the passkey fingerprint), `git` if your project is a git repo (it puts the hooks in each of the repo's working folders), and a browser on the same laptop with a passkey, which is a fingerprint reader, a device password or a security key. It opens the browser with the system's `open` (macOS) or `xdg-open`; `--no-open` only prints the address.
+**What it needs beyond `./setup`.** Nothing to install. It uses the same `.venv` and `.tools/relate`, a terminal (it asks your name once, the owner key's passphrase, and "yes" to the key's fingerprint), `git` if your project is a git repo (it puts the hooks in each of the repo's working folders). On the GitHub way (`--github LOGIN`, signed in to the desktop app) there is no passkey and no browser. On the passkey way it also needs a browser on the same laptop with a passkey, which is a fingerprint reader, a device password or a security key; it opens the browser with the system's `open` (macOS) or `xdg-open`, and `--no-open` only prints the address.
 
 **Where it writes.** Inside your project only what the hooks write, in each working folder of the repo: `.claude/settings.local.json` (the hooks themselves) and the folder `.claude/relate-hooks/` (their install record, `install.json`, a small note so that uninstalling can tell what was there before; and each helper session's state and lock files), plus lines for them in the repo's `.git/info/exclude`. On your yes it also writes, for you to commit, the files of the shared install (`docs/hooks.md`), `.opencode/plugins/relate.ts` when OpenCode is found in the project, and the standing sentences in your `CLAUDE.md` (and `AGENTS.md` where `docs/start.md` says); `join` offers the same on a second laptop. Everything else is in one home folder outside the project: by default `~/.local/share/relate-hackathon/<project folder name>-<8 hex of the project's path>/` (or the folder you give `--home`), holding the copy, the shared folder, the logs, `start.json` and `pageserver.json`. The owner key is at `~/.config/relate-hackathon/owner.key` with `owner.pub` beside it (or the path you give `--key`); it is made with a passphrase, and a key with no passphrase is refused. Details and the table of paths: `docs/start.md`.
 
@@ -78,7 +78,7 @@ The check runs the real `start` under a pseudo-terminal in a temporary project (
 **Not tested.**
 - `start` on Linux, end to end (its pieces are Linux-neutral and `./setup` ran in Linux containers, but `start` itself was not run there).
 - A real fingerprint reader, Touch ID, a security key or the system's own passkey prompt: the check uses Chromium's virtual authenticator, which answers at once. `tools/passkey-check/` is the check for a real device.
-- Two laptops: `start` makes a one-person kit on one laptop, and joining a second laptop is not built (`docs/start.md`, last section).
+- Two laptops: `start` makes a one-person kit on one laptop, and joining a second laptop is done with `join` (`docs/join.md`) and has only been run with several copies on one Mac.
 - A passphrase typed by a person, and a non-test browser (Safari, Chrome, Firefox) for the passkey.
 
 ## Installing a release on a Mac

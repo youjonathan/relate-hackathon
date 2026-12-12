@@ -73,7 +73,6 @@ With the switch on, each step's newest result (`test`, with its one-sentence `li
 - The home screen (Event): the test line in each required item's row and under "Shown by".
 - The commands `demo` and `event`, and `./try`: a line under each step and one "To test again" line for each reason.
 - The shared agent in Talk: facts about each step's test and each reason to test again (`docs/talk.md`, "Demo test facts").
-- The judges' page: the same results on the saved example, read from `web/shim.js`'s one switch (`docs/web-page.md`).
 
 The shapes of `test` and `test_again`, the new state and what the reads cannot see are in `docs/demo-check.md` ("Test results"), the home screen's in `docs/event-check.md`.
 
@@ -101,6 +100,4 @@ The shapes of `test` and `test_again`, the new state and what the reads cannot s
 - `tests/test_screen_demo_tests.py`: the Demo screen with the switch on, and its switch-off output pinned by SHA-256 hashes.
 - `tests/test_event_demo_tests.py`: `event_state(..., tests=True)`, `GET /api/event`, the `event` command and `./try` (`docs/event-check.md`).
 - `tests/test_screen_event_demo_tests.py`: the home screen with the switch on, and its switch-off output pinned by hashes.
-- `tests/test_web_shim_switch.py` (with `tests/js/web_shim_switch_check.mjs`): the judges' page's shim reads the one switch and answers no `/api/switches`.
-- `tests/test_web_event.py`: the parity cases, the judges' page's answer with the switch on equal to the page server's.
 - `tests/test_talk_demo_tests.py`: the shared agent's demo test facts (`docs/talk.md`).

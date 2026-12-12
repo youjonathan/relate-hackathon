@@ -78,7 +78,7 @@ def test_start_with_an_origin_and_no_share_runs_git_mode(tmp_path, bare):
 def test_start_with_no_origin_runs_folder_mode_and_says_so_once(tmp_path):
     code, out = start_run(tmp_path, repo(tmp_path))
     assert "Git mode" not in out and out.count("Your team shares its records through a folder on this laptop.") == 1, out
-    assert "git remote add origin" in out and "private repo" in out
+    assert "git remote add origin" in out and "private repo" not in out
 
 
 def test_share_folder_and_share_git_still_choose(tmp_path, bare):
