@@ -117,7 +117,13 @@ In the Mac's Terminal:
 read -rs "ANTHROPIC_API_KEY?Paste your Anthropic key, then press Return: "; export ANTHROPIC_API_KEY
 ```
 
-Then start the app's pages from that same window, with the commands in Setup in detail (linked below).
+Then quit All-Nighter if it is open, and start it from that same window. Opening it from the Dock or Finder does not pass the key on.
+
+```
+"/Applications/All-Nighter.app/Contents/MacOS/All-Nighter"
+```
+
+Leave that window open while you use the app. Talk then says "Answering: your Anthropic key". A key is used before Claude Code. For the app's pages without the Mac app, use the commands in Setup in detail (linked below).
 
 For your own team, the owner starts the team with "Start a project" on the app's welcome screen and invites teammates with the Invite button on the team page.
 
