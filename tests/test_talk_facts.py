@@ -93,7 +93,8 @@ def test_the_plan_now_the_versions_the_parts_and_the_work_are_in_the_facts(opene
                for f in got)
     assert any(f["kind"] == "ScoringLine" and "Usefulness, 20 points: nothing answers it yet" in f["line"] for f in got)
     assert any(f["kind"] == "RequiredItem" and "nothing in the record shows it yet" in f["line"] for f in got)
-    assert any(f["kind"] == "" and "hours left" in f["line"] for f in got)
+    assert any(f["kind"] == "" and f["line"].startswith("Deadline ") and (" left." in f["line"] or " ago." in f["line"])
+               for f in got)   # the time left depends on the clock: hours before the deadline, minutes near it, "ago" after
 
 
 def test_played_to_the_end_nobody_has_not_heard(opened):
