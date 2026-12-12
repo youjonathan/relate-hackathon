@@ -34,7 +34,7 @@
     { routes: ['talk'], title: 'Talk', text: 'Ask for what to build next, in plain words. Talk reads this project and answers from it.' },   // stand-in words (picks page)
     { routes: ['event'], title: 'Event', text: 'What the event asks for, and how Clipboard answers each of its scoring lines.' },   // stand-in words (picks page)
     { routes: ['product'], title: 'Product', text: 'What Clipboard is, drawn on the right, and on the left what it is and who it is for, with a link to the Product requirements.' },   // stand-in words (picks page)
-    { routes: ['design', 'pins'], title: 'Design', text: 'Where the team pins changes on a picture of Clipboard. The example has no picture yet, so this page starts empty.' },   // stand-in words (picks page)
+    { routes: ['design', 'pins'], title: 'Design', text: 'Where the team pins changes on a picture of Clipboard. The example has no picture yet, so this page starts empty: on Product, press Use a picture, then click on it here to pin a change.' },   // stand-in words (picks page)
     { routes: ['research'], title: 'Research', text: 'What helpers read for Clipboard, and how the event’s scoring lines stand.' },   // stand-in words (picks page)
     { routes: ['agents', 'helpers'], title: 'Agents', text: 'Each coding helper, what it is working on, and whether it has heard the latest change.' },   // stand-in words (picks page)
     { routes: ['graph'], title: 'Graph', text: 'Every part, helper, file and change, and how one change reached each helper.' }   // stand-in words (picks page)
