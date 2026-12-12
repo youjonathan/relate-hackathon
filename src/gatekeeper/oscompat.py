@@ -1,9 +1,12 @@
 """Where the operating systems differ: file locks, replacing a file, process groups, asking about other processes, the
 local pipe and the path text a signed record holds.
 
-On POSIX (Mac, Linux) every name here is the system call the code used before (`fcntl.flock`, `os.replace`,
-`os.killpg`, `ps`), so nothing changes there. On Windows they are small functions over `msvcrt`, `ctypes` and
-`multiprocessing.connection`. Nothing imports `fcntl` or `msvcrt` on the wrong system. `IS_WINDOWS` is `os.name == "nt"`.
+On POSIX (Mac, Linux) the locks, `replace`, the process groups and `pid_alive` are the system calls themselves
+(`fcntl.flock`, `os.replace`, `os.killpg` with a new session, `os.kill(pid, 0)`); `process_command`, `parent_pid` and
+`process_name` read `ps`; `process_start` returns None; `record_path` is `os.path.relpath` of the real paths; `IpcServer`
+and `ipc_call` raise `RuntimeError`, since the socket code stays with its callers. On Windows the names are small
+functions over `msvcrt`, `ctypes` and `multiprocessing.connection`. Nothing imports `fcntl` or `msvcrt` on the wrong
+system. `IS_WINDOWS` is `os.name == "nt"`.
 
 - `flock`, `LOCK_SH`, `LOCK_EX`, `LOCK_NB`, `LOCK_UN` take a raw descriptor or a file object. On Windows the lock is on
   byte 0 (the position is moved for the call and put back), `LOCK_SH` is taken as exclusive, contention with `LOCK_NB`
@@ -15,14 +18,17 @@ On POSIX (Mac, Linux) every name here is the system call the code used before (`
 - `replace(src, dst)` retries `os.replace` for about 2 seconds on Windows while the target is open elsewhere.
 - `record_path(path, root)` is the text a signed record holds for a file: relative to `root`, symbolic links resolved,
   forward slashes ("." for the folder itself, "../x" outside it; paths on different drives raise `ValueError`).
-  `local_path(recorded, root)` is the inverse.
+  A relative `path` is resolved from the process's current folder, so a caller joins it to its own folder first; on
+  Windows drive letters are compared without regard to case. `local_path(recorded, root)` is the inverse.
 - `ipc_address`, `IpcServer`, `ipc_call`, `IpcConn`: on Windows `up` is reached by a named pipe whose name comes from
   the socket path, open to the current user only; one line is one pipe message. A missing pipe raises
-  `FileNotFoundError` and a busy or silent one `TimeoutError`, both `OSError`, as the socket's failures are. On POSIX
-  the socket code stays with its callers and `IpcServer` and `ipc_call` raise `RuntimeError`.
+  `FileNotFoundError` and a busy or silent one `TimeoutError`, both `OSError`, as the socket's failures are. The pipe
+  is reachable only from this machine and only by the current user.
 - `popen_group`, `kill_group`, `group_alive`, `group_id` start, stop and ask about a child and everything it starts
-  (a new session on POSIX, a job object that kills its members on Windows); both raise `ProcessLookupError` when
-  nothing is left.
+  (a new session on POSIX, a job object that kills its members on Windows). `kill_group` raises `ProcessLookupError`
+  when nothing is left, both when stopping the group and when only checking it with `sig` 0; `group_alive` answers
+  False instead. On Windows `kill_group` ignores which signal it is given: any value other than 0 ends the whole
+  group at once, so a caller that sends SIGTERM gets no gentle stop there.
 - `pid_alive`, `process_command`, `parent_pid`, `process_name`, `process_start` ask about other processes without
   signalling them (`os.kill(pid, 0)` would end a process on Windows). `pid_alive` is None when it cannot tell.
 """
