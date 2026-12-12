@@ -205,7 +205,7 @@ Ranked most valuable first. Risk is the risk to behaviour of making the fix.
 ### Bugs found (do these first)
 | # | Where | What is wrong | Fix | Risk | Tests cover it |
 |---|---|---|---|---|---|
-| B1 | `desktop/build-win.js:37`; `desktop/main.js:805` | **The Windows app cannot start.** The Windows build copies a fixed list of files and leaves out seven the app loads at launch (`setupmain.js`, `setupflow.js`, `startrun.js`, `inviterun.js`, `judgemain.js`, `ownerkey.js`, `preload-admit.js`). CI builds the installer and never opens it. Re-checked by hand. | Add the seven names (better: one list both build scripts share), and make the test at `desktop/test/main.test.js:61` follow every `require` for both scripts. | low | no |
+| B1 (fixed in the release, commit `c1f5aa5d`, after this sweep reported it) | `desktop/build-win.js:37`; `desktop/main.js:805` | **The Windows app could not start.** The Windows build copies a fixed list of files and leaves out seven the app loads at launch (`setupmain.js`, `setupflow.js`, `startrun.js`, `inviterun.js`, `judgemain.js`, `ownerkey.js`, `preload-admit.js`). CI builds the installer and never opens it. Re-checked by hand. | Add the seven names (better: one list both build scripts share), and make the test at `desktop/test/main.test.js:61` follow every `require` for both scripts. | low | no |
 | B2 | `talk.py:181`; `talknext.py:355`, `:853` | **Talk rewrites "signed" inside other words.** `re.sub(r"(?i)signed", "confirmed", ...)` has no word boundary, so "Redesigned login" shows as "Redeconfirmed login" and "assigned" as "asconfirmed". Re-checked by running the expression. | One helper that matches whole words and keeps the capital; a test with "redesigned". | low | no |
 | B3 | `hooks.py:3173` and `:5031` | **`git_out` is defined twice**; the second replaces the first, so the rights check before a tool call (`:3242`, `:3275`) and `give_back` (`:4608`) run git with no time limit. A hung git would hang a helper's hook. | Two names, or one function with the time limit. | low | partly |
 | B4 | `always_on.py:99`, `:109` | `_started_at` is set twice; the second makes `state.json`'s `started_at` a number where `docs/always-on.md:96` promises a UTC time. | Two fields: text for the file, a number for the let-go cut-off. | low | no |
@@ -317,3 +317,78 @@ Ranked most valuable first. Risk is the risk to behaviour of making the fix.
 - **Tests:** all 475 files searched for patterns; `conftest.py` and five sampled files read in full. The 15 largest were profiled, not read.
 - **Not checked by running:** everything in List B. B1 and B2 were re-checked by hand; B5's Windows faults are read from the code.
 - One reviewer's brief was wrong and its review corrected it: the Modal image does have `node` (A2).
+
+---
+
+## 6. Look habits (findings only, nothing applied)
+
+Asked for by Jonathan on 2026-12-11 after a website auditor's video on how she can tell a site
+was made with Claude (vault: `Resources/Saved Reels/Posts/7717805079071345951 superlunardesign/`).
+Three of her visual habits carry over to an app's screens. Changing how a screen looks is
+Jonathan's taste, so none of this is in the tidy commits. The welcome screen is included.
+
+**The app's own style, which the alternatives stay inside:** a night-navy workspace (`--bg:#070B15`)
+with frosted panels over a sky; one colour of its own, ice blue (`--light:#8FE3FF`), for "new" and
+"lit"; a pale main button with dark words; red, amber and green for stopped, waiting and fine;
+names and headings in PT Serif Caption, reading text in Atkinson Hyperlegible Next.
+
+**What was read:** `look.css`, `sky.css`, `talk-dock.css`, `talk-chat.css`, `judge-cards.css`,
+`pin-layer.css`, `desktop/pages/app.css` and the top of `setup.html` in full; every other
+stylesheet and screen by pattern search, each hit then read. Eight stills in `docs/screens/` were
+opened. Two cautions about the stills: `product.png`, `helpers.png`, `change.png`, `notes.png`,
+`new-change.png` and `graph.png` are from 2 to 5 December and show the app before the night sky;
+`readme-talk.png`, `readme-agents.png` and `readme-design.png` show round outlined reply buttons
+in the chat that today's Talk no longer draws.
+
+### Habit 1: the small outlined rounded label ("pill")
+7 CSS rules draw a true pill (rounded, tiny text, an outline); 6 more draw the same with square
+corners. The main `.pill` class is used in about 34 places in 12 files; `.tag` in about 43.
+
+| CSS rule | Class | Used at | Looks like | One-line alternative |
+|---|---|---|---|---|
+| `look.css:38` (`:39`, `:40` dashed) | `.pill` | `app.js:90-92` (shared helper), `screen-agents.js:113`, `screen-helpers.js:167`, `screen-change.js:194`, `screen-graph.js:166`, `screen-demo.js:124-129`, `:380`, `screen-work.js:74`, `screen-pins.js:254`, `screen-notes.js:109`, `screen-product.js:171` | A dot, then 11 px bold words in a thin rounded outline | Drop the outline and padding; keep the dot and set the words in the state's own colour at the row's size, as `screen-review.css:30` (`.rv-pill`) already does. |
+| `look.css:38` | `.pill` on the judge's tour strip | `tour.js:121` | "From the example's story" in a pill, on every screen for a judge | Drop the pill; set the words in PT Serif Caption italic in ice blue as the start of the strip's sentence. |
+| `look.css:230` | `.gwrap .gtag` | `bloom.js:2127` | An outlined tag on a Graph line ("needs", "shares clipboard.py") | 11 px grey italic text on the navy plate `sky.css:4` already gives Graph labels. |
+| `talk-dock.css:61` | `.td-opener` | `talk-dock.js:410` | The "Talk" opener in the top bar: an outlined pill with an amber dot | A plain top-bar button with the corners and height of "New change", the amber dot after the word. |
+| `talk-dock.css:68` | `.td-chip` | `talk-dock.js:242` | An outlined chip with a cross for each part picked into Talk | 6 px corners, filled with the raised panel colour, no outline. |
+| `compare-view.css:11`, `screen-pins.css:42` | `.cv-badge`, `.pn-num` | `compare-view.js:79`, `screen-design.js:281`, `screen-pins.js:253` | Outlined round number badges | A filled ice-blue circle with dark figures, as the pin marks in `pin-layer.css` already are. |
+| `screen-pins.css:49`, `look.css:392` | `.pn-chip`, `.chipf` | `screen-pins.js`, `screen-notes.js:356` | Outlined grey chips | Fill, no outline, 6 px corners. |
+| `look.css:33`, `:280`, `:381`, `:382` | `.tag`, `.ref`, `.src`, `.sg` | `bloom.js:2081`, `screen-new.js:429`, `screen-event.js:175`, `screen-notes.js:100` | Square 11 px boxes: "v2", "yours", footnote numbers | Keep: these are ordinary small labels. |
+
+### Habit 2: a thin line with words, or vertical words beside a line
+No vertical or rotated text anywhere (every `rotate(` is an arrow or a spinner), and no eyebrow
+drawn with its own rule. What there is: 4 spaced-capitals headings in the app, 4 in the desktop
+pages, and 3 small labels with a hairline.
+
+| CSS rule | Class | Used at | Looks like | One-line alternative |
+|---|---|---|---|---|
+| `screen-research.css:6` | `.rs-sh` | `screen-research.js:96` ("REPORTS") | 12 px grey spaced capitals | Normal case in PT Serif Caption 15 px with more space above, as Event's `.ev-sec` heads are. |
+| `screen-research.css:48` | `.rs-k` | `screen-research.js:240` ("THE SHORT VERSION") | Ice-blue spaced capitals above the serif summary | Drop it; the 19 px serif summary already says what it is. |
+| `screen-question.css:28` | `.qu-sub` | `screen-question.js:190` | 11 px uppercase spaced grey heads | Same as "REPORTS". |
+| `screen-product-drawn.css:12` | `.pd-lab` | `screen-product-drawn.js:218` ("IN IT", word at `:22`), `:234` | A spaced label in capitals while its siblings are not | "In it now" in PT Serif Caption 17 px, matching "Underneath" and "Dropped". |
+| `desktop/pages/app.css:39` | `.stepno` | `start-empty.html:18`, `:25`, `:32`, `:42`, `:52`; `setup.html:84`; `signin.html:37` | "QUESTION 1 OF 5" in spaced grey capitals above each heading | Normal case, 14 px grey, under the heading. |
+| `desktop/pages/admit.html:17`, `confirm.html:13` | `.card h2`, `h2` | `admit.html:35-36`, `confirm.html:23` | Uppercase spaced grey heads (the second in the Mac system font) | Normal case; move `confirm.html` onto `app.css` so it uses the serif heading. |
+| `desktop/pages/setup.html:32-35` | `.quiet` with `.dot` | `setup.html:79` (the welcome screen) | A hairline, a glowing dot, small grey "Claude Code is ready for Talk." | Drop the hairline and the dot; one grey line, with an amber dot only when something needs doing. |
+| `look.css:173` | `.gcard .l` | `bloom.js:2081` | A tiny grey "Change" label and a "v2" tag above the Graph card's sentence | Drop the label; "v2" as plain grey text after the sentence. |
+| `look.css:154` | `.thd` | `screen-helpers.js:456`, `screen-change.js:156` | A table group head under a hairline | Keep: ordinary table grouping. |
+
+### Habit 3: one font and one style everywhere
+- **Fonts:** Atkinson Hyperlegible Next (126 references in 22 files), PT Serif Caption (39 in 14 files), Doto in one rule that shows only with `product_lead` on, a monospace stack for codes. Three desktop pages (`confirm.html:7`, `signout.html:6`, `updating.html:6`) have the opposite fault: the Mac system font with dark-on-light text, none of the app's style.
+- **Type sizes:** 27 different pixel sizes in the app's CSS, five of them half-pixels (10.5 to 14.5); 12 px is 171 of about 395 declarations. Less one scale than "12 px grey everywhere". Alternative: a scale of six sizes as `look.css` variables.
+- **Cards:** 33 rules draw the same bordered, rounded, padded box in 14 files, with five corner radii (8, 9, 10, 12, 14 px) for one idea. Alternative: one radius variable and one card class.
+- **Screens with a character of their own:** Event (big serif figures, the dusk countdown band), Graph, Product as drawn, the Research report, Talk, the welcome screen.
+- **Screens that are interchangeable:** Agents, Change, Notes, Demo, Work, Rights, Settings, Review of a part, Question, the Pins list: hairline rows, 12 px grey heads, outlined state pills, one bordered card.
+
+### The five most visible
+1. **State pills on Agents, Change and Demo** (`look.css:38`, `app.js:90`; still `readme-agents.png`): a dot and the state in its own colour, no outline.
+2. **The judge's tour strip, "From the example's story"** (`tour.js:121`; no still): the words in ice-blue serif italic, no pill.
+3. **Product's "IN IT" label** (`screen-product-drawn.css:12`; no current still): "In it now" in the serif face at 17 px.
+4. **Graph tags and the card's "Change" label** (`look.css:230`, `:173`; still `readme-graph.png`): grey italic text on the navy plate; drop the label.
+5. **The welcome screen's bottom row** (`desktop/pages/setup.html:32-35`; still `readme-signin.png`): drop the hairline and the dot. The rest of the welcome screen (the mark, the serif name, three choices with one lit) shows none of the three habits.
+
+### Where a habit is not a problem here
+- A state mark per row in a dense list of helpers, demo steps or work items carries real information; only the outline is the giveaway.
+- `.tag`, `.kbd`, `.ref`, `.src` and the `.thd` group heads are ordinary labels and table grouping.
+- Dots in people's colours in the side bar and the amber unread dot carry meaning.
+- The side bar and the open Talk panel show none of the habits.
+- Sameness across the table screens partly suits a work tool; character matters most on the screens people land on, and those have it.
