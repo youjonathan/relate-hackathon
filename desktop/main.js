@@ -340,9 +340,23 @@ async function doShow() {
   try {
     const s = await startServer(home);
     win.setTitle(lib.windowTitle(DISPLAY, home.project));
+    growForProject();
     await win.loadURL(lib.homeUrl(s.port, home, hash));
     follower.check();   // once when a team shows; then every 5 minutes
   } catch (e) { fail(e.message); }
+}
+
+// A project opens in a larger window (lib.projectSizeFor): it only grows, once per launch, and stays centred; the welcome
+// and sign-in pages keep the 1280 x 800 window. A self-test run keeps its own size.
+let grewForProject = false;
+function growForProject() {
+  if (grewForProject || selfTestPath || !win || win.isMaximized() || win.isFullScreen()) return;
+  grewForProject = true;
+  const want = lib.projectSizeFor(screen.getDisplayMatching(win.getBounds()).workArea);
+  const [w, h] = win.getContentSize();
+  if (want.width <= w && want.height <= h) return;
+  win.setContentSize(Math.max(w, want.width), Math.max(h, want.height));
+  win.center();
 }
 
 async function selfTest() {

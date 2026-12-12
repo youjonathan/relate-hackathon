@@ -43,6 +43,15 @@ function contentSizeFor(workArea) {
   return { width, height: Math.max(Math.round(width * PAGE_HEIGHT / PAGE_WIDTH), MIN_HEIGHT) };
 }
 
+// A project's window: PROJECT_WIDTH (1600 x 1000), the 16:10 page, smaller when the screen is, never below the minimum.
+const PROJECT_WIDTH = 1600;
+function projectSizeFor(workArea) {
+  const availableHeight = workArea.height - TITLE_BAR;
+  let width = Math.min(PROJECT_WIDTH, workArea.width, Math.floor(availableHeight * PAGE_WIDTH / PAGE_HEIGHT));
+  width = Math.max(width, MIN_WIDTH);
+  return { width, height: Math.max(Math.round(width * PAGE_HEIGHT / PAGE_WIDTH), MIN_HEIGHT) };
+}
+
 // The zoom that shows the whole 1440 x 900 page in a content area of this size.
 function zoomFor(width, height) {
   return Math.min(width / PAGE_WIDTH, height / PAGE_HEIGHT);
@@ -403,5 +412,5 @@ function judgeServerServes(server, home, windowUrl, alive) {
     && String(windowUrl).startsWith(`http://localhost:${server.port}/`));
 }
 
-module.exports = { isRelease, updaterMode, judgeServerServes, JUDGE_WORDS, judgeTerminalVerdict, judgeLoginOk, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, ownedJudgeWithPerson, HOME_HASHES, homeHash, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, DEFAULT_WIDTH, contentSizeFor, zoomFor, leftoverPid,
+module.exports = { isRelease, updaterMode, judgeServerServes, JUDGE_WORDS, judgeTerminalVerdict, judgeLoginOk, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, ownedJudgeWithPerson, HOME_HASHES, homeHash, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, DEFAULT_WIDTH, contentSizeFor, PROJECT_WIDTH, projectSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, kitPython, productNameFrom, displayNameFrom };
