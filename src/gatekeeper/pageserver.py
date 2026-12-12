@@ -692,7 +692,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path.startswith("/app/"):
                 self._static(path[len("/app/"):])
             elif path == "/api/copies":
-                own = ({"laptop": judgepath.COPY_NAME if judgepath.is_owned_copy(data.root) else judgepath.PERSON}   # the judge's own laptop (an owned copy's real laptop copy), not the played copy's name
+                own = ({"laptop": judgepath.COPY_NAME if judgepath.is_owned_copy(data.root) else judgepath.PERSON,   # the judge's own laptop (an owned copy's real laptop copy), not the played copy's name
+                        **({"owned": True} if judgepath.is_owned_copy(data.root) else {})}   # the page tells a judge's own copy with no person how to confirm
                        if judgepath.is_judge_copy(data.root) else {})
                 self._json(200, {**data.copies(), "person": self.server.person, **own})
             elif path == "/api/changes":

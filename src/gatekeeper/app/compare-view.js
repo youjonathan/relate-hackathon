@@ -127,6 +127,7 @@
   // ---- the press ----
   function reasonOf(r) {
     var b = r && r.body;
+    if (r && r.status === 503 && window.App && App.noConfirmLine && App.noConfirmLine()) return App.noConfirmLine();   // no person on a judge's own copy: how to get one
     return b && b.reason ? String(b.reason) : W.server + (r ? r.status : 'nothing') + '.';
   }
 

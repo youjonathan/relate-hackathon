@@ -206,6 +206,9 @@
     return null;
   }
   function personOnThisLaptop() { return state.copies && state.copies.person ? state.copies.person : null; }
+  // stand-in words (picks page): shown on a judge's own copy that has no person, where nothing can be confirmed or pinned
+  var NO_CONFIRM = 'To confirm changes, sign in with GitHub first (File menu). Then choose Start a project (File menu), press Try the example again and pick a new folder name.';
+  function noConfirmLine() { var c = state.copies; return c && c.owned === true && !c.person ? NO_CONFIRM : ''; }   // '' on every other copy
   function thisLaptop() {        // a played session's copy is a viewer: the laptop it replays is this laptop
     var c = state.copies;
     return c ? (c.laptop || c.replay_of || c.copy || null) : null;   // a judge's copy names its own laptop (`laptop`)
@@ -1053,7 +1056,7 @@
     routeSection: function () { return resolveRoute().section; },   // 'demo' on Event opened from #/demo, 'rights' on Settings opened from #/rights, else null
     designScreen: designScreen,
     reviewHref: function (run, n) { return '#/review/' + encodeURIComponent(run) + '/' + encodeURIComponent(n); },   // the review of one agent's part
-    screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn, changeHref: changeHref, changeIn: changeIn, judgeCards: judgeCards, keepJudgeFocus: keepJudgeFocus,
+    screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, noConfirmLine: noConfirmLine, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn, changeHref: changeHref, changeIn: changeIn, judgeCards: judgeCards, keepJudgeFocus: keepJudgeFocus,
     util: {
       noHooks: noHooks, endedFor: endedFor, endedPill: endedPill, noHooksLine: noHooksLine, noHooksLead: noHooksLead, notHeardWords: notHeardWords, noHooksPill: noHooksPill,
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,

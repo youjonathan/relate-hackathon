@@ -138,6 +138,7 @@ test('the first screen: Try the example on top, then Start a project, then Join 
   const html = page.html;
   assert.ok(html.indexOf('id="judgego"') < html.indexOf('id="startproject"') && html.indexOf('id="startproject"') < html.indexOf('id="joincode"'));
   assert.match(html, /<button id="judgego" class="action">.*<span class="t">Try the example<\/span>/);
+  assert.match(html, /<span class="d">A finished project with a short tour\. Sign in first to make changes\.<\/span>/);   // the example does not promise changes without a sign-in
   assert.match(html, /<span class="t">Start a project<\/span>/);
   assert.match(html, /<span class="t">Join with a code<\/span>/);
   assert.match(html, /<p class="tagline">Keeps every AI agent on your team working from the latest plan.<\/p>/);

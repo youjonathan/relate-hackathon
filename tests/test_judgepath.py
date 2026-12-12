@@ -182,6 +182,7 @@ def test_the_judge_is_a_person_of_their_own_in_their_copy(made, monkeypatch):
         assert got["cannot_ask"] == talkchat.NO_KEY and got["cannot_ask"].startswith("Talk needs Claude Code on this laptop.")
         assert "--person" not in got["cannot_ask"] and got["team"]["who"] == "Judge sees this"
         assert page.get("/api/copies")[1]["laptop"] == "judge" and page.get("/api/copies")[1]["person"] == "judge"
+        assert "owned" not in page.get("/api/copies")[1]   # a viewer copy is not the judge's own
     finally:
         page.stop()
     assert not list(copy.glob("keys/*")) and not list(copy.glob("slips/judge*"))   # nothing signs for the judge
@@ -331,7 +332,7 @@ def test_an_owned_copy_with_no_github_person_has_no_person_and_stays_a_viewer_to
     assert [(h["owned"], h["person"]) for h in mine] == [(True, None)]
     page = Live(Path(answer["copy_dir"]), person=judgepath.PERSON)   # a page server told a person anyway: the viewer's one-person team
     try:
-        assert page.get("/api/copies")[1]["laptop"] == "judge-laptop"
+        assert page.get("/api/copies")[1]["laptop"] == "judge-laptop" and page.get("/api/copies")[1]["owned"] is True   # the page says how to confirm
         assert page.server.talk_chat._team_people() == ["judge"]
     finally:
         page.stop()

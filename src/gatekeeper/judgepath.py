@@ -373,6 +373,16 @@ def stop_team(home: Path) -> None:
 
 # ---- what the page server answers (GET /api/judge, POST /api/judge/tour-seen) -----------------------------------
 
+# stand-in words (picks page): the one line for a judge's own copy that has no person; the page (app.js NO_CONFIRM) says the same
+NO_CONFIRM = ("To confirm changes, sign in with GitHub first (File menu). Then choose Start a project (File menu), "
+              "press Try the example again and pick a new folder name.")
+
+
+def no_person_words(copy_dir, usual: str) -> str:
+    """What a page server with no person says: NO_CONFIRM on a judge's own copy (a judge cannot start the server with
+    `--person`), `usual` on any other copy."""
+    return NO_CONFIRM if is_owned_copy(copy_dir) else usual
+
 def _judge_file(copy_dir) -> Path:
     return Path(copy_dir).parent / JUDGE_FILE
 

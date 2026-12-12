@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import assistant, claudecheck, client, decided, design, handout, handoutauto, invites, invitetalk, noteswrites, notesrecords, questiondraft, queuestate, switches, talkacts, talknext, talkchat, talkrecords
+from . import judgepath
 from .appwrites import WriteError
 from .pagedata import PageDataError
 
@@ -284,7 +285,7 @@ class TalkChatWrites:
         if self.person is not None and assistant.connected():
             ask = {"can_ask": True, "cannot_ask": ""}
         else:
-            ask = {"can_ask": False, "cannot_ask": talkchat.NO_PERSON if self.person is None else claudecheck.not_connected_words(talkchat.NO_KEY)}
+            ask = {"can_ask": False, "cannot_ask": judgepath.no_person_words(self.root, talkchat.NO_PERSON) if self.person is None else claudecheck.not_connected_words(talkchat.NO_KEY)}
         return {"ok": True, "person": feed["person"], **ask, "team": feed["team"], "you": feed["you"],
                 "decided": feed["decided"]}
 
@@ -299,7 +300,7 @@ class TalkChatWrites:
         as the person's own messages and `looked_at` moves to the newest of them, so the lines are no longer unread; a read
         that keeps none counts none read."""
         if self.person is None:
-            raise WriteError(503, NO_PERSON)
+            raise WriteError(503, judgepath.no_person_words(self.root, NO_PERSON))
         unknown = sorted(set(body) - {"conversation", "news"})
         if unknown:
             raise WriteError(400, f"unknown field {unknown[0]!r}; the fields are conversation and news")
@@ -366,7 +367,7 @@ class TalkChatWrites:
         """`POST /api/talk/reply {"message", "button", "text"?}`: do what the button asks, keep the tap as the person's
         own message, and answer the whole feed again; 422 with one plain line when it cannot be done."""
         if self.person is None:
-            raise WriteError(503, NO_PERSON)
+            raise WriteError(503, judgepath.no_person_words(self.root, NO_PERSON))
         unknown = sorted(set(body) - {"message", "button", "text"})
         if unknown:
             raise WriteError(400, f"unknown field {unknown[0]!r}; the fields are message, button and text")

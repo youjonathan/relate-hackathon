@@ -85,6 +85,7 @@
   function nonEmpty(t) { return String(t || '').trim() !== ''; }
   function why(r) {        // a server refusal as one plain line
     var b = r && r.body;
+    if (r && r.status === 503 && App.noConfirmLine()) return { head: '', text: App.noConfirmLine() };   // no person on a judge's own copy: how to get one
     if (b && (b.headline || b.reason)) return { head: b.headline || '', text: b.reason || '' };
     return { head: '', text: 'The server answered ' + (r ? r.status : 'nothing') + '.' };
   }
@@ -945,7 +946,7 @@
     h += '</div></div>';
     var name = U.personName(ctx.person || st.person);
     var blocked = githubInBrowser();
-    h += '<div class="np-f">' + footText(blocked ? { text: App.BROWSER_GITHUB, cls: 'nw-warn' } : { text: 'Confirmed changes can’t be edited, only replaced.', cls: 't2' }) + '<span class="grow"></span>' +
+    h += '<div class="np-f">' + footText(blocked ? { text: App.BROWSER_GITHUB, cls: 'nw-warn' } : !ctx.person && App.noConfirmLine() ? { text: App.noConfirmLine(), cls: 'nw-warn' } : { text: 'Confirmed changes can’t be edited, only replaced.', cls: 't2' }) + '<span class="grow"></span>' +
       (ctx.person && !(S.pass && S.pass.state === 'github') ? '<span class="btn sm ghost" data-nw="pk-open">Make a passkey for this laptop</span>' : '') +
       '<span class="btn ghost" data-nw="back">Back<kbd>Esc</kbd></span>' +
       '<span class="btn pri' + (S.working || blocked ? ' off' : '') + '" data-nw="sign">' + (S.working ? SPIN : '') + 'Confirm as ' + esc(name) +
@@ -1461,6 +1462,7 @@
     h += cbBased();
     h += cbCut(m);
     var hint = cbFieldsOk(m) ? '' : 'Add ' + (m.first ? 'a name, a sentence and a why' : 'a sentence and a why') + ' to confirm.';   // stand-in words (picks page)
+    if (!ctx.person && App.noConfirmLine()) h += '<div class="cb-quiet cb-noperson">' + esc(App.noConfirmLine()) + '</div>';
     h += '<div class="cb-foot">';
     if (cbNeedsPasskey(ctx)) {
       h += '<div class="cb-pk">' + passkeyFirst(ctx) + '</div>' + cbClose();

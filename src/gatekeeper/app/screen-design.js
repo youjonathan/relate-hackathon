@@ -63,6 +63,7 @@
   function pct(f) { return Math.round(num(f) * 10000) / 100 + '%'; }
   function reason(r) {
     var b = r && r.body;
+    if (r && r.status === 503 && App.noConfirmLine()) return App.noConfirmLine();   // no person on a judge's own copy: how to get one
     return b && b.reason ? String(b.reason) : W.server + (r ? r.status : 'nothing') + '.';
   }
 
@@ -254,6 +255,7 @@
     }
     h += '<textarea class="dz-words" data-dz-field="words" rows="3" maxlength="500" placeholder="' + esc(W.wordsPh) + '" aria-label="' + esc(W.wordsPh) + '"' + (c.busy ? ' disabled' : '') + '></textarea>';
     if (c.err) h += '<div class="dz-err s12" role="status">' + esc(c.err) + '</div>';
+    else if (App.noConfirmLine()) h += '<div class="dz-err s12 dz-noperson" role="status">' + esc(App.noConfirmLine()) + '</div>';
     h += '<div class="dz-btns"><button type="button" class="btn sm dz-change" data-dz="change"' + (c.busy ? ' disabled' : '') + '>' + esc(W.change) + '</button>' +
       '<button type="button" class="btn sm pri dz-options" data-dz="options"' + (c.busy ? ' disabled' : '') + '>' + esc(W.options) + '</button></div>';
     return h + '</div>';

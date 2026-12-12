@@ -110,6 +110,7 @@
 
   function reason(r) {
     var b = r && r.body;
+    if (r && r.status === 503 && App.noConfirmLine()) return App.noConfirmLine();   // no person on a judge's own copy: how to get one
     return b && b.reason ? String(b.reason) : 'The server answered ' + (r ? r.status : 'nothing') + '.';
   }
   function domId(s) { return String(s).replace(/[^A-Za-z0-9_-]/g, '_'); }
@@ -309,7 +310,7 @@
     return '';
   }
   function addHtml(empty) {
-    if (!canRecord()) return '<div class="pn-why note" role="status">' + esc(S.ans.why || '') + '</div>';
+    if (!canRecord()) return '<div class="pn-why note" role="status">' + esc(App.noConfirmLine() || S.ans.why || '') + '</div>';
     var h = '<div class="pn-add">';
     var d = S.draft;
     if (d && draftHtml(d)) {
