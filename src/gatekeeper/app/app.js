@@ -9,7 +9,6 @@
   var CHANGES_EVERY_MS = 1000;
   var SLOW_EVERY_MS = 2000;
   var CLOCK_TICK_MS = 1000;      // the screen is drawn again this often, so the helpers' seconds keep time with the top bar
-  var COPIED_SHOWN_MS = 2000;    // a copy button's "Copied" label shows this long
   var TITLE_CUT_CHARS = 28;      // cutShort cuts a title to about this many characters
 
   // ---- small helpers (shared with the screens as App.util) ----
@@ -143,6 +142,7 @@
     }
     return Promise.resolve(fallback());
   }
+  var COPIED_SHOWN_MS = 2000;    // a copy button's "Copied" label shows this long
   function copyPress(e) {   // true when the press was a copy button
     var b = e.target && e.target.closest ? e.target.closest('[data-copy]') : null;
     if (!b) return false;
