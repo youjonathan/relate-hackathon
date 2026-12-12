@@ -15,7 +15,7 @@
   var C = {
     heading: 'Claude', checking: 'Checking\u2026', key: 'Answering now: your Anthropic key.', claude: 'Answering now: your Claude Code.', none: 'None connected.',
     runs: 'A key runs Talk, drafting a change and the Event fill-in. Research, Design versions and the overnight run need Claude Code.',
-    how: 'To use a key, open Terminal, paste this line, paste your key when it asks (it shows nothing), then start the app from that same window.',
+    how: 'To use a key, quit All-Nighter, open Terminal, paste this line, paste your key when it asks (it shows nothing), then start the app from that same window with: "/Applications/All-Nighter.app/Contents/MacOS/All-Nighter". Opening it from the Dock does not pass the key on.',
     copy: 'Copy the line'
   };
   var KEY_LINE = 'read -rs "ANTHROPIC_API_KEY?Paste your Anthropic key, then press Return: "; export ANTHROPIC_API_KEY';
