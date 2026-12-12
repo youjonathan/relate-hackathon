@@ -1,6 +1,6 @@
 'use strict';
 // The setup screens: the Claude Code check and the moves between steps (switch app_setup, docs/app-setup.md).
-// `register(ctx)` is called by setupmain.js; `ctx` is documented there. Piece P1 owns this file. The logic is in plain
+// `register(ctx)` is called by setupmain.js; `ctx` is documented there. The logic is in plain
 // functions (`parseCheck`, `go`, `copyInstallLine`, `flowState`) that node tests load with fakes.
 const path = require('node:path');
 
@@ -64,7 +64,7 @@ async function go(ctx, step) {
   }
   if (step === 'start-empty') {
     flow.step = 'choose';
-    await win.loadFile(path.join(__dirname, 'pages', 'start-empty.html'));   // piece P2 builds this page
+    await win.loadFile(path.join(__dirname, 'pages', 'start-empty.html'));   // the empty-project page
     return { ok: true, step };
   }
   flow.step = step === 'start-folder' || step === 'claude' ? 'choose' : step;

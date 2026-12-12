@@ -220,7 +220,7 @@ OFF_SHA = {
     'opened': 'ba61b69c59d1e08b9836a1527954fcedb5c3cb9539ed2686797559762af6fb1a',
     'see': '80082f0fc5f70bf674c24eaf6505156433f5785c64e187a9b250b4e2bdc38161',
     'ran': '9d9f2fdeba75f2f7f38afc73951c5b23e6a9d1f1e6905422a9db99b0fd80d919',
-}   # the sha256 of the screen's HTML, made with the screen as it was before the tests part, then re-made when the answer line's counts were kept whole (spans), then re-pinned for the Clipboard words (the drawn screen's tags and attributes are the same, only its text changed)
+}   # the sha256 of the screen's HTML with the switch off; changed only when the off screen is meant to change
 
 
 def off_outputs(screen=SCREEN):

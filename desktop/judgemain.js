@@ -1,6 +1,6 @@
 'use strict';
-// The judge's path handler (switch judge_path, docs/judge-path.md), moved out of main.js unchanged. `register(ctx)` is
-// called by setupmain.js; `ctx` is documented there. Piece P6 owns this file.
+// The judge's path handler (switch judge_path, docs/judge-path.md). `register(ctx)` is
+// called by setupmain.js; `ctx` is documented there.
 const os = require('node:os');
 const path = require('node:path');
 const lib = require('./lib.js');

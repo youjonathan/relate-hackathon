@@ -5,8 +5,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 const version = (process.argv.find((a) => a.startsWith('--relate-desktop-version=')) || '').split('=')[1] || '';
 
 // What the team's page (served by the app's own page server) can reach. Nothing here signs arbitrary
-// bytes: `confirm(draftId, shownText)` asks main to fetch the change, show it in a native dialog and
-// sign only after the person clicks Confirm there. Main refuses any caller that is not the page server.
+// bytes: `confirm(draftId, shownText)` asks main to fetch the change, show it in the Confirm window (a
+// sandboxed BrowserWindow) and sign only after the person clicks Confirm there. Main refuses any caller that is not the page server.
 //   relateDesktop.signedIn    boolean, read when the page loads
 //   relateDesktop.login       the GitHub login, or null
 //   relateDesktop.fingerprint the key's fingerprint (four groups of four), or null
