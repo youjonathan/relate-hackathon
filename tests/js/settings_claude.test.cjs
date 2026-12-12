@@ -57,7 +57,7 @@ test('the sentence on what a key runs and the Terminal line are shown, the line 
   show(p); await tick(); await tick();
   const h = p.scr.innerHTML;
   assert.match(h, /A key runs Talk, drafting a change and the Event fill-in\. Research, Design versions and the overnight run need Claude Code\./);
-  assert.match(h, /To use a key, open Terminal, paste this line, paste your key when it asks \(it shows nothing\), then start the app from that same window\./);
+  assert.match(h, /To use a key, quit All-Nighter, open Terminal, paste this line, paste your key when it asks \(it shows nothing\), then start the app from that same window with: &#34;\/Applications\/All-Nighter\.app\/Contents\/MacOS\/All-Nighter&#34;\. Opening it from the Dock does not pass the key on\./);
   assert.ok(h.includes('<code class="st-code">' + LINE.replace(/"/g, '&#34;') + '</code>'));
   assert.ok(h.includes('data-copy="' + LINE.replace(/"/g, '&quot;') + '"'));
   assert.doesNotMatch(h, /sk-ant|—/);
