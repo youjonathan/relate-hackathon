@@ -12,12 +12,3 @@ Seven tabs down the left side. The typeface ships in the repo (`src/gatekeeper/a
 
 The long list, screen by screen: [app-screens.md](app-screens.md).
 
-## Earlier pictures
-
-![The page for one change](screens/change.png)
-
-![Agents: each agent, whether it heard, and when](screens/helpers.png)
-
-![Graph: the change and a line of light to each agent that has heard](screens/graph.png)
-
-The app's own screens on the saved example, 48 seconds after Jonathan signed, with `matthew-codex-1` not yet heard. All the pictures and how each was made: [screens/README.md](screens/README.md).
