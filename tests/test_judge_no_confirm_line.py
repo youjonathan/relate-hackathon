@@ -77,8 +77,8 @@ DRAFT = {"sentence": "x", "reason": "y"}
 def made_copy(tmp_path, owned):
     copy = played_until(tmp_path / "x", AFTER_JONATHAN_BEFORE_MATTHEW)
     if owned is not None:   # a judge's home: start.json says judge, judge.json says whether the judge owns it
-        (tmp_path / "start.json").write_text(json.dumps({"judge": True}), encoding="utf-8")
-        (tmp_path / "judge.json").write_text(json.dumps({"owned": owned}), encoding="utf-8")
+        (copy.parent / "start.json").write_text(json.dumps({"judge": True}), encoding="utf-8")
+        (copy.parent / "judge.json").write_text(json.dumps({"owned": owned}), encoding="utf-8")
     return copy
 
 
