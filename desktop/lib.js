@@ -57,6 +57,20 @@ function zoomFor(width, height) {
   return Math.min(width / PAGE_WIDTH, height / PAGE_HEIGHT);
 }
 
+// Where the buttons sit (points from the window's top left): high and tight, so they clear the app page's logo, which starts 20 points down.
+const TRAFFIC_LIGHTS = { x: 12, y: 6 };
+// The Mac window has no title bar of its own: the traffic-light buttons sit inset on the page's night sky. Windows keeps its normal frame.
+function windowChrome(platform) {
+  return platform === 'darwin' ? { titleBarStyle: 'hidden', trafficLightPosition: TRAFFIC_LIGHTS } : {};
+}
+
+// The top strip of a page that drags the window (the title bar's job now), and the things in it that must keep working.
+// The strip is the first thing in the page (::before), so every no-drag rule after it wins where they overlap.
+const DRAG_STRIP_HEIGHT = 28;
+const NO_DRAG = 'a,button,input,select,textarea,label,summary,[role="button"],[tabindex],[data-go],[data-helper],[onclick]';
+const DRAG_CSS = `html::before{content:"";position:fixed;top:0;left:0;right:0;height:${DRAG_STRIP_HEIGHT}px;-webkit-app-region:drag}`
+  + `${NO_DRAG.split(',').map((s) => `html ${s}`).join(',')}{-webkit-app-region:no-drag}`;
+
 // The repo's stop rule: the pid of a leftover page server, or null. `record` is what the app
 // wrote ({pid, port, copy}); `commandOf(pid)` is `ps -p PID -o command=` (null when gone).
 function leftoverPid(record, commandOf) {
@@ -412,5 +426,5 @@ function judgeServerServes(server, home, windowUrl, alive) {
     && String(windowUrl).startsWith(`http://localhost:${server.port}/`));
 }
 
-module.exports = { isRelease, updaterMode, judgeServerServes, JUDGE_WORDS, judgeTerminalVerdict, judgeLoginOk, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, ownedJudgeWithPerson, HOME_HASHES, homeHash, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, DEFAULT_WIDTH, contentSizeFor, PROJECT_WIDTH, projectSizeFor, zoomFor, leftoverPid,
+module.exports = { TRAFFIC_LIGHTS, windowChrome, DRAG_CSS, DRAG_STRIP_HEIGHT, NO_DRAG, isRelease, updaterMode, judgeServerServes, JUDGE_WORDS, judgeTerminalVerdict, judgeLoginOk, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, ownedJudgeWithPerson, HOME_HASHES, homeHash, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, DEFAULT_WIDTH, contentSizeFor, PROJECT_WIDTH, projectSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, kitPython, productNameFrom, displayNameFrom };

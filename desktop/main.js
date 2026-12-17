@@ -249,7 +249,7 @@ function makeWindow() {
   if (selfTestPath && forced) size = { width: Number(forced[1]), height: Number(forced[2]) };
   win = new BrowserWindow({
     width: size.width, height: size.height, useContentSize: true, minWidth: lib.MIN_WIDTH, minHeight: lib.MIN_HEIGHT,
-    title: DISPLAY, show: false,
+    title: DISPLAY, show: false, ...lib.windowChrome(process.platform),
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, offscreen: Boolean(selfTestPath),
       preload: path.join(__dirname, 'preload.js'), additionalArguments: [`--relate-desktop-version=${info.version}`] },
   });
@@ -259,6 +259,8 @@ function makeWindow() {
   if (!selfTestPath) win.once('ready-to-show', () => { if (!win) return; win.show(); app.focus({ steal: true }); });
   win.on('resize', applyZoom);
   win.webContents.on('did-finish-load', applyZoom);
+  // no title bar to drag by on the Mac: every page the window shows (the app page and the bundled ones) gets the same top strip
+  if (process.platform === 'darwin') win.webContents.on('did-finish-load', () => { win.webContents.insertCSS(lib.DRAG_CSS).catch(() => {}); });
   win.on('page-title-updated', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (lib.classifyNavigation(url, null) === 'external') shell.openExternal(url);
