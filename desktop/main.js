@@ -260,7 +260,7 @@ function makeWindow() {
   win.on('resize', applyZoom);
   win.webContents.on('did-finish-load', applyZoom);
   // no title bar to drag by on the Mac: every page the window shows (the app page and the bundled ones) gets the same top strip
-  if (process.platform === 'darwin') win.webContents.on('did-finish-load', () => { win.webContents.insertCSS(lib.DRAG_CSS).catch(() => {}); });
+  if (process.platform === 'darwin') win.webContents.on('did-finish-load', () => { if (!win || win.isDestroyed()) return; win.webContents.insertCSS(lib.DRAG_CSS).catch(() => {}); });
   win.on('page-title-updated', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (lib.classifyNavigation(url, null) === 'external') shell.openExternal(url);
