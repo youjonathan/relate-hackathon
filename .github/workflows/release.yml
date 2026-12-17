@@ -61,7 +61,7 @@ jobs:
         run: |
           npm ci --prefix desktop
           node desktop/build-win.js
-          npx --yes electron-builder@26.18.0 --win nsis --projectDir desktop --prepackaged out/win-app --config out/electron-builder.json
+          npx --yes electron-builder@26.18.0 --win nsis --projectDir desktop --prepackaged out/win-app --config out/electron-builder.json --publish never
       - name: Name the installer and write its checksum
         shell: pwsh
         run: |
