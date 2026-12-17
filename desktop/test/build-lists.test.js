@@ -23,3 +23,17 @@ test('every local file main.js requires is in the Windows copy list', () => {
   const win = list('build-win.js');
   assert.deepStrictEqual(needed.filter((f) => f !== 'package.json' && !win.has(f) && !win.has(f + '.js')), []);
 });
+
+// electron-builder publishes by default and then fails without a repository in package.json ("Cannot detect repository by .git/config"):
+// every workflow step that runs it says --publish never.
+test('every electron-builder run in the workflows passes --publish never', () => {
+  const dir = path.join(__dirname, '..', '..', '.github', 'workflows');
+  let runs = 0;
+  for (const file of fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f))) {
+    for (const line of fs.readFileSync(path.join(dir, file), 'utf8').split('\n').filter((l) => /electron-builder@/.test(l))) {
+      runs += 1;
+      assert.match(line, /--publish never\b/, `${file}: ${line.trim()}`);
+    }
+  }
+  assert.ok(runs >= 2, 'found the Windows installer steps');
+});
