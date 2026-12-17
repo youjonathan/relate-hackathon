@@ -261,3 +261,21 @@ def test_with_no_picture_the_plans_drawn_layout_shows_with_one_line_and_no_pinni
     assert "no picture of the product yet" not in text(s) and "dz-pic" not in s and "dz-card" not in s   # a click on the drawing pins nothing
     none = run(pins=pins_answer(pictures=[]), switches={**ON, "product_drawn": True}, extra={"/api/product/drawing?version=" + VER: {"shows": "none", "parts": []}}, defaults=True)["screen"]
     assert "no picture of the product yet" in text(none) and "data-dz-drawn" not in none
+
+
+def test_in_the_saved_example_the_design_page_gets_the_clipboard_phone_not_the_no_picture_line(tmp_path):
+    from gatekeeper import productdrawing, session, trycmd
+    from gatekeeper.pagedata import PageData
+    summary = session.play(trycmd.EXAMPLE, tmp_path, copy="jonathan", pace="instant")
+    assert summary.ok, " ".join(summary.lines())
+    with PageData(summary.path) as data:
+        real = productdrawing.read(summary.path, data, "jonathan", "version-jonathan-2")   # the example's own answer, not a made-up one
+    assert real["shows"] == "drawn" and real["frame"] == "phone"
+    kit = tmp_path / "kit-stub.js"   # stands in for product-kit.js (node has no layout, so the phone's pixels are not drawn here)
+    kit.write_text("window.App.productKit = { render: function () { return { destroy: function () {} }; } };\n")
+    out = run_app({"defaults": True, "hash": "#/design", "steps": [point(0.4, 0.5)],
+                   "answers": {"/api/switches": {**ON, "product_drawn": True}, "/api/pins": pins_answer(pictures=[]), "/api/design": design(),
+                               "/api/product/drawing?version=" + VER: real}}, str(kit), *FILES)
+    s = out["screen"]
+    assert "data-dz-drawn" in s and "To pin a change, press Use a picture on Product." in text(s)
+    assert "no picture of the product yet" not in text(s).lower()
