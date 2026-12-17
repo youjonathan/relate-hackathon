@@ -196,8 +196,6 @@ def event(name: str, **fields) -> None:
         EVENTS.send(name, **fields)
 
 
-# ---- the code ---------------------------------------------------------------------------------------
-
 # ---- slips in the shared folder ----------------------------------------------------------------------
 
 class _CopyOnly:
@@ -1086,11 +1084,10 @@ def cmd_join(args) -> int:
         # read once, shown, kept; later runs keep them (no project folder: none, git's own settings are used)
         git_config = (list((saved or {}).get("git_config") or []) if project is None
                       else start.git_settings_step(project, saved))
-        git_config_used = git_config
         if saved is None:   # only the run that makes the copy
-            check_repo_sign_in(git_url, git_config_used, prefix=prefix)   # before anything is made: git must be signed in and allowed to read the repo
+            check_repo_sign_in(git_url, git_config, prefix=prefix)   # before anything is made: git must be signed in and allowed to read the repo
             start.check_copy_name_free(git_url, name, home_id,
-                                       "If it is not yours, stop here and ask the owner for a new code with another --name.", git_config_used, prefix)
+                                       "If it is not yours, stop here and ask the owner for a new code with another --name.", git_config, prefix)
         publish = start.publish_step(git_url, (saved or {}).get("publish"), start.bridge_blocked(home),
                                      also=(code["repo"],), prefix=prefix)   # public or unknown: asked, once, before anything is pushed
     person = person_for(args, saved, name)
@@ -1175,7 +1172,7 @@ def cmd_join(args) -> int:
     if git:
         bridge = start.bridge_pid(home)
         if bridge is None:
-            bridge = start.start_bridge(home, name, home_id, git_url, git_config_used, prefix)
+            bridge = start.start_bridge(home, name, home_id, git_url, git_config, prefix)
             say(f"Started the bridge to {git_url} (process id {bridge}).")
 
     # -- the owner's slip for this machine's helper --
@@ -1318,7 +1315,7 @@ def stop_up(home: JoinHome) -> int:
     except OSError as e:
         say(f"up: could not stop process id {pid} ({e.strerror or e}); stopped nothing more of it.")
         return 1
-    if not start.wait_until(lambda: start.pid_gone(pid), 90):
+    if not start.wait_until(lambda: start.pid_gone(pid), start.STOP_WAIT_SECONDS):
         say(f"up: sent it a stop (process id {pid}) but it is still running; stopped nothing more of it.")
         return 1
     say(f"up: stopped (process id {pid}).")
@@ -1419,7 +1416,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except KeyboardInterrupt:
         if EVENTS is None:
-            print("Stopped. Nothing is half done that the next run cannot carry on from.", file=sys.stderr, flush=True)
+            print(WORDS["stopped"], file=sys.stderr, flush=True)
         else:
             say(WORDS["stopped"])
             event("error", text=WORDS["stopped"], stopped_waiting=True)

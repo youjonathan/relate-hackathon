@@ -1,4 +1,4 @@
-"""The two statements a person signs for the team's event: the event itself (its deadline, its
+"""The statements a person signs for the team's event: the event itself (its deadline, its
 scoring lines with their points, its required submission items, each in the page's own words), and
 the marks saying which part answers which scoring line and which demo step shows which required
 item (`docs/event.md`), a person's own judgment on one scoring line (`docs/judgment.md`) and a
@@ -26,7 +26,7 @@ from . import eventtext, hooks, passkeys
 from .changes import _new_id
 from .demo import DemoError, _id, _text
 from .kinds import Kinds
-from .schema import ITEM_ID, MAX_TEXT, is_value
+from .schema import MAX_TEXT, is_value
 from .slips import HELPER_NAME
 
 WHAT_EVENT = "event"
@@ -472,7 +472,8 @@ def _list(d: dict, key: str, low: int, high: int) -> list:
 
 
 def parse(text) -> Statement:
-    """Read an event or answers statement's text; anything else raises `DemoError`."""
+    """Read the text of one of this module's statements (chosen by `what`); anything else raises
+    `DemoError`."""
     d = _loaded(text)
     what = d.get("what")
     if what == WHAT_EVENT:
@@ -759,7 +760,7 @@ def _noun(st: Statement) -> str:
 
 
 def require_kinds(kinds: Kinds, st: Statement) -> None:
-    """An event or answers statement is valid only on a copy whose kinds file has the `[signed]`
+    """One of this module's statements is valid only on a copy whose kinds file has the `[signed]`
     table, the kinds and links both write, their fields, and lists each as signed. A copy made
     before the event's kinds existed is refused here, in one plain line, before anyone is asked for
     a passkey; it must be made again to take them (`docs/kinds.md`)."""
@@ -1033,7 +1034,7 @@ def _check_overturn(st: OverturnStatement, facts: EventFacts, copy_name: str) ->
 def program_refusal(program: str) -> str | None:
     """Why a person cannot list a helper of this program, or None: a program with hooks hears for
     itself, and the research crew's helpers are not listed by a person."""
-    from . import hooks, sorting
+    from . import sorting
     # OpenCode has hooks but a person may still list an OpenCode helper: one on a laptop without the plugin cannot hear, and a
     # listing signed before the plugin existed (the saved example's OpenCode listing) is checked again when it is replayed or arrives
     if program in hooks.PROGRAMS and program != hooks.OPENCODE_TOOL:

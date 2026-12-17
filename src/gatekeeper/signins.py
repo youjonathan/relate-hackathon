@@ -34,7 +34,6 @@ from pathlib import Path
 KIND = "SignIn"
 FIELDS = ("tool", "label", "at")
 TOOLS = ("claude", "codex", "opencode")
-LABEL_MAX = 40
 LABEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}")
 FILE_NAME = "signins.json"
 

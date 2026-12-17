@@ -34,6 +34,7 @@ FIELDS = ("at", "end", "by", "title", "branch", "commit", "tests", "text", "note
 ENDS = ("done", "given-back", "failed")
 BYS = ("helper", "program")
 SWITCH = "part_reports"
+TESTS_CUT_MAX = 10 * giveback.TESTS_MAX   # a tests line longer than this is cut before it is cleaned down to `giveback.TESTS_MAX`
 
 # the slip lines the laptop's helper needs to record a report
 SLIP_LINES = (
@@ -280,7 +281,7 @@ def record(copy_dir, part: str, end: str, text: str, branch: str, commit: str, t
     fields["text"] = clean_text(text, TEXT_MAX, copy=copy if copy is not None else copy_path)
     if not fields["text"]:
         raise PartReportError("The text is empty, so nothing was recorded.")   # stand-in words (picks page)
-    fields["tests"] = giveback.clean_tests(_line(tests, "tests", False, 10 * giveback.TESTS_MAX, cut=True))
+    fields["tests"] = giveback.clean_tests(_line(tests, "tests", False, TESTS_CUT_MAX, cut=True))
     name = client.copy_name(copy_path)
     if name is None:
         raise PartReportError("this folder is not a copy folder")   # stand-in words (picks page)

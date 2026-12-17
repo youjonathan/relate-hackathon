@@ -8,6 +8,8 @@
   var LATE_AFTER_S = 30;   // a helper not heard this many seconds after signing is late
   var CHANGES_EVERY_MS = 1000;
   var SLOW_EVERY_MS = 2000;
+  var CLOCK_TICK_MS = 1000;      // the screen is drawn again this often, so the helpers' seconds keep time with the top bar
+  var TITLE_CUT_CHARS = 28;      // cutShort cuts a title to about this many characters
 
   // ---- small helpers (shared with the screens as App.util) ----
   function esc(t) {
@@ -69,8 +71,8 @@
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   function cutShort(text) {   // "You paste earlier copies…"
     text = String(text || '').trim();
-    if (text.length <= 28) return text;
-    var cut = text.slice(0, 28), at = cut.lastIndexOf(' ');
+    if (text.length <= TITLE_CUT_CHARS) return text;
+    var cut = text.slice(0, TITLE_CUT_CHARS), at = cut.lastIndexOf(' ');
     if (at > 0) cut = cut.slice(0, at);
     return cut.replace(/[\s,;:.\-]+$/, '') + '…';
   }
@@ -140,6 +142,7 @@
     }
     return Promise.resolve(fallback());
   }
+  var COPIED_SHOWN_MS = 2000;    // a copy button's "Copied" label shows this long
   function copyPress(e) {   // true when the press was a copy button
     var b = e.target && e.target.closest ? e.target.closest('[data-copy]') : null;
     if (!b) return false;
@@ -148,7 +151,7 @@
       if (!ok || !l) return;
       l.textContent = 'Copied';
       if (b._cpTimer) clearTimeout(b._cpTimer);
-      b._cpTimer = setTimeout(function () { l.textContent = l.getAttribute('data-label'); b._cpTimer = null; }, 2000);
+      b._cpTimer = setTimeout(function () { l.textContent = l.getAttribute('data-label'); b._cpTimer = null; }, COPIED_SHOWN_MS);
     });
     return true;
   }
@@ -961,7 +964,7 @@
   function pollSlow() {
     Promise.all([
       get('/api/switches').then(function (j) { state.switches = j && typeof j === 'object' ? j : {}; },
-        function () { if (!state.switches) state.switches = {}; }),   // a failed read keeps the last good answer
+        function () {}),   // a failed read keeps the last good answer
       get('/api/helpers').then(function (h) { state.helpers = h; }, function () {}),
       get('/api/copies').then(function (c) { state.copies = c; state.copiesAt = performance.now(); }, function () {})
     ]).then(function () {
@@ -1087,7 +1090,7 @@
     draw();
     pollChanges();
     pollSlow();
-    setInterval(draw, 1000);   // the helpers' seconds keep time with the top bar
+    setInterval(draw, CLOCK_TICK_MS);   // the helpers' seconds keep time with the top bar
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else setTimeout(start, 0);

@@ -54,6 +54,8 @@ LAST_PORT = 8870
 DEFAULT_MODE = "tell"
 WAIT_PASSKEY_SECONDS = 20 * 60  # how long a run waits for the person to make their passkey
 PASSPHRASE_TRIES = 3
+STOP_WAIT_SECONDS = 90  # how long a run waits for a stopped process to exit
+LISTEN_WAIT_SECONDS = 90  # how long a run waits for the page server to say it is listening
 HELPER_COMMANDS = ("claude", "codex", "opencode", "cursor-agent", "aider", "gemini")  # what the helper check calls an AI coding helper
 SHELL_MARKER = "/.claude/shell-snapshots/"   # a shell Claude Code starts carries this in its command line
 RUNNERS = re.compile(r"(?i)python(?:\d+(?:\.\d+)*)?|node|bun|deno")   # programs that run a script: look at the script
@@ -275,7 +277,7 @@ def stop_process(pid: int) -> None:
     that runs the real Python as its child, so the recorded id may be the launcher's: `taskkill /T` ends it and everything
     it started. Raises what `os.kill` raises: `ProcessLookupError` when there is no such process, else `OSError`."""
     if not oscompat.IS_WINDOWS:
-        os.kill(pid, 15)
+        os.kill(pid, signal.SIGTERM)
         return
     try:
         done = subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], stdin=subprocess.DEVNULL,
@@ -564,7 +566,7 @@ def start_page_server(home: Home, port: int, person: str, project: Path | None =
 
     listening = f"listening on http://localhost:{port}/"
     try:
-        ok = wait_until(lambda: proc.poll() is not None or listening in log_tail(log_path, offset, 50), 90)
+        ok = wait_until(lambda: proc.poll() is not None or listening in log_tail(log_path, offset, 50), LISTEN_WAIT_SECONDS)
     except BaseException:   # Ctrl-C included: stop what was started, then let it go on
         give_up()
         raise
@@ -2101,7 +2103,7 @@ def stop_everything(home: Home) -> int:
             say(f"{label}: could not stop process id {pid} ({e.strerror or e}); stopped nothing more of it.")
             problems += 1
             continue
-        if not wait_until(lambda: pid_gone(pid), 90):
+        if not wait_until(lambda: pid_gone(pid), STOP_WAIT_SECONDS):
             say(f"{label}: sent it a stop (process id {pid}) but it is still running; stopped nothing more of it.")
             problems += 1
             continue
@@ -2127,7 +2129,7 @@ def stop_up(home: Home) -> None:
     except OSError as e:
         raise StartError(f"could not stop `up` (process id {pid}: {e.strerror or e}); its new slip is not "
                          f"in force until you {how}") from None
-    if not wait_until(lambda: pid_gone(pid), 90):
+    if not wait_until(lambda: pid_gone(pid), STOP_WAIT_SECONDS):
         raise StartError(f"`up` (process id {pid}) is still running after a stop; its new slip is not in "
                          f"force until you {how}")
 
@@ -2234,7 +2236,7 @@ def run(args) -> int:
         raise StartError(f"{home.root} belongs to the project at {saved.get('project')}; nothing was changed")
     if person is None:
         need_terminal("ask your name")
-        person = ask(f"Your name, for the signature on your changes (lowercase, like jonathan): ")
+        person = ask("Your name, for the signature on your changes (lowercase, like jonathan): ")
     person = check_person(person)
     if args.key_fingerprint is not None and args.github is None:
         raise StartError("--key-fingerprint goes with --github; nothing was changed")
@@ -2496,7 +2498,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except KeyboardInterrupt:
         if EVENTS is None:
-            print("Stopped. Nothing is half done that the next run cannot carry on from.", file=sys.stderr, flush=True)
+            print(WORDS["stopped"], file=sys.stderr, flush=True)
         else:
             say(WORDS["stopped"])
             event("error", text=WORDS["stopped"])

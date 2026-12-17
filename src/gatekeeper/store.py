@@ -20,10 +20,7 @@ from .cypher import (statement_for, statements_for_answers, statements_for_chang
                      statements_for_overturn,
                      statements_for_demo_run, statements_for_demo_steps, statements_for_event)
 from . import demo, event, questions
-
-# every link a helper writes starting at a listed Agent or at its listed Work is refused: only the person's
-# `list-helper` statement writes them (`docs/listed-helpers.md`)
-from .demo import DemoFacts, DemoRun, DemoSteps, StepFact
+from .demo import DemoFacts, DemoRun, StepFact
 from .kinds import Kinds
 from . import clashes, permissions, records
 from .schema import (IDENTIFIER, INT_MAX, INT_MIN, ITEM_ID, SHOP, SYSTEM_KINDS, SYSTEM_LINKS,
@@ -624,6 +621,8 @@ class Store:
                     f"MATCH (a:Agent {{name: $n}})-[:LISTED_BY]->(:Person) {self._not_ended('a')}RETURN a.id AS id", {"n": name}).fetchall():
                 raise InvalidAction(f"a helper named {name} is already here, so that name cannot be used: "
                                     "choose another name")
+        # every link a helper writes starting at a listed Agent or at its listed Work is refused: only the person's
+        # `list-helper` statement writes them (`docs/listed-helpers.md`)
         if isinstance(action, AddLink) and "LISTED_BY" in self.kinds.links:
             rows = self._conn.execute(
                 "MATCH (a:Agent {id: $id})-[:LISTED_BY]->(:Person) RETURN a.id AS id", {"id": action.from_id}).fetchall()

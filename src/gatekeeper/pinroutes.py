@@ -3,7 +3,7 @@ capture. Only with the switch `pins` on: `pageserver.py` hands over these paths 
 exactly as an address the server does not know (GET 404, POST 405).
 
 Each route calls one function in a module of its own (`pictures`, `pinstate`, `pinwrites`, `pincapture`); a function that
-raises NotImplementedError (a piece not built yet) is answered 501 `{"error": "not built yet"}` by the page server. A
+raises NotImplementedError is answered 501 `{"error": "not built yet"}` by the page server. A
 refusal is a `WriteError`: its status and plain reason. Every POST needs the page server to have a `--person`; without one
 it answers 503."""
 

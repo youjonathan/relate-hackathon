@@ -36,9 +36,9 @@ INBOUND_POLL = 0.5  # seconds between looks at what other copies put in the shar
 STOP_WAIT = 20.0
 WORKING_NAME = "pending.working.jsonl"
 PROGRESS_NAME = "pending.working.progress"
-# this laptop's own Agent's readings, newest first (the tick writes a tool again only when its newest differs)
 SIGNIN_NO_KINDS = "this copy's kinds have no sign-ins or room readings yet, so the sign-ins' room is not read; ./start offers the upgrade"   # stand-in words (picks page)
 ROOM_AGENT = "MATCH (a:Agent {id: $a}) RETURN a.id AS id"
+# this laptop's own Agent's readings, newest first (the tick writes a tool again only when its newest differs)
 ROOM_NEWEST = ("MATCH (:Agent {id: $a})-[:READ_ROOM]->(r:Room) RETURN r.tool AS tool, r.reading AS reading, "
                "r.left AS left, r.at AS at ORDER BY r.at DESC")
 
@@ -918,7 +918,6 @@ class AlwaysOn:
         limit-hit entries in its own `<folder>/projects` transcripts (a sign-in that hit its limit is `near` with
         none left) and is `unknown` otherwise. Nothing but a folder path is opened, and no path, token or file
         content is ever written to the plan."""
-        from datetime import datetime, timezone
         from . import signins, talkrecords
         try:
             entries = signins.load(self.copy.root.parent)
@@ -955,7 +954,6 @@ class AlwaysOn:
             signins.record_room(self.copy.root, sid, seen, records[0]["left"])
 
     def _room_look_laptop(self) -> None:
-        from datetime import datetime, timezone
         from . import actions, decided, sorting, talkrecords
         kinds = self.gk.copy.kinds
         if room.KIND not in kinds.fields or room.LINK not in kinds.links:

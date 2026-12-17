@@ -24,6 +24,7 @@ from . import actions, client, talkrecords
 from .hooks import sha16
 
 TALK_BOX_TOOL = "talk box"
+STOP_WAIT_SECONDS = 30   # how long `stop` waits for the background thread to end
 INTERVAL = 30.0          # seconds between two checks of the page server's background run
 
 # the fixed words: the message to an agent (`{mine}`, `{other}`, `{theirs}` and `{path}` are filled in) and the line
@@ -298,7 +299,7 @@ class Background:
     def stop(self) -> None:
         self._stop.set()
         if self._thread is not None:
-            self._thread.join(timeout=30)
+            self._thread.join(timeout=STOP_WAIT_SECONDS)
             self._thread = None
         self._close()
 

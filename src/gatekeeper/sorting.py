@@ -26,8 +26,6 @@ NOT_CREW = "(a.tool IS NULL OR (" + " AND ".join(f"a.tool <> '{t}'" for t in NON
 # a version is current when no version replaces it
 _CURRENT = "NOT EXISTS { MATCH (:Version)-[:REPLACES]->(%s) }"
 
-
-
 CURRENT_VERSIONS = (
     f"MATCH (v:Version) WHERE {_CURRENT % 'v'} "
     "OPTIONAL MATCH (v)-[:SIGNED_BY]->(s:Person) "

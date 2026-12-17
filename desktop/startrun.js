@@ -1,6 +1,6 @@
 'use strict';
 // Starting a project in the app (switch app_setup, docs/start.md "Starting in the app"). `register(ctx)` is called by setupmain.js;
-// `ctx` is documented at the top of setupmain.js. Piece P2 owns this file.
+// `ctx` is documented at the top of setupmain.js.
 //
 // Channels (every call is refused unless it comes from one of the app's own pages, `ctx.fromBundledPage(e)`):
 //   relate:setup-start-pick     (kind)  'project' -> the folder picker on the folder the person's agents work in; 'parent' -> a folder

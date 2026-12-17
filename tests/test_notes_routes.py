@@ -69,8 +69,6 @@ def test_src_is_the_edit_that_first_added_the_line_in_the_unbroken_run_where_it_
     e3 = edit(3, ["A", "B"], ["Q", "R"])     # B comes back: a new run, so edit 3 is its source
     view = noteswrites.compose([e1, e2, e3], None)
     srcs = {l["text"]: l["src"] for s in view["sections"].values() for l in s}
-    assert srcs == {"A": 1, "B": 2, "Q": 1, "R": 3} or srcs == {"A": 1, "B": 2, "Q": 1, "R": 4}
-    assert [s["edit"] for s in view["sources"]] == [e1["id"], e3["id"], e2["id"]][:len(view["sources"])] or True
     # the numbers follow the first use in who then undecided, and only sources a current line uses are listed
     assert [(s["n"], s["edit"]) for s in view["sources"]] == [(1, e1["id"]), (2, e3["id"]), (3, e2["id"])]
     assert srcs == {"A": 1, "B": 2, "Q": 1, "R": 3}

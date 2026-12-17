@@ -31,6 +31,7 @@ ASK_DRAFTED = {"once": "Allow “{what}” once", "always": "Allow every {action
 NO_LAPTOP = "{name}'s laptop is not known, so the part cannot be handed to it"
 PENDING_FOR = 20.0       # seconds a hand-off just made is held here while the reader has not shown it yet
 FIT = 60                 # the longest part title kept in a handout's reason
+ASKED_MAX = 200          # the characters of a turn's question or text kept in a drafted reason or a record's line
 
 
 def _now() -> str:
@@ -566,7 +567,7 @@ class TalkChatWrites:
         title = str(a.get("title") or "")
         draft = {"ask": {"title": title, "options": a.get("options"), "under": a.get("under") or ""},
                  "idea": a.get("idea") or "", "sentence": "Open question: " + title,
-                 "reason": "Asked in Talk: “" + " ".join(str(t.get("asked") or "").split())[:200] + "”"}
+                 "reason": "Asked in Talk: “" + " ".join(str(t.get("asked") or "").split())[:ASKED_MAX] + "”"}
         made = questiondraft.page_draft(self.writes, draft)[1]
         self.talk.note_version(turn_id, made["id"])   # the draft is tied to its turn, as the Talk screen's button ties it (`talk_turn` in pageserver.py)
         state["asked"] = [*state["asked"], turn_id][-talkchat.LOCAL_KEPT:]
@@ -643,7 +644,7 @@ class TalkChatWrites:
         name = client.copy_name(self.root)
         rid = talkrecords.turn_id(name) if name else f"talkturn-local-{at.replace(':', '')}"
         tid = mid.split(":", 1)[0] if mid.startswith("talkturn-") else ""
-        rests = [{"kind": "TalkTurn", "item": tid, "line": " ".join(str(found["text"]).split())[:200]}] if tid else []
+        rests = [{"kind": "TalkTurn", "item": tid, "line": " ".join(str(found["text"]).split())[:ASKED_MAX]}] if tid else []
         try:
             talkrecords.record_turn(self.root, rid, {"at": at, "by": self.person, "asked": label, "answered": False,
                                                      "sentences": [], "rests_on": rests, "drafted": "", "version": ""},

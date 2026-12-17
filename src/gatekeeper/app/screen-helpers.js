@@ -6,6 +6,7 @@
   var U = App.util;
   var esc = U.esc, ico = U.ico, ICON = U.ICON, dur = U.dur, clockTime = U.clockTime;
 
+  var DAY_MS = 24 * 3600 * 1000;
   var FILTERS = [['mine', 'Mine'], ['all', 'All laptops'], ['notheard', 'Not heard']];
   var WORD_OF = { stop: 'Stopped', warned: 'Warned', go: 'Carried on' };
   var LAPTOP_ICON = '<rect x="3" y="3.5" width="8" height="5.5" rx="1"/><path d="M1.8 11h10.4"/>';
@@ -205,7 +206,7 @@
   // What All-Nighter chose for the newest run, its strip and the run's agents, each with the link to the review of its part.
   // The strip, the state words and the review link come from the Agents screen's own functions (screen-agents.js).
   function agentsDef() { return App.screenDef('agents'); }
-  var TONIGHT_FAST = 4000, TONIGHT_SLOW = 30000, TONIGHT_DAY = 24 * 3600 * 1000;
+  var TONIGHT_FAST = 4000, TONIGHT_SLOW = 30000, TONIGHT_DAY = DAY_MS;
   function readTonight() {
     if (tonightOn) return;
     tonightOn = true;
@@ -300,7 +301,7 @@
   // ---- the side column: who heard the change, and the work over time ----
   // Both panels are built from the frame's rows and the helpers' works only; a panel with nothing to say is not drawn.
   var HEARD_KINDS = { stop: 1, warned: 1, go: 1 };
-  var WINDOW_MS = 24 * 3600 * 1000;
+  var WINDOW_MS = DAY_MS;
   var MARK_PCT = 1.5;   // a work with no later time to run to is drawn as a short mark this wide (a share of the axis)
 
   function heardHtml(ctx, list, ticks) {

@@ -1,4 +1,5 @@
-"""Turns one checked action into exactly one parameterized Cypher statement.
+"""Turns one checked action into parameterized Cypher statements (one for a single action, a list
+for a change of mind or another person's statement).
 
 Names (kinds, fields, link types) are checked against the schema and put into the
 statement in backticks; every value goes in the parameters, never in the text.

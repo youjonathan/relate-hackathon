@@ -107,5 +107,5 @@ With the `built` switch on, `GET /api/queue` has one item of kind `same-thing` f
 - Nothing here calls a model or the network.
 
 ## Tests and checks
-- `tests/test_already_built.py` (manifests, names, categories, the text, the cap), `tests/test_already_built_hooks.py` (the hooks against a real running `up`), `tests/test_built_reads.py` (`facts_for` and `same_kind`), `tests/test_queue_same_thing.py` (the card in the queue's answer) and `tests/test_screen_queue_same_thing.py` (the card's buttons, in `node`).
+- `tests/test_already_built.py` (manifests, names, categories, the text, the cap), `tests/test_already_built_hooks.py` (the hooks against a real running `up`), `tests/test_built_reads.py` (`facts_for` and `same_kind`), and `tests/test_queue_same_thing.py` (the card in the queue's answer).
 - `tools/already-built-check/` (`README.md`): `heard.py` plays the story with real hooks against a real `up` and saves the text each helper hears at each step as `heard.txt`, also with the switch off.

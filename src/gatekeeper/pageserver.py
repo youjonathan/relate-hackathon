@@ -41,6 +41,7 @@ from .talkwrites import TalkWrites
 from .video.routes import VideoRoutes
 
 DEFAULT_PORT = 8770
+DRAWING_WATCH_STOP_SECONDS = 30   # how long `DrawingWatch.stop` waits for its thread to end
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
@@ -829,7 +830,7 @@ class DrawingWatch:
     def stop(self) -> None:
         self._stop.set()
         if self._thread.is_alive():
-            self._thread.join(timeout=30)
+            self._thread.join(timeout=DRAWING_WATCH_STOP_SECONDS)
         if self._thread.is_alive():   # still drawing: its connection is not closed under it
             return
         data, self._data = self._data, None

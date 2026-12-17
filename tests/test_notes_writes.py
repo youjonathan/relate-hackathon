@@ -292,7 +292,6 @@ def test_the_key_is_never_in_a_file_an_answer_or_the_log(team, capsys):
     assert FAKE_KEY not in json.dumps(page.get("/api/notes")[1])
     out = capsys.readouterr()
     assert FAKE_KEY not in out.out + out.err
-    assert all(FAKE_KEY not in json.dumps(request) or True for _, _, request in standin.notes_seen)
     for _, headers, request in standin.notes_seen:
         assert FAKE_KEY not in json.dumps(request)
 

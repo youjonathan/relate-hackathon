@@ -1,107 +1,36 @@
-"""Where the operating systems differ: file locks, replacing a file, and the path text a signed record holds.
+"""Where the operating systems differ: file locks, replacing a file, process groups, asking about other processes, the
+local pipe and the path text a signed record holds.
 
-Nothing here imports `fcntl` or `msvcrt` at module level on the wrong system: on POSIX (Mac, Linux) the names below
-ARE the `fcntl` ones, so swapping `fcntl.flock` for `oscompat.flock` changes nothing there; on Windows they are
-small functions over `msvcrt.locking`.
+On POSIX (Mac, Linux) the locks, `replace`, the process groups and `pid_alive` are the system calls themselves
+(`fcntl.flock`, `os.replace`, `os.killpg` with a new session, `os.kill(pid, 0)`); `process_command`, `parent_pid` and
+`process_name` read `ps`; `process_start` returns None; `record_path` is `os.path.relpath` of the real paths; `IpcServer`
+and `ipc_call` raise `RuntimeError`, since the socket code stays with its callers. On Windows the names are small
+functions over `msvcrt`, `ctypes` and `multiprocessing.connection`. Nothing imports `fcntl` or `msvcrt` on the wrong
+system. `IS_WINDOWS` is `os.name == "nt"`.
 
-File locks (`flock`, `LOCK_SH`, `LOCK_EX`, `LOCK_NB`, `LOCK_UN`)
-    Every lock the code takes is `fcntl.flock(x, op)` with `op` one of `LOCK_EX`, `LOCK_EX | LOCK_NB` or `LOCK_UN`
-    (survey: always_on.py:187, client.py:147, demotests.py:337, gatekeeper.py:490, hooks.py:657, invitecodes.py:390,
-    session.py:709, overnight/merge.py:501 and :505, overnight/runner.py:180 and :184). `x` is a raw descriptor from
-    `os.open` (always_on, client, demotests, gatekeeper, hooks, session) or a file object from `open(path, "a")`
-    (invitecodes, merge, runner). `lockf` is not used anywhere. The non-blocking callers catch `OSError` or
-    `BlockingIOError` for "somebody else holds it". `flock` here takes either kind of `x`.
-    On Windows the lock is on byte 0 of the file (`msvcrt.locking`, which locks from the current position, so the
-    position is moved to 0 for the call and put back after; callers need not seek). Contention with `LOCK_NB`
-    raises `BlockingIOError`; without it the call waits (polling) until it has the lock. `LOCK_SH` is taken as
-    exclusive, because msvcrt has no shared lock. `LOCK_UN` releases byte 0 and is safe when nothing is held. Closing
-    the file releases the lock, as with `fcntl`. Two handles on one file exclude each other, also in one process.
-    A caller that shares one descriptor between threads must not lock it from two threads at once (the position
-    is moved for the call).
-    Locking the same descriptor twice differs: `fcntl.flock` lets a second lock on a descriptor that already holds
-    it succeed (the lock is per open file description), while `msvcrt` fails a second non-blocking lock on that
-    descriptor with `BlockingIOError`, and a blocking one waits forever (nothing can release it). No caller does
-    this today; the wiring piece must never lock a descriptor it already holds, and must open a second handle if
-    two owners need the lock.
-
-Other `fcntl`-shaped or POSIX-only uses the survey found (nothing here handles them; the wiring piece must)
-    - No other `fcntl` call exists (no `F_GETFL`, `F_SETFL`, `fcntl.fcntl`, `lockf`).
-    - `os.O_NONBLOCK` on `os.open` (sync.py:70 and :323, research.py:179, invitecodes.py:145, codexwake.py:57) so a
-      named pipe never blocks the open: Windows has no `os.O_NONBLOCK`; use `getattr(os, "O_NONBLOCK", 0)` and
-      check with `os.stat` that the target is a regular file before reading.
-    - `os.O_NOFOLLOW` (sync.py:70, codexwake.py:57; and the `dir_fd` open in demotests.py before :337): Windows has
-      neither; use `getattr(os, "O_NOFOLLOW", 0)` and refuse a link with `os.path.islink` / `Path.is_symlink`
-      before opening. `os.open(..., dir_fd=)` is not supported on Windows.
-    - The mode in `os.open(path, flags, 0o600)` is ignored on Windows (harmless).
-
-`replace(src, dst)`
-    POSIX: `os.replace`. Windows: `os.replace` again for up to about 2 seconds while it raises `PermissionError`
-    (the target is open in another program, a virus scanner, a sync client), then the last error is raised.
-
-`record_path(path, root)` and `local_path(recorded, root)`
-    A signed record holds a file's path relative to the working folder, with forward slashes. Today
-    hooks.py turns a path into that text in `Run.changed_paths` (hooks.py:1964-1965):
-    `os.path.relpath(os.path.realpath(path), os.path.realpath(self.folder))`, and alreadybuilt.py:_relative (611)
-    does the same. Both give "." for the folder itself, "../x" for something outside, and follow symbolic links
-    (`realpath`) on both sides; a relative `path` is read from the process's own folder (the callers join it to
-    the call's folder first). `record_path` is exactly that text on POSIX; on Windows it is the same call with
-    `\\` turned to `/`, a `\\\\?\\` prefix dropped and drive letters compared without case (`ntpath.relpath` does
-    that). Paths on different drives raise `ValueError`, as `relpath` does (hooks.py:1966 catches that).
-    The callers' own filters (outside the folder, ".", too long) stay with the callers.
-    `local_path` is the inverse: the recorded text back to a `Path` under `root` on this machine.
-
-`ipc_address(sock_path)` and the pipe (`IpcServer`, `ipc_call`, `IpcConn`)
-    Today `always_on.py` serves a Unix socket (`gatekeeper.sock`, mode 0600, one JSON object per line, lines up
-    to MAX_LINE, an idle timeout per connection) and `client.py:call` talks to it (connect, one line out, read to
-    the first newline, a deadline). POSIX is left to those callers: nothing here wraps the socket code, so Mac
-    behaviour cannot change; `IpcServer` and `ipc_call` raise `RuntimeError` there. On Windows they carry the
-    same bytes (the whole line, newline included, is one pipe message) over `multiprocessing.connection`
-    (`AF_PIPE`), named by `ipc_address`: `\\\\.\\pipe\\<PRODUCT_NAME>-<16 hex of sha256 of the absolute, case-folded
-    socket path>`, so two copies on one machine never share a pipe. A pipe that does not exist fails at once with
-    `FileNotFoundError`, an `OSError` like the missing socket the callers already handle as "not listening". A
-    pipe that is busy or silent fails with `TimeoutError` (also an `OSError`, as `socket.timeout` is). Who may
-    open it: only the user running `up`, as the socket's mode 0600 does on the Mac. The server creates every
-    instance itself with `CreateNamedPipeW` (through `ctypes`, not `multiprocessing`'s listener, which cannot set
-    security), with a protected access list that names only the current user's SID (`D:P(A;;GA;;;<sid>)`, the SID
-    read from the process token) and `PIPE_REJECT_REMOTE_CLIENTS`, so nobody else, administrators and the system
-    included, and no machine over the network, can open it. The pipe is a message pipe, as `multiprocessing`'s
-    client expects, so the framing is the same: one message per line. The first instance of the name is created
-    with `FILE_FLAG_FIRST_PIPE_INSTANCE`, so another program cannot squat the name before `up` starts.
-    `IpcConn` has the pieces of a socket the server loop uses: `settimeout`, `readline(limit)`, `sendall`,
-    `close`, and works as a context manager. `IpcServer.accept()` raises `OSError` after `close()`, as an
-    accept on a closed socket does.
-
-Helpers for the non-socket points above: `O_NONBLOCK` and `O_NOFOLLOW` (the real flags on POSIX, 0 on Windows),
-and `refuse_link(path)` (no-op on POSIX, where `O_NOFOLLOW` does it; on Windows raises `OSError` with
-`ELOOP` for a symbolic link or junction, so call it before the `os.open`).
-
-Process groups (`popen_group`, `kill_group`, `group_alive`, `group_id`)
-    Survey: every helper is started with `start_new_session=True`, stopped with `os.killpg(pgid, sig)`, and
-    asked "anyone left?" with `os.killpg(pgid, 0)` (procs.py:96, safety.py:160/171, merge.py:179/188,
-    runner.py:801/849, claudecode.py:185-223, demotests.py:260-374). On POSIX the functions are exactly those
-    calls. On Windows the child starts suspended in a new process group, is put into a job object with
-    KILL_ON_JOB_CLOSE (nothing outlives this process), then resumed, so no grandchild escapes. The job is kept in
-    a table keyed by the child's pid. `kill_group(pid, sig)` stops the whole job for any `sig` except 0, which only
-    checks: both raise `ProcessLookupError` when nothing is left (or no job is known), as `os.killpg` does.
-
-Asking about other processes (`pid_alive`, `process_command`, `parent_pid`, `process_name`, `process_start`)
-    `os.kill(pid, 0)` on Windows does not check a process: Python turns any signal other than CTRL_C_EVENT and
-    CTRL_BREAK_EVENT into `TerminateProcess`, so it KILLS it. Nothing may call it there; `pid_alive` is the check.
-    POSIX: `pid_alive` is `os.kill(pid, 0)` (no such process -> False, not ours to signal -> True) and
-    `process_command`, `parent_pid` and `process_name` are `ps -p PID -o command=`, `-o ppid=` and `-o comm=` (name
-    cut to its base name), exactly what start.py, invitecodes.py and crew.py ran. Windows: `pid_alive` opens the
-    process with PROCESS_QUERY_LIMITED_INFORMATION and compares `GetExitCodeProcess` with STILL_ACTIVE (an
-    access-denied open means it exists: True; any other failure: None, "cannot tell"; nothing is ever sent to it).
-    `parent_pid` and `process_name` (the program's name without `.exe`) read a `CreateToolhelp32Snapshot` list;
-    `process_start` is the process's creation time as text (`GetProcessTimes`; None on POSIX, where holders.py
-    reads `ps -o lstart=` itself). `process_command` is the full command line, read by PowerShell
-    (`Get-CimInstance Win32_Process`, `.CommandLine`, `-NoProfile`, a timeout): a command line lives in the other
-    process's memory and no documented call reads it, so the choice was between that and walking the other process's
-    PEB by hand with offsets that differ by bitness; the CIM class is documented and works for any process the
-    user's own account may see. It costs a PowerShell start (a fraction of a second); None when it cannot be read.
-    `lsof` has no Windows form: start.py's `processes_in` answers None ("cannot tell").
-
-`IS_WINDOWS` is `os.name == "nt"`.
+- `flock`, `LOCK_SH`, `LOCK_EX`, `LOCK_NB`, `LOCK_UN` take a raw descriptor or a file object. On Windows the lock is on
+  byte 0 (the position is moved for the call and put back), `LOCK_SH` is taken as exclusive, contention with `LOCK_NB`
+  raises `BlockingIOError`, closing the file releases the lock and two handles on one file exclude each other. A lock
+  is never taken twice on one descriptor (a second non-blocking lock fails and a blocking one waits for ever; open a
+  second handle instead), and one descriptor is not locked from two threads at once.
+- `O_NONBLOCK`, `O_NOFOLLOW` are the real flags on POSIX and 0 on Windows; `refuse_link(path)` raises `OSError` with
+  `ELOOP` for a symbolic link or junction on Windows (call it before `os.open`) and does nothing on POSIX.
+- `replace(src, dst)` retries `os.replace` for about 2 seconds on Windows while the target is open elsewhere.
+- `record_path(path, root)` is the text a signed record holds for a file: relative to `root`, symbolic links resolved,
+  forward slashes ("." for the folder itself, "../x" outside it; paths on different drives raise `ValueError`).
+  A relative `path` is resolved from the process's current folder, so a caller joins it to its own folder first; on
+  Windows drive letters are compared without regard to case. `local_path(recorded, root)` is the inverse.
+- `ipc_address`, `IpcServer`, `ipc_call`, `IpcConn`: on Windows `up` is reached by a named pipe whose name comes from
+  the socket path, open to the current user only; one line is one pipe message. A missing pipe raises
+  `FileNotFoundError` and a busy or silent one `TimeoutError`, both `OSError`, as the socket's failures are. The pipe
+  is reachable only from this machine and only by the current user.
+- `popen_group`, `kill_group`, `group_alive`, `group_id` start, stop and ask about a child and everything it starts
+  (a new session on POSIX, a job object that kills its members on Windows). `kill_group` raises `ProcessLookupError`
+  when nothing is left, both when stopping the group and when only checking it with `sig` 0; `group_alive` answers
+  False instead. On Windows `kill_group` ignores which signal it is given: any value other than 0 ends the whole
+  group at once, so a caller that sends SIGTERM gets no gentle stop there.
+- `pid_alive`, `process_command`, `parent_pid`, `process_name`, `process_start` ask about other processes without
+  signalling them (`os.kill(pid, 0)` would end a process on Windows). `pid_alive` is None when it cannot tell.
 """
 import errno
 import hashlib

@@ -59,12 +59,12 @@ def job_lines(copy_dir, round: dict, agent: str, session: str, pin: dict | None 
     """What the helper that owns a design round, or the helper of a round that has no owner yet, hears with its pin: the
     person's words, how many versions, that they are real changes, and the `design-start` command, filled in. `round` is the
     pins view's `{"id", "count", "owner"}`; `pin` the pin it started from."""
-    from . import hooks
+    from . import design, hooks
     pin = pin or {}
     try:
-        count = max(1, min(4, int(round.get("count") or 4)))
+        count = max(1, min(design.COUNT_MAX, int(round.get("count") or design.COUNT_DEFAULT)))
     except (TypeError, ValueError):
-        count = 4
+        count = design.COUNT_DEFAULT
     who = hooks.person_name(pin["by"]) if hooks.plain(pin.get("by")) else "Someone"
     words = hooks.plain(pin.get("words"), JOB_WORDS_MAX).replace("“", "‘").replace("”", "’")
     return [JOB_ASK.format(who=who, words=words, count=count),
@@ -167,7 +167,7 @@ def _claim(copy: Path, round_id: str, agent: str, name_of) -> None:
 def start(copy_dir, round_id: str, session=None, repo=None) -> list[str]:
     """Make the round's branches and folders (running again reuses them); the lines to print. A helper that starts a round
     that has no owner becomes its owner first."""
-    from . import hooks
+    from . import design, hooks
     copy = Path(copy_dir)
     rnd, agent, name, session = _round_of(copy, round_id, session, claimable=True)
     top = _checkout(repo)
@@ -175,7 +175,7 @@ def start(copy_dir, round_id: str, session=None, repo=None) -> list[str]:
     if rnd["owner"] is None:
         _claim(copy, round_id, agent, lambda text: hooks.plain(text, 60))
     lines = []
-    for n in range(1, (rnd["count"] or 4) + 1):
+    for n in range(1, (rnd["count"] or design.COUNT_DEFAULT) + 1):
         branch, folder = BRANCH.format(hex=_hex(round_id), n=n), _folder(top, round_id, n)
         if folder.exists():
             if _out(folder, "rev-parse", "--abbrev-ref", "HEAD") != branch:
@@ -190,7 +190,7 @@ def start(copy_dir, round_id: str, session=None, repo=None) -> list[str]:
         if _out(top, "config", f"branch.{branch}.designbase") is None:
             _git(top, "config", f"branch.{branch}.designbase", head)
         lines.append(MADE.format(n=n, folder=folder, branch=branch))
-    return [*lines, MADE_NEXT.format(command=done_command(copy, round_id, rnd["count"] or 4, session))]
+    return [*lines, MADE_NEXT.format(command=done_command(copy, round_id, rnd["count"] or design.COUNT_DEFAULT, session))]
 
 
 def done(copy_dir, round_id: str, pick: int, why: str, titles: list, session=None, repo=None) -> list[str]:
@@ -200,7 +200,7 @@ def done(copy_dir, round_id: str, pick: int, why: str, titles: list, session=Non
     from . import design, designshot, pins
     copy = Path(copy_dir)
     rnd, agent, name, session = _round_of(copy, round_id, session)
-    count = rnd["count"] or 4
+    count = rnd["count"] or design.COUNT_DEFAULT
     if rnd["advice"]:
         raise Refused(HAS_ADVICE)
     top = _checkout(repo)

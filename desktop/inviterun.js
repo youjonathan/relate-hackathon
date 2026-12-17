@@ -1,5 +1,5 @@
 'use strict';
-// Invite a teammate in the app and confirm them there (switch app_setup, row app-onboarding). The team page's Invite panel
+// Invite a teammate in the app and confirm them there (switch app_setup). The team page's Invite panel
 // calls `relate:invite-make`, `relate:invite-state` and `relate:invite-cancel`; main runs the repo's
 // `python -m gatekeeper.join invite ... --events --owner-key-stdin` in the current team's home and keeps its state here.
 // The owner's two trust checks stay: the key id and, for a GitHub teammate, the fingerprint of the teammate's key are

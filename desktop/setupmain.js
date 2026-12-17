@@ -1,6 +1,6 @@
 'use strict';
-// Setup in the app (switch app_setup, row app-onboarding). main.js calls `register(ctx)` once, after its own ipc handlers;
-// each piece registers its own handlers from one module, so no two builders edit the same file.
+// Setup in the app (switch app_setup). main.js calls `register(ctx)` once, after its own ipc handlers;
+// each module registers its own handlers.
 //
 // `ctx` (all of these come from main.js; the functions read the live value each time they are called):
 //   ipcMain, dialog, app, clipboard, BrowserWindow, shell   Electron's own

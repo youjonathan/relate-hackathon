@@ -1,4 +1,4 @@
-// The judges' no-install page (docs/web-page.md): loads the Relate WebAssembly build and a saved
+// The browser replay page (docs/web-page.md), kept for its parity and story tests and not part of the judges' path: loads the Relate WebAssembly build and a saved
 // session's replay, keeps the page's own clock, and runs the control bar and the query drawer. The
 // app's screens read their answers through shim.js from the database this file holds at the clock's
 // step. ESM; no outside library.

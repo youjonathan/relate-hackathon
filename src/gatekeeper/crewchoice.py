@@ -103,7 +103,7 @@ def _check(name, value):
     return int(value) if name == "rounds" else float(value)
 
 
-def set(copy_dir, name, value, by, now) -> None:  # noqa: A001 (the brief's name)
+def set(copy_dir, name, value, by, now) -> None:  # noqa: A001
     """Keep a person's change for `LIFETIME_HOURS` from `now`, on this laptop only, written atomically. `by` is who asked.
     ChoiceError, one plain line, with nothing kept when the name or value is not allowed, `by` is empty or the copy folder
     is not there."""
