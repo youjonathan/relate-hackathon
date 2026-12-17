@@ -57,6 +57,22 @@ function zoomFor(width, height) {
   return Math.min(width / PAGE_WIDTH, height / PAGE_HEIGHT);
 }
 
+// Where the buttons sit (points from the window's top left): high and tight, so they clear the app page's logo, which starts 20 points down.
+const TRAFFIC_LIGHTS = { x: 12, y: 6 };
+// The Mac window has no title bar of its own: the traffic-light buttons sit inset on the page's night sky. Windows keeps its normal frame.
+function windowChrome(platform) {
+  return platform === 'darwin' ? { titleBarStyle: 'hidden', trafficLightPosition: TRAFFIC_LIGHTS } : {};
+}
+
+// The top strip of a page that drags the window (the title bar's job now), and the things in it that must keep working.
+// The strip is the first thing in the page (::before), so every no-drag rule after it wins where they overlap.
+const DRAG_STRIP_HEIGHT = 28;
+// Everything the app's own CSS gives cursor:pointer (the rightmost part of each such selector; test/windows.test.js scans src/gatekeeper/app/*.css and fails when one is missing), so a back or close button in the top strip stays clickable.
+const POINTER_SELECTORS = [".btn[data-go]",".btn[data-hp-confirm]",".btn[data-hp-drop]",".cb-bn",".cb-link",".cb-opt",".cb-part",".ch-lk",".ch-note",".ch-ql",".chip[data-ag]",".chip[data-hp-filter]",".cm-back",".cv-item[role=\"button\"]",".dm-fh",".dm-link",".dm-row",".dm-sel",".dm-x",".dz-back",".dz-x",".ev-link",".ev-sel",".gcard",".gear",".hp-hname",".hp-row",".hp-tgo",".ib[data-go]",".iv-close",".iv-copy",".iv-go",".iv-toggle",".jc-ev",".jc-pick",".nw-based",".nw-link",".pd-box",".pd-lk",".pd-npi",".pd-pr",".pd-req",".pd-ur",".pf-btn",".pk-region",".pl-p",".pl2-mark",".pn-back",".pn-opt",".pn-pic",".pn-thumb",".pr-q",".pr-qask",".pr-row",".pr-tag",".qu-chk",".qu-go",".rs-back",".rs-ck",".rs-fn",".rs-fold",".rs-lk",".rs-quote",".rs-sit",".rt-b",".rv-back",".rv-open",".rv-up[data-go]",".sky-switch",".tc-goto",".tc-link",".tc-step",".tc-sum",".td-ask",".td-hide",".td-opener",".td-tab",".td-x",".tr-go",".vd-c",".vd-crumb",".vd-fh",".vd-link","[data-ag]","[data-ch-tab]","[data-dm]","[data-ev]","[data-go]","[data-helper]","[data-nw]","[data-qu]","[data-rv]","button.btn","summary"];
+const NO_DRAG = ['a', 'button', 'input', 'select', 'textarea', 'label', 'summary', '[role="button"]', '[tabindex]', '[onclick]', '[style*="cursor"]', ...POINTER_SELECTORS].join(',');
+const DRAG_CSS = `html::before{content:"";position:fixed;top:0;left:0;right:0;height:${DRAG_STRIP_HEIGHT}px;-webkit-app-region:drag}`
+  + `${NO_DRAG.split(',').map((s) => `html ${s}`).join(',')}{-webkit-app-region:no-drag}`;
+
 // The repo's stop rule: the pid of a leftover page server, or null. `record` is what the app
 // wrote ({pid, port, copy}); `commandOf(pid)` is `ps -p PID -o command=` (null when gone).
 function leftoverPid(record, commandOf) {
@@ -412,5 +428,5 @@ function judgeServerServes(server, home, windowUrl, alive) {
     && String(windowUrl).startsWith(`http://localhost:${server.port}/`));
 }
 
-module.exports = { isRelease, updaterMode, judgeServerServes, JUDGE_WORDS, judgeTerminalVerdict, judgeLoginOk, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, ownedJudgeWithPerson, HOME_HASHES, homeHash, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, DEFAULT_WIDTH, contentSizeFor, PROJECT_WIDTH, projectSizeFor, zoomFor, leftoverPid,
+module.exports = { TRAFFIC_LIGHTS, windowChrome, DRAG_CSS, DRAG_STRIP_HEIGHT, NO_DRAG, isRelease, updaterMode, judgeServerServes, JUDGE_WORDS, judgeTerminalVerdict, judgeLoginOk, judgeFolderDefault, judgeFolderOk, judgeVerdict, needsPersonCheck, ownedJudgeWithPerson, HOME_HASHES, homeHash, homeUrl, JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, repoAddress, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, DEFAULT_WIDTH, contentSizeFor, PROJECT_WIDTH, projectSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, kitPython, productNameFrom, displayNameFrom };
