@@ -18,7 +18,7 @@ import tempfile
 import time
 from pathlib import Path
 
-# `tools/real-session` is Monday's; it is imported, never changed (claude.py puts it on the path the same way)
+# `claude_token` (the stored Claude token's reader) lives in `tools/real-session`; that folder goes on the path to import it (claude.py does the same)
 _REAL_SESSION = str(Path(__file__).resolve().parents[3] / "tools" / "real-session")
 if _REAL_SESSION not in sys.path:
     sys.path.insert(0, _REAL_SESSION)

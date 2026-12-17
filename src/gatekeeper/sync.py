@@ -353,7 +353,11 @@ def exchange_slips(gatekeeper: Gatekeeper, shared_dir, state: SlipSharing,
                         warn(f"warning: {tgt.name} in the shared slips folder is not a "
                              "regular file; not published")
                         break
-                    if have.strip() != data.strip() if tgt is sig_target else have != data:
+                    if tgt is sig_target:
+                        differs = have.strip() != data.strip()
+                    else:
+                        differs = have != data
+                    if differs:
                         warn(f"warning: {tgt.name} in the shared slips folder has different "
                              "bytes from this copy's; not overwritten")
                         break

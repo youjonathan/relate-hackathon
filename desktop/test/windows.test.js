@@ -53,3 +53,38 @@ test('permissionJoin without a platform behaves as on the Mac', () => {
   assert.equal(r.env.RELATE_TEST_KEYCHAIN_PROGRAM, path.join('/r', 'tests', 'standin_security.py'));
   assert.equal(r.env.RELATE_SECRETSTORE, 'standin:/x.json');
 });
+
+test('windowChrome: the Mac window hides its title bar and places the buttons; Windows keeps its normal frame', () => {
+  assert.deepEqual(lib.windowChrome('darwin'), { titleBarStyle: 'hidden', trafficLightPosition: { x: 12, y: 6 } });
+  assert.deepEqual(lib.windowChrome('win32'), {});
+  assert.deepEqual(lib.windowChrome('linux'), {});
+  const main = require('node:fs').readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(main, /title: DISPLAY, show: false, \.\.\.lib\.windowChrome\(process\.platform\)/);
+  assert.match(main, /process\.platform === 'darwin'\) win\.webContents\.on\('did-finish-load', \(\) => \{ if \(!win \|\| win\.isDestroyed\(\)\) return; win\.webContents\.insertCSS\(lib\.DRAG_CSS\)/);
+});
+
+test('DRAG_CSS: a fixed top strip drags the window, and links, buttons, fields and clickable things stay no-drag', () => {
+  assert.match(lib.DRAG_CSS, /html::before\{[^}]*position:fixed;top:0;left:0;right:0;height:28px;-webkit-app-region:drag/);
+  const noDrag = lib.DRAG_CSS.split('{-webkit-app-region:no-drag}')[0].split('}').pop();
+  for (const sel of ['a', 'button', 'input', 'select', 'textarea', '[role="button"]', '[data-go]', '[data-helper]']) assert.ok(noDrag.split(',').includes(`html ${sel}`), sel);
+  assert.ok(lib.DRAG_CSS.indexOf('drag;') < lib.DRAG_CSS.indexOf('no-drag'), 'the strip comes first so no-drag wins where they overlap');
+});
+
+test('NO_DRAG covers every selector the app CSS gives cursor:pointer, so nothing clickable is swallowed by the drag strip', () => {
+  const fs = require('node:fs');
+  const dir = path.join(__dirname, '..', '..', 'src', 'gatekeeper', 'app');
+  const covered = new Set(lib.NO_DRAG.split(','));
+  const missing = new Set();
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.css'))) {
+    const css = fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!/cursor:\s*pointer/.test(m[2])) continue;
+      for (const sel of m[1].split(/,(?![^\[]*\])/)) {
+        const last = sel.trim().split(/\s*[\s>+~]\s*(?![^\[]*\])/).pop().replace(/:(hover|focus|active|focus-visible|not\([^)]*\)|first-child|last-child)/g, '').replace(/::?[a-z-]+$/, '');
+        if (last && !covered.has(last)) missing.add(`${f}: ${last}`);
+      }
+    }
+  }
+  assert.deepEqual([...missing], []);
+  assert.ok(covered.has('.dz-back') && covered.has('.dm-x') && covered.has('[style*="cursor"]'));
+});

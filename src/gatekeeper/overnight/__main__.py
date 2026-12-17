@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from .. import oscompat
-from .layout import DISPLAY, OvernightError
+from .layout import DEFAULT_TEST_TIMEOUT_MIN, DISPLAY, MAX_HELPERS, OvernightError
 
 # Every helper's test command runs inside the Mac's `sandbox-exec`, which the runner's safety rests on; Windows has
 # no such guard tonight, so the runner does not run there rather than run helpers unsandboxed.
@@ -57,10 +57,10 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--cap", metavar="CAP", help="required unless the switch orchestrator_decides is on and neither --until nor --cap is given: the usage cap in helper-hours, such as 6 (all helpers together); a percent cap is possible "
                        "only when Claude reports its week under this sign-in")
     start.add_argument("--test", metavar="CMD", help="the test command a branch must pass to be merged")
-    start.add_argument("--test-timeout", type=int, default=20, metavar="MIN", help="minutes the test command may take (default 20)")
+    start.add_argument("--test-timeout", type=int, default=DEFAULT_TEST_TIMEOUT_MIN, metavar="MIN", help="minutes the test command may take (default 20)")
     start.add_argument("--codex", action="store_true", help="also start Codex helpers")
     start.add_argument("--codex-only", action="store_true", help="only Codex helpers tonight (implies --codex; no Claude is needed)")
-    start.add_argument("--helpers", type=int, default=None, choices=range(1, 5), metavar="N",
+    start.add_argument("--helpers", type=int, default=None, choices=range(1, MAX_HELPERS + 1), metavar="N",
                        help="helpers at once, 1 to 4 (default 2; with the switch laptop_slots on, this laptop's own number, "  # stand-in words (picks page)
                             "which is also the most a run may have)")
     start.add_argument("--model", default="claude-sonnet-5-5", metavar="M", help="the Claude model (default claude-sonnet-5-5)")

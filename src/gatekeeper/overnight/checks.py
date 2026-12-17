@@ -305,12 +305,6 @@ def count_passed(results) -> int:
     return sum(1 for r in results or [] if r.get("kind") in ("tests", "step") and r.get("passed") is True)
 
 
-def last_round(record: dict) -> dict | None:
-    """The newest round of a record's `checks`; None when the record has none."""
-    rounds = [r for r in (record or {}).get("checks") or [] if isinstance(r, dict)]
-    return rounds[-1] if rounds else None
-
-
 def summary_view(record: dict) -> dict | None:
     """What the morning summary keeps of a record's `checks` (None when there are none)."""
     rounds = [r for r in (record or {}).get("checks") or [] if isinstance(r, dict)]
@@ -392,7 +386,7 @@ def after_merge(night, record: dict, result: dict, more: More) -> bool:
     n, part = int(record["n"]), record.get("part") or {}
     paths = night.run.helper(n)
     results: list[dict] = []
-    own = tests_result(result, paths.root / "tests.txt", night.settings.get("test_timeout_min", 20), more.log_start,
+    own = tests_result(result, paths.root / "tests.txt", night.settings.get("test_timeout_min", layout.DEFAULT_TEST_TIMEOUT_MIN), more.log_start,
                        night.kit.copy)
     if own is not None:
         results.append(own)

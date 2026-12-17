@@ -35,7 +35,8 @@ def make_action(kinds_text: str, from_sha256: str) -> dict:
 
 def shape_problem(act) -> str | None:
     """Why the action is not exactly an upgrade's shape, or None. Shape only: the file is read
-    and compared with the kinds in force by `step`."""
+    and compared with the kinds in force by `step`. The `from_sha256` field is carried by the signed
+    record and checked here only for its shape; `step` does not use it to decide the step."""
     if not isinstance(act, dict) or act.keys() != _KEYS:
         return "an upgrade_kinds needs exactly: " + ", ".join(sorted(_KEYS))
     text = act["kinds_text"]

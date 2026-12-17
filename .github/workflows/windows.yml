@@ -122,7 +122,7 @@ jobs:
         shell: pwsh
         run: |
           node desktop/build-win.js
-          npx --yes electron-builder@26.18.0 --win nsis --projectDir desktop --prepackaged out/win-app --config out/electron-builder.json
+          npx --yes electron-builder@26.18.0 --win nsis --projectDir desktop --prepackaged out/win-app --config out/electron-builder.json --publish never
 
       - name: Cross-system check, Windows side (replays the Linux copy's records, signs its own, replays both)
         if: ${{ !cancelled() && needs.posix.result == 'success' }}

@@ -23,7 +23,8 @@ from pathlib import Path
 
 from . import codechecks, media, rules as rules_mod
 
-MAX_DOWNLOAD = 500 * 1024 * 1024    # a linked video is refused above this many bytes
+MAX_DOWNLOAD_MB = 500
+MAX_DOWNLOAD = MAX_DOWNLOAD_MB * 1024 * 1024    # a linked video is refused above this many bytes
 DOWNLOAD_TIMEOUT = 30               # seconds without an answer from the address
 DOWNLOAD_DEADLINE = 120             # seconds for the whole download, however slowly the address keeps answering
 ALLOW_LOCAL_ADDRESSES = False       # tests turn this on to serve a video from this machine; never set otherwise
@@ -270,14 +271,14 @@ def download(url: str, target: Path) -> Path:
         size = r.getheader("Content-Length")
         if size and size.isdigit() and int(size) > MAX_DOWNLOAD:
             # stand-in words (picks page)
-            raise CheckError("that video is larger than 500 MB: not downloaded")
+            raise CheckError(f"that video is larger than {MAX_DOWNLOAD_MB} MB: not downloaded")
         got = 0
         with open(out, "wb") as f:
             while chunk := r.read(1 << 20):
                 got += len(chunk)
                 if got > MAX_DOWNLOAD:
                     # stand-in words (picks page)
-                    raise CheckError("that video is larger than 500 MB: not downloaded")
+                    raise CheckError(f"that video is larger than {MAX_DOWNLOAD_MB} MB: not downloaded")
                 if time.monotonic() - started > DOWNLOAD_DEADLINE:
                     # stand-in words (picks page)
                     raise CheckError(f"the download took more than {DOWNLOAD_DEADLINE} seconds: stopped")
@@ -307,7 +308,7 @@ def _yt_dlp(url: str, target: Path) -> Path:
         raise CheckError("that address is a web page, not a video file; a page link needs yt-dlp, which is not installed. "
                          "Download the video and give the file with --file")
     try:
-        r = subprocess.run([program, "--no-playlist", "--max-filesize", "500M", "-o", str(target) + ".%(ext)s", url],
+        r = subprocess.run([program, "--no-playlist", "--max-filesize", f"{MAX_DOWNLOAD_MB}M", "-o", str(target) + ".%(ext)s", url],
                            capture_output=True, text=True, timeout=YT_DLP_TIMEOUT, stdin=subprocess.DEVNULL)
     except (subprocess.TimeoutExpired, OSError):
         # stand-in words (picks page)

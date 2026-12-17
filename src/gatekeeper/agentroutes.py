@@ -53,6 +53,7 @@ from .overnight.layout import OvernightError, RunPaths
 NO_PROJECT = "the page server was started without --project, so the Agents screen has no project"
 CACHE_SECONDS = 5.0
 CODEX_CACHE_SECONDS = 30.0
+GIT_TIMEOUT_SECONDS = 60
 RECENT = timedelta(hours=24)
 MAX_RUNS = 5
 OUTPUT_LINES = 40
@@ -836,7 +837,7 @@ def _git(kit: layout.Kit, *args: str) -> subprocess.CompletedProcess:
     own `git add` or `commit` fail with "Another git process seems to be running"."""
     env = dict(safety.git_env(), GIT_OPTIONAL_LOCKS="0")
     return subprocess.run(safety.git_args("-C", str(kit.project), *args), capture_output=True,
-                          text=True, env=env, timeout=60)
+                          text=True, env=env, timeout=GIT_TIMEOUT_SECONDS)
 
 
 def _session_row(state: _State, kit: layout.Kit, record: dict) -> dict | None:

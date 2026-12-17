@@ -38,6 +38,7 @@ CONTROLS = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\u200e\u200f\u202a-\u202e\
 SHORTEST = timedelta(minutes=15)
 LONGEST = timedelta(hours=24)
 FIT = 60                   # the longest part title kept in a reason
+WORDS_QUOTED_MAX = 200     # the characters of the person's words quoted in a reason
 ZONE = None                # the page server's zone; None is the laptop's own clock (tests set a zone)
 
 # ---- the words (every line is a stand-in) -------------------------------------------------------------
@@ -282,7 +283,7 @@ def _give(root, person, words, kind, parts, ctx) -> str:
         except Refused:
             raise NotACommand() from None
         title = ctx["parts"][part]
-        why, brief, laptop, said = BACK_WHY.format(words=" ".join(words.split())[:200]), "", "", DONE_BACK.format(part=title)
+        why, brief, laptop, said = BACK_WHY.format(words=" ".join(words.split())[:WORDS_QUOTED_MAX]), "", "", DONE_BACK.format(part=title)
     else:
         rest = parts["rest"]
         fits = []   # every way of cutting "<part> to <helper>" at a " to "

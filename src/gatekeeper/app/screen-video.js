@@ -10,6 +10,7 @@
   var U = App.util;
   var esc = U.esc, clockTime = U.clockTime;
 
+  var CHECK_ERROR_SHOWN_MS = 6000;   // a check's refusal or "unreachable" line stays this long
   var EVERY_MS = 3000;           // the answer is read again this often while the screen is shown
   var STEPS = ['script', 'film', 'moments', 'picks', 'voice', 'render', 'notes'];
   var CHECKS = ['frames', 'transcript', 'timing', 'eye'];
@@ -183,8 +184,8 @@
     App.redraw();
     App.post('/api/video/check', { make: n.getAttribute('data-make'), cut: n.getAttribute('data-cut') }).then(function (r) {
       if (r.status === 202 || r.status === 200) checking[id] = { done: W.started };
-      else { checking[id] = { err: refusal(r) }; setTimeout(function () { delete checking[id]; App.redraw(); }, 6000); }
-    }, function () { checking[id] = { err: W.unreachable }; setTimeout(function () { delete checking[id]; App.redraw(); }, 6000); })
+      else { checking[id] = { err: refusal(r) }; setTimeout(function () { delete checking[id]; App.redraw(); }, CHECK_ERROR_SHOWN_MS); }
+    }, function () { checking[id] = { err: W.unreachable }; setTimeout(function () { delete checking[id]; App.redraw(); }, CHECK_ERROR_SHOWN_MS); })
       .then(function () { App.redraw(); });
   }
 

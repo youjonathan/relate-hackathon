@@ -1,7 +1,7 @@
 'use strict';
 // One-click confirm: the page asks for a change to be signed, main fetches the statement from the page
-// server, shows it in a native dialog and signs only after the person clicks Confirm. No Electron here:
-// the dialog and the signing key are passed in, so node --test drives it against a stand-in page server.
+// server, shows it in the Confirm window (a sandboxed BrowserWindow) and signs only after the person clicks Confirm. No Electron here:
+// the window and the signing key are passed in, so node --test drives it against a stand-in page server.
 const http = require('node:http');
 
 const MAX_TEXT = 1_000_000;

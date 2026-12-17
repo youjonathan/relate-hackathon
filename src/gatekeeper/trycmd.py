@@ -137,7 +137,8 @@ _PARAMS = {"$a": "the idea's current answers list", "$i": "the idea's id", "$d":
 
 
 def _query(text: str, version_id: str, after: str = "") -> list[str]:
-    given = ([f"$v = {version_id!r}"] if "$v" in text else []) + [
+    version_given = [f"$v = {version_id!r}"] if "$v" in text else []
+    given = version_given + [
         f"{n} = {what}" for n, what in _PARAMS.items() if re.search(re.escape(n) + r"\b", text)]
     note = " (with " + ", ".join(given) + ")" if given else ""
     return [f"  The query{note}:"] + [f"    {line}" for line in _clauses(text)] + ([f"  {after}"] if after else [])

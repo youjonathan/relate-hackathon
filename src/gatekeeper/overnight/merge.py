@@ -30,6 +30,7 @@ COMMITTING = ("commit", "merge", "revert", "cherry-pick", "rebase", "am", "pull"
 
 
 GIT_TIMEOUT = 120  # seconds any one read of the safety check may take
+STOP_WAIT_SECONDS = 3  # seconds a stopped test command's group leader gets to exit after each signal
 POLL_EVERY = 1.0  # seconds between the runner's checks while a merge's test command runs
 HISTORY_TIMEOUT = 300  # seconds the history read of the safety check may take
 
@@ -181,7 +182,7 @@ def _stop_group(pgid: int, proc: subprocess.Popen) -> None:
         except (ProcessLookupError, PermissionError):
             return
         try:
-            proc.wait(timeout=3)
+            proc.wait(timeout=STOP_WAIT_SECONDS)
         except subprocess.TimeoutExpired:
             continue
         time.sleep(0.2)  # the rest of the group follows its leader

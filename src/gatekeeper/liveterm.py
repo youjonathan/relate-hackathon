@@ -26,6 +26,8 @@ GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_FRAME = 1024 * 1024        # a frame or a joined message over this is refused with close 1009
 BATCH_SECONDS = 0.015          # output is sent in batches of this age ...
 BATCH_BYTES = 16 * 1024        # ... or this size
+PROC_WAIT_SECONDS = 2         # how long the end of a session waits for the program to exit after the kill
+PUMP_JOIN_SECONDS = 5          # how long a session waits for its output thread to end
 KILL_AFTER = 5.0               # seconds between the stop signal and the kill
 SEND_TIMEOUT = 10.0            # a send to a page that stopped reading gives up after this, and the session ends
 CAPTURE_FILE = "cli-capture.json"
@@ -290,7 +292,7 @@ class PosixProgram:
                 except OSError:
                     pass
         try:
-            self.proc.wait(timeout=2)
+            self.proc.wait(timeout=PROC_WAIT_SECONDS)
         except Exception:
             pass
 
@@ -640,7 +642,7 @@ class Session:
         self.end()
         pump = self.pump
         if pump is not None and pump is not threading.current_thread():
-            pump.join(timeout=5)
+            pump.join(timeout=PUMP_JOIN_SECONDS)
         try:   # the one place the socket is closed
             self.conn.close()
         except OSError:
@@ -672,7 +674,7 @@ def _run(session, key, olds) -> None:
     if old is not None:
         old.end("replaced")
         if old.pump is not None:
-            old.pump.join(timeout=5)
+            old.pump.join(timeout=PUMP_JOIN_SECONDS)
         old = None
     try:
         session.serve()
@@ -693,4 +695,4 @@ def stop_all(runner=None) -> None:
     for session in sessions:
         for t in (session.thread, session.pump):
             if t is not None and t is not threading.current_thread():
-                t.join(timeout=5)
+                t.join(timeout=PUMP_JOIN_SECONDS)

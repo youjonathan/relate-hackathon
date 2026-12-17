@@ -1,6 +1,6 @@
 """The first plan screen (docs/first-plan.md), run in node through tests/js/app_harness.cjs with stand-in answers in the
 shape of GET /api/first-plan, POST /api/talk and GET /api/talk/<id>. The routes are tested with the server
-(tests/test_firstplan.py); here the answers are made up. It drives node, so it runs on the Mac, not on Modal."""
+(tests/test_firstplan.py); here the answers are made up. It drives node, so it skips where node is not on the path."""
 
 import json
 import re

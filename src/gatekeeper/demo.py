@@ -1,4 +1,4 @@
-"""The two statements a person signs for the team's demo check: the steps of a demo, and "I ran
+"""The statements a person signs for the team's demo check: the steps of a demo, and "I ran
 this step and it worked" (`docs/demo.md`).
 
 Like a change of mind (`changes.py`), each is one exact text signed with a passkey, carried by the
@@ -105,13 +105,12 @@ class DemoRun:
         return self.step
 
 
-Statement = DemoSteps | DemoRun  # the demo's two; `event.py` holds the event's two (`parse_statement`
-# reads all four, and every check below hands an event or answers statement to `event.py`)
+Statement = DemoSteps | DemoRun  # the demo's own; `event.py` holds the event's (`parse_statement`
+# reads every kind, and every check below hands an event or answers statement to `event.py`)
 
 
 def what_of(st) -> str:
-    """The `what` of any of the four statements a person signs with the `person_statement`
-    action."""
+    """The `what` of any statement a person signs with the `person_statement` action."""
     return st.what
 
 
@@ -198,8 +197,9 @@ def _id(value, what: str) -> str:
 
 
 def parse_statement(text) -> Statement:
-    """Read a statement's text, one of the four a person signs with `person_statement` (`demo steps`,
-    `demo run`, `event`, `answers`, `judgment`, `overturn`, `rights`, `ask answer`, `list-helper`, `end-listing`, chosen by `what`); anything that is not exactly one of them in
+    """Read a statement's text, one a person signs with `person_statement` (`demo steps`,
+    `demo run`, `event`, `answers`, `judgment`, `overturn`, `rights`, `ask answer`, `list-helper`,
+    `end-listing`, chosen by `what`); anything that is not exactly one of them in
     canonical form raises `DemoError`."""
     if not isinstance(text, str):
         raise DemoError("a statement is text")

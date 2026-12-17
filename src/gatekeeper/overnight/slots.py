@@ -42,6 +42,8 @@ KINDS = {"browser": "browsers", "test": "test_runs"}
 LOAD_ENV = "RELATE_TEST_LOAD"   # tests only: a stand-in load reading, per core
 LEFTOVERS = "leftovers.json"    # in the new run's folder: what `clean_leftovers` did and listed
 CLEANED = "cleaned.json"        # in the crashed run's folder: written once its clean-up is done, so it is done once
+TERM_WAIT = 10.0                # seconds a crashed run's leftover processes get after SIGTERM before SIGKILL
+KILL_WAIT = 5.0                 # seconds they get after SIGKILL to be gone
 QUIET_SECONDS = 150             # a crashed run's heartbeat is at least this old (the heartbeat comes every 30 seconds)
 
 # a command that would show a browser window: refused by `slot` (the helper is told to start browsers headless)
@@ -403,7 +405,7 @@ def _stop_left_group(run_root: Path, data: dict, record: dict) -> tuple[bool, st
         # stand-in words (picks page)
         return False, (f"process group {pid} of {name} of run {run_root.name} is still running, but nothing in it names "
                        "that helper's folder, so it was not stopped")
-    for sig, wait in ((signal.SIGTERM, 10.0), (signal.SIGKILL, 5.0)):
+    for sig, wait in ((signal.SIGTERM, TERM_WAIT), (signal.SIGKILL, KILL_WAIT)):
         try:
             oscompat.kill_group(pid, sig)
         except (ProcessLookupError, PermissionError):

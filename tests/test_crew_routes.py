@@ -255,6 +255,18 @@ def test_the_routes_need_the_pages_own_origin_and_json(world, ups, page):
 
 # ---- a whole round trip ----
 
+def minutes_between(world, before, after):
+    """The minutes the route may start a run with: `crewchoice.choose` for this copy's signed event at the clock before the
+    start and at the clock after it (the run is shortened once the event's deadline is near or past, so the figure depends on
+    the date the test runs on)."""
+    from datetime import datetime, timezone
+    from gatekeeper import crewchoice
+    first = crewchoice.choose(world.laptop, before)["minutes"]
+    last = crewchoice.choose(world.laptop, after)["minutes"]
+    assert crewchoice.MIN_MINUTES <= first <= crew.DEFAULT_MINUTES, first
+    return last, first
+
+
 def test_a_run_through_the_routes_is_read_while_it_runs_and_then_as_a_report(world, ups, page):
     ready(world, ups)
     project = world.tmp / "project"
@@ -262,16 +274,21 @@ def test_a_run_through_the_routes_is_read_while_it_runs_and_then_as_a_report(wor
     (project / "clipboard.py").write_text("print('hi')\n")
     p = page(slow(FULL, 8), project=project)
     if True:
+        from datetime import datetime, timezone
         began = time.monotonic()
+        clock_before = datetime.now(timezone.utc)
         status, answer = p.call("POST", "/api/research/crew", {})
+        clock_after = datetime.now(timezone.utc)
         assert status == 202 and set(answer) == {"run", "pid"} and answer["run"] is None and crew.command_of(answer["pid"]), answer
         assert time.monotonic() - began < 2  # the page server is never held while the run starts
+        low, high = minutes_between(world, clock_before, clock_after)   # shorter than the default once the deadline is near
         # the route started `crew DIR` for this copy, its person and its project, with the run's defaults
         wait_for(lambda: list((world.tmp / "crew").glob("researchrun-*/state.json")), "the run's state file")
         state = json.loads((run_folder(world) / "state.json").read_text())
         run_id = state["run"]
         assert state["run"] == run_id and state["pid"] == answer["pid"] and state["person"] == "jonathan"
-        assert state["rules"] == {"minutes": 30.0, "cap_usd": 10.0, "rounds": 4, "saturation_rounds": 2, "model": "sonnet"}
+        assert low <= state["rules"].pop("minutes") <= high
+        assert state["rules"] == {"cap_usd": 10.0, "rounds": 4, "saturation_rounds": 2, "model": "sonnet"}
         wait_for(lambda: starts(world, "judge"), "the judge's call")
         assert str(project) in starts(world, "judge")[0]["argv"] and "sonnet" in starts(world, "judge")[0]["argv"]
         # while it runs
@@ -279,7 +296,8 @@ def test_a_run_through_the_routes_is_read_while_it_runs_and_then_as_a_report(wor
         [run] = live["runs"]
         assert run["id"] == run_id and run["running"] is True and run["here"] is True and run["report"] is None
         assert run["idea"] == IDEA and run["version"] == V1 and run["started_by"] == "jonathan" and run["at"].endswith("Z")
-        assert run["rules"] == {"minutes": 30.0, "cap_usd": 10.0, "rounds": 4, "saturation": 2, "model": "sonnet"}
+        assert low <= run["rules"].pop("minutes") <= high
+        assert run["rules"] == {"cap_usd": 10.0, "rounds": 4, "saturation": 2, "model": "sonnet"}
         assert run["round"] == 1 and isinstance(run["cost_usd"], float)
         by = {j["name"]: j for j in run["jobs"]}
         assert list(by) == list(crew.JOBS) and by["rules"]["status"] == "done" and by["field"]["status"] == "running"
