@@ -75,3 +75,10 @@ Body `{"edit", "version"}`, each at most 200 characters, an id or empty (a missi
 ## Tests
 
 `tests/test_notes_records.py` (the fields, the slip lines, recording through a real `up`, a copy without the kinds, sync), `tests/test_notes_writes.py` (the writer with the stand-in for Anthropic and the stand-in `claude`: one edit from a Team turn, folding, bad answers, the key, the switch, stopping with a write in flight) and `tests/test_notes_routes.py` (the view, `added`, `removed`, `src`, `pending`, the seen marks, the switch).
+
+## Notes for agents (from CLAUDE.md)
+
+- Notes (`docs/notes.md`, switch `notes_writer`): `src/gatekeeper/notesrecords.py` (the `NotesEdit` record and its read), `src/gatekeeper/noteswrites.py` (the Notes writer thread, `GET /api/notes`, `POST /api/notes/seen`), the `notes` section of `assistant_contract.json`, the app's `screen-notes.js` and `.css`; the tests `tests/test_notes_records.py`, `tests/test_notes_writes.py`, `tests/test_notes_routes.py` and `tests/test_screen_notes.py`; `tests/talk_standin.py` answers a Notes request too (`notes_reply`, kept in `notes_seen`). The picture `notes-added` (Notes on the played example, the 11:03 edit's lines marked added) comes from `tools/screen-stills/stills.py OUT_DIR`; `talk-paste-standin` and `new-suggested-standin` come from `stills.py OUT_DIR --assistant` (`tools/screen-stills/README.md`).
+
+### The notes_writer switch
+`notes_writer` in `src/gatekeeper/app/switches.json` is `true`; a test of its off case uses the `notes_writer_off` fixture in `tests/conftest.py`. With it off no Notes write is queued, `GET /api/notes` answers `{"off": true}`, `POST /api/notes/seen` answers 409, and the Notes screen shows only the signed sections and its read-only panel (`docs/notes.md`). The tests are `tests/test_notes_records.py`, `tests/test_notes_writes.py` and `tests/test_notes_routes.py`; `tests/talk_standin.py` is the stand-in for Anthropic that answers a Notes request.

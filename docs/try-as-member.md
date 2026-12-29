@@ -49,3 +49,7 @@ The rule:
 - A landing that changed only `src/` (or any other file outside those) needs a quit and reopen. The line does it: quits the app, moves the checkout to the newest `main`, stops the page server and `up`, starts them again (even if a restart of the Mac left them dead) with the same port, key and name, and opens the app.
 
 The second `start` asks nothing, because the passkey and the slips are already in the copy. The one exception is a landing that adds to `kinds/team.toml`: it then asks "Put these kinds in force in this copy? (yes/no)" and the owner key passphrase.
+
+## Notes for agents (from CLAUDE.md)
+
+- Trying the app by hand as a team member on the judge's Clipboard example: `docs/try-as-member.md` holds the three Terminal lines (install the newest `main`, `start` in `~/All-Nighter Clipboard` on port 8780 with a key of its own in `~/.config/all-nighter-member-test/`, pick up a later landing). `/opt/miniconda3/bin/modal run checks/member_lines_modal.py --out FILE` (`--round2` adds the restart, half-finished-install and no-app cases) runs all three in one container with a throwaway HOME (Linux stops `install.sh` at its Mac check; stubs stand in for `osascript` and `open`).

@@ -86,3 +86,7 @@ A person's demo steps and demo runs are signed the same way and carried by their
 
 ## Tests
 `tests/test_changes.py` and `tests/test_product_fields.py` use software passkeys, which give none of the protection a real passkey gives. The second file holds the three parts: parsing and every check, the old statements byte for byte, drafting at the command line and through the page server, signing, the graph, replay, rebuild, a second copy and `pagedata`, with the Product screen's own words. The `needs` key's tests are in `tests/test_demo_statements.py`; the `based_on` key's are in `tests/test_research_notes.py`; the question keys' are in `tests/test_question_statements.py`.
+
+## Notes for agents (from CLAUDE.md)
+
+- `change-draft DIR --person NAME (--idea-title TITLE | --replaces VERSION_ID [--idea ID]) --sentence TEXT --reason TEXT [--goes CHOICE_ID ...] [--add TITLE ...] [--add-under PARENT_ID TITLE ...] [--product TEXT] [--part-note PART TEXT ...] [--drop-reason PART REASON [--words TEXT] ...] [--based-on NOTE_ID ...]`: write an unsigned change of mind to `DIR/drafts/<version>.json`, print its exact text and the preview (`docs/changes.md`). Nothing signs at the command line.

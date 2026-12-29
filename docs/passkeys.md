@@ -56,3 +56,7 @@ A person's change or demo statement (`docs/changes.md`, `docs/demo.md`) carries 
 
 ## What it does not stop
 **Does not stop:** a helper that changes what the person sees or signs, by editing the page or the program that serves it, or by running its own page on any localhost port (the fingerprint prompt does not show the sentence, and the result carries a real signature every copy accepts); a helper on a laptop that holds the owner's key as a plain file (it can admit a made-up person and sign as them, and settle clashes); a helper running while a person is admitted (the slip may hold the helper's key instead of the passkey; nothing in a passkey proves it is in a fingerprint reader); anyone else who can pass the person's device check (someone else enrolled on the device, the device password, or the person's other devices if the passkey syncs); on a laptop where a helper changed the gatekeeper, that laptop's page and helpers can be shown changes nobody signed (other laptops refuse them); a copied passkey (the counter inside each record's authenticator data is never read); the example team's passkeys are software keys made for the example; a helper stopping the copy from working.
+
+## Notes for agents (from CLAUDE.md)
+
+- `PYTHONPATH=src .venv/bin/python tools/passkey-check/serve.py [--port N]`: the passkey device check (localhost only; `docs/passkeys.md`).

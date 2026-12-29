@@ -83,3 +83,7 @@ The check runs the real `start` under a pseudo-terminal in a temporary project (
 
 ## Installing a release on a Mac
 The desktop app's one-line installer (`install.sh`, `docs/desktop.md`) installs the newest release tag (`vMAJOR.MINOR.PATCH`) on the remote, detached, and `--release REF` installs a given tag or commit. `./setup` and `./try` work on any checkout. Releases, their names and what installs which: `docs/releases.md`.
+
+## Notes for agents (from CLAUDE.md)
+
+Then `./try`. `./setup` makes `.venv` (with `uv`, or a Python 3.11 to 3.13 on the path; it never downloads a Python), installs `requirements.txt`, and downloads the `relate` 1.3.0 program for this machine (macOS arm64 or x86_64, Linux x86_64 or arm64) into `.tools/relate`, checking its SHA256 against the release's `SHA256SUMS`; a mismatch or a failed download leaves no `.tools/relate`. No sudo, nothing system-wide; running it twice changes nothing. Do not install the project in editable mode. Steps, platforms tested and not tested: `docs/install.md`; repeat the checks with `checks/fresh_clone.sh` (it downloads and uses Docker). In a git worktree whose `.venv` and `.tools` are links to the main checkout's, never run `./setup`.

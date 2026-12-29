@@ -49,3 +49,7 @@ The scene ends with one line per check and `RESULT: PASS` or `RESULT: FAIL`, and
 
 ## Tests
 `tests/test_darkline.py` runs the scene five times in a row for each kind, in fresh folders, and checks that every run gives the same result: after `miss` Matthew's helper is dark on Jonathan's copy and every other helper is lit; after `back` the helper hears Jonathan's words before its next action and its line lights; for kind gatekeeper the two files touched meanwhile belong to work labelled "built before it heard". After each run it checks that every process id the scene started is gone and that no process names the scene's folder. It also tests that `miss` and `back` refuse what they cannot verify and stop nothing else (decoy processes are started and stopped by the test, by their own handles).
+
+## Notes for agents (from CLAUDE.md)
+
+- The dark line scene (makes one helper miss a signed change on purpose, then brings it back): `PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.darkline scene ROOT --kind gatekeeper|helper` (ROOT a new, empty folder; `docs/darkline.md`).

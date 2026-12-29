@@ -139,3 +139,7 @@ The JSON (`--json`, and what `show` returns):
 ## Where it comes from
 
 `Relate Person Judgment Review (Fable) 2026-12-05`, section 4.5 ("One line for everything an AI decides") and builder brief B: the decided line with its left-out type and the hook command (this build), and Product's "AI decided" feed with Overturn (the screens build, which reads this page).
+
+## Notes for agents (from CLAUDE.md)
+
+- `python -m gatekeeper.decided DIR [--since ISO] [--json] [--show-query]`: the choices helpers logged, left out first then newest, and each piece of work that changed files with no choice logged; read-only through Relate's read-only server, no lock, works while `up` runs; `--json` is what the app's feed reads (`docs/decided.md`).

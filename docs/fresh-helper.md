@@ -39,3 +39,10 @@ The runner already starts a new session for every part, so it needs no change.
 ## What stays off
 
 No helper is stopped or ended, and a part a helper already holds stays with it. Nothing is read or written with the switch off. The status line is not installed by this switch.
+
+## Notes for agents (from CLAUDE.md)
+
+- A fresh helper for the next part (`docs/fresh-helper.md`, switch `fresh_helper`): `src/gatekeeper/freshhelper.py` (the two settings and `python -m gatekeeper.freshhelper set|show --home`, the count of parts an Agent carries, the fullness reading the status line writes, `tired`, `last_report`, the line templates and the `.told` mark); it is read by `handoutheard.handouts_to` (who hears a hand-off), `hooks.py` (`Run.tired_news`, the tired helper's one line) and `claimcheck.next_part`; tests `tests/test_fresh_helper.py` and `tests/test_fresh_helper_hearing.py`.
+
+### The fresh_helper switch
+`fresh_helper` in `src/gatekeeper/app/switches.json` is `true`; tests never edit the file; a test of its off case uses the `fresh_helper_off` fixture in `tests/conftest.py` (`docs/fresh-helper.md`). With it on, a helper that has carried `parts` parts (default 3) or whose conversation is past `percent` full (default 60, from the Claude Code status line, which is installed only with the `room` switch on; with `room` off, and for Codex and OpenCode, the count alone decides) hears no hand-off, unless a person's tap named it; another helper of the laptop and sign-in hears it, with one sentence naming the tired helper's last note (`freshhelper.fresh_line`). The tired helper sees one line once per session (`<copy>/context/<agent id>.told`; an inner helper never) and `claimcheck.next_part` names no next part for it. The settings are in `<kit home>/fresh-helper.json` (`python -m gatekeeper.freshhelper set|show --home`). The overnight runner already starts a new session per part. Tests: `tests/test_fresh_helper.py`, `tests/test_fresh_helper_hearing.py`. With it off nothing changes.
