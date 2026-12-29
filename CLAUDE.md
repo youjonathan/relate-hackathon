@@ -19,7 +19,7 @@ Work in a fresh worktree from `origin/main`: `git fetch origin`, then `git workt
 
 ## Run
 
-- `./start`, run in a project's folder, starts the kit for that project (`docs/start.md`). A helper's hand run sets `RELATE_NO_BROWSER=1` and gives `--no-open`.
+- `./start`, run in a project's folder, starts the kit for that project (`docs/start.md`). A helper's hand run of `./start` or the desktop app sets `RELATE_NO_BROWSER=1` and `RELATE_ASSISTANT_CLAUDE=/usr/bin/false` and gives `--no-open`; without the second one, Talk answers from the owner's own Claude Code login and spends his usage.
 - `./try` plays the saved example into a temporary copy.
 - Run the `relate` program with `DO_NOT_TRACK=1` in its environment (it sends anonymous usage metrics otherwise; see `docs/relate-notes.md`).
 
@@ -36,12 +36,12 @@ Work in a fresh worktree from `origin/main`: `git fetch origin`, then `git workt
 ## Safety
 
 - Never touch `~/.local/share/relate-hackathon/`, `~/.config/relate-hackathon/` or port 8770 from a test or a check; those are a person's own live copy and page server.
-- Tests never read the real Keychain or run `/usr/bin/security`, never start a real `claude`, `codex` or `opencode`, and never call Anthropic or GitHub: each has a stand-in under `tests/`, `tools/` or `desktop/test/standin/`.
-- A real model run (`--real`, `--login`, a `real_check.py`, a crew run) spends a person's own usage: run it only on the owner's word. No session or test starts a crew run on the owner's own copy. Never run `opencode` on the laptop, and never run a real `codex queue` against the user's own `CODEX_HOME`.
+- Tests never read the real Keychain or run `/usr/bin/security`, never start a real `claude` or `opencode`, and never call Anthropic or GitHub; a few overnight tests run the real `codex` program, only against a stand-in model server. Each has a stand-in under `tests/`, `tools/` or `desktop/test/standin/`.
+- A real model run (`--real`, `--login`, a `real_check.py`, a crew run) spends a person's own usage: run it only on the owner's word. No session or test starts a crew run on the owner's own copy. Some checks spend it with no flag: read the check's README first (`tools/video-check/modal_real.py` does unless given `--stand-in`). Never run `opencode` on the laptop, and never run a real `codex queue` against the user's own `CODEX_HOME`.
 - Stop a process only by its process id, never by name or pattern. Stop `up` only by its stop rule: take the process id from `DIR/state.json`, only if that file says `"up": true` and `ps -p PID -o command=` shows `gatekeeper up` with that copy folder; then `kill PID`. If either check fails, stop nothing.
 - Never print a key or a token. Never put a passphrase or a key in an argument, file or log.
 - Run a desktop self-test only with `HOME` and `CFFIXED_USER_HOME` set to a temporary folder.
-- Only a person signs: a change to the plan is confirmed by a person, nothing signs at the command line, and no slip line grants a signed kind.
+- Only a person signs: a change to the plan is confirmed by a person, the draft commands only write unsigned drafts, and no slip line grants a signed kind.
 - The gatekeeper is the only writer of a copy's store. A copy's `kinds.toml` stays as it was made; editing it stops the copy starting.
 - Install hooks from the main checkout, never a worktree. `install.sh` refuses a worktree.
 
@@ -56,13 +56,14 @@ Work in a fresh worktree from `origin/main`: `git fetch origin`, then `git workt
 ## The README
 
 - The README's title and opening are the owner's to choose: a session never rewrites them and puts no comment about them in the README. Its pictures are in `docs/screens/`.
+- Long detail lives in `docs/`, every test figure in the README names its commit, and no sentence in it asks for a score.
 
 ## Where things live
 
 - `src/gatekeeper/`: the Python code. The gatekeeper (`gatekeeper.py`, `store.py`, `copy.py`, `records.py`, `slips.py`, `keys.py`, `sync.py`), the command line (`cli.py`), the hooks (`hooks.py`), the page server (`pageserver.py`, `appwrites.py`) and the app's page (`app/`).
 - `src/gatekeeper/overnight/`: the All-Nighter run.
 - `desktop/`: the Mac and Windows app (Electron). `relay/`: a Cloudflare Worker, not deployed.
-- `kinds/`: the kinds files. `tests/`: the tests. `tools/`: checks and picture tools, each with its README. `checks/`: database checks and the Modal runner.
+- `kinds/`: the kinds files. `tests/`: the tests. `tools/`: checks and picture tools, most with a README. `checks/`: database checks and the Modal runner.
 - `demo/`: the saved example. `templates/clipboard/`: the example project. `web/`: the browser replay code.
 - Module by module: `docs/code-map.md`.
 
@@ -86,6 +87,7 @@ Each command is described in its topic page (table below).
 
 - The product's names live only in `src/gatekeeper/name.py`: `DISPLAY_NAME` (All-Nighter) is what people see (the app's page title, the side bar's foot); `PRODUCT_NAME` (`relate-hackathon`) is the code name that names folders on disk, the owner key and the desktop bundle, and never changes with the display name.
 - Never push, create a GitHub repo, or add a remote without the owner's yes.
+- The example people in new tests and docs are Jonathan, Matthew and Emma; their product is Clipboard.
 - Tests rely on `pythonpath = ["src"]` in `pyproject.toml`; no editable install, so each git worktree tests its own `src/`.
 
 ## Topic pages
@@ -100,13 +102,13 @@ Each command is described in its topic page (table below).
 | slips and signed records | `docs/slips.md` |
 | kinds files and record kinds | `docs/kinds.md` |
 | a signed change of mind | `docs/changes.md` |
-| the hooks, helper commands, real Codex, OpenCode or Claude checks | `docs/hooks.md` |
+| the hooks, helper commands, real Codex, OpenCode or Claude checks (never start Claude Code on the laptop for the wake check) | `docs/hooks.md` |
 | which sessions are running | `docs/sessions.md` |
 | the choices helpers log | `docs/decided.md` |
 | `./setup` | `docs/install.md` |
-| `./start` | `docs/start.md` |
+| `./start` (set `RELATE_ASSISTANT_CLAUDE=/usr/bin/false`) | `docs/start.md` |
 | `join` and invites | `docs/join.md` |
-| the desktop app, `install.sh`, the app icon (run self-tests with a temporary `HOME`) | `docs/desktop.md` |
+| the desktop app, `install.sh`, the app icon (run self-tests with a temporary `HOME`; set `RELATE_ASSISTANT_CLAUDE=/usr/bin/false`) | `docs/desktop.md` |
 | setup inside the app, the owner key in the Keychain | `docs/app-setup.md` |
 | GitHub sign-in (never print a token) | `docs/github-signin.md` |
 | the judge's path and tour | `docs/judge-path.md` |
@@ -145,7 +147,7 @@ Each command is described in its topic page (table below).
 | the live product frame | `docs/product-live.md` |
 | research notes (a note about named people takes `--about-people`, which keeps it on this laptop) | `docs/research.md` |
 | the research crew (stand-in only, never a real `claude -p`) | `docs/crew.md` |
-| the demo video (its real-helper proof runs on Modal; `claude` never runs on the laptop for that) | `docs/video.md` |
+| the demo video (its real-helper proof runs on Modal, never on the laptop, and spends real usage unless given `--stand-in`) | `docs/video.md` |
 | passkeys | `docs/passkeys.md` |
 | saved sessions, the committed store, the browser replay | `docs/replay.md` |
 | `./try`, the two-copy demo | `docs/try-more.md` |
