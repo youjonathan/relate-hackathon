@@ -12,3 +12,7 @@ It is the screen named `settings`. With the switch `tabs_seven` on, `#/settings`
 2. **Sky behind the app**, the switch `Sky.switchHtml()` draws (sky.js). It is pressed by click or Enter or Space through sky.js's own listener, and is remembered as before.
 
 Tests: `tests/js/settings.test.cjs`; the Rights screen alone is in `tests/test_screen_rights.py`.
+
+## Notes for agents (from CLAUDE.md)
+
+- The Settings Claude check (`tools/settings-claude-check/README.md`): `/opt/miniconda3/bin/modal run tools/settings-claude-check/modal_check.py --out DIR [--size WxH] [--scale N] [--before]` takes stills of `#/settings` in headless Chromium on Modal (the tracked files of HEAD): `settings-claude.png` with Claude Code answering and `settings-none.png` with nothing connected.

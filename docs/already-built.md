@@ -109,3 +109,11 @@ With the `built` switch on, `GET /api/queue` has one item of kind `same-thing` f
 ## Tests and checks
 - `tests/test_already_built.py` (manifests, names, categories, the text, the cap), `tests/test_already_built_hooks.py` (the hooks against a real running `up`), `tests/test_built_reads.py` (`facts_for` and `same_kind`), and `tests/test_queue_same_thing.py` (the card in the queue's answer).
 - `tools/already-built-check/` (`README.md`): `heard.py` plays the story with real hooks against a real `up` and saves the text each helper hears at each step as `heard.txt`, also with the switch off.
+
+## Notes for agents (from CLAUDE.md)
+
+- Someone already built that (`docs/already-built.md`): `src/gatekeeper/alreadybuilt.py` (pure, the hooks' side: the `built` switch, the manifests and the libraries one edit added, the five categories, which created files count as shared, the text a helper hears, `record` and `hear`) and `builtstate.py` (the read-only graph reads, `facts_for` and `same_kind`); the card is `queuestate._same_thing_items`, and `always_on.py` answers the `built` op.
+- The already-built test files: `tests/test_already_built.py`, `test_already_built_hooks.py`, `test_built_reads.py` and `test_queue_same_thing.py`.
+
+### The already-built switch
+With `built` off nothing a person sees or a helper hears changes: the hooks record no `Dependency`, `ADDED` or `CREATED` and ask `up` nothing new. `RELATE_SWITCHES_ON=built` turns it on for a run. The "Is this the same thing?" card has no screen; it is an item in `GET /api/queue`. `tools/already-built-check/` (`README.md`): `.venv/bin/python tools/already-built-check/heard.py OUT_DIR` plays the same story with a real `up` and the real hooks, switch on and then off, writes what each helper hears to `OUT_DIR/heard.txt` and exits 1 when an expectation fails.

@@ -81,3 +81,7 @@ The route keeps every key it had (`ok`, `key`, `branch`, `against`, `part`, `fil
 
 ## Tests and words
 `tests/test_screen_review.py` runs the screen in node (`tests/js/app_harness.cjs`) against made-up answers full of paths, test names and git text, and checks the closed view shows none of them. The screen's words are stand-ins (marked in the code with `// stand-in words (review of a part)`), as are the server's count and check sentences.
+
+## Notes for agents (from CLAUDE.md)
+
+- `/opt/miniconda3/bin/python tools/review-check/check.py`: the review of a part check (`tools/review-check/`, `docs/review-screen.md`; headless, never port 8770).

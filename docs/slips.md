@@ -119,3 +119,10 @@ The cloud helper tries to remove the decision "decision-email-login", which is l
 - Headline: `cloud-helper may not remove Decision`
 - Reason: `cloud-helper's slip (version 1) has no lines "remove Decision", "unlink Decision APPLIES_TO CodeArea".`
 - Missing lines: `remove Decision` and `unlink Decision APPLIES_TO CodeArea`
+
+## Notes for agents (from CLAUDE.md)
+
+- The slip format is in `docs/slips.md`. A slip with a `key` line must also carry a `copy` line (the copy that helper signs for); demo setup writes both. A person's slip adds `passkey`, `credential` and `origin` (all three, with `key` and `copy`), or in the GitHub form `github`, `github_id` and `github_key` (all three, with `key` and `copy`, never beside the passkey lines; `docs/github-signin.md`); `person-slip` writes either. No slip line can grant adding a signed kind or linking a signed pair (the `[signed]` table in the kinds file, `docs/kinds.md`).
+- The demo slips in `demo/slips/` are unsigned text; sign each with an owner key (`sign_slip`) before use.
+- `hooks.SLIP_LINES` is the hook lines followed by `research.SLIP_LINES`, which carries the note lines and the crew's (`research.CREW_SLIP_LINES`), so `./start` offers a newer helper slip together with the kinds upgrade. No slip line grants `BASED_ON` or `Judgment`: only a person's statement writes them.
+- Signed (a person's passkey or one-click confirm): `BASED_ON` (a signed change's citation of notes, `based_on` in its statement), `Judgment` and its links, and `LineKinds` (the tags of the event's scoring lines, `line_kinds` in the event statement). Helper records, signed by no person: `ResearchNote`, `ResearchRun`, `ResearchReport`, `Check` (whole points a helper gave a checkable line, with proof) and `Card` (one plain question to the person). A judgment line never holds a number: a `Card` has no field that can, a `Judgment` is `yes`, `no` or `unsure` with the person's words, and the reads show no score for it.

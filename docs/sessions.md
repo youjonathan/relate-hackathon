@@ -88,3 +88,7 @@ PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper slip-install COPY N
 
 ## Tests
 `tests/test_sessions.py` runs the hooks against a real running `up` (registration with each reach form and for Codex, no Session for an inner helper, an older slip and older kinds behaving as before, the end, the down case, the token never recorded, the kinds file only adding) and the read as a subprocess while `up` runs (default, `--version`, `--all`, `--json`, `--show-query`).
+
+## Notes for agents (from CLAUDE.md)
+
+- `python -m gatekeeper.sessions DIR [--version VERSION_ID] [--all] [--json] [--show-query]`: which AI coding sessions are running (the sessions the hooks registered that have no `Ended` record): name, program, laptop, folder, reach (how a program on that laptop reaches it: a desktop app session id, `uds:` and a socket path, or `codex-thread:` and the thread id; for a session on this laptop with a `uds:` reach, whether the socket file still exists), its current task and the part it serves, and the current versions it has not heard; `--version` lists only the sessions that current version touches (the sorting says stop or warning) and whether each has heard it, `--all` adds the ended ones with their end time, `--json` the same as JSON. Read-only through Relate's read-only server, no copy lock, works while `up` runs; its last line says a session that crashed leaves no `Ended` record. The wake (`docs/sessions.md`, "The wake") is what delivers to a Codex session.
