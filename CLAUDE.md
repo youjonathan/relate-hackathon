@@ -19,7 +19,7 @@ Work in a fresh worktree from `origin/main`: `git fetch origin`, then `git workt
 
 ## Run
 
-- `./start`, run in a project's folder, starts the kit for that project (`docs/start.md`). A helper's hand run of `./start` or the desktop app sets `RELATE_NO_BROWSER=1` and `RELATE_ASSISTANT_CLAUDE=/usr/bin/false` and gives `--no-open`; without the second one, Talk answers from the owner's own Claude Code login and spends his usage.
+- `./start`, run in a project's folder, starts the kit for that project (`docs/start.md`). A helper's hand run of `./start` or the desktop app sets `RELATE_NO_BROWSER=1` and `RELATE_ASSISTANT_CLAUDE=/usr/bin/false` and leaves `ANTHROPIC_API_KEY` unset; `./start` also gets `--no-open`. Without them Talk answers from the owner's own Claude Code login or key and spends his usage.
 - `./try` plays the saved example into a temporary copy.
 - Run the `relate` program with `DO_NOT_TRACK=1` in its environment (it sends anonymous usage metrics otherwise; see `docs/relate-notes.md`).
 
@@ -37,7 +37,7 @@ Work in a fresh worktree from `origin/main`: `git fetch origin`, then `git workt
 
 - Never touch `~/.local/share/relate-hackathon/`, `~/.config/relate-hackathon/` or port 8770 from a test or a check; those are a person's own live copy and page server.
 - Tests never read the real Keychain or run `/usr/bin/security`, never start a real `claude` or `opencode`, and never call Anthropic or GitHub; a few overnight tests run the real `codex` program, only against a stand-in model server. Each has a stand-in under `tests/`, `tools/` or `desktop/test/standin/`.
-- A real model run (`--real`, `--login`, a `real_check.py`, a crew run) spends a person's own usage: run it only on the owner's word. No session or test starts a crew run on the owner's own copy. Some checks spend it with no flag: read the check's README first (`tools/video-check/modal_real.py` does unless given `--stand-in`). Never run `opencode` on the laptop, and never run a real `codex queue` against the user's own `CODEX_HOME`.
+- A real model run (`--real`, `--login`, a `real_check.py`, a crew run) spends a person's own usage: run it only on the owner's word. No session or test starts a crew run on the owner's own copy. Some checks spend it with no flag: read the check's README, or the top of the script, first (`tools/video-check/modal_real.py` does unless given `--stand-in`). Never run `opencode` on the laptop, and never run a real `codex queue` against the user's own `CODEX_HOME`.
 - Stop a process only by its process id, never by name or pattern. Stop `up` only by its stop rule: take the process id from `DIR/state.json`, only if that file says `"up": true` and `ps -p PID -o command=` shows `gatekeeper up` with that copy folder; then `kill PID`. If either check fails, stop nothing.
 - Never print a key or a token. Never put a passphrase or a key in an argument, file or log.
 - Run a desktop self-test only with `HOME` and `CFFIXED_USER_HOME` set to a temporary folder.
